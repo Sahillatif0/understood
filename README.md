@@ -1,10 +1,8 @@
 # Understood
 
-**Build it. Understand it. Own it.**
+**You built it. Now understand it.**
 
-Understood helps developers learn the architecture and engineering concepts behind the software they build. Import a public GitHub repository to explore dependencies and source at a pinned commit, search indexed code, and practice with assessments tied to source evidence.
-
-![Understood architecture explorer showing an indexed itsdangerous snapshot](docs/screenshots/explorer.png)
+Understood helps developers understand the software they build. Import a public GitHub repository to receive a project briefing, walk through individual features, and see what changed between real Git revisions.
 
 ## Run locally
 
@@ -35,7 +33,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:3000` and import a public GitHub repository. Select a graph node to inspect its dependencies, or open a file to read its source. Search returns excerpts with line links. Learn shows detected concepts, prerequisite relationships, practice questions, evaluated attempts, and review dates.
+Open `http://127.0.0.1:3000` and import a public GitHub repository. Today shows the project briefing and what to explore next. Understand explains the system and guides you through features with expandable source evidence. Changes compares Git revisions. Knowledge shows concepts, practice history, and suggested reviews. Open Advanced for files, the dependency graph, and direct search.
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 
@@ -58,7 +56,7 @@ From `apps/api`, run `uv run --locked ruff check .`, `uv run --locked ruff forma
 
 From `apps/web`, run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-With the API, worker and web app running, run `python apps/web/tests/explorer_smoke.py` from the root with Python Playwright and Chromium installed. The smoke test imports a public fixture, submits a practice attempt, and saves screenshots under `test-results/`. Use a disposable local database for a clean test run.
+With the API, worker and web app running, run `python apps/web/tests/explorer_smoke.py` from the root with Python Playwright and Chromium installed. The smoke test opens or imports a public fixture, checks the four primary screens and saves screenshots under `test-results/`.
 
 The six-file evaluation fixture matched all eight labeled symbols and four local relationships. Keyword search reached Recall@5 of 1.000 and MRR@5 of 0.867 across five labeled queries. [Evaluation and limitations](docs/evaluation.md)
 
