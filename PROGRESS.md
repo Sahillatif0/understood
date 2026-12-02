@@ -1,34 +1,26 @@
 # Progress and handover
 
-The requested checkpoint covers Phase 0 and Phase 1 tasks 1.1–1.2 in [IMPLEMENTATION.md](IMPLEMENTATION.md). The product specification is [plan.md](plan.md).
+[plan.md](plan.md) defines product scope. [IMPLEMENTATION.md](IMPLEMENTATION.md) records the dependency order.
 
-## Completed
+## Implemented
 
-- Phase 0. FastAPI and Next.js workspaces, dependencies and lockfiles, local PostgreSQL with Compose, and CI jobs. Migration `0001` creates workspaces, repositories, repository versions and source files.
-- Phase 1.1. The GitHub and trusted local CLI entry points return a commit-pinned inventory with language, content hashes, file exclusions and limits.
-- Phase 1.2. The parser boundary exposes scoped symbols, spans, signatures, imports and diagnostics. The Python adapter is registered and covered by fixtures. Other source languages are discoverable and return an unsupported-parser result.
-
-## Implementation decisions
-
-- Use one local PostgreSQL database and a future worker from the same API codebase. Hold data in a version until the stage transaction publishes it.
-- Persist source for the exact eligible text analyzed. GitHub archives may honor export attributes. Local imports use raw Git blobs and require an operator-selected SHA-1 repository.
-- Use GitHub APIs anonymously against fixed HTTPS origins. Rate limits may block public ingestion. Secret filtering covers common names and token signatures. It is heuristic.
-- Keep parser contracts transport-independent. File-local identifiers are stable across unrelated line edits and scoped by repository version when persisted. Import facts establish syntax. Resolution and framework inference happen downstream.
-
-## Next checkpoint
-
-1. Implement task 1.3. Create or retrieve the workspace with slug `local`, add the `ingestion_jobs` migration, and add a PostgreSQL worker. Claim with a lease and token. Check the token at publication. Persist `Snapshot` and `SourceFile` from `app.ingestion.models` through the existing SQLAlchemy models. Use the canonical `source_key` and SHA uniqueness and keep the previous published version available during retries.
-2. Test two workers claiming jobs, repeat SHA ingestion, lease expiry, failed imports, and repository deletion racing publication. Keep failures actionable and exclude raw source and secrets from logs.
-3. In 1.4, add JS/TS adapters to `app.parsing.service`. Persist symbols, resolve references conservatively and leave unresolved dependencies explicit. Then build and test the repository-to-graph flow in 1.5–1.6.
-
-Phase 2 and later remain pending. Current import commands inspect snapshots in memory. Job progress, repository REST operations, symbol persistence and the graph are still Phase 1 work.
+- Phase 0 and repository intelligence. The local FastAPI and Next.js workspaces use PostgreSQL and Alembic. A leased worker publishes GitHub snapshots atomically. The local CLI inspects committed Git objects. Python, JS, JSX, TS and TSX parsers produce source facts. The graph records static, inferred and unresolved relationships with evidence.
+- Explorer. Users can import and re-index, track jobs, select a graph node, browse source at a pinned commit and follow evidence links. Deletion cascades through indexed data.
+- Retrieval and concepts. Symbol-aware chunks support PostgreSQL keyword search and graph expansion. Local answers return source excerpts. Opt-in OpenAI-compatible models support semantic ranking and cited answers. Concept evidence and prerequisites use static syntax and graph evidence.
+- Practice and retention. The Learn workspace generates assessments from supported source patterns. Objective rubrics evaluate attempts and preserve feedback, hint use, source evidence and review dates. The knowledge map reflects recorded mastery. Same-SHA re-indexing upgrades older snapshots using their stored source.
+- Evaluation. The reproducible PostgreSQL benchmark reports graph label coverage, retrieval ranking and citation accuracy. [Measured results](docs/evaluation.md)
 
 ## Verification
 
-- Ruff lint and formatting checks passed. All 22 tests passed on Python 3.13 and 3.14, including PostgreSQL integration.
-- Compose validation, migration upgrade/downgrade/upgrade and Alembic schema drift check.
-- Live public ingestion of `psf/black` at `70fef343170b74d2984c372f4ec221c4fe6c859e` returned 524 eligible files.
-- Biome, strict TypeScript and the production Next.js build passed. The installed package versions matched the lockfile, including a lockfile check for Linux-specific binaries.
-- GitHub Actions is configured for both workspaces. Verification ran locally.
+- The backend suite passed 52 tests on Python 3.13 with PostgreSQL integration enabled. A fresh database passed Alembic upgrade through `0008`, the schema drift check, downgrade to base, and a second upgrade.
+- Biome, strict TypeScript and the production Next.js build passed.
+- Playwright exercised a live import of `pallets/itsdangerous`, graph rendering, source navigation, search, assessment submission and persisted evaluation. Desktop graph and practice views and the narrow source layout were visually inspected.
+- GitHub Actions is configured. Verification ran locally.
 
-The repository metadata was created under the earlier sandbox user. On this machine, use `git -c "safe.directory=E:/Coding/Github Projects/understood" status` if Git reports dubious ownership. The configured author and global Git configuration were preserved. No remote was configured or pushed.
+## Remaining
+
+- Live semantic retrieval and generated answers require a configured model endpoint and explicit source-sharing permission. Tests cover the provider contract with controlled responses. No live model was configured in this environment.
+- Assessment coverage depends on source syntax. Python supports the four first-release categories on recognized patterns. JS and TS support Explain and Defend on recognized patterns. Evaluation uses objective rubrics.
+- P1 remains open, including incremental indexing, change recommendations, richer execution flows, project interviews and AI usage tracking. Advanced executable assessments remain P2.
+
+The repository metadata was created under an earlier sandbox user. On this machine, use `git -c "safe.directory=E:/Coding/Github Projects/understood" status` if Git reports dubious ownership.

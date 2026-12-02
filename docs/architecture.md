@@ -1,6 +1,6 @@
 # Architecture
 
-Understood runs as a local single-user modular monolith. The Next.js UI calls FastAPI. A separate worker process from the API codebase will claim durable PostgreSQL jobs. PostgreSQL handles source, metadata and retrieval. GitHub and optional model providers are the only planned external services.
+Understood runs as a local single-user modular monolith. Next.js proxies workspace requests to FastAPI. A separate worker from the API codebase claims durable PostgreSQL jobs. PostgreSQL holds source, metadata, retrieval data and practice history. GitHub supplies public snapshots, and users can configure a model endpoint for semantic ranking and generated answers.
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
 
 Ingestion emits a snapshot with branch, commit SHA and a sorted inventory of relative POSIX paths, language, UTF-8 text and SHA-256 content hashes. Trusted local imports read committed Git objects. GitHub imports resolve a branch to a commit and stream its archive under download and decompression limits. Discovery rejects unsafe paths, special files and sensitive files before publication. Use parser inputs independent of transport and persistence. Source coordinates are 1-based inclusive line ranges. Semantic IDs are scoped by repository version in storage. Framework inference and AI suggestions carry distinct provenance.
 
-The CLI reports metadata only. GitHub's archives honor Git export attributes, so files may be omitted and export substitutions may change contents compared with the original blobs. Preserve the acquired text and its hash when publishing a snapshot so source citations resolve to the analyzed text. Local ingestion is deliberately limited to operator-selected repositories. The HTTP import contract accepts GitHub URLs only. Add Host and Origin checks for mutating local routes before exposing them to the browser.
+The CLI reports inventory metadata. GitHub archives honor Git export attributes, so files may be omitted and export substitutions may change contents compared with the original blobs. Published snapshots preserve analyzed text and its hash. Local inventory is limited to operator-selected repositories, and HTTP import accepts public GitHub URLs. The API enforces local Host and Origin checks.
 
 ## Database
 

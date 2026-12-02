@@ -2,7 +2,9 @@
 
 **Build it. Understand it. Own it.**
 
-Understood helps developers learn the architecture and engineering concepts behind the software they build. The foundation includes a FastAPI service, PostgreSQL migrations, a Next.js scaffold, and a CLI for inspecting real Git snapshots. Python static analysis exposes symbols, signatures, imports and diagnostics for the next indexing stage.
+Understood helps developers learn the architecture and engineering concepts behind the software they build. Import a public GitHub repository to explore dependencies and source at a pinned commit, search indexed code, and practice with assessments tied to source evidence.
+
+![Understood architecture explorer showing an indexed itsdangerous snapshot](docs/screenshots/explorer.png)
 
 ## Run locally
 
@@ -18,7 +20,14 @@ uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Open the API documentation at `http://127.0.0.1:8000/docs`. `/healthz` checks the API process and `/readyz` checks database connectivity. For custom DB settings copy `.env.example` to `.env` at the repository root. Keep the Compose password and `UNDERSTOOD_DATABASE_URL` in sync, using the `postgresql+psycopg` driver. The defaults are for local development. Stop the database with `docker compose stop db`.
 
-Run the web scaffold from a separate terminal.
+Start the ingestion worker from a separate terminal.
+
+```shell
+cd apps/api
+uv run --locked python -m app.ingestion.worker
+```
+
+Start the web workspace from another terminal.
 
 ```shell
 cd apps/web
@@ -26,7 +35,11 @@ npm ci
 npm run dev
 ```
 
-The local page is at `http://127.0.0.1:3000`.
+Open `http://127.0.0.1:3000` and import a public GitHub repository. Select a graph node to inspect its dependencies, or open a file to read its source. Search returns excerpts with line links. Learn shows detected concepts, prerequisite relationships, practice questions, evaluated attempts, and review dates.
+
+Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
+
+Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
 
 ## Inspect a commit
 
@@ -45,4 +58,8 @@ From `apps/api`, run `uv run --locked ruff check .`, `uv run --locked ruff forma
 
 From `apps/web`, run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-See [architecture](docs/architecture.md), [implementation tasks](IMPLEMENTATION.md) and [handover](PROGRESS.md) for the current scope, design and next checkpoint.
+With the API, worker and web app running, run `python apps/web/tests/explorer_smoke.py` from the root with Python Playwright and Chromium installed. The smoke test imports a public fixture, submits a practice attempt, and saves screenshots under `test-results/`. Use a disposable local database for a clean test run.
+
+The six-file evaluation fixture matched all eight labeled symbols and four local relationships. Keyword search reached Recall@5 of 1.000 and MRR@5 of 0.867 across five labeled queries. [Evaluation and limitations](docs/evaluation.md)
+
+See [architecture](docs/architecture.md), [engineering decisions](docs/engineering-decisions.md), [security](docs/security.md), [case study](docs/portfolio-case-study.md), [implementation roadmap](IMPLEMENTATION.md) and [progress](PROGRESS.md).

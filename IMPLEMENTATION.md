@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-[plan.md](plan.md) governs product scope. The first vertical slice goes from a real Git repository to a graph with inspectable source evidence. The project then extends that evidence through retrieval, assessment and scheduled review. This checkpoint ends after Phase 0 and tasks 1.1 and 1.2.
+[plan.md](plan.md) governs product scope. The first vertical slice goes from a real Git repository to a graph with inspectable source evidence. Retrieval, assessment and scheduled review extend that evidence. See [PROGRESS.md](PROGRESS.md) for milestone status.
 
 | Task | Depends on | Acceptance criteria |
 | --- | --- | --- |
