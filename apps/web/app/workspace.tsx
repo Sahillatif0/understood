@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import {
   api,
   type Graph,
@@ -20,6 +20,7 @@ import {
 } from "./api";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
+import { FeatureList, Understanding, useProject } from "./understand";
 
 const GraphCanvas = dynamic(
   () => import("./graph-canvas").then((module) => module.GraphCanvas),
@@ -47,6 +48,7 @@ export function Workspace() {
 function Explorer() {
   const client = useQueryClient();
   const [selectedId, selectRepository] = useState<string>();
+  const [importOpen, setImportOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
   const repositories = useQuery({
@@ -72,6 +74,7 @@ function Explorer() {
       }),
     onSuccess: (result) => {
       selectRepository(result.repository_id);
+      setImportOpen(false);
       setUrl("");
       setBranch("");
       return client.invalidateQueries({ queryKey: ["repositories"] });
@@ -101,118 +104,51 @@ function Explorer() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-[1680px]">
-      <header className="flex min-h-15 items-center justify-between border-b border-line px-5 md:px-8">
-        <div className="flex items-center gap-3 font-semibold tracking-tight">
+    <div className="mx-auto min-h-dvh max-w-[1440px]">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-4 sm:px-9">
+        <div className="flex items-center gap-3 font-semibold">
           <span
             aria-hidden="true"
-            className="grid size-7 place-items-center rounded-md bg-accent font-mono text-sm text-ink"
+            className="grid size-7 place-items-center rounded bg-accent font-mono text-ink"
           >
             u.
           </span>
           Understood
         </div>
-        <span className="text-xs text-muted">Local workspace</span>
-      </header>
-      <main className="grid min-w-0 md:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="space-y-7 border-b border-line p-5 md:min-h-[calc(100dvh-60px)] md:border-r md:border-b-0">
-          <form onSubmit={submit} className="grid gap-3">
-            <h2 className="text-sm font-semibold">Import repository</h2>
-            <label className="field">
-              GitHub URL
-              <input
-                type="url"
-                placeholder="https://github.com/org/repo"
-                value={url}
-                required
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              Branch <span className="font-normal text-muted">(optional)</span>
-              <input
-                placeholder="Default branch"
-                value={branch}
-                onChange={(event) => setBranch(event.target.value)}
-              />
-            </label>
-            <button
-              type="submit"
-              className="action primary"
-              disabled={enqueue.isPending}
+        <div className="flex flex-wrap items-center gap-2">
+          {repository && (
+            <select
+              aria-label="Project"
+              className="action"
+              value={repository.id}
+              onChange={(event) => {
+                selectRepository(event.target.value);
+                setImportOpen(false);
+              }}
             >
-              {enqueue.isPending ? "Queuing…" : "Import repository"}
-            </button>
-            <Issue error={enqueue.error} />
-          </form>
-          <section aria-labelledby="repositories-title">
-            <h2
-              id="repositories-title"
-              className="mb-3 text-xs font-semibold text-muted"
-            >
-              Repositories
-            </h2>
-            {repositories.isPending && (
-              <p className="text-sm text-muted">Loading repositories…</p>
-            )}
-            <Issue error={repositories.error} />
-            {repositories.isError && (
-              <button
-                type="button"
-                className="action"
-                onClick={() => repositories.refetch()}
-              >
-                Retry
-              </button>
-            )}
-            <div className="grid gap-1">
               {repositories.data?.map((item) => (
-                <button
-                  type="button"
-                  aria-pressed={item.id === repository?.id}
-                  className="repo-row"
-                  onClick={() => selectRepository(item.id)}
-                  key={item.id}
-                >
-                  <span className="truncate">
-                    {item.source_key.replace("github:", "")}
-                  </span>
-                  <span className="text-xs text-muted">
-                    {item.latest_job?.status}
-                  </span>
-                </button>
+                <option key={item.id} value={item.id}>
+                  {item.source_key.replace("github:", "")}
+                </option>
               ))}
-            </div>
-          </section>
-        </aside>
-        <div className="min-w-0">
-          {repository ? (
-            <>
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line px-5 py-6 md:px-8">
-                <div>
-                  <h1 className="text-2xl font-semibold tracking-tight">
-                    {repository.name}
-                  </h1>
-                  {version && (
-                    <p className="mt-2 font-mono text-xs text-muted">
-                      {version.branch ?? "Detached"} /{" "}
-                      {version.commit_sha.slice(0, 12)}
-                    </p>
-                  )}
-                  {repository.latest_job && (
-                    <p
-                      className="mt-2 text-sm capitalize text-muted"
-                      role="status"
-                    >
-                      {repository.latest_job.stage.replaceAll("_", " ")}
-                    </p>
-                  )}
-                  {repository.latest_job?.error_message && (
-                    <p className="mt-2 text-sm text-warn" role="alert">
-                      {repository.latest_job.error_message}
-                    </p>
-                  )}
-                </div>
+            </select>
+          )}
+          {repository && (
+            <button
+              type="button"
+              className="action"
+              onClick={() => setImportOpen(!importOpen)}
+            >
+              {importOpen ? "Close import" : "Import project"}
+            </button>
+          )}
+          {repository && (
+            <details className="relative">
+              <summary className="action cursor-pointer">Settings</summary>
+              <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
+                <p className="text-muted">
+                  Model provider settings come from the API environment.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -229,46 +165,236 @@ function Explorer() {
                     onClick={() => {
                       if (
                         window.confirm(
-                          `Delete ${repository.name} and its indexed versions?`,
+                          "Delete this project and its indexed revisions?",
                         )
                       )
                         remove.mutate(repository.id);
                     }}
                   >
-                    Delete
+                    Delete project
                   </button>
                 </div>
                 <Issue error={refresh.error ?? remove.error} />
               </div>
-              {version ? (
-                <VersionExplorer
-                  key={version.id}
-                  versionId={version.id}
-                  base={`/repositories/${repository.id}/versions/${version.id}`}
-                />
-              ) : (
-                <p className="px-5 py-10 text-sm text-muted md:px-8">
-                  The first snapshot will appear when ingestion completes.
-                </p>
-              )}
-            </>
-          ) : (
-            <section className="max-w-xl px-6 py-16 md:px-12">
-              <h1 className="text-3xl font-semibold tracking-tight">
-                Explore a repository
-              </h1>
-              <p className="mt-4 max-w-md text-sm leading-relaxed text-muted">
-                Import a public GitHub repository to inspect its files, symbols,
-                and dependencies at a pinned commit.
-              </p>
-            </section>
+            </details>
           )}
         </div>
+      </header>
+      <main>
+        {repositories.isPending && (
+          <p className="px-6 py-10 text-muted" role="status">
+            Loading projects…
+          </p>
+        )}
+        {repositories.isError && (
+          <div className="p-6">
+            <Issue error={repositories.error} />
+            <button
+              type="button"
+              className="action mt-3"
+              onClick={() => repositories.refetch()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {(importOpen || (repositories.isSuccess && !repository)) && (
+          <section className="mx-auto max-w-3xl px-6 py-12">
+            <h1 className="text-3xl font-semibold tracking-tight">
+              You built it. Now understand it.
+            </h1>
+            <p className="mt-3 max-w-xl leading-7 text-muted">
+              Import a public GitHub project to get a plain-language briefing
+              and guided walkthroughs linked to its source.
+            </p>
+            <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
+              <label className="field">
+                GitHub URL
+                <input
+                  type="url"
+                  placeholder="https://github.com/org/repo"
+                  value={url}
+                  required
+                  onChange={(event) => setUrl(event.target.value)}
+                />
+              </label>
+              <label className="field">
+                Branch (optional)
+                <input
+                  placeholder="Default branch"
+                  value={branch}
+                  onChange={(event) => setBranch(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                className="action primary justify-self-start"
+                disabled={enqueue.isPending}
+              >
+                {enqueue.isPending ? "Importing…" : "Import repository"}
+              </button>
+              <Issue error={enqueue.error} />
+            </form>
+          </section>
+        )}
+        {repository && !importOpen && (
+          <div>
+            {repository.latest_job &&
+              repository.latest_job.status !== "succeeded" && (
+                <div
+                  className="border-b border-line px-6 py-2 text-sm text-muted"
+                  role="status"
+                >
+                  {repository.latest_job.error_message ??
+                    "Indexing project · " +
+                      repository.latest_job.stage.replaceAll("_", " ")}
+                </div>
+              )}
+            {version ? (
+              <ProjectExperience
+                key={version.id}
+                repository={repository}
+                versionId={version.id}
+              />
+            ) : (
+              <p className="mx-auto max-w-3xl p-8 text-muted">
+                Your briefing will appear after the first revision is indexed.
+              </p>
+            )}
+          </div>
+        )}
       </main>
     </div>
   );
 }
 
+const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
+
+function ProjectExperience({
+  repository,
+  versionId,
+}: {
+  repository: Repository;
+  versionId: string;
+}) {
+  const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
+  const [feature, setFeature] = useState<string>();
+  const base = "/repositories/" + repository.id + "/versions/" + versionId;
+  const project = useProject(base);
+  const open = (id?: string) => {
+    setFeature(id);
+    setTab("Understand");
+  };
+  return (
+    <>
+      <nav
+        aria-label="Project navigation"
+        className="flex flex-wrap gap-2 border-b border-line px-5 sm:px-9"
+      >
+        {navigation.map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-current={tab === item ? "page" : undefined}
+            onClick={() => setTab(item)}
+            className={
+              tab === item
+                ? "border-b-2 border-accent px-3 py-3 text-sm text-accent"
+                : "px-3 py-3 text-sm text-muted hover:text-white"
+            }
+          >
+            {item}
+          </button>
+        ))}
+      </nav>
+      <article className="mx-auto max-w-4xl px-6 py-10 sm:px-10 sm:py-14">
+        <p className="mb-2 font-mono text-xs text-muted">
+          {repository.name} ·{" "}
+          {repository.latest_version?.commit_sha.slice(0, 10)}
+        </p>
+        <h1 className="mb-8 text-4xl font-semibold tracking-tight">{tab}</h1>
+        {tab === "Knowledge" && (
+          <LearningPanel
+            base={base}
+            versionId={versionId}
+            open={(path, line) => {
+              document.getElementById("advanced")?.setAttribute("open", "");
+              window.dispatchEvent(
+                new CustomEvent("understood:source", {
+                  detail: { path, line },
+                }),
+              );
+            }}
+          />
+        )}
+        {tab === "Changes" && (
+          <p className="text-muted">
+            Compare development revisions after project history is available.
+          </p>
+        )}
+        {(tab === "Today" || tab === "Understand") && (
+          <>
+            {project.isPending && (
+              <p className="text-muted" role="status">
+                Preparing your project briefing…
+              </p>
+            )}
+            <Issue error={project.error} />
+            {project.error && (
+              <button
+                type="button"
+                className="action mt-3"
+                onClick={() => project.refetch()}
+              >
+                Retry briefing
+              </button>
+            )}
+            {project.data &&
+              (tab === "Today" ? (
+                <div className="space-y-8">
+                  <p className="max-w-prose text-lg leading-8">
+                    {project.data.overview}
+                  </p>
+                  <section>
+                    <h2 className="mb-3 text-xl font-semibold">
+                      Worth understanding
+                    </h2>
+                    <FeatureList
+                      project={{
+                        ...project.data,
+                        features: project.data.features.slice(0, 3),
+                      }}
+                      select={open}
+                    />
+                  </section>
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => open()}
+                  >
+                    Explore the project
+                  </button>
+                </div>
+              ) : (
+                <Understanding
+                  base={base}
+                  project={project.data}
+                  feature={feature}
+                  select={open}
+                />
+              ))}
+          </>
+        )}
+      </article>
+      <details id="advanced" className="border-y border-line">
+        <summary className="cursor-pointer px-6 py-4 text-sm text-muted">
+          Advanced · files, dependency graph and search
+        </summary>
+        <AdvancedExplorer base={base} versionId={versionId} />
+      </details>
+    </>
+  );
+}
 function Issue({ error }: { error: Error | null }) {
   return error ? (
     <p className="text-sm text-warn" role="alert">
@@ -277,7 +403,7 @@ function Issue({ error }: { error: Error | null }) {
   ) : null;
 }
 
-function VersionExplorer({
+function AdvancedExplorer({
   base,
   versionId,
 }: {
@@ -322,6 +448,17 @@ function VersionExplorer({
     }),
     onSuccess: ({ match, line }) => open(match, line),
   });
+
+  useEffect(() => {
+    function navigate(event: Event) {
+      const { path, line } = (
+        event as CustomEvent<{ path: string; line: number }>
+      ).detail;
+      resolve.mutate({ path, line });
+    }
+    window.addEventListener("understood:source", navigate);
+    return () => window.removeEventListener("understood:source", navigate);
+  }, [resolve]);
 
   function open(selected: SourceFile, line = 1) {
     setFile(selected);
