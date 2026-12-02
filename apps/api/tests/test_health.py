@@ -8,7 +8,7 @@ from app.main import app
 
 
 async def request(path: str) -> Response:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         return await client.get(path)
 
 

@@ -1,0 +1,256 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from app.core.http import Database, fail
+from app.ingestion.jobs import IngestionConflict, enqueue_import, enqueue_reindex, scoped_job
+from app.ingestion.models import IngestionError
+from app.repositories.models import (
+    IngestionJob,
+    Repository,
+    RepositoryVersion,
+    SourceFile,
+    Workspace,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["repositories"])
+Limit = Annotated[int, Query(ge=1, le=200)]
+
+
+class ImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(max_length=256)
+    branch: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class JobHandle(BaseModel):
+    repository_id: UUID
+    job_id: UUID
+
+
+class JobStatus(BaseModel):
+    id: UUID
+    repository_id: UUID
+    version_id: UUID | None
+    status: str
+    stage: str
+    error_message: str | None
+
+
+class Version(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    commit_sha: str
+    branch: str | None
+    published_at: datetime
+
+
+class RepositorySummary(BaseModel):
+    id: UUID
+    name: str
+    source_key: str
+    latest_version: Version | None
+    latest_job: JobStatus | None
+
+
+class FileInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    path: str
+    language: str
+
+
+class FileSlice(FileInfo):
+    start_line: int
+    end_line: int
+    total_lines: int
+    text: str
+
+
+def _repositories():
+    return select(Repository).join(Workspace).where(Workspace.slug == "local")
+
+
+def get_repository(db: Database, repository_id: UUID) -> Repository:
+    repository = db.scalar(_repositories().where(Repository.id == repository_id))
+    if repository is None:
+        raise fail(404, "repository_not_found", "Repository was not found.")
+    return repository
+
+
+def _versions(repository_id: UUID):
+    return select(RepositoryVersion).where(
+        RepositoryVersion.repository_id == repository_id,
+        RepositoryVersion.published_at.is_not(None),
+    )
+
+
+def get_version(db: Database, repository_id: UUID, version_id: UUID) -> RepositoryVersion:
+    get_repository(db, repository_id)
+    version = db.scalar(_versions(repository_id).where(RepositoryVersion.id == version_id))
+    if version is None:
+        raise fail(404, "version_not_found", "Published repository version was not found.")
+    return version
+
+
+def _summary(db: Database, repository: Repository) -> RepositorySummary:
+    jobs = select(IngestionJob).where(IngestionJob.repository_id == repository.id)
+    latest_job = db.scalar(
+        jobs.order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc()).limit(1)
+    )
+    last_published = db.scalar(
+        jobs.where(IngestionJob.status == "succeeded")
+        .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
+        .limit(1)
+    )
+    latest = db.scalar(
+        _versions(repository.id)
+        .where(RepositoryVersion.id == last_published.version_id if last_published else True)
+        .order_by(RepositoryVersion.published_at.desc(), RepositoryVersion.id.desc())
+        .limit(1)
+    )
+    return RepositorySummary(
+        id=repository.id,
+        name=repository.name,
+        source_key=repository.source_key,
+        latest_version=Version.model_validate(latest) if latest else None,
+        latest_job=JobStatus.model_validate(latest_job, from_attributes=True)
+        if latest_job
+        else None,
+    )
+
+
+@router.post("/repositories", status_code=202)
+def import_repository(body: ImportRequest, db: Database) -> JobHandle:
+    try:
+        job = enqueue_import(db, body.url, branch=body.branch)
+    except IngestionConflict as exc:
+        raise fail(409, "ingestion_in_progress", str(exc)) from exc
+    except IngestionError as exc:
+        raise fail(422, "invalid_repository", str(exc)) from exc
+    return JobHandle(repository_id=job.repository_id, job_id=job.id)
+
+
+@router.get("/repositories")
+def repositories(
+    db: Database, limit: Limit = 50, after: UUID | None = None
+) -> list[RepositorySummary]:
+    query = _repositories().order_by(Repository.id).limit(limit)
+    if after is not None:
+        query = query.where(Repository.id > after)
+    return [_summary(db, repository) for repository in db.scalars(query)]
+
+
+@router.get("/repositories/{repository_id}")
+def repository(repository_id: UUID, db: Database) -> RepositorySummary:
+    return _summary(db, get_repository(db, repository_id))
+
+
+@router.delete("/repositories/{repository_id}", status_code=204)
+def delete_repository(repository_id: UUID, db: Database) -> None:
+    db.delete(get_repository(db, repository_id))
+
+
+@router.post("/repositories/{repository_id}/reindex", status_code=202)
+def reindex(repository_id: UUID, db: Database) -> JobHandle:
+    try:
+        job = enqueue_reindex(db, repository_id)
+    except IngestionConflict as exc:
+        raise fail(409, "ingestion_in_progress", str(exc)) from exc
+    if job is None:
+        raise fail(404, "repository_not_found", "Repository was not found.")
+    return JobHandle(repository_id=job.repository_id, job_id=job.id)
+
+
+@router.get("/ingestion-jobs/{job_id}")
+def ingestion_job(job_id: UUID, db: Database) -> JobStatus:
+    job = scoped_job(db, job_id)
+    if job is None:
+        raise fail(404, "job_not_found", "Ingestion job was not found.")
+    return JobStatus.model_validate(job, from_attributes=True)
+
+
+@router.get("/repositories/{repository_id}/versions")
+def versions(
+    repository_id: UUID, db: Database, limit: Limit = 50, after: UUID | None = None
+) -> list[Version]:
+    get_repository(db, repository_id)
+    query = _versions(repository_id).order_by(RepositoryVersion.id).limit(limit)
+    if after is not None:
+        query = query.where(RepositoryVersion.id > after)
+    return [Version.model_validate(version) for version in db.scalars(query)]
+
+
+VERSION_PATH = "/repositories/{repository_id}/versions/{version_id}"
+
+
+@router.get(VERSION_PATH + "/file-at")
+def file_at(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+) -> FileInfo:
+    get_version(db, repository_id, version_id)
+    file = db.scalar(
+        select(SourceFile).where(SourceFile.version_id == version_id, SourceFile.path == path)
+    )
+    if file is None:
+        raise fail(404, "file_not_found", "Source file was not found.")
+    return FileInfo.model_validate(file)
+
+
+@router.get(VERSION_PATH + "/files")
+def files(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    prefix: Annotated[str, Query(max_length=1024)] = "",
+    limit: Limit = 100,
+    after: Annotated[str | None, Query(max_length=1024)] = None,
+) -> list[FileInfo]:
+    get_version(db, repository_id, version_id)
+    query = (
+        select(SourceFile.id, SourceFile.path, SourceFile.language)
+        .where(SourceFile.version_id == version_id)
+        .order_by(SourceFile.path)
+        .limit(limit)
+    )
+    if prefix:
+        query = query.where(SourceFile.path.startswith(prefix.rstrip("/") + "/", autoescape=True))
+    if after is not None:
+        query = query.where(SourceFile.path > after)
+    return [FileInfo.model_validate(row) for row in db.execute(query)]
+
+
+@router.get(VERSION_PATH + "/files/{file_id}")
+def source(
+    repository_id: UUID,
+    version_id: UUID,
+    file_id: UUID,
+    db: Database,
+    start: Annotated[int, Query(ge=1)] = 1,
+    lines: Annotated[int, Query(ge=1, le=400)] = 200,
+) -> FileSlice:
+    get_version(db, repository_id, version_id)
+    file = db.scalar(
+        select(SourceFile).where(SourceFile.id == file_id, SourceFile.version_id == version_id)
+    )
+    if file is None:
+        raise fail(404, "file_not_found", "Source file was not found.")
+    content = file.text.splitlines()
+    if start > max(1, len(content)):
+        raise fail(422, "invalid_line", "Start line exceeds the file length.")
+    return FileSlice(
+        id=file.id,
+        path=file.path,
+        language=file.language,
+        start_line=start,
+        end_line=min(len(content), start + lines - 1),
+        total_lines=len(content),
+        text="\n".join(content[start - 1 : start + lines - 1]),
+    )

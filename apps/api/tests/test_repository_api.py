@@ -1,0 +1,99 @@
+import asyncio
+import os
+from uuid import uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from app.core.database import Base, get_engine
+from app.ingestion.models import Language, Snapshot, SourceFile
+from app.ingestion.worker import _prepare, run_once
+from app.main import app
+
+PREFIX = "/api/v1"
+
+
+def test_local_api_rejects_untrusted_host_and_origin() -> None:
+    async def scenario() -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://127.0.0.1"
+        ) as client:
+            assert (await client.get("/healthz", headers={"Host": "evil.test"})).status_code == 400
+            response = await client.post(
+                PREFIX + "/repositories", headers={"Origin": "https://evil.test"}, json={}
+            )
+            assert response.status_code == 403
+            assert response.json()["code"] == "invalid_origin"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = get_engine()
+    schema = f"api_test_{uuid4().hex}"
+    isolated = engine.execution_options(schema_translate_map={None: schema})
+    factory = sessionmaker(isolated, expire_on_commit=False)
+    monkeypatch.setattr("app.core.http.get_session_factory", lambda: factory)
+
+    async def scenario() -> None:
+        name = uuid4().hex
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://127.0.0.1"
+        ) as client:
+            result = await client.post(
+                PREFIX + "/repositories", json={"url": f"https://github.com/fixtures/{name}"}
+            )
+            assert result.status_code == 202, result.text
+            job = result.json()
+            repository = f"/repositories/{job['repository_id']}"
+            try:
+                status = await client.get(PREFIX + f"/ingestion-jobs/{job['job_id']}")
+                assert status.json()["status"] == "queued"
+                assert (await client.get(PREFIX + repository + "/versions")).json() == []
+
+                snapshot = Snapshot(
+                    f"github:fixtures/{name}",
+                    name,
+                    "main",
+                    "a" * 40,
+                    (
+                        SourceFile(
+                            "lib.py", Language.PYTHON, "def hello():\n    return 1\n", "b" * 64
+                        ),
+                    ),
+                )
+                monkeypatch.setattr(
+                    "app.ingestion.worker.load_github_snapshot", lambda *_args, **_kwargs: snapshot
+                )
+                assert run_once(factory, prepare_projection=_prepare)
+
+                details = (await client.get(PREFIX + repository)).json()
+                version_id = details["latest_version"]["id"]
+                base = PREFIX + repository + f"/versions/{version_id}"
+                data = (await client.get(base + "/files")).json()
+                assert data[0]["path"] == "lib.py"
+                excerpt = (await client.get(base + f"/files/{data[0]['id']}?start=2")).json()
+                assert excerpt["text"] == "    return 1"
+                symbol_data = (await client.get(base + "/symbols")).json()
+                assert symbol_data[0]["label"] == "hello"
+                graph = await client.get(base + "/graph", params={"focus": symbol_data[0]["id"]})
+                assert graph.status_code == 200, graph.text
+                assert graph.json()["edges"]
+            finally:
+                assert (await client.delete(PREFIX + repository)).status_code == 204
+            deleted = await client.get(PREFIX + f"/ingestion-jobs/{job['job_id']}")
+            assert deleted.status_code == 404
+
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(schema))
+    try:
+        Base.metadata.create_all(isolated)
+        asyncio.run(scenario())
+    finally:
+        with engine.begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True))

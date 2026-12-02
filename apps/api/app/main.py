@@ -1,12 +1,73 @@
 from typing import Literal
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.architecture.routes import router as architecture_router
 from app.core.database import get_engine
+from app.repositories.routes import router
 
 app = FastAPI(title="Understood", version="0.1.0")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+app.include_router(router)
+app.include_router(architecture_router)
+
+
+@app.middleware("http")
+async def restrict_mutations(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        try:
+            parsed = urlsplit(origin) if origin else None
+            allowed = parsed is None or (
+                parsed.scheme in {"http", "https"}
+                and parsed.hostname in {"localhost", "127.0.0.1"}
+                and not parsed.username
+                and not parsed.path
+                and not parsed.query
+                and not parsed.fragment
+            )
+        except ValueError:
+            allowed = False
+        if not allowed or request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse(
+                {"code": "invalid_origin", "message": "Use a local Understood client."}, 403
+            )
+    return await call_next(request)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(_request: Request, exc: HTTPException) -> JSONResponse:
+    payload = (
+        exc.detail
+        if isinstance(exc.detail, dict)
+        else {
+            "code": "request_failed",
+            "message": str(exc.detail),
+        }
+    )
+    return JSONResponse(payload, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        {
+            "code": "invalid_input",
+            "message": "Check the request fields.",
+            "details": [
+                {"field": ".".join(map(str, error["loc"])), "type": error["type"]}
+                for error in exc.errors()
+            ],
+        },
+        status_code=422,
+    )
 
 
 @app.get("/healthz", tags=["system"])
