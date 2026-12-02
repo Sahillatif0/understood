@@ -133,44 +133,6 @@ def test_provider_error_details_are_sanitized(monkeypatch):
     assert "secret" not in str(captured.value)
 
 
-def test_groq_native_investigation_validates_tool_calls(monkeypatch):
-    settings = ProviderSettings(_env_file=None, chat_model="openai/gpt-oss-120b")
-    provider = OpenAICompatible(settings)
-    requests = []
-
-    def respond(path, payload):
-        requests.append(payload)
-        return {
-            "choices": [
-                {
-                    "message": {
-                        "tool_calls": [
-                            {
-                                "type": "function",
-                                "function": {
-                                    "name": "read_file",
-                                    "arguments": '{"path":"x.py","investigation_notes":"found"}',
-                                },
-                            }
-                        ]
-                    }
-                }
-            ]
-        }
-
-    monkeypatch.setattr(provider, "_post", respond)
-    output = provider.generate_investigation("system", {}, [{"type": "function"}])
-    assert output == {
-        "notes": "found",
-        "tools": [{"name": "read_file", "arguments": {"path": "x.py"}}],
-        "answer": None,
-    }
-    assert requests[0]["parallel_tool_calls"] is False
-    assert requests[0]["tool_choice"] == "auto"
-    assert requests[0]["reasoning_format"] == "hidden"
-    assert "response_format" not in requests[0]
-
-
 def test_groq_final_request_uses_strict_schema_without_tools(monkeypatch):
     settings = ProviderSettings(_env_file=None, chat_model="openai/gpt-oss-120b")
     provider = OpenAICompatible(settings)
@@ -192,9 +154,10 @@ def test_groq_final_request_uses_strict_schema_without_tools(monkeypatch):
         return {"choices": [{"message": {"content": json.dumps(answer)}}]}
 
     monkeypatch.setattr(provider, "_post", respond)
-    assert Turn.model_validate(provider.generate_investigation("system", {}, [], final_schema()))
+    assert Turn.model_validate(provider.generate_json_schema("system", {}, final_schema()))
     assert requests[0]["response_format"]["json_schema"]["strict"] is True
     assert "tools" not in requests[0]
+    assert "tool_choice" not in requests[0]
 
 
 def test_provider_requires_opt_in_and_checks_embedding_schema(monkeypatch):

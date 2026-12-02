@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 
 import pytest
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.providers import ProviderUnavailable
-from app.investigation.service import Limits, native_definitions, run_investigation
+from app.investigation.service import Limits, run_investigation
 from app.investigation.tools import ARGUMENTS, RepositoryTools
 from app.repositories.models import SourceFile
 
@@ -121,46 +122,65 @@ def call(name, **arguments):
     return {"name": name, "arguments": arguments}
 
 
+def action(name="", **kwargs):
+    return {
+        "notes": "",
+        "done": not name,
+        "name": name,
+        "arguments_json": json.dumps(kwargs) if name else "",
+    }
+
+
 def test_dynamic_investigation_and_duplicate_calls(tools):
     generator = Scripted(
         [
-            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
-            {
-                "notes": "endpoint calls greet",
-                "tools": [
-                    call("read_file", path="api.py", start_line=1, end_line=3),
-                    call("read_file", path="service.py", start_line=1, end_line=2),
-                ],
-            },
+            action("read_file", path="api.py", start_line=1, end_line=3),
+            action("read_file", path="api.py", start_line=1, end_line=3),
+            action("read_file", path="service.py", start_line=1, end_line=2),
+            action(),
             answer,
         ]
     )
     result = run_investigation("How does endpoint work?", generator, tools, Limits(_env_file=None))
     assert result.status == "complete"
-    assert result.model_requests == 3
+    assert result.model_requests == 5
     assert len(result.tool_history) == 2
     assert result.citations[0].path == "api.py"
-    assert "Hello" not in str(generator.payloads[1])
-    assert "Hello" in str(generator.payloads[2])
-    assert "return greet" not in str(generator.payloads[2])
+    assert "Duplicate" in str(generator.payloads[2])
+    assert "return greet" not in str(generator.payloads[3])
 
 
 def test_invalid_citation_and_tool_budget(tools):
     generator = Scripted(
         [
-            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
+            action("read_file", path="api.py", start_line=1, end_line=3),
+            action(),
             lambda payload: answer(payload, "invented"),
         ]
     )
     result = run_investigation("Explain", generator, tools, Limits(_env_file=None))
     assert result.status == "partial" and result.answer is None
     assert "citations" in result.uncertainties[0]
-    generator = Scripted(
-        [{"tools": [call("list_files"), call("list_files", prefix="api")]}, answer]
-    )
+    generator = Scripted([action("read_file", path="api.py", start_line=1, end_line=3), answer])
     result = run_investigation("Explain", generator, tools, Limits(_env_file=None, tool_calls=1))
     assert result.model_requests == 2 and len(result.tool_history) == 1
     assert result.status == "partial"
+
+
+def test_invalid_arguments_can_be_corrected(tools):
+    generator = Scripted(
+        [
+            action("read_file", path="api.py", start_line=1, end_line=400),
+            action("read_file", path="api.py", start_line=1, end_line=3),
+            action(),
+            answer,
+        ]
+    )
+    result = run_investigation("Explain", generator, tools, Limits(_env_file=None))
+    assert result.status == "complete"
+    assert result.tool_history[0].outcome == "error"
+    assert "100 lines" in str(generator.payloads[1])
+    assert result.tool_history[1].outcome == "executed"
 
 
 def test_provider_failure_is_partial(tools):
@@ -176,7 +196,7 @@ def test_provider_failure_is_partial(tools):
 def test_input_budget_reserves_final_request(tools):
     generator = Scripted(
         [
-            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
+            action("read_file", path="api.py", start_line=1, end_line=3),
             answer,
         ]
     )
@@ -203,11 +223,10 @@ def test_expired_tool_deadline_does_not_run_query(tools):
 
 
 def test_read_file_tool_documents_and_validates_its_range():
-    read_tool = next(
-        d["function"] for d in native_definitions() if d["function"]["name"] == "read_file"
+    assert (
+        "start_line + 99"
+        in ARGUMENTS["read_file"].model_json_schema()["properties"]["end_line"]["description"]
     )
-    assert "100" in read_tool["description"]
-    assert "start_line + 99" in read_tool["parameters"]["properties"]["end_line"]["description"]
     assert (
         ARGUMENTS["read_file"]
         .model_validate({"path": "api.py", "start_line": 2, "end_line": 101})
