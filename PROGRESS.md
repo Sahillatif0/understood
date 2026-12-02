@@ -8,7 +8,7 @@
 - Understand groups the project by functional responsibility and guides developers through feature entry points with cited source and simple or technical explanations.
 - Changes reads public GitHub history and caches revision briefings. Indexed source excerpts are available for the indexed revision. Historical selections link to their original GitHub comparison.
 - Knowledge presents concepts with source evidence, existing review states, and practice activity. Walkthroughs offer optional reflections and scoped questions. File browsing, the dependency graph, and direct search remain available under Advanced.
-- V2 checks passed for lint, TypeScript, migration and 25 focused backend tests. Live endpoints returned a project document, a source-linked walkthrough, commit history, a change briefing, and concepts for `pallets/itsdangerous`.
+- V2 checks passed for lint, TypeScript, the production build, migration and 25 focused backend tests. The browser smoke test exercised Today, Understand, Changes and Knowledge on `pallets/itsdangerous`. Desktop and mobile layouts were visually inspected.
 - Remote GitHub history is supported. Local working-tree changes are outside the imported workspace model. Generated briefings use the existing provider and fall back to indexed source when generation fails.
 
 ## Implemented

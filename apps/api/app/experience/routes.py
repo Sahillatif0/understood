@@ -186,7 +186,13 @@ def _intro(files: dict[str, File]) -> tuple[str, Evidence | None]:
     if readme:
         for line, value in enumerate(readme.lines, 1):
             if len(value) > 35 and re.match(r"^[A-Za-z]", value) and not value.endswith(":"):
-                return value[:600], readme.excerpt(line, 4)
+                paragraph = [value.strip()]
+                for continuation in readme.lines[line : line + 5]:
+                    content = continuation.strip()
+                    if not content or content.startswith(("#", "```", "-", "..")):
+                        break
+                    paragraph.append(content)
+                return " ".join(paragraph)[:600], readme.excerpt(line, len(paragraph))
     return "", None
 
 
@@ -241,8 +247,9 @@ def _scan(
                             tradeoff=tradeoff,
                         )
     if not features:
+        documented = []
         for path, file in files.items():
-            if len(features) >= 12:
+            if len(documented) >= 100:
                 break
             if "/" in path and re.search(r"(^|/)(tests?|fixtures|examples)(/|$)", path):
                 continue
@@ -255,23 +262,38 @@ def _scan(
             for node in tree.body:
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     continue
-                if isinstance(node, ast.ClassDef) and not any(
-                    isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and not member.name.startswith("_")
-                    for member in node.body
-                ):
+                methods = (
+                    {
+                        member.name
+                        for member in node.body
+                        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and not member.name.startswith("_")
+                    }
+                    if isinstance(node, ast.ClassDef)
+                    else set()
+                )
+                if isinstance(node, ast.ClassDef) and not methods:
                     continue
                 description = ast.get_docstring(node)
                 if description and not node.name.startswith("_"):
-                    features.append(
-                        _feature(
-                            node.name.replace("_", " ").capitalize(),
-                            description.split("\n\n")[0][:400],
-                            file.excerpt(node.lineno),
+                    name = node.name.replace("_", " ").capitalize()
+                    if {"sign", "unsign"} <= methods:
+                        name = f"Sign and verify data with {node.name}"
+                    if {"dumps", "loads"} <= methods:
+                        name = f"Serialize and restore data with {node.name}"
+                    documented.append(
+                        (
+                            0 if methods else 1,
+                            _feature(
+                                name,
+                                description.split("\n\n")[0][:400],
+                                file.excerpt(node.lineno),
+                            ),
                         )
                     )
-                    if len(features) >= 12:
+                    if len(documented) >= 100:
                         break
+        features = [feature for _, feature in sorted(documented, key=lambda item: item[0])[:12]]
     if not features and files:
         for path, file in files.items():
             export = next(
@@ -422,7 +444,7 @@ def _mode() -> str:
 
 def project_document(db: Database, version_id: UUID) -> Project:
     return _document(
-        db, version_id, f"project:3:{_mode()}", Project, lambda: _project(db, version_id)
+        db, version_id, f"project:4:{_mode()}", Project, lambda: _project(db, version_id)
     )
 
 
@@ -463,6 +485,33 @@ def _walkthrough(
                 )
             )
         frontier = [owner.id]
+        if owner.kind == "class":
+            methods = db.scalars(
+                select(GraphNode)
+                .where(
+                    GraphNode.version_id == version_id,
+                    GraphNode.parent_id == owner.id,
+                    GraphNode.kind == "method",
+                )
+                .order_by(GraphNode.start_line)
+                .limit(12)
+            )
+            for method in methods:
+                if method.path != origin.path or not method.start_line:
+                    continue
+                if method.label.rsplit(".", 1)[-1].startswith("_"):
+                    continue
+                evidence.append(
+                    (
+                        files[origin.path].excerpt(method.start_line, 12),
+                        f"Callers can use {method.label} as a public operation of this component.",
+                        "Public operation",
+                    )
+                )
+                visited.add(method.id)
+                frontier.append(method.id)
+                if len(evidence) >= 4:
+                    break
         for _ in range(3):
             if not frontier or len(evidence) >= 7:
                 break
@@ -557,7 +606,7 @@ def walkthrough(
     return _document(
         db,
         version_id,
-        f"walkthrough:2:{_mode()}:{feature}",
+        f"walkthrough:3:{_mode()}:{feature}",
         Walkthrough,
         lambda: _walkthrough(db, version_id, selected, _files(db, version_id)),
     )

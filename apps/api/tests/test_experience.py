@@ -21,7 +21,12 @@ def test_project_uses_readme_and_real_route_evidence(monkeypatch):
     providers.provider_settings.cache_clear()
     files = {
         "README.md": File(
-            "README.md", ["# Notes", "Create and read notes from a local application."]
+            "README.md",
+            [
+                "# Notes",
+                "Create and read notes from a local application and",
+                "search your saved notes.",
+            ],
         ),
         "main.py": File(
             "main.py",
@@ -38,6 +43,7 @@ def test_project_uses_readme_and_real_route_evidence(monkeypatch):
     try:
         summary, evidence = _intro(files)
         assert summary.startswith("Create and read notes")
+        assert summary.endswith("search your saved notes.")
         assert evidence and evidence.start == 2
         features, parts, _ = _scan(files)
         assert [feature.title for feature in features] == ["Submit notes"]
