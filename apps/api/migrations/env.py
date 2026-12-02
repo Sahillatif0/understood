@@ -3,6 +3,7 @@ from alembic import context
 from app.architecture import models as architecture_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import get_engine
+from app.learning import models as learning_models  # noqa: F401
 from app.repositories.models import Base
 from app.retrieval import models as retrieval_models  # noqa: F401
 

@@ -12,6 +12,7 @@ from app.core.database import get_session_factory
 from app.ingestion.github import load_github_snapshot
 from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
 from app.ingestion.models import IngestionError, Snapshot
+from app.learning.indexing import extract_concepts, persist_concepts
 from app.retrieval.index import index_snapshot
 
 logger = logging.getLogger(__name__)
@@ -79,10 +80,12 @@ def main() -> None:
 
 def _prepare(snapshot: Snapshot) -> ProjectionWriter:
     projection = prepare_snapshot(snapshot)
+    evidence = extract_concepts(snapshot, projection)
 
     def write(session: Session, version_id: UUID) -> None:
         persist_projection(session, version_id, projection)
         index_snapshot(session, version_id)
+        persist_concepts(session, version_id, evidence)
 
     return write
 

@@ -1,0 +1,112 @@
+import os
+from datetime import UTC, datetime
+from hashlib import sha256
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.architecture.indexing import persist_projection, prepare_snapshot
+from app.core.database import get_session_factory
+from app.ingestion.models import Language, Snapshot, SourceFile
+from app.learning.indexing import extract_concepts, persist_concepts
+from app.learning.routes import concepts, knowledge_map
+from app.repositories.models import Repository, RepositoryVersion, Workspace
+
+
+def source(path: str, language: Language, text: str) -> SourceFile:
+    return SourceFile(path, language, text, sha256(text.encode()).hexdigest())
+
+
+def fixture() -> Snapshot:
+    return Snapshot(
+        "local:learning",
+        "learning",
+        "main",
+        "a" * 40,
+        (
+            source(
+                "server.py",
+                Language.PYTHON,
+                "from fastapi import FastAPI\n"
+                "app = FastAPI()\n"
+                "@app.get('/')\n"
+                "async def home(value: int):\n"
+                "    def inner():\n"
+                "        return value\n"
+                "    return inner()\n",
+            ),
+            source(
+                "index.tsx",
+                Language.TSX,
+                'import { useState } from "react";\n'
+                "function App() {\n"
+                "  const [count, setCount] = useState(0);\n"
+                "  return <main><span>{count}</span></main>;\n"
+                "}",
+            ),
+            source("comment.py", Language.PYTHON, "# async await try with yield\n"),
+        ),
+    )
+
+
+def test_concept_evidence_tracks_constructs_and_framework_inference() -> None:
+    snapshot = fixture()
+    graph = prepare_snapshot(snapshot)
+    records = extract_concepts(snapshot, graph)
+    assert records == extract_concepts(snapshot, graph)
+    indexed = {(item.concept_id, item.path): item for item in records}
+
+    assert indexed["closures", "server.py"].start_line == 5
+    assert indexed["async", "server.py"].symbol_id is not None
+    assert indexed["type-annotations", "server.py"].confidence == "direct"
+    assert indexed["http-routing", "server.py"].detection_method == "framework_convention"
+    assert indexed["component-composition", "index.tsx"].start_line == 4
+    assert indexed["state-management", "index.tsx"].confidence == "inferred"
+    assert not any(item.path == "comment.py" for item in records)
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_learning_reads_repository_evidence_and_unassessed_prerequisites() -> None:
+    snapshot = fixture()
+    graph = prepare_snapshot(snapshot)
+    evidence = extract_concepts(snapshot, graph)
+    with get_session_factory()() as session:
+        workspace = session.scalar(select(Workspace).where(Workspace.slug == "local"))
+        if workspace is None:
+            workspace = Workspace(slug="local")
+            session.add(workspace)
+            session.flush()
+        repository = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"local:learning-{uuid4()}",
+            name=snapshot.name,
+        )
+        session.add(repository)
+        session.flush()
+        version = RepositoryVersion(
+            repository_id=repository.id,
+            commit_sha=snapshot.commit_sha,
+            published_at=datetime.now(UTC),
+        )
+        session.add(version)
+        session.flush()
+        persist_projection(session, version.id, graph)
+        persist_concepts(session, version.id, evidence)
+        persist_concepts(session, version.id, evidence)
+
+        response = concepts(repository.id, version.id, session)
+        assert "async" in {topic.id for topic in response.concepts}
+        async_topic = next(topic for topic in response.concepts if topic.id == "async")
+        assert len(async_topic.evidence) == 1
+        assert async_topic.evidence[0].path == "server.py"
+
+        knowledge = knowledge_map(repository.id, version.id, session)
+        assert all(node.mastery == "unassessed" for node in knowledge.nodes)
+        assert any(
+            edge.concept_id == "async" and edge.prerequisite_id == "functions"
+            for edge in knowledge.edges
+        )
