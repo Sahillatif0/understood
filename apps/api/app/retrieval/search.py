@@ -1,0 +1,239 @@
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy import and_, func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, aliased, defer
+
+from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.providers import Embedder, ProviderUnavailable
+from app.repositories.models import SourceFile
+from app.retrieval.index import index_snapshot, query_terms
+from app.retrieval.models import ChunkEmbedding, CodeChunk
+
+type SearchMode = Literal["keyword", "semantic", "hybrid", "graph"]
+
+RESULT_POOL = 40
+EMBED_BATCH = 16
+EXACT_VECTOR_LIMIT = 1000
+EXCERPT_FIELDS = (
+    defer(SourceFile.text),
+    defer(CodeChunk.search_vector),
+    defer(CodeChunk.search_text),
+)
+
+
+class Excerpt(BaseModel):
+    id: UUID
+    file_id: UUID
+    path: str
+    language: str
+    start_line: int
+    end_line: int
+    symbol: str | None
+    text: str
+    score: float
+
+
+class SearchResult(BaseModel):
+    mode: SearchMode
+    results: list[Excerpt]
+
+
+def search(
+    db: Session,
+    version_id: UUID,
+    query: str,
+    *,
+    language: str | None = None,
+    path_prefix: str | None = None,
+    limit: int = 8,
+    mode: SearchMode = "hybrid",
+    embedder: Embedder | None = None,
+) -> SearchResult:
+    base = (
+        select(CodeChunk, SourceFile)
+        .join(SourceFile, SourceFile.id == CodeChunk.file_id)
+        .where(SourceFile.version_id == version_id)
+    )
+    # Support snapshots that were published before the retrieval migration.
+    if db.scalar(base.with_only_columns(CodeChunk.id).limit(1)) is None:
+        index_snapshot(db, version_id)
+    if language:
+        base = base.where(SourceFile.language == language)
+    if path_prefix:
+        prefix = path_prefix.rstrip("/")
+        base = base.where(
+            (SourceFile.path == prefix) | SourceFile.path.startswith(prefix + "/", autoescape=True)
+        )
+    keywords = _keyword(db, base, query)
+    semantic = []
+    if mode != "keyword" and embedder is not None:
+        try:
+            semantic = _semantic(db, base, query, keywords, embedder)
+        except ProviderUnavailable:
+            # The local index remains available when a configured provider fails.
+            pass
+
+    if mode == "semantic" and semantic:
+        selected = semantic
+        effective: SearchMode = "semantic"
+    elif semantic:
+        selected = _fuse(keywords, semantic)
+        effective = "hybrid"
+    else:
+        selected = keywords
+        effective = "keyword"
+
+    if mode == "graph" and selected and limit > 1:
+        expanded = _expand(db, base, version_id, selected[: min(3, limit - 1)])
+        existing = {row[0].id for row in selected}
+        neighbors = [row for row in expanded if row[0].id not in existing]
+        if neighbors:
+            selected = selected[: max(1, limit - len(neighbors))] + neighbors
+            effective = "graph"
+
+    seen = set()
+    excerpts = []
+    for chunk, file, score in selected:
+        if chunk.content_hash in seen:
+            continue
+        seen.add(chunk.content_hash)
+        excerpts.append(
+            Excerpt(
+                id=chunk.id,
+                file_id=file.id,
+                path=file.path,
+                language=file.language,
+                start_line=chunk.start_line,
+                end_line=chunk.end_line,
+                symbol=chunk.symbol,
+                text=chunk.text,
+                score=score,
+            )
+        )
+        if len(excerpts) >= limit:
+            break
+    return SearchResult(mode=effective, results=excerpts)
+
+
+type RankedChunk = tuple[CodeChunk, SourceFile, float]
+
+
+def _keyword(db: Session, base, query: str) -> list[RankedChunk]:
+    terms = query_terms(query)
+    if not terms:
+        return []
+    ts_query = func.to_tsquery(text("'simple'::regconfig"), " | ".join(terms))
+    score = func.ts_rank_cd(CodeChunk.search_vector, ts_query)
+    statement = (
+        base.options(*EXCERPT_FIELDS)
+        .add_columns(score)
+        .where(CodeChunk.search_vector.op("@@")(ts_query))
+        .order_by(score.desc(), SourceFile.path, CodeChunk.start_line)
+        .limit(RESULT_POOL)
+    )
+    return [(chunk, file, rank) for chunk, file, rank in db.execute(statement)]
+
+
+def _semantic(
+    db: Session,
+    base,
+    query: str,
+    keywords: list[RankedChunk],
+    embedder: Embedder,
+) -> list[RankedChunk]:
+    embedding_match = and_(
+        ChunkEmbedding.content_hash == CodeChunk.content_hash,
+        ChunkEmbedding.provider_key == embedder.key,
+    )
+    missing = base.outerjoin(ChunkEmbedding, embedding_match).where(
+        ChunkEmbedding.provider_key.is_(None)
+    )
+    if keywords:
+        keyword_ids = [row[0].id for row in keywords[:EMBED_BATCH]]
+        missing = missing.order_by(CodeChunk.id.in_(keyword_ids).desc())
+    pending = db.execute(
+        missing.with_only_columns(CodeChunk.content_hash, CodeChunk.text)
+        .order_by(SourceFile.path, CodeChunk.start_line)
+        .limit(EMBED_BATCH)
+    )
+    unique = {digest: excerpt for digest, excerpt in pending}
+    vectors = embedder.embed([query, *unique.values()])
+    if len(vectors) != len(unique) + 1:
+        raise ProviderUnavailable("Embedding batch size did not match.")
+    if unique:
+        records = [
+            {"content_hash": digest, "provider_key": embedder.key, "vector": vector}
+            for digest, vector in zip(unique, vectors[1:], strict=True)
+        ]
+        db.execute(insert(ChunkEmbedding).on_conflict_do_nothing(), records)
+
+    candidates = db.execute(
+        base.join(ChunkEmbedding, embedding_match)
+        .with_only_columns(CodeChunk.id, ChunkEmbedding.vector)
+        .order_by(SourceFile.path, CodeChunk.start_line)
+        .limit(EXACT_VECTOR_LIMIT)
+    )
+    match = vectors[0]
+    ranked = sorted(
+        (
+            (identifier, sum(a * b for a, b in zip(match, vector, strict=True)))
+            for identifier, vector in candidates
+            if len(match) == len(vector)
+        ),
+        key=lambda row: (-row[1], row[0]),
+    )[:RESULT_POOL]
+    ranked = [(identifier, score) for identifier, score in ranked if score > 0]
+    rows = db.execute(
+        base.options(*EXCERPT_FIELDS).where(CodeChunk.id.in_([item[0] for item in ranked]))
+    )
+    by_id = {chunk.id: (chunk, file) for chunk, file in rows}
+    return [(*by_id[identifier], score) for identifier, score in ranked]
+
+
+def _fuse(*streams: Sequence[RankedChunk]) -> list[RankedChunk]:
+    scores: dict[UUID, float] = defaultdict(float)
+    rows = {}
+    for stream in streams:
+        for rank, (chunk, file, _) in enumerate(stream, 1):
+            rows[chunk.id] = (chunk, file)
+            scores[chunk.id] += 1 / (60 + rank)
+    ordering = sorted(scores, key=lambda key: (-scores[key], key))
+    return [(*rows[identifier], scores[identifier]) for identifier in ordering]
+
+
+def _expand(db: Session, base, version_id: UUID, seeds: list[RankedChunk]) -> list[RankedChunk]:
+    source, target = aliased(GraphNode), aliased(GraphNode)
+    paths = {row[1].path for row in seeds}
+    candidates = db.execute(
+        select(target.path, target.start_line)
+        .select_from(GraphEdge)
+        .join(source, (source.version_id == GraphEdge.version_id) & (source.id == GraphEdge.source))
+        .join(target, (target.version_id == GraphEdge.version_id) & (target.id == GraphEdge.target))
+        .where(
+            GraphEdge.version_id == version_id,
+            GraphEdge.kind.in_(("calls", "imports", "reexports")),
+            source.path.in_(paths),
+            target.path.not_in(paths),
+            target.path.is_not(None),
+        )
+        .order_by(target.path, target.start_line)
+        .limit(8)
+    )
+    selected = {}
+    for path, line in candidates:
+        if path in selected:
+            continue
+        statement = base.options(*EXCERPT_FIELDS).where(SourceFile.path == path)
+        if line is not None:
+            statement = statement.where(CodeChunk.start_line <= line, CodeChunk.end_line >= line)
+        row = db.execute(statement.order_by(CodeChunk.start_line).limit(1)).first()
+        if row is not None:
+            selected[path] = (*row, 0.0)
+        if len(selected) == 2:
+            break
+    return list(selected.values())

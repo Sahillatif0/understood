@@ -1,0 +1,172 @@
+import json
+import math
+from functools import cache
+from hashlib import sha256
+from time import monotonic
+from typing import Protocol
+
+import httpx
+from pydantic import Field, HttpUrl, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.config import ROOT
+
+
+class ProviderSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="UNDERSTOOD_", env_file=ROOT / ".env", extra="ignore"
+    )
+    allow_source_sharing: bool = False
+    model_base_url: HttpUrl | None = None
+    model_api_key: SecretStr | None = None
+    chat_model: str | None = Field(default=None, max_length=128)
+    embedding_model: str | None = Field(default=None, max_length=128)
+    embedding_dimensions: int | None = Field(default=None, ge=1, le=4096)
+
+    @field_validator("model_base_url")
+    @classmethod
+    def safe_model_url(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is None:
+            return None
+        if value.username or value.password or value.query or value.fragment:
+            raise ValueError("Model endpoint URLs must omit credentials, queries and fragments.")
+        if value.scheme != "https" and value.host not in {"localhost", "127.0.0.1", "[::1]"}:
+            raise ValueError("Remote model endpoints must use HTTPS.")
+        return value
+
+
+class ProviderUnavailable(RuntimeError):
+    pass
+
+
+class Embedder(Protocol):
+    @property
+    def key(self) -> str: ...
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
+class Generator(Protocol):
+    def generate_structured(self, system: str, payload: dict) -> object: ...
+
+
+class OpenAICompatible:
+    def __init__(self, settings: ProviderSettings) -> None:
+        self.settings = settings
+
+    @property
+    def key(self) -> str:
+        value = (
+            str(self.settings.model_base_url),
+            self.settings.embedding_model,
+            self.settings.embedding_dimensions,
+        )
+        return sha256(json.dumps(value).encode()).hexdigest()
+
+    def _post(self, path: str, payload: dict) -> dict:
+        settings = self.settings
+        if not settings.allow_source_sharing or settings.model_base_url is None:
+            raise ProviderUnavailable("Model source sharing has not been configured.")
+        headers = {"Accept-Encoding": "identity"}
+        if settings.model_api_key is not None:
+            headers["Authorization"] = f"Bearer {settings.model_api_key.get_secret_value()}"
+        endpoint = str(settings.model_base_url).rstrip("/") + "/" + path
+        deadline = monotonic() + 15
+        try:
+            with httpx.Client(headers=headers, trust_env=False, timeout=10.0) as client:
+                with client.stream("POST", endpoint, json=payload) as response:
+                    response.raise_for_status()
+                    body = bytearray()
+                    encoding = response.headers.get("Content-Encoding", "identity").lower()
+                    if encoding != "identity":
+                        raise ProviderUnavailable("Model response used unsupported compression.")
+                    for chunk in response.iter_raw():
+                        if monotonic() > deadline:
+                            raise ProviderUnavailable("Model request exceeded the time limit.")
+                        if len(body) + len(chunk) > 4 * 1024 * 1024:
+                            raise ProviderUnavailable("Model response exceeded the size limit.")
+                        body.extend(chunk)
+            output = json.loads(body)
+        except (httpx.HTTPError, ValueError, RecursionError) as exc:
+            raise ProviderUnavailable("Configured model could not complete the request.") from exc
+        if not isinstance(output, dict):
+            raise ProviderUnavailable("Model output was invalid.")
+        return output
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not self.settings.embedding_model or not 1 <= len(texts) <= 17:
+            raise ProviderUnavailable("Embedding is unavailable for this request.")
+        payload = {
+            "model": self.settings.embedding_model,
+            "input": texts,
+            "encoding_format": "float",
+        }
+        if self.settings.embedding_dimensions is not None:
+            payload["dimensions"] = self.settings.embedding_dimensions
+        response = self._post("embeddings", payload)
+        try:
+            ordered = sorted(response["data"], key=lambda item: item["index"])
+            if [item["index"] for item in ordered] != list(range(len(texts))):
+                raise ValueError("Unexpected vector indexes.")
+            vectors = [item["embedding"] for item in ordered]
+            width = self.settings.embedding_dimensions or len(vectors[0])
+            if not 1 <= width <= 4096:
+                raise ValueError("Unexpected embedding dimensions.")
+            normalized = []
+            for vector in vectors:
+                if not isinstance(vector, list) or len(vector) != width:
+                    raise ValueError("Unexpected embedding dimensions.")
+                if not all(
+                    isinstance(value, (int, float)) and math.isfinite(value) for value in vector
+                ):
+                    raise ValueError("Unexpected embedding value.")
+                magnitude = math.hypot(*vector)
+                if not magnitude or not math.isfinite(magnitude):
+                    raise ValueError("Unexpected embedding magnitude.")
+                normalized.append([value / magnitude for value in vector])
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ProviderUnavailable("Model returned invalid embeddings.") from exc
+        return normalized
+
+    def generate_structured(self, system: str, payload: dict) -> object:
+        if not self.settings.chat_model:
+            raise ProviderUnavailable("A chat model has not been configured.")
+        response = self._post(
+            "chat/completions",
+            {
+                "model": self.settings.chat_model,
+                "max_tokens": 650,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+            },
+        )
+        try:
+            return json.loads(response["choices"][0]["message"]["content"])
+        except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
+            raise ProviderUnavailable("Model answer was not valid JSON.") from exc
+
+
+@cache
+def provider_settings() -> ProviderSettings:
+    # Invalid optional model settings must not disable the local keyword path.
+    try:
+        return ProviderSettings()
+    except ValidationError:
+        return ProviderSettings.model_construct()
+
+
+def configured_embedder() -> Embedder | None:
+    settings = provider_settings()
+    if settings.allow_source_sharing and settings.model_base_url and settings.embedding_model:
+        return OpenAICompatible(settings)
+    return None
+
+
+def configured_generator() -> Generator | None:
+    settings = provider_settings()
+    if settings.allow_source_sharing and settings.model_base_url and settings.chat_model:
+        return OpenAICompatible(settings)
+    return None

@@ -12,11 +12,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.architecture.routes import router as architecture_router
 from app.core.database import get_engine
 from app.repositories.routes import router
+from app.retrieval.routes import router as retrieval_router
 
 app = FastAPI(title="Understood", version="0.1.0")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 app.include_router(router)
 app.include_router(architecture_router)
+app.include_router(retrieval_router)
 
 
 @app.middleware("http")

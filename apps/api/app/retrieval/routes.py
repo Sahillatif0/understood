@@ -1,0 +1,66 @@
+from uuid import UUID
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.http import Database
+from app.ingestion.models import Language
+from app.intelligence.providers import configured_embedder, configured_generator
+from app.repositories.routes import get_version
+from app.retrieval.answers import Answer, answer_question
+from app.retrieval.search import SearchMode, SearchResult, search
+
+router = APIRouter(
+    prefix="/api/v1/repositories/{repository_id}/versions/{version_id}",
+    tags=["retrieval"],
+)
+
+
+class Filters(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    language: Language | None = None
+    path_prefix: str | None = Field(default=None, min_length=1, max_length=512)
+
+
+class SearchRequest(Filters):
+    query: str = Field(min_length=1, max_length=800)
+    limit: int = Field(default=8, ge=1, le=20)
+    mode: SearchMode = "hybrid"
+
+
+class QuestionRequest(Filters):
+    question: str = Field(min_length=1, max_length=800)
+
+
+@router.post("/search")
+def search_source(
+    db: Database, repository_id: UUID, version_id: UUID, request: SearchRequest
+) -> SearchResult:
+    get_version(db, repository_id, version_id)
+    return search(
+        db,
+        version_id,
+        request.query,
+        language=request.language,
+        path_prefix=request.path_prefix,
+        limit=request.limit,
+        mode=request.mode,
+        embedder=configured_embedder(),
+    )
+
+
+@router.post("/questions")
+def ask_source(
+    db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
+) -> Answer:
+    get_version(db, repository_id, version_id)
+    evidence = search(
+        db,
+        version_id,
+        request.question,
+        language=request.language,
+        path_prefix=request.path_prefix,
+        mode="graph",
+        embedder=configured_embedder(),
+    )
+    return answer_question(request.question, evidence.results, configured_generator())

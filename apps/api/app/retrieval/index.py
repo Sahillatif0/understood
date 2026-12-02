@@ -1,0 +1,114 @@
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.architecture.models import GraphNode
+from app.repositories.models import SourceFile
+from app.retrieval.models import CodeChunk
+
+MAX_LINES = 45
+MAX_CHARS = 3200
+CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+WORD = re.compile(r"[^\W_]+", re.UNICODE)
+HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+STOP_WORDS = frozenset(
+    "a an and are as at be by can could do does for from how i in is it "
+    "me my of on or show the this to what when where which who why will with would".split()
+)
+
+
+def terms(text: str) -> list[str]:
+    return WORD.findall(CAMEL_CASE.sub(" ", text).lower())
+
+
+def query_terms(text: str) -> list[str]:
+    return list(dict.fromkeys(term for term in terms(text) if term not in STOP_WORDS))[:24]
+
+
+def index_snapshot(session: Session, version_id: UUID) -> None:
+    symbols: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    rows = session.execute(
+        select(GraphNode.path, GraphNode.start_line, GraphNode.end_line, GraphNode.label)
+        .where(
+            GraphNode.version_id == version_id,
+            GraphNode.kind.in_(("class", "function", "method")),
+        )
+        .order_by(GraphNode.path, GraphNode.start_line, GraphNode.end_line, GraphNode.id)
+    )
+    for path, start, end, label in rows:
+        if path is not None and start is not None and end is not None:
+            symbols[path].append((start, end, label))
+
+    files = session.scalars(select(SourceFile).where(SourceFile.version_id == version_id))
+    for file in files:
+        rows = list(_chunk_rows(file, symbols[file.path]))
+        if rows:
+            session.execute(
+                insert(CodeChunk).on_conflict_do_nothing(constraint="uq_code_chunks_file_line"),
+                rows,
+            )
+
+
+def _chunk_rows(file: SourceFile, symbols: Iterable[tuple[int, int, str]]) -> Iterator[dict]:
+    # SourceFile text must use the same line slicing as source-navigation routes.
+    lines = file.text.splitlines()
+    boundaries = {1, len(lines) + 1}
+    by_start: dict[int, list[tuple[int, int, str]]] = defaultdict(list)
+    for start, end, label in symbols:
+        if 1 <= start <= end <= len(lines):
+            boundaries.update((start, end + 1))
+            by_start[start].append((start, end, label))
+
+    headings: dict[int, str] = {}
+    if file.language == "markdown":
+        for line, text in enumerate(lines, 1):
+            if heading := HEADING.match(text):
+                boundaries.add(line)
+                headings[line] = heading.group(1)
+
+    active: list[tuple[int, int, str]] = []
+    heading_label = None
+    ordered = sorted(boundaries)
+    for start, end in zip(ordered, ordered[1:], strict=False):
+        active = [item for item in active if item[1] >= end - 1]
+        active.extend(by_start[start])
+        heading_label = headings.get(start, heading_label)
+        symbol = (
+            min(active, key=lambda item: (item[1] - item[0], item[2]))[2]
+            if active
+            else heading_label
+        )
+        for low, high, excerpt in _bounded_spans(lines, start, end):
+            if excerpt.strip():
+                yield {
+                    "file_id": file.id,
+                    "start_line": low,
+                    "end_line": high,
+                    "symbol": symbol,
+                    "text": excerpt,
+                    "content_hash": sha256(excerpt.encode("utf-8")).hexdigest(),
+                    "search_text": " ".join(terms(f"{file.path} {symbol or ''} {excerpt}")),
+                }
+
+
+def _bounded_spans(lines: list[str], start: int, stop: int) -> Iterator[tuple[int, int, str]]:
+    low = start
+    while low < stop:
+        high = low
+        excerpt = []
+        size = 0
+        while high < min(stop, low + MAX_LINES):
+            line = lines[high - 1][:MAX_CHARS]
+            if excerpt and size + len(line) + 1 > MAX_CHARS:
+                break
+            excerpt.append(line)
+            size += len(line) + 1
+            high += 1
+        yield low, high - 1, "\n".join(excerpt)
+        low = high
