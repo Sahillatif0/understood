@@ -4,7 +4,7 @@
 
 | Task | Depends on | Acceptance criteria |
 | --- | --- | --- |
-| 0.1 Scaffold API and web toolchains | — | Fresh locked installs, FastAPI health response, strict Next.js build, lint and tests in CI |
+| 0.1 Scaffold API and web toolchains | — | Fresh locked installs, FastAPI health response, strict Next.js build, lint, formatting and tests in CI |
 | 0.2 Create PostgreSQL configuration and migration | 0.1 | Compose publishes a loopback DB, migration round-trips, readiness reports connectivity |
 | 0.3 Document contracts and data ownership | — | A contributor can implement the next worker and parser against defined interfaces |
 | 1.1 Acquire and discover Git snapshots | 0.1 | Canonical GitHub import and trusted local import pin a SHA, respect limits and exclusions, and never execute repository code |

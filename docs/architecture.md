@@ -30,6 +30,8 @@ flowchart LR
 
 Ingestion emits a snapshot with branch, commit SHA and a sorted inventory of relative POSIX paths, language, UTF-8 text and SHA-256 content hashes. Trusted local imports read committed Git objects. GitHub imports resolve a branch to a commit and stream its archive under download and decompression limits. Discovery rejects unsafe paths, special files and sensitive files before publication. Use parser inputs independent of transport and persistence. Source coordinates are 1-based inclusive line ranges. Semantic IDs are scoped by repository version in storage. Framework inference and AI suggestions carry distinct provenance.
 
+The CLI reports metadata only. GitHub's archives honor Git export attributes, so files may be omitted and export substitutions may change contents compared with the original blobs. Preserve the acquired text and its hash when publishing a snapshot so source citations resolve to the analyzed text. Local ingestion is deliberately limited to operator-selected repositories. The HTTP import contract accepts GitHub URLs only. Add Host and Origin checks for mutating local routes before exposing them to the browser.
+
 ## Database
 
 Use UUID primary keys for aggregate roots, UTC timestamps and foreign keys with cascade for repository-owned data. The initial migration covers the workspace and snapshot tables. Subsequent phases add their tables with tested migrations.
