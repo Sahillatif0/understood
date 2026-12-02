@@ -68,9 +68,31 @@ def test_answer_checks_citations_and_returns_extractive_fallback() -> None:
 
     unknown = answer_question("Explain this line", [evidence], _Generator(uuid4()))
     assert unknown.mode == "extractive"
+    assert "citations" in unknown.generation_error
     assert unknown.citations == [evidence]
     assert "snippet is a comment" not in unknown.answer
     assert answer_question("Explain this line", [], None).insufficient_evidence
+
+
+def test_generation_timeout_reports_safe_fallback():
+    class Timeout:
+        def generate_structured(self, system, payload):
+            raise ProviderUnavailable("Model request timed out. Try again.")
+
+    evidence = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="module.py",
+        language="python",
+        start_line=1,
+        end_line=1,
+        symbol=None,
+        text="value = 1",
+        score=1.0,
+    )
+    answer = answer_question("What is value?", [evidence], Timeout())
+    assert answer.mode == "extractive"
+    assert answer.generation_error == "Model request timed out. Try again."
 
 
 def test_provider_requires_opt_in_and_checks_embedding_schema(monkeypatch):

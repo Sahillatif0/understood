@@ -71,9 +71,9 @@ class OpenAICompatible:
         if settings.model_api_key is not None:
             headers["Authorization"] = f"Bearer {settings.model_api_key.get_secret_value()}"
         endpoint = str(settings.model_base_url).rstrip("/") + "/" + path
-        deadline = monotonic() + 15
+        deadline = monotonic() + 45
         try:
-            with httpx.Client(headers=headers, trust_env=False, timeout=10.0) as client:
+            with httpx.Client(headers=headers, trust_env=False, timeout=30.0) as client:
                 with client.stream("POST", endpoint, json=payload) as response:
                     response.raise_for_status()
                     body = bytearray()
@@ -87,8 +87,19 @@ class OpenAICompatible:
                             raise ProviderUnavailable("Model response exceeded the size limit.")
                         body.extend(chunk)
             output = json.loads(body)
+        except httpx.TimeoutException as exc:
+            raise ProviderUnavailable("Model request timed out. Try again.") from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in (401, 403):
+                message = "Model provider rejected the credentials or access."
+            elif status == 429:
+                message = "Model provider rate limit reached. Try again later."
+            else:
+                message = f"Model provider returned HTTP {status}. Try again."
+            raise ProviderUnavailable(message) from exc
         except (httpx.HTTPError, ValueError, RecursionError) as exc:
-            raise ProviderUnavailable("Configured model could not complete the request.") from exc
+            raise ProviderUnavailable("Could not read the model provider response.") from exc
         if not isinstance(output, dict):
             raise ProviderUnavailable("Model output was invalid.")
         return output
@@ -147,7 +158,10 @@ class OpenAICompatible:
             },
         )
         try:
-            return json.loads(response["choices"][0]["message"]["content"])
+            choice = response["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ProviderUnavailable("Model response was truncated. Try again.")
+            return json.loads(choice["message"]["content"])
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 

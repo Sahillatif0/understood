@@ -34,11 +34,13 @@ class Answer(BaseModel):
     answer: str
     citations: list[Excerpt]
     insufficient_evidence: bool = False
+    generation_error: str | None = None
 
 
 def answer_question(question: str, results: list[Excerpt], generator: Generator | None) -> Answer:
     if not results:
         return _missing()
+    generation_error = None
     if generator is not None:
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
@@ -77,8 +79,13 @@ def answer_question(question: str, results: list[Excerpt], generator: Generator 
                     answer="\n\n".join(paragraphs),
                     citations=[chosen[key] for key in identifiers],
                 )
-        except (ProviderUnavailable, ValidationError):
-            pass
+            generation_error = "Model response contained invalid or missing source citations."
+        except ProviderUnavailable as exc:
+            generation_error = str(exc)
+        except ValidationError:
+            generation_error = "Model response did not match the required answer format."
+    else:
+        generation_error = "AI generation is not configured or source sharing is disabled."
 
     citations = results[:3]
     descriptions = [
@@ -89,6 +96,7 @@ def answer_question(question: str, results: list[Excerpt], generator: Generator 
         mode="extractive",
         answer="Relevant source excerpts:\n" + "\n".join(descriptions),
         citations=citations,
+        generation_error=generation_error,
     )
 
 
