@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
 from app.ingestion.github import load_github_snapshot
 from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
@@ -60,7 +61,7 @@ def main() -> None:
     try:
         while True:
             try:
-                processed = run_once(factory)
+                processed = run_once(factory, prepare_projection=_prepare)
             except SQLAlchemyError as exc:
                 logger.error("Worker database operation failed (%s)", type(exc).__name__)
                 if args.once:
@@ -73,6 +74,15 @@ def main() -> None:
                 sleep(1)
     except KeyboardInterrupt:
         return
+
+
+def _prepare(snapshot: Snapshot) -> ProjectionWriter:
+    projection = prepare_snapshot(snapshot)
+
+    def write(session: Session, version_id: UUID) -> None:
+        persist_projection(session, version_id, projection)
+
+    return write
 
 
 if __name__ == "__main__":

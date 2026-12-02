@@ -1,5 +1,6 @@
 from alembic import context
 
+from app.architecture import models as architecture_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import get_engine
 from app.repositories.models import Base
