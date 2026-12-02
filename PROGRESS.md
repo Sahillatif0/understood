@@ -19,7 +19,7 @@
 
 ## Remaining
 
-- Live semantic retrieval and generated answers require a configured model endpoint and explicit source-sharing permission. Tests cover the provider contract with controlled responses. No live model was configured in this environment.
+- Gemini live verification returned two 3,072-dimensional embeddings and a valid JSON chat response. A live hybrid search returned three excerpts. The generated answer fell back to extractive citations on that run, so a source-grounded generated answer remains unverified. Provider tests also cover controlled responses.
 - Assessment coverage depends on source syntax. Python supports the four first-release categories on recognized patterns. JS and TS support Explain and Defend on recognized patterns. Evaluation uses objective rubrics.
 - P1 remains open, including incremental indexing, change recommendations, richer execution flows, project interviews and AI usage tracking. Advanced executable assessments remain P2.
 
