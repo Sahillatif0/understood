@@ -19,11 +19,13 @@ class ProviderSettings(BaseSettings):
     allow_source_sharing: bool = False
     model_base_url: HttpUrl | None = None
     model_api_key: SecretStr | None = None
+    chat_base_url: HttpUrl | None = None
+    chat_api_key: SecretStr | None = None
     chat_model: str | None = Field(default=None, max_length=128)
     embedding_model: str | None = Field(default=None, max_length=128)
     embedding_dimensions: int | None = Field(default=None, ge=1, le=4096)
 
-    @field_validator("model_base_url")
+    @field_validator("model_base_url", "chat_base_url")
     @classmethod
     def safe_model_url(cls, value: HttpUrl | None) -> HttpUrl | None:
         if value is None:
@@ -184,6 +186,13 @@ def configured_embedder() -> Embedder | None:
 
 def configured_generator() -> Generator | None:
     settings = provider_settings()
+    if settings.chat_base_url:
+        settings = settings.model_copy(
+            update={
+                "model_base_url": settings.chat_base_url,
+                "model_api_key": settings.chat_api_key,
+            }
+        )
     if settings.allow_source_sharing and settings.model_base_url and settings.chat_model:
         return OpenAICompatible(settings)
     return None

@@ -39,6 +39,8 @@ Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executin
 
 Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
 
+To use Groq for generation while keeping a different embedding provider, set `UNDERSTOOD_CHAT_BASE_URL=https://api.groq.com/openai/v1`, `UNDERSTOOD_CHAT_MODEL=openai/gpt-oss-120b`, and `UNDERSTOOD_CHAT_API_KEY` in the local `.env`. Keep the key private and leave the existing `UNDERSTOOD_MODEL_*` and embedding settings unchanged. The source-sharing opt-in applies to both providers.
+
 ## Inspect a commit
 
 Run these commands from `apps/api`.

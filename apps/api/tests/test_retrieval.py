@@ -12,6 +12,8 @@ from app.intelligence.providers import (
     OpenAICompatible,
     ProviderSettings,
     ProviderUnavailable,
+    configured_embedder,
+    configured_generator,
 )
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 from app.retrieval.answers import answer_question
@@ -140,6 +142,41 @@ def test_gemini_omitted_zero_embedding_index(monkeypatch):
         },
     )
     assert provider.embed(["one", "two"]) == [[1.0, 0.0], [0.0, 1.0]]
+
+
+def test_separate_chat_provider_preserves_embedding_identity_and_credentials(monkeypatch):
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        model_base_url="https://gemini.example/v1",
+        model_api_key="embedding-secret",
+        embedding_model="embeddings",
+        chat_base_url="https://api.groq.com/openai/v1",
+        chat_api_key="chat-secret",
+        chat_model="openai/gpt-oss-120b",
+    )
+    monkeypatch.setattr("app.intelligence.providers.provider_settings", lambda: settings)
+    embedder = configured_embedder()
+    generator = configured_generator()
+    assert embedder.key == OpenAICompatible(settings).key
+    assert str(embedder.settings.model_base_url) == "https://gemini.example/v1"
+    assert embedder.settings.model_api_key.get_secret_value() == "embedding-secret"
+    assert str(generator.settings.model_base_url) == "https://api.groq.com/openai/v1"
+    assert generator.settings.model_api_key.get_secret_value() == "chat-secret"
+    settings.chat_api_key = None
+    assert configured_generator().settings.model_api_key is None
+
+
+def test_chat_provider_defaults_to_shared_configuration(monkeypatch):
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        model_base_url="https://models.example/v1",
+        model_api_key="shared-secret",
+        chat_model="chat",
+    )
+    monkeypatch.setattr("app.intelligence.providers.provider_settings", lambda: settings)
+    assert configured_generator().settings.model_api_key.get_secret_value() == "shared-secret"
 
 
 class _Embedder:
