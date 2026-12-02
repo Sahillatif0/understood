@@ -1,6 +1,6 @@
 import asyncio
 import os
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -9,8 +9,9 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.core.database import Base, get_engine
 from app.ingestion.models import Language, Snapshot, SourceFile
-from app.ingestion.worker import _prepare, run_once
+from app.ingestion.worker import INDEX_REVISION, _prepare, run_once
 from app.main import app
+from app.repositories.models import RepositoryVersion
 
 PREFIX = "/api/v1"
 
@@ -84,6 +85,15 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 graph = await client.get(base + "/graph", params={"focus": symbol_data[0]["id"]})
                 assert graph.status_code == 200, graph.text
                 assert graph.json()["edges"]
+                repeat = await client.post(PREFIX + repository + "/reindex")
+                assert repeat.status_code == 202, repeat.text
+                assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+                with factory() as session:
+                    saved = session.get(RepositoryVersion, UUID(version_id))
+                    assert saved is not None and saved.index_revision == INDEX_REVISION
+                search = await client.post(base + "/search", json={"query": "hello"})
+                assert search.status_code == 200, search.text
+                assert search.json()["results"][0]["path"] == "lib.py"
             finally:
                 assert (await client.delete(PREFIX + repository)).status_code == 204
             deleted = await client.get(PREFIX + f"/ingestion-jobs/{job['job_id']}")

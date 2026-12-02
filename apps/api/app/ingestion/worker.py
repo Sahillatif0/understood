@@ -4,6 +4,7 @@ from collections.abc import Callable
 from time import sleep
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -11,19 +12,23 @@ from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
 from app.ingestion.github import load_github_snapshot
 from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
-from app.ingestion.models import IngestionError, Snapshot
+from app.ingestion.models import IngestionError, Language, Snapshot
+from app.ingestion.models import SourceFile as SnapshotFile
 from app.learning.indexing import extract_concepts, persist_concepts
+from app.repositories.models import RepositoryVersion, SourceFile
 from app.retrieval.index import index_snapshot
 
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
+INDEX_REVISION = 1
 
 
 def run_once(
     factory: sessionmaker,
     *,
     prepare_projection: Callable[[Snapshot], ProjectionWriter] | None = None,
+    index_revision: int = 0,
 ) -> bool:
     """Return whether a claim was processed."""
     with factory.begin() as session:
@@ -43,7 +48,18 @@ def run_once(
             if not advance_stage(session, claim, "publishing"):
                 return True
         with factory.begin() as session:
-            publish_snapshot(session, claim, snapshot, writer)
+            publish_snapshot(
+                session,
+                claim,
+                snapshot,
+                writer,
+                index_revision=index_revision,
+                repair_projection=(
+                    lambda db, version: _repair(db, version, snapshot, prepare_projection)
+                )
+                if prepare_projection is not None and index_revision
+                else None,
+            )
     except IngestionError as exc:
         with factory.begin() as session:
             fail_job(session, claim, str(exc))
@@ -63,7 +79,9 @@ def main() -> None:
     try:
         while True:
             try:
-                processed = run_once(factory, prepare_projection=_prepare)
+                processed = run_once(
+                    factory, prepare_projection=_prepare, index_revision=INDEX_REVISION
+                )
             except SQLAlchemyError as exc:
                 logger.error("Worker database operation failed (%s)", type(exc).__name__)
                 if args.once:
@@ -88,6 +106,28 @@ def _prepare(snapshot: Snapshot) -> ProjectionWriter:
         persist_concepts(session, version_id, evidence)
 
     return write
+
+
+def _repair(
+    session: Session,
+    version: RepositoryVersion,
+    fetched: Snapshot,
+    prepare: Callable[[Snapshot], ProjectionWriter],
+) -> None:
+    files = session.scalars(
+        select(SourceFile).where(SourceFile.version_id == version.id).order_by(SourceFile.path)
+    )
+    snapshot = Snapshot(
+        fetched.source_key,
+        fetched.name,
+        version.branch,
+        version.commit_sha,
+        tuple(
+            SnapshotFile(file.path, Language(file.language), file.text, file.content_hash)
+            for file in files
+        ),
+    )
+    prepare(snapshot)(session, version.id)
 
 
 if __name__ == "__main__":

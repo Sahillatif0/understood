@@ -49,6 +49,7 @@ class RepositoryVersion(Base):
     branch: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    index_revision: Mapped[int] = mapped_column(server_default="0")
 
 
 class SourceFile(Base):

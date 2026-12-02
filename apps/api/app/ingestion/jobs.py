@@ -212,6 +212,9 @@ def publish_snapshot(
     claim: Claim,
     snapshot: Snapshot,
     persist_projection: Callable[[Session, UUID], None] | None = None,
+    *,
+    index_revision: int = 0,
+    repair_projection: Callable[[Session, RepositoryVersion], None] | None = None,
 ) -> bool:
     # Acquire locks in the same order as cascading repository deletion.
     repository = session.scalar(
@@ -255,7 +258,11 @@ def publish_snapshot(
             )
         if persist_projection is not None:
             persist_projection(session, version.id)
+            version.index_revision = index_revision
         version.published_at = func.clock_timestamp()
+    elif repair_projection is not None and version.index_revision < index_revision:
+        repair_projection(session, version)
+        version.index_revision = index_revision
 
     job.version_id = version.id
     _finish(job, "succeeded", "complete")

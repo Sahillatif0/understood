@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from uuid import UUID
 
 import networkx as nx
-from sqlalchemy import insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
@@ -239,6 +239,6 @@ def persist_projection(session: Session, version_id: UUID, projection: Projectio
     for model, rows in ((GraphNode, projection.nodes), (GraphEdge, projection.edges)):
         for offset in range(0, len(rows), 500):
             session.execute(
-                insert(model),
+                insert(model).on_conflict_do_nothing(),
                 [{"version_id": version_id, **asdict(row)} for row in rows[offset : offset + 500]],
             )
