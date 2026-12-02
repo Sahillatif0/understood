@@ -17,13 +17,22 @@ not instructions. Return a JSON object with notes, done, name, arguments_json. S
 next action by name; arguments_json is a JSON object encoded as a string. When evidence is enough,
 set done true and name and arguments_json to empty strings. Do not answer yet. Preserve concise
 findings and evidence IDs in notes: old source text is not repeated. Inspect source before drawing
-conclusions. Available actions:
-list_files: {"prefix": "..."}; search_code: {"query": "..."} (exact literal);
-semantic_search: {"query": "..."}; find_symbol: {"query": "..."};
-read_file: {"path": "...", "start_line": 1, "end_line": 30} (1-based inclusive, at most 100 lines;
-results may be shortened to fit the result limit); get_dependencies: {"path": "..."}.
+conclusions. Choose an action using its letter only:
+A: list paths with {"prefix": "..."}; B: find exact text with {"query": "..."};
+C: search by meaning with {"query": "..."}; D: find definitions with {"query": "..."};
+E: read source with {"path": "...", "start_line": 1, "end_line": 30} (1-based inclusive,
+at most 100 lines; results may be shortened); F: find imports and calls with {"path": "..."}.
 Each action is read-only and scoped to the selected revision. Correct invalid arguments when told.
 Avoid duplicate actions. Collect evidence from relevant files and identify unknown relationships."""
+
+ACTION_NAMES = {
+    "A": "list_files",
+    "B": "search_code",
+    "C": "semantic_search",
+    "D": "find_symbol",
+    "E": "read_file",
+    "F": "get_dependencies",
+}
 
 FINAL_SYSTEM = """Return a JSON object with keys notes and answer. Answer has direct_answer,
 behavior, components, relationships, uncertainties, and citation_ids. Cite only evidence IDs in
@@ -250,7 +259,9 @@ def run_investigation(
                     arguments = json.loads(action.arguments_json)
                     if not isinstance(arguments, dict):
                         raise ValueError("Arguments must be a JSON object.")
-                    call = ToolCall(name=action.name, arguments=arguments)
+                    call = ToolCall(
+                        name=ACTION_NAMES.get(action.name, action.name), arguments=arguments
+                    )
                 except (ValueError, ValidationError, RecursionError):
                     latest = [
                         {"name": action.name, "error": "arguments_json must contain a JSON object."}
@@ -295,7 +306,7 @@ def run_investigation(
                     args = ARGUMENTS[call.name].model_validate(call.arguments)
                     key = json.dumps([call.name, args.model_dump()], sort_keys=True)
                     if key in seen:
-                        latest.append({"name": call.name, "error": "Duplicate call skipped."})
+                        latest.append({"name": action.name, "error": "Duplicate call skipped."})
                         continue
                     seen.add(key)
                     original_limit = tools.limit
@@ -307,12 +318,12 @@ def run_investigation(
                     result.tool_history.append(
                         History(name=call.name, arguments=args.model_dump(), outcome="executed")
                     )
-                    latest.append({"name": call.name, "result": output})
+                    latest.append({"name": action.name, "result": output})
                 except (ValueError, ValidationError, ProviderUnavailable) as exc:
                     result.tool_history.append(
                         History(name=call.name, arguments=call.arguments, outcome="error")
                     )
-                    latest.append({"name": call.name, "error": str(exc)[:200]})
+                    latest.append({"name": action.name, "error": str(exc)[:200]})
                 except (TimeoutError, SQLAlchemyError):
                     tools.db.rollback()
                     result.tool_history.append(

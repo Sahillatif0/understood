@@ -183,6 +183,14 @@ def test_invalid_arguments_can_be_corrected(tools):
     assert result.tool_history[1].outcome == "executed"
 
 
+def test_letter_actions_dispatch_to_existing_tools(tools):
+    generator = Scripted([action("E", path="api.py", start_line=1, end_line=3), action(), answer])
+    result = run_investigation("Explain", generator, tools, Limits(_env_file=None))
+    assert result.tool_history[0].name == "read_file"
+    assert generator.payloads[1]["latest_results"][0]["name"] == "E"
+    assert result.citations[0].path == "api.py"
+
+
 def test_provider_failure_is_partial(tools):
     class Broken:
         def generate_structured(self, system, payload):
