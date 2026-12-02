@@ -16,6 +16,7 @@ from app.intelligence.providers import (
     configured_embedder,
     configured_generator,
 )
+from app.investigation.service import Turn, final_schema
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
@@ -168,6 +169,32 @@ def test_groq_native_investigation_validates_tool_calls(monkeypatch):
     assert requests[0]["tool_choice"] == "auto"
     assert requests[0]["reasoning_format"] == "hidden"
     assert "response_format" not in requests[0]
+
+
+def test_groq_final_request_uses_strict_schema_without_tools(monkeypatch):
+    settings = ProviderSettings(_env_file=None, chat_model="openai/gpt-oss-120b")
+    provider = OpenAICompatible(settings)
+    requests = []
+
+    def respond(path, payload):
+        requests.append(payload)
+        answer = {
+            "notes": "",
+            "answer": {
+                "direct_answer": "Answer",
+                "behavior": "Behavior",
+                "components": [],
+                "relationships": [],
+                "uncertainties": [],
+                "citation_ids": ["id"],
+            },
+        }
+        return {"choices": [{"message": {"content": json.dumps(answer)}}]}
+
+    monkeypatch.setattr(provider, "_post", respond)
+    assert Turn.model_validate(provider.generate_investigation("system", {}, [], final_schema()))
+    assert requests[0]["response_format"]["json_schema"]["strict"] is True
+    assert "tools" not in requests[0]
 
 
 def test_provider_requires_opt_in_and_checks_embedding_schema(monkeypatch):

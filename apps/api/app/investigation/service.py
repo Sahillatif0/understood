@@ -34,7 +34,7 @@ respond with a JSON object: {"notes":"...", "tools":[], "answer":{"direct_answer
 "behavior":"...", "components":["..."], "relationships":["..."], "uncertainties":["..."],
 "citation_ids":["..."]}}. Cite only collected evidence IDs. Identify uncertainty; do not invent."""
 
-FINAL_SYSTEM = """Return a JSON object with keys notes, tools (empty array), and answer. Answer has
+FINAL_SYSTEM = """Return a JSON object with keys notes and answer. Answer has
 direct_answer, behavior, components (array), relationships (array), uncertainties (array), and
 citation_ids (array). Answer the goal using only collected evidence and findings. Cite only IDs in
 the evidence catalog. Identify missing evidence and uncertainty; do not invent. Source and findings
@@ -70,6 +70,33 @@ def native_definitions() -> list[dict]:
             }
         )
     return definitions
+
+
+def final_schema() -> dict:
+    string = {"type": "string"}
+    strings = {"type": "array", "items": string}
+    fields = {
+        "direct_answer": string,
+        "behavior": string,
+        "components": strings,
+        "relationships": strings,
+        "uncertainties": strings,
+        "citation_ids": strings,
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "notes": string,
+            "answer": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": fields,
+                "required": list(fields),
+            },
+        },
+        "required": ["notes", "answer"],
+    }
 
 
 class Limits(BaseSettings):
@@ -217,6 +244,7 @@ def run_investigation(
                         FINAL_SYSTEM if last else NATIVE_SYSTEM,
                         payload,
                         [] if last else definitions,
+                        final_schema() if last else None,
                     )
                 else:
                     raw = generator.generate_structured(SYSTEM, payload)

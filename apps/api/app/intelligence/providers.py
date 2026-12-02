@@ -66,12 +66,12 @@ def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
         raw_message = error.get("message", "")
         if isinstance(raw_message, str):
             for known in (
-                "Failed to generate JSON. Please try again.",
-                "Failed to call a function. Please adjust your prompt.",
+                "Failed to generate JSON.",
+                "Failed to call a function.",
                 "Invalid API Key",
             ):
-                if raw_message.startswith(known):
-                    detail = known
+                if raw_message.casefold().startswith(known.casefold()):
+                    detail = raw_message[: len(known)]
                     break
     except (ValueError, TypeError, AttributeError, RecursionError):
         pass
@@ -208,11 +208,22 @@ class OpenAICompatible:
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 
-    def generate_investigation(self, system: str, payload: dict, definitions: list[dict]) -> object:
+    def generate_investigation(
+        self, system: str, payload: dict, definitions: list[dict], final_schema: dict | None = None
+    ) -> object:
         options = (
             {"parallel_tool_calls": False, "tool_choice": "auto", "tools": definitions}
             if definitions
-            else {"response_format": {"type": "json_object"}}
+            else {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "investigation_answer",
+                        "strict": True,
+                        "schema": final_schema,
+                    },
+                }
+            }
         )
         response = self._post(
             "chat/completions",
