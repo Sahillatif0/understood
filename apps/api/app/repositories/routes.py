@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.http import Database, fail
 from app.ingestion.jobs import IngestionConflict, enqueue_import, enqueue_reindex, scoped_job
 from app.ingestion.models import IngestionError
+from app.mastery.scheduling import remove_repository_history
 from app.repositories.models import (
     IngestionJob,
     Repository,
@@ -152,7 +153,7 @@ def repository(repository_id: UUID, db: Database) -> RepositorySummary:
 
 @router.delete("/repositories/{repository_id}", status_code=204)
 def delete_repository(repository_id: UUID, db: Database) -> None:
-    db.delete(get_repository(db, repository_id))
+    remove_repository_history(db, get_repository(db, repository_id))
 
 
 @router.post("/repositories/{repository_id}/reindex", status_code=202)

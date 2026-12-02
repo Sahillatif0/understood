@@ -21,7 +21,7 @@ from app.assessments.routes import router
 from app.core.database import Base, get_engine
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
 from app.mastery.models import ConceptMastery
-from app.mastery.scheduling import review_interval
+from app.mastery.scheduling import remove_repository_history, review_interval
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 
 
@@ -135,7 +135,7 @@ def practice(monkeypatch):
         monkeypatch.setattr("app.assessments.routes.get_session_factory", lambda: factory)
         app = FastAPI()
         app.include_router(router)
-        yield app, version_id
+        yield app, version_id, factory
     finally:
         with engine.begin() as connection:
             connection.execute(DropSchema(schema, cascade=True))
@@ -143,7 +143,7 @@ def practice(monkeypatch):
 
 @pytest.mark.skipif(not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="Requires PostgreSQL.")
 def test_assessment_lifecycle_is_grounded_versioned_and_idempotent(practice) -> None:
-    app, version_id = practice
+    app, version_id, factory = practice
 
     async def scenario() -> None:
         async with AsyncClient(
@@ -152,6 +152,11 @@ def test_assessment_lifecycle_is_grounded_versioned_and_idempotent(practice) -> 
             await _exercise(client, version_id)
 
     asyncio.run(scenario())
+    with factory.begin() as session:
+        version = session.get(RepositoryVersion, version_id)
+        repo = session.get(Repository, version.repository_id)
+        remove_repository_history(session, repo)
+        assert session.get(ConceptMastery, (repo.workspace_id, "functions")) is None
 
 
 async def _exercise(client, version_id) -> None:

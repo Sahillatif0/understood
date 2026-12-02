@@ -155,6 +155,13 @@ def _locked_assessment(session: Session, assessment_id: UUID):
     return result
 
 
+def _practice_priority(state: ConceptMastery | None, now: datetime) -> tuple[int, float]:
+    if state is None:
+        return 1, 0
+    accuracy = state.successes / max(1, state.attempts)
+    return (0 if state.due_at <= now else 2), accuracy
+
+
 @router.post("/assessments", status_code=status.HTTP_201_CREATED)
 def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAssessment:
     with session.begin():
@@ -195,7 +202,24 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "This selection has no source pattern for that exercise. Try another path or kind.",
             )
-        path, draft = random.choice(generated)
+        _, workspace_id = version
+        concepts = {draft.concept_id for _, draft in generated}
+        mastery = {
+            state.concept_id: state
+            for state in session.scalars(
+                select(ConceptMastery).where(
+                    ConceptMastery.workspace_id == workspace_id,
+                    ConceptMastery.concept_id.in_(concepts),
+                )
+            )
+        }
+        now = datetime.now(UTC)
+        ranked = [
+            (_practice_priority(mastery.get(draft.concept_id), now), path, draft)
+            for path, draft in generated
+        ]
+        best = min(entry[0] for entry in ranked)
+        path, draft = random.choice([(path, draft) for rank, path, draft in ranked if rank == best])
         choices, answer = draft.numbered_choices(random)
         evidence = [dict(path=path, start_line=draft.start_line, end_line=draft.end_line)]
         assessment = Assessment(
@@ -282,6 +306,9 @@ def _evaluation(
 @router.post("/assessments/{assessment_id}/attempts")
 def submit_attempt(assessment_id: UUID, body: AttemptRequest, session: DBSession) -> Evaluation:
     with session.begin():
+        session.execute(
+            select(Workspace.id).where(Workspace.slug == LOCAL_WORKSPACE).with_for_update()
+        )
         assessment, workspace_id = _locked_assessment(session, assessment_id)
         attempt = session.scalar(
             select(AssessmentAttempt).where(
