@@ -1,0 +1,121 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { api } from "./api";
+
+type Excerpt = {
+  id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  text: string;
+};
+
+type Result = {
+  mode: string;
+  results: Excerpt[];
+  answer?: string;
+  insufficient_evidence?: boolean;
+};
+
+export function SearchPanel({
+  base,
+  open,
+}: {
+  base: string;
+  open: (path: string, line: number) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [question, setQuestion] = useState(false);
+  const search = useMutation({
+    mutationFn: async (): Promise<Result> => {
+      const request = {
+        method: "POST",
+        body: JSON.stringify(question ? { question: query } : { query }),
+      };
+      if (question) {
+        const result = await api<
+          Omit<Result, "results"> & { citations: Excerpt[] }
+        >(`${base}/questions`, request);
+        return { ...result, results: result.citations };
+      }
+      return api<Result>(`${base}/search`, request);
+    },
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (query.trim()) search.mutate();
+  }
+
+  return (
+    <section className="space-y-5 p-5">
+      <form className="grid max-w-2xl gap-3" onSubmit={submit}>
+        <h2 className="text-lg font-semibold">Repository search</h2>
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            checked={question}
+            onChange={(event) => setQuestion(event.target.checked)}
+          />
+          Ask a question using repository evidence
+        </label>
+        <label className="field">
+          {question ? "Question" : "Search terms"}
+          <input
+            required
+            maxLength={500}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className="action primary justify-self-start"
+          disabled={search.isPending}
+        >
+          {search.isPending
+            ? "Searching…"
+            : question
+              ? "Find answer"
+              : "Search"}
+        </button>
+      </form>
+      {search.error && (
+        <p role="alert" className="text-sm text-warn">
+          {search.error.message}
+        </p>
+      )}
+      {search.data && (
+        <div className="space-y-4">
+          {search.data.answer && (
+            <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
+              {search.data.answer}
+            </p>
+          )}
+          <p className="text-xs text-muted" role="status">
+            {search.data.results.length} excerpts · {search.data.mode}
+          </p>
+          {search.data.results.map((item) => (
+            <article
+              key={item.id}
+              className="overflow-hidden rounded-md border border-line"
+            >
+              <button
+                type="button"
+                className="file-row w-full bg-panel px-4 py-2"
+                onClick={() => open(item.path, item.start_line)}
+              >
+                {item.path}:{item.start_line}–{item.end_line}
+              </button>
+              <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
+                <code>{item.text}</code>
+              </pre>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

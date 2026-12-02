@@ -1,10 +1,68 @@
 @import "tailwindcss";
 
+@theme {
+  --color-bg: #151817;
+  --color-ink: #152619;
+  --color-line: #343b37;
+  --color-panel: #202522;
+  --color-canvas: #181d1a;
+  --color-accent: #a9d7a6;
+  --color-muted: #a6b1a9;
+  --color-warn: #f3b38b;
+}
+
 :root {
   color-scheme: dark;
 }
 
 body {
-  background: #131318;
-  color: #f0eff5;
+  background: var(--color-bg);
+  color: #edf1ee;
+}
+
+@layer components {
+  .field {
+    @apply grid gap-1.5 text-xs font-medium text-muted;
+  }
+  .field input {
+    @apply h-9 min-w-0 rounded-md border border-line bg-panel px-2.5 text-sm text-white;
+  }
+  .action {
+    @apply inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md border border-line bg-panel px-3 text-xs font-medium hover:border-muted disabled:cursor-default disabled:opacity-50;
+  }
+  .action[aria-pressed="true"] {
+    @apply border-accent text-accent;
+  }
+  .primary {
+    @apply border-accent bg-accent font-semibold text-ink hover:bg-[#bce1ba];
+  }
+  .repo-row {
+    @apply flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-panel;
+  }
+  .file-row {
+    @apply min-w-0 cursor-pointer truncate rounded px-2 py-1.5 text-left font-mono text-xs hover:bg-panel;
+  }
+  .repo-row[aria-pressed="true"],
+  .file-row[aria-pressed="true"] {
+    @apply bg-panel text-accent;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.react-flow .explorer-node {
+  width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-color: var(--color-line);
+  background: var(--color-panel);
+  color: #edf1ee;
+}
+
+.react-flow .explorer-node.selected {
+  border-color: var(--color-accent);
 }

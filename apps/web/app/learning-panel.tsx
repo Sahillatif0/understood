@@ -1,0 +1,319 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "./api";
+
+type Evidence = {
+  path: string;
+  start_line: number;
+  end_line: number;
+  explanation?: string;
+};
+type Concept = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  prerequisites: string[];
+  evidence: Evidence[];
+};
+type Assessment = {
+  id: string;
+  prompt: string;
+  choices: { id: string; label: string }[];
+  hint_count: number;
+  evidence: Evidence[];
+};
+type Evaluation = {
+  correct: boolean;
+  feedback: string;
+  expected_answer: string;
+  score: number;
+  method: string;
+};
+type Review = {
+  concept_id: string;
+  concept_name: string;
+  due_at: string;
+  due: boolean;
+};
+type Attempt = {
+  attempt_id: string;
+  category: string;
+  prompt: string;
+  correct: boolean;
+  created_at: string;
+};
+type Knowledge = { nodes: { id: string; name: string; mastery: string }[] };
+
+export function LearningPanel({
+  base,
+  versionId,
+  open,
+}: {
+  base: string;
+  versionId: string;
+  open: (path: string, line: number) => void;
+}) {
+  const client = useQueryClient();
+  const [concept, setConcept] = useState<Concept>();
+  const [category, setCategory] = useState("explain");
+  const [choice, setChoice] = useState("");
+  const [attemptKey, setAttemptKey] = useState("");
+  const concepts = useQuery({
+    queryKey: [base, "concepts"],
+    queryFn: () => api<{ concepts: Concept[] }>(`${base}/concepts`),
+  });
+  const knowledge = useQuery({
+    queryKey: ["practice", base, "map"],
+    queryFn: () => api<Knowledge>(`${base}/knowledge-map`),
+  });
+  const reviews = useQuery({
+    queryKey: ["practice", "reviews"],
+    queryFn: () => api<{ items: Review[] }>("/reviews"),
+  });
+  const progress = useQuery({
+    queryKey: ["practice", "progress"],
+    queryFn: () => api<{ items: Attempt[] }>("/progress"),
+  });
+  const create = useMutation({
+    mutationFn: () =>
+      api<Assessment>("/assessments", {
+        method: "POST",
+        body: JSON.stringify({
+          version_id: versionId,
+          category,
+          concept_id: concept?.id,
+        }),
+      }),
+    onSuccess: () => {
+      setChoice("");
+      setAttemptKey(crypto.randomUUID());
+      evaluate.reset();
+      hint.reset();
+    },
+  });
+  const hint = useMutation({
+    mutationFn: () =>
+      api<{ hint: string; remaining: number }>(
+        `/assessments/${create.data?.id}/hints`,
+        { method: "POST" },
+      ),
+  });
+  const evaluate = useMutation({
+    mutationFn: () =>
+      api<Evaluation>(`/assessments/${create.data?.id}/attempts`, {
+        method: "POST",
+        body: JSON.stringify({ answer: choice, idempotency_key: attemptKey }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["practice"] }),
+  });
+  const error = concepts.error ?? create.error ?? hint.error ?? evaluate.error;
+
+  function evidenceLinks(evidence: Evidence[]) {
+    return evidence.map((entry) => (
+      <div key={`${entry.path}:${entry.start_line}:${entry.end_line}`}>
+        <button
+          type="button"
+          className="file-row"
+          onClick={() => open(entry.path, entry.start_line)}
+        >
+          {entry.path}:{entry.start_line}–{entry.end_line}
+        </button>
+        {entry.explanation && (
+          <p className="px-2 text-xs leading-5 text-muted">
+            {entry.explanation}
+          </p>
+        )}
+      </div>
+    ));
+  }
+
+  return (
+    <div className="space-y-8 p-5">
+      <section>
+        <h2 className="mb-3 text-lg font-semibold">Concepts</h2>
+        {concepts.isPending && (
+          <p className="text-sm text-muted">Loading concepts…</p>
+        )}
+        {concepts.data?.concepts.length === 0 && (
+          <p className="text-sm text-muted">
+            No concepts were detected for this snapshot.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {concepts.data?.concepts.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              aria-pressed={concept?.id === item.id}
+              className="action"
+              onClick={() => setConcept(item)}
+            >
+              {item.name}
+              {knowledge.data?.nodes.find((entry) => entry.id === item.id)
+                ?.mastery === "retention_review_due" && " · Due"}
+            </button>
+          ))}
+        </div>
+        {concept && (
+          <article className="mt-3 space-y-2 border-l border-line pl-3">
+            <p className="text-sm">{concept.description}</p>
+            {concept.prerequisites.length > 0 && (
+              <p className="text-xs text-muted">
+                Prerequisites ·{" "}
+                {concept.prerequisites
+                  .map(
+                    (id) =>
+                      concepts.data?.concepts.find((item) => item.id === id)
+                        ?.name ?? id,
+                  )
+                  .join(", ")}
+              </p>
+            )}
+            {evidenceLinks(concept.evidence)}
+          </article>
+        )}
+      </section>
+      <section className="space-y-2 border-t border-line pt-5">
+        <h2 className="text-lg font-semibold">Review schedule</h2>
+        {reviews.error && (
+          <p role="alert" className="text-sm text-warn">
+            {reviews.error.message}
+          </p>
+        )}
+        {reviews.data?.items.length === 0 && (
+          <p className="text-sm text-muted">
+            Concept reviews appear after an evaluated attempt.
+          </p>
+        )}
+        {reviews.data?.items.map((item) => (
+          <p key={item.concept_id} className="text-sm">
+            {item.concept_name} ·{" "}
+            <span className="text-muted">
+              {item.due
+                ? "Due now"
+                : new Date(item.due_at).toLocaleDateString()}
+            </span>
+          </p>
+        ))}
+      </section>
+      <section className="space-y-2 border-t border-line pt-5">
+        <h2 className="text-lg font-semibold">Recent attempts</h2>
+        {progress.error && (
+          <p role="alert" className="text-sm text-warn">
+            {progress.error.message}
+          </p>
+        )}
+        {progress.data?.items.length === 0 && (
+          <p className="text-sm text-muted">No evaluated attempts yet.</p>
+        )}
+        {progress.data?.items.map((item) => (
+          <article
+            className="border-b border-line pb-2 text-sm"
+            key={item.attempt_id}
+          >
+            <p>{item.prompt}</p>
+            <p className="mt-1 text-xs capitalize text-muted">
+              {item.category} · {item.correct ? "Correct" : "Needs review"} ·{" "}
+              {new Date(item.created_at).toLocaleDateString()}
+            </p>
+          </article>
+        ))}
+      </section>
+      <section className="space-y-3 border-t border-line pt-5">
+        <h2 className="text-lg font-semibold">Practice</h2>
+        <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Category
+            <select
+              className="action"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              <option value="explain">Explain</option>
+              <option value="predict">Predict</option>
+              <option value="debug">Debug</option>
+              <option value="defend">Defend</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="action primary"
+            disabled={create.isPending}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending ? "Preparing…" : "Generate assessment"}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-warn">
+            {error.message}
+          </p>
+        )}
+        {create.data && (
+          <article className="max-w-prose space-y-3">
+            <fieldset className="grid gap-2">
+              <legend className="mb-3 text-sm font-medium">
+                {create.data.prompt}
+              </legend>
+              {create.data.choices.map((item) => (
+                <label key={item.id} className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="assessment-choice"
+                    value={item.id}
+                    checked={choice === item.id}
+                    disabled={!!evaluate.data}
+                    onChange={() => setChoice(item.id)}
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </fieldset>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="action primary"
+                disabled={!choice || evaluate.isPending || !!evaluate.data}
+                onClick={() => evaluate.mutate()}
+              >
+                Submit answer
+              </button>
+              <button
+                type="button"
+                className="action"
+                disabled={
+                  hint.isPending ||
+                  hint.data?.remaining === 0 ||
+                  create.data.hint_count === 0 ||
+                  !!evaluate.data
+                }
+                onClick={() => hint.mutate()}
+              >
+                Show hint
+              </button>
+            </div>
+            {hint.data && (
+              <p className="text-sm text-muted">{hint.data.hint}</p>
+            )}
+            {evidenceLinks(create.data.evidence)}
+            {evaluate.data && (
+              <div
+                className="space-y-1 border-t border-line pt-3 text-sm"
+                role="status"
+              >
+                <p className="font-semibold">
+                  {evaluate.data.correct ? "Correct" : "Review this answer"}
+                </p>
+                <p>{evaluate.data.feedback}</p>
+                <p className="text-muted">{evaluate.data.expected_answer}</p>
+              </div>
+            )}
+          </article>
+        )}
+      </section>
+    </div>
+  );
+}
