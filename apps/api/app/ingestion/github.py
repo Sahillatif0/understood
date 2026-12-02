@@ -61,7 +61,7 @@ def load_github_snapshot(
             if metadata.get("private") is not False:
                 raise IngestionError("Only public GitHub repositories are supported.")
             ref = branch if branch is not None else metadata.get("default_branch")
-            if not isinstance(ref, str) or not _valid_branch(ref):
+            if not isinstance(ref, str) or not is_valid_branch(ref):
                 raise IngestionError("Use a valid GitHub branch name.")
             encoded_ref = quote(ref, safe="/")
             resolved = _read_json(client, f"{origin}/git/ref/heads/{encoded_ref}", deadline)
@@ -101,9 +101,10 @@ def load_github_snapshot(
         raise IngestionError("Could not read the GitHub source archive.") from exc
 
 
-def _valid_branch(branch: str) -> bool:
+def is_valid_branch(branch: str) -> bool:
     return (
         0 < len(branch) <= 255
+        and branch != "@"
         and not branch.startswith("-")
         and not branch.endswith(".")
         and ".." not in branch

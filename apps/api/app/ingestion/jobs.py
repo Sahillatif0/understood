@@ -1,0 +1,262 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.ingestion.github import is_valid_branch, parse_github_url
+from app.ingestion.models import IngestionError, Snapshot
+from app.repositories.models import (
+    IngestionJob,
+    Repository,
+    RepositoryVersion,
+    SourceFile,
+    Workspace,
+)
+
+LOCAL_WORKSPACE = "local"
+ACTIVE_STATUSES = ("queued", "running")
+MAX_ATTEMPTS = 3
+LEASE_DURATION = timedelta(minutes=5)
+
+
+class IngestionConflict(IngestionError):
+    """An active ingestion already targets another branch."""
+
+
+@dataclass(frozen=True, slots=True)
+class Claim:
+    id: UUID
+    token: UUID
+    repository_id: UUID
+    source_key: str
+    branch: str | None
+
+    @property
+    def url(self) -> str:
+        slug = self.source_key.removeprefix("github:")
+        return f"https://github.com/{slug}.git"
+
+
+def enqueue_import(session: Session, url: str, branch: str | None = None) -> IngestionJob:
+    origin = parse_github_url(url)
+    if branch is not None and not is_valid_branch(branch):
+        raise IngestionError("Use a valid GitHub branch name.")
+
+    session.execute(insert(Workspace).values(slug=LOCAL_WORKSPACE).on_conflict_do_nothing())
+    workspace_id = session.scalar(select(Workspace.id).where(Workspace.slug == LOCAL_WORKSPACE))
+    source_key = f"github:{origin.slug}"
+    repository_id = session.execute(
+        insert(Repository)
+        .values(
+            workspace_id=workspace_id,
+            source_kind="github",
+            source_key=source_key,
+            name=origin.name,
+        )
+        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .returning(Repository.id)
+    ).scalar_one()
+    return _enqueue(session, repository_id, branch)
+
+
+def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | None:
+    repository = session.scalar(
+        select(Repository)
+        .join(Workspace, Repository.workspace_id == Workspace.id)
+        .where(
+            Repository.id == repository_id,
+            Repository.source_kind == "github",
+            Workspace.slug == LOCAL_WORKSPACE,
+        )
+        .with_for_update(of=Repository)
+    )
+    if repository is None:
+        return None
+    latest = session.scalar(
+        select(IngestionJob)
+        .where(IngestionJob.repository_id == repository.id)
+        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .limit(1)
+    )
+    return _enqueue(session, repository.id, latest.branch if latest else None)
+
+
+def _enqueue(session: Session, repository_id: UUID, branch: str | None) -> IngestionJob:
+    active = session.scalar(
+        select(IngestionJob).where(
+            IngestionJob.repository_id == repository_id,
+            IngestionJob.status.in_(ACTIVE_STATUSES),
+        )
+    )
+    if active is not None:
+        if active.branch != branch:
+            raise IngestionConflict("A job for a different branch is already queued or running.")
+        return active
+
+    now = session.execute(select(func.clock_timestamp())).scalar_one()
+    job = IngestionJob(repository_id=repository_id, branch=branch, created_at=now, updated_at=now)
+    session.add(job)
+    session.flush()
+    return job
+
+
+def scoped_job(session: Session, job_id: UUID) -> IngestionJob | None:
+    return session.scalar(
+        select(IngestionJob)
+        .join(Repository, IngestionJob.repository_id == Repository.id)
+        .join(Workspace, Repository.workspace_id == Workspace.id)
+        .where(IngestionJob.id == job_id, Workspace.slug == LOCAL_WORKSPACE)
+    )
+
+
+def claim_next(session: Session) -> Claim | None:
+    expired = (IngestionJob.status == "running") & (
+        IngestionJob.lease_expires_at <= func.clock_timestamp()
+    )
+    exhausted = (
+        select(IngestionJob.id)
+        .join(Repository, IngestionJob.repository_id == Repository.id)
+        .join(Workspace, Repository.workspace_id == Workspace.id)
+        .where(expired, IngestionJob.attempt >= MAX_ATTEMPTS, Workspace.slug == LOCAL_WORKSPACE)
+        .with_for_update(of=IngestionJob, skip_locked=True)
+    )
+    session.execute(
+        update(IngestionJob)
+        .where(IngestionJob.id.in_(exhausted))
+        .values(
+            status="failed",
+            stage="failed",
+            error_message="Indexing worker stopped repeatedly. Retry to start a new job.",
+            claim_token=None,
+            lease_expires_at=None,
+            updated_at=func.clock_timestamp(),
+        )
+    )
+    candidate = session.execute(
+        select(IngestionJob, Repository.source_key)
+        .join(Repository, IngestionJob.repository_id == Repository.id)
+        .join(Workspace, Repository.workspace_id == Workspace.id)
+        .where(
+            Workspace.slug == LOCAL_WORKSPACE,
+            Repository.source_kind == "github",
+            or_(IngestionJob.status == "queued", expired),
+            IngestionJob.attempt < MAX_ATTEMPTS,
+        )
+        .order_by(IngestionJob.created_at, IngestionJob.id)
+        .limit(1)
+        .with_for_update(of=IngestionJob, skip_locked=True)
+    ).one_or_none()
+    if candidate is None:
+        return None
+
+    job, source_key = candidate
+    now = session.execute(select(func.clock_timestamp())).scalar_one()
+    token = uuid4()
+    job.status = "running"
+    job.stage = "fetching"
+    job.attempt += 1
+    job.claim_token = token
+    job.updated_at = now
+    job.lease_expires_at = now + LEASE_DURATION
+    return Claim(job.id, token, job.repository_id, source_key, job.branch)
+
+
+def _owned_job(session: Session, claim: Claim) -> IngestionJob | None:
+    return session.scalar(
+        select(IngestionJob)
+        .where(
+            IngestionJob.id == claim.id,
+            IngestionJob.repository_id == claim.repository_id,
+            IngestionJob.status == "running",
+            IngestionJob.claim_token == claim.token,
+            IngestionJob.lease_expires_at > func.clock_timestamp(),
+        )
+        .with_for_update()
+    )
+
+
+def advance_stage(session: Session, claim: Claim, stage: str) -> bool:
+    job = _owned_job(session, claim)
+    if job is None:
+        return False
+    now = session.execute(select(func.clock_timestamp())).scalar_one()
+    job.stage = stage
+    job.updated_at = now
+    job.lease_expires_at = now + LEASE_DURATION
+    return True
+
+
+def _finish(job: IngestionJob, status: str, stage: str) -> None:
+    job.status = status
+    job.stage = stage
+    job.claim_token = None
+    job.lease_expires_at = None
+    job.updated_at = func.clock_timestamp()
+
+
+def fail_job(session: Session, claim: Claim, message: str) -> bool:
+    job = _owned_job(session, claim)
+    if job is None:
+        return False
+    _finish(job, "failed", "failed")
+    job.error_message = message
+    return True
+
+
+def publish_snapshot(
+    session: Session,
+    claim: Claim,
+    snapshot: Snapshot,
+    persist_projection: Callable[[Session, UUID], None] | None = None,
+) -> bool:
+    # Acquire locks in the same order as cascading repository deletion.
+    repository = session.scalar(
+        select(Repository).where(Repository.id == claim.repository_id).with_for_update()
+    )
+    if repository is None:
+        return False
+    job = _owned_job(session, claim)
+    if job is None:
+        return False
+    if repository.source_key != claim.source_key or snapshot.source_key != claim.source_key:
+        raise IngestionError("The fetched snapshot did not match the requested repository.")
+
+    version = session.scalar(
+        select(RepositoryVersion).where(
+            RepositoryVersion.repository_id == repository.id,
+            RepositoryVersion.commit_sha == snapshot.commit_sha,
+        )
+    )
+    if version is None:
+        version = RepositoryVersion(
+            repository_id=repository.id, commit_sha=snapshot.commit_sha, branch=snapshot.branch
+        )
+        session.add(version)
+        session.flush()
+
+    if version.published_at is None:
+        if snapshot.files:
+            session.execute(
+                insert(SourceFile),
+                [
+                    {
+                        "version_id": version.id,
+                        "path": file.path,
+                        "language": file.language,
+                        "content_hash": file.content_hash,
+                        "text": file.text,
+                    }
+                    for file in snapshot.files
+                ],
+            )
+        if persist_projection is not None:
+            persist_projection(session, version.id)
+        version.published_at = func.clock_timestamp()
+
+    job.version_id = version.id
+    _finish(job, "succeeded", "complete")
+    return True
