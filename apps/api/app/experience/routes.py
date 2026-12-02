@@ -14,11 +14,23 @@ from sqlalchemy.dialects.postgresql import insert
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
 from app.experience.models import Briefing
-from app.intelligence.providers import ProviderUnavailable, configured_generator
+from app.intelligence.providers import ProviderUnavailable, configured_generator, provider_settings
 from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
+
+
+@router.get("/experience/settings")
+def experience_settings() -> dict[str, str | bool | None]:
+    settings = provider_settings()
+    return {
+        "source_sharing": settings.allow_source_sharing,
+        "chat_model": settings.chat_model,
+        "embedding_model": settings.embedding_model,
+    }
+
+
 HTTP_ROUTE = re.compile(
     r"""\b(?:app|router|api|server|fastify)\.(get|post|put|patch|delete)\(\s*["'](/[^"']*)["']""",
     re.IGNORECASE,
@@ -29,8 +41,40 @@ ROLE_SIGNALS = {
     "Identity and access": re.compile(r"\b(?:jwt|bcrypt|verify_password|authenticate)\b", re.I),
     "Data storage": re.compile(r"\b(?:sqlalchemy|psycopg|prisma|sqlite3|mongoose|redis)\b", re.I),
     "External services": re.compile(r"\b(?:httpx|requests|axios|fetch)\s*[.(]", re.I),
+    "Signing and integrity": re.compile(r"\b(?:hmac\.|compare_digest\()", re.I),
+    "Data encoding": re.compile(r"\b(?:json\.(?:loads|dumps)|base64\.[a-z_]+)\(", re.I),
 }
 WRITE_METHODS = {"post": "Submit", "put": "Replace", "patch": "Update", "delete": "Delete"}
+BOUNDARIES = {
+    "Signing and integrity": (
+        "Uses message authentication to check data integrity",
+        "Verification depends on keeping the signing key private.",
+    ),
+    "Data encoding": (
+        "Converts data between in-memory and serialized forms",
+        "Readers and writers depend on a compatible format.",
+    ),
+    "User interface": (
+        "Renders the user-facing experience",
+        "Presentation can evolve separately from stored data.",
+    ),
+    "HTTP API": (
+        "Accepts requests and delegates to handlers",
+        "Handlers define the contract callers rely on.",
+    ),
+    "Identity and access": (
+        "Checks user identity or permissions",
+        "Centralized checks help keep access rules consistent.",
+    ),
+    "Data storage": (
+        "Reads or writes data through a storage layer",
+        "Storage calls introduce a separate failure boundary.",
+    ),
+    "External services": (
+        "Makes requests to another service",
+        "Availability and response time depend on the remote service.",
+    ),
+}
 
 
 class Evidence(BaseModel):
@@ -97,9 +141,8 @@ class File:
     def excerpt(self, line: int, count: int = 8) -> Evidence:
         start = min(max(1, line), len(self.lines))
         end = min(len(self.lines), start + count - 1)
-        return Evidence(
-            path=self.path, start=start, end=end, code="\n".join(self.lines[start - 1 : end])[:1400]
-        )
+        code = "\n".join(self.lines[start - 1 : end])[:1400].rstrip("\n")
+        return Evidence(path=self.path, start=start, end=start + code.count("\n"), code=code)
 
 
 def _document[T: BaseModel](
@@ -158,29 +201,44 @@ def _scan(
             continue
         if re.search(r"(^|/)(tests?|fixtures|examples)(/|$)|(?:^|[./])test[_./]", path):
             continue
+        decorators = {}
+        if path.endswith(".py"):
+            try:
+                tree = ast.parse("\n".join(file.lines))
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for decorator in node.decorator_list:
+                        decorators[decorator.lineno] = ast.get_docstring(node)
         for line, code in enumerate(file.lines, 1):
+            if code.lstrip().startswith(("#", "//", "*")):
+                continue
             route = HTTP_ROUTE.search(code)
-            if route and len(features) < 16:
+            if route and len(features) < 16 and (not path.endswith(".py") or line in decorators):
                 method, url = route[1].lower(), route[2]
                 noun = url.strip("/").replace("/", " / ") or "home"
                 action = WRITE_METHODS.get(method, "Read")
                 features.append(
                     _feature(
                         f"{action} {noun}",
-                        f"The application registers {method.upper()} {url}. "
-                        "The handler controls how it processes the request.",
+                        (decorators.get(line) or f"The handler serves {method.upper()} {url}.")[
+                            :400
+                        ],
                         file.excerpt(line),
+                        inferred=not path.endswith(".py"),
                     )
                 )
             for role, signal in ROLE_SIGNALS.items():
                 if signal.search(code):
                     roles.setdefault(path, set()).add(role)
                     if role not in parts:
+                        description, tradeoff = BOUNDARIES[role]
                         parts[role] = SystemPart(
                             name=role,
-                            responsibility=f"{path} provides evidence for this responsibility.",
+                            responsibility=f"{description}. The relevant source is in {path}.",
                             evidence=file.excerpt(line, 4),
-                            tradeoff="Inspect what this boundary owns and delegates.",
+                            tradeoff=tradeoff,
                         )
     if not features:
         for path, file in files.items():
@@ -196,6 +254,12 @@ def _scan(
                 continue
             for node in tree.body:
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                if isinstance(node, ast.ClassDef) and not any(
+                    isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and not member.name.startswith("_")
+                    for member in node.body
+                ):
                     continue
                 description = ast.get_docstring(node)
                 if description and not node.name.startswith("_"):
@@ -275,8 +339,15 @@ def _connections(
     return list(connections.values())[:12]
 
 
+class FeatureText(BaseModel):
+    id: str
+    title: str = Field(min_length=1, max_length=100)
+    summary: str = Field(min_length=1, max_length=300)
+
+
 class OverviewText(BaseModel):
     overview: str = Field(min_length=1, max_length=800)
+    features: list[FeatureText] = Field(default_factory=list, max_length=5)
 
 
 def _generate[T: BaseModel](model: type[T], instructions: str, evidence: dict) -> T | None:
@@ -310,17 +381,27 @@ def _project(db: Database, version_id: UUID) -> Project:
     generated = (
         _generate(
             OverviewText,
-            'Return {"overview":"a short plain-language project description"}. '
+            'Return {"overview":"a short project description","features":[{"id":"","title":"",'
+            '"summary":""}]}. Use supplied feature IDs and describe actual user-facing behavior. '
             "Describe users only when supported and explain what the components do together.",
             {
                 "introduction": overview,
-                "features": [f.model_dump() for f in features[:4]],
+                "features": [f.model_dump() for f in features[:5]],
                 "systems": [p.model_dump() for p in list(parts.values())[:4]],
             },
         )
         if introduction or features
         else None
     )
+    descriptions = {item.id: item for item in generated.features} if generated else {}
+    features = [
+        item.model_copy(
+            update={"title": descriptions[item.id].title, "summary": descriptions[item.id].summary}
+        )
+        if item.id in descriptions
+        else item
+        for item in features
+    ]
     return Project(
         overview=generated.overview if generated else overview,
         introduction=introduction,
@@ -341,7 +422,7 @@ def _mode() -> str:
 
 def project_document(db: Database, version_id: UUID) -> Project:
     return _document(
-        db, version_id, f"project:1:{_mode()}", Project, lambda: _project(db, version_id)
+        db, version_id, f"project:3:{_mode()}", Project, lambda: _project(db, version_id)
     )
 
 
@@ -476,7 +557,7 @@ def walkthrough(
     return _document(
         db,
         version_id,
-        f"walkthrough:1:{_mode()}:{feature}",
+        f"walkthrough:2:{_mode()}:{feature}",
         Walkthrough,
         lambda: _walkthrough(db, version_id, selected, _files(db, version_id)),
     )

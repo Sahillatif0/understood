@@ -1,7 +1,19 @@
 from uuid import uuid4
 
+from app.experience.changes import _signals, _span
 from app.experience.routes import File, _intro, _scan, _walkthrough
 from app.intelligence import providers
+
+
+def test_change_signals_point_to_new_source_and_filter_sensitive_patches():
+    patch = "@@ -6,2 +6,3 @@\n context\n-def old():\n+def save():\n+    return True"
+    assert _span(patch) == 7
+    assert _signals("notes.py", patch) == [
+        "Removed declaration for `old`",
+        "Added declaration for `save`",
+    ]
+    assert not _signals(".env", patch)
+    assert not _signals("notes.py", patch + "\n+-----BEGIN PRIVATE KEY-----")
 
 
 def test_project_uses_readme_and_real_route_evidence(monkeypatch):

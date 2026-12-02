@@ -10,8 +10,9 @@ from sqlalchemy import select
 
 from app.core.http import Database, fail
 from app.experience.routes import Evidence, _document, _generate, _mode, project_document, router
+from app.ingestion.discovery import SECRET_PATTERN, candidate
 from app.ingestion.github import SHA_PATTERN, parse_github_url, read_github_json
-from app.ingestion.models import Deadline, IngestionError
+from app.ingestion.models import DEFAULT_LIMITS, Deadline, IngestionError
 from app.learning.models import ConceptEvidence
 from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_repository, get_version
@@ -32,6 +33,7 @@ class ChangedFile(BaseModel):
     status: str
     url: str
     evidence: Evidence | None = None
+    signals: list[str] = Field(default_factory=list)
 
 
 class ChangeGroup(BaseModel):
@@ -140,6 +142,31 @@ def _span(patch: str) -> int:
     return max(1, line)
 
 
+def _signals(path: str, patch: str) -> list[str]:
+    raw = patch.encode()
+    if not candidate(path, len(raw), DEFAULT_LIMITS) or SECRET_PATTERN.search(raw):
+        return []
+    declarations = re.compile(
+        r"^[-+]\s*(?:export\s+)?(?:async\s+)?(?:def|function|class|interface)\s+(\w+)"
+    )
+    changes = []
+    for line in patch.splitlines():
+        match = declarations.match(line)
+        if match:
+            action = "Added declaration" if line.startswith("+") else "Removed declaration"
+            changes.append(f"{action} for `{match[1][:100]}`")
+        if path.endswith(("requirements.txt", "pyproject.toml", "package.json")):
+            dependency = re.match(
+                r'^([-+])\s*["\x27]([\w@./-]{1,80})["\x27]\s*:\s*["\x27][~^v]?\d', line
+            )
+            if dependency:
+                action = (
+                    "Added dependency entry" if dependency[1] == "+" else "Removed dependency entry"
+                )
+                changes.append(f"{action} for `{dependency[2]}`")
+    return list(dict.fromkeys(changes))[:6]
+
+
 def _brief(
     db: Database, version_id: UUID, indexed_sha: str, slug: str, head: str, base: str | None
 ):
@@ -198,6 +225,7 @@ def _brief(
                 status=status,
                 url=f"{github}/{target.replace('commits/', 'commit/')}",
                 evidence=excerpt,
+                signals=_signals(path, item.get("patch") or ""),
             )
         )
     concepts = (
@@ -241,7 +269,7 @@ def _brief(
                 "concepts": concepts,
             },
         )
-        if sources
+        if groups
         else None
     )
     return ChangeBrief(
@@ -269,7 +297,7 @@ def changes(
     version = get_version(db, repository_id, version_id)
     repository = get_repository(db, repository_id)
     head = head or version.commit_sha
-    key = f"changes:1:{_mode()}:{base or 'parent'}:{head}"
+    key = f"changes:2:{_mode()}:{base or 'parent'}:{head}"
     return _document(
         db,
         version_id,
