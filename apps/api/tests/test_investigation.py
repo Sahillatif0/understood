@@ -1,0 +1,172 @@
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.providers import ProviderUnavailable
+from app.investigation.service import Limits, run_investigation
+from app.investigation.tools import ARGUMENTS, RepositoryTools
+from app.repositories.models import SourceFile
+
+
+@pytest.fixture
+def tools():
+    engine = create_engine("sqlite://")
+    for table in (SourceFile.__table__, GraphNode.__table__, GraphEdge.__table__):
+        table.create(engine)
+    version, other = uuid4(), uuid4()
+    with Session(engine) as db:
+        for vid, path, text in (
+            (
+                version,
+                "api.py",
+                "from service import greet\ndef endpoint(name):\n    return greet(name)",
+            ),
+            (version, "service.py", "def greet(name):\n    return 'Hello ' + name"),
+            (other, "secret.py", "private"),
+        ):
+            db.add(
+                SourceFile(
+                    id=uuid4(),
+                    version_id=vid,
+                    path=path,
+                    language="python",
+                    content_hash="a" * 64,
+                    text=text,
+                )
+            )
+        db.add_all(
+            [
+                GraphNode(
+                    version_id=version,
+                    id="api",
+                    kind="function",
+                    label="endpoint",
+                    path="api.py",
+                    start_line=2,
+                    end_line=3,
+                    provenance="parser",
+                ),
+                GraphNode(
+                    version_id=version,
+                    id="service",
+                    kind="function",
+                    label="greet",
+                    path="service.py",
+                    start_line=1,
+                    end_line=2,
+                    provenance="parser",
+                ),
+                GraphEdge(
+                    version_id=version,
+                    id="edge",
+                    source="api",
+                    target="service",
+                    kind="calls",
+                    path="api.py",
+                    start_line=3,
+                    end_line=3,
+                    provenance="parser",
+                ),
+            ]
+        )
+        db.flush()
+        yield RepositoryTools(db, version, None, 2000)
+
+
+def execute(tools, name, **kwargs):
+    return tools.execute(name, ARGUMENTS[name].model_validate(kwargs))
+
+
+def test_scoped_tools(tools):
+    assert "api.py" in execute(tools, "list_files")
+    assert "secret.py" not in execute(tools, "list_files")
+    assert "service.py" in execute(tools, "find_symbol", query="greet")
+    assert "service.py" in execute(tools, "get_dependencies", path="api.py")
+    assert "endpoint" in execute(tools, "search_code", query="def endpoint")
+    assert "Hello" in execute(tools, "read_file", path="service.py", start_line=1, end_line=2)
+    assert execute(tools, "read_file", path="secret.py", start_line=1, end_line=2) == "[]"
+    assert "range" in execute(tools, "read_file", path="api.py", start_line=1, end_line=101)
+    assert "not configured" in execute(tools, "semantic_search", query="greeting")
+
+
+class Scripted:
+    def __init__(self, replies):
+        self.replies = iter(replies)
+        self.payloads = []
+
+    def generate_structured(self, system, payload):
+        self.payloads.append(payload)
+        reply = next(self.replies)
+        return reply(payload) if callable(reply) else reply
+
+
+def answer(payload, citation=None):
+    return {
+        "answer": {
+            "direct_answer": "The endpoint calls greet.",
+            "behavior": "It returns a greeting.",
+            "components": ["endpoint", "greet"],
+            "relationships": ["endpoint calls greet"],
+            "uncertainties": [],
+            "citation_ids": [citation or payload["evidence_catalog"][0]["id"]],
+        }
+    }
+
+
+def call(name, **arguments):
+    return {"name": name, "arguments": arguments}
+
+
+def test_dynamic_investigation_and_duplicate_calls(tools):
+    generator = Scripted(
+        [
+            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
+            {
+                "notes": "endpoint calls greet",
+                "tools": [
+                    call("read_file", path="api.py", start_line=1, end_line=3),
+                    call("read_file", path="service.py", start_line=1, end_line=2),
+                ],
+            },
+            answer,
+        ]
+    )
+    result = run_investigation("How does endpoint work?", generator, tools, Limits(_env_file=None))
+    assert result.status == "complete"
+    assert result.model_requests == 3
+    assert len(result.tool_history) == 2
+    assert result.citations[0].path == "api.py"
+    assert "Hello" not in str(generator.payloads[1])
+    assert "Hello" in str(generator.payloads[2])
+    assert "return greet" not in str(generator.payloads[2])
+
+
+def test_invalid_citation_and_tool_budget(tools):
+    generator = Scripted(
+        [
+            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
+            lambda payload: answer(payload, "invented"),
+        ]
+    )
+    result = run_investigation("Explain", generator, tools, Limits(_env_file=None))
+    assert result.status == "partial" and result.answer is None
+    assert "citations" in result.uncertainties[0]
+    generator = Scripted(
+        [{"tools": [call("list_files"), call("list_files", prefix="api")]}, answer]
+    )
+    result = run_investigation("Explain", generator, tools, Limits(_env_file=None, tool_calls=1))
+    assert result.model_requests == 2 and len(result.tool_history) == 1
+    assert result.status == "partial"
+
+
+def test_provider_failure_is_partial(tools):
+    class Broken:
+        def generate_structured(self, system, payload):
+            raise ProviderUnavailable("Provider unavailable.")
+
+    result = run_investigation("Explain", Broken(), tools, Limits(_env_file=None))
+    assert result.status == "partial" and result.answer is None
+    assert result.uncertainties == ["Provider unavailable."]

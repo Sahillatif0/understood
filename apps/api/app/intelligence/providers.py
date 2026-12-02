@@ -55,6 +55,8 @@ class Generator(Protocol):
 class OpenAICompatible:
     def __init__(self, settings: ProviderSettings) -> None:
         self.settings = settings
+        self.request_deadline: float | None = None
+        self.last_usage: dict | None = None
 
     @property
     def key(self) -> str:
@@ -73,9 +75,14 @@ class OpenAICompatible:
         if settings.model_api_key is not None:
             headers["Authorization"] = f"Bearer {settings.model_api_key.get_secret_value()}"
         endpoint = str(settings.model_base_url).rstrip("/") + "/" + path
-        deadline = monotonic() + 45
+        remaining = 45.0 if self.request_deadline is None else self.request_deadline - monotonic()
+        if remaining <= 0:
+            raise ProviderUnavailable("Investigation time limit reached.")
+        deadline = monotonic() + min(45.0, remaining)
         try:
-            with httpx.Client(headers=headers, trust_env=False, timeout=30.0) as client:
+            with httpx.Client(
+                headers=headers, trust_env=False, timeout=min(30.0, remaining)
+            ) as client:
                 with client.stream("POST", endpoint, json=payload) as response:
                     response.raise_for_status()
                     body = bytearray()
@@ -159,6 +166,7 @@ class OpenAICompatible:
                 ],
             },
         )
+        self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
         try:
             choice = response["choices"][0]
             if choice.get("finish_reason") == "length":
