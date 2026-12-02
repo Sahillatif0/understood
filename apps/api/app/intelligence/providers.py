@@ -105,9 +105,12 @@ class OpenAICompatible:
             payload["dimensions"] = self.settings.embedding_dimensions
         response = self._post("embeddings", payload)
         try:
-            ordered = sorted(response["data"], key=lambda item: item["index"])
-            if [item["index"] for item in ordered] != list(range(len(texts))):
+            items = response["data"]
+            # Gemini omits index zero from its JSON response.
+            indexes = [item.get("index", 0) for item in items]
+            if sorted(indexes) != list(range(len(texts))):
                 raise ValueError("Unexpected vector indexes.")
+            ordered = [item for _, item in sorted(zip(indexes, items, strict=True))]
             vectors = [item["embedding"] for item in ordered]
             width = self.settings.embedding_dimensions or len(vectors[0])
             if not 1 <= width <= 4096:

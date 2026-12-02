@@ -100,6 +100,26 @@ def test_provider_requires_opt_in_and_checks_embedding_schema(monkeypatch):
     assert requests[0].url.path == "/v1/embeddings"
 
 
+def test_gemini_omitted_zero_embedding_index(monkeypatch):
+    settings = ProviderSettings(
+        model_base_url="https://models.example.test/v1",
+        embedding_model="vector",
+        allow_source_sharing=True,
+    )
+    provider = OpenAICompatible(settings)
+    monkeypatch.setattr(
+        provider,
+        "_post",
+        lambda *_: {
+            "data": [
+                {"index": 1, "embedding": [0, 4]},
+                {"embedding": [3, 0]},
+            ]
+        },
+    )
+    assert provider.embed(["one", "two"]) == [[1.0, 0.0], [0.0, 1.0]]
+
+
 class _Embedder:
     key = "a" * 64
 
