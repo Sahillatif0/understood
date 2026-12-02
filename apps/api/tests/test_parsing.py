@@ -48,8 +48,19 @@ def test_repeated_names_have_distinct_ids_stable_across_line_edits() -> None:
 
 def test_invalid_and_unsupported_source_produce_diagnostics() -> None:
     malformed = analyze_file(source("def invalid("))
-    unsupported = analyze_file(source("const x = 0;", Language.TYPESCRIPT))
+    unsupported = analyze_file(source("{}", Language.JSON))
     assert malformed.status == AnalysisStatus.FAILED
     assert malformed.diagnostics[0].span == SourceSpan(1, 1)
     assert unsupported.status == AnalysisStatus.UNSUPPORTED
     assert unsupported.diagnostics[0].code == "unsupported_language"
+
+
+def test_python_calls_record_paths_and_enclosing_symbol() -> None:
+    result = analyze_file(source("def run():\n    api.fetch(normalize())\n    factory()()\n"))
+    assert [call.callee for call in result.calls] == [
+        ("api", "fetch"),
+        ("normalize",),
+        (),
+        ("factory",),
+    ]
+    assert {call.parent_id for call in result.calls} == {result.symbols[0].id}

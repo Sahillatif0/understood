@@ -1,8 +1,12 @@
 from app.ingestion.models import Language, SourceFile
 from app.parsing.contracts import AnalysisStatus, Diagnostic, FileAnalysis, LanguageParser
+from app.parsing.javascript import GRAMMARS, JavaScriptParser
 from app.parsing.python import PythonParser
 
-PARSERS: dict[Language, LanguageParser] = {Language.PYTHON: PythonParser()}
+PARSERS: dict[Language, LanguageParser] = {
+    Language.PYTHON: PythonParser(),
+    **dict.fromkeys(GRAMMARS, JavaScriptParser()),
+}
 
 
 def analyze_file(source: SourceFile) -> FileAnalysis:

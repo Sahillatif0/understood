@@ -17,6 +17,13 @@ class AnalysisStatus(StrEnum):
     FAILED = "failed"
 
 
+class ImportKind(StrEnum):
+    IMPORT = "import"
+    REEXPORT = "reexport"
+    DYNAMIC = "dynamic"
+    REQUIRE = "require"
+
+
 @dataclass(frozen=True, slots=True)
 class SourceSpan:
     start_line: int
@@ -42,6 +49,7 @@ class Symbol:
 class ImportBinding:
     name: str
     alias: str | None
+    type_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +57,23 @@ class ImportReference:
     module: str | None
     bindings: tuple[ImportBinding, ...]
     relative_level: int
+    span: SourceSpan
+    parent_id: str | None
+    kind: ImportKind = ImportKind.IMPORT
+    type_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ExportReference:
+    name: str
+    local_name: str | None
+    module: str | None
+    span: SourceSpan
+
+
+@dataclass(frozen=True, slots=True)
+class CallReference:
+    callee: tuple[str, ...]
     span: SourceSpan
     parent_id: str | None
 
@@ -69,6 +94,8 @@ class FileAnalysis:
     symbols: tuple[Symbol, ...] = ()
     imports: tuple[ImportReference, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
+    exports: tuple[ExportReference, ...] = ()
+    calls: tuple[CallReference, ...] = ()
 
 
 class LanguageParser(Protocol):

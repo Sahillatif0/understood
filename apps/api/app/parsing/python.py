@@ -6,6 +6,7 @@ from hashlib import sha256
 from app.ingestion.models import SourceFile
 from app.parsing.contracts import (
     AnalysisStatus,
+    CallReference,
     Diagnostic,
     FileAnalysis,
     ImportBinding,
@@ -42,6 +43,7 @@ class PythonParser:
             PARSER_ID,
             tuple(visitor.symbols),
             tuple(visitor.imports),
+            calls=tuple(visitor.calls),
         )
 
 
@@ -60,6 +62,7 @@ class _Facts(ast.NodeVisitor):
         self.path = path
         self.symbols: list[Symbol] = []
         self.imports: list[ImportReference] = []
+        self.calls: list[CallReference] = []
         self.parents: list[Symbol] = []
         self.occurrences: Counter[tuple[str | None, SymbolKind, str]] = Counter()
 
@@ -110,6 +113,26 @@ class _Facts(ast.NodeVisitor):
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self._import(node, alias.name, (ImportBinding(alias.name, alias.asname),), 0)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        parts: list[str] = []
+        target = node.func
+        while isinstance(target, ast.Attribute):
+            parts.append(target.attr)
+            target = target.value
+        if isinstance(target, ast.Name):
+            parts.append(target.id)
+            parts.reverse()
+        else:
+            parts.clear()
+        self.calls.append(
+            CallReference(
+                tuple(parts),
+                SourceSpan(node.lineno, node.end_lineno or node.lineno),
+                self.parent.id if self.parent else None,
+            )
+        )
+        self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         self._import(
