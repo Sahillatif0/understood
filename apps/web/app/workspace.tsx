@@ -18,6 +18,7 @@ import {
   type SourceFile,
   type SourceSlice,
 } from "./api";
+import { ChangeFeed, useChanges } from "./changes";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
 import { FeatureList, Understanding, useProject } from "./understand";
@@ -279,8 +280,9 @@ function ProjectExperience({
 }) {
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
   const [feature, setFeature] = useState<string>();
-  const base = "/repositories/" + repository.id + "/versions/" + versionId;
+  const base = `/repositories/${repository.id}/versions/${versionId}`;
   const project = useProject(base);
+  const recent = useChanges(base, "", "", tab === "Today" && !!project.data);
   const open = (id?: string) => {
     setFeature(id);
     setTab("Understand");
@@ -328,9 +330,7 @@ function ProjectExperience({
           />
         )}
         {tab === "Changes" && (
-          <p className="text-muted">
-            Compare development revisions after project history is available.
-          </p>
+          <ChangeFeed base={base} project={project.data} select={open} />
         )}
         {(tab === "Today" || tab === "Understand") && (
           <>
@@ -355,6 +355,23 @@ function ProjectExperience({
                   <p className="max-w-prose text-lg leading-8">
                     {project.data.overview}
                   </p>
+                  {recent.data && (
+                    <section className="border-t border-line pt-5">
+                      <h2 className="mb-2 text-xl font-semibold">
+                        Recent development
+                      </h2>
+                      <p className="max-w-prose leading-7 text-muted">
+                        {recent.data.summary}
+                      </p>
+                      <button
+                        type="button"
+                        className="action mt-3"
+                        onClick={() => setTab("Changes")}
+                      >
+                        Read the change briefing
+                      </button>
+                    </section>
+                  )}
                   <section>
                     <h2 className="mb-3 text-xl font-semibold">
                       Worth understanding
@@ -362,7 +379,18 @@ function ProjectExperience({
                     <FeatureList
                       project={{
                         ...project.data,
-                        features: project.data.features.slice(0, 3),
+                        features: [...project.data.features]
+                          .sort((left, right) => {
+                            const changed =
+                              recent.data?.groups.flatMap(
+                                (group) => group.features,
+                              ) ?? [];
+                            return (
+                              Number(changed.includes(right.id)) -
+                              Number(changed.includes(left.id))
+                            );
+                          })
+                          .slice(0, 3),
                       }}
                       select={open}
                     />

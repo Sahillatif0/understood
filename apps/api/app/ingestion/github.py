@@ -118,15 +118,26 @@ def is_valid_branch(branch: str) -> bool:
 
 
 def _read_json(client: httpx.Client, url: str, deadline: Deadline) -> dict:
+    return read_github_json(client, url, deadline, dict)
+
+
+def read_github_json[T](
+    client: httpx.Client,
+    url: str,
+    deadline: Deadline,
+    expected: type[T],
+    *,
+    max_bytes: int = 256 * 1024,
+) -> T:
     body = BytesIO()
     with client.stream("GET", url, timeout=min(5, deadline.remaining())) as response:
         _check_response(response)
-        _copy_bounded(response.iter_bytes(), body, 256 * 1024, deadline)
+        _copy_bounded(response.iter_bytes(), body, max_bytes, deadline)
     try:
         result = json.loads(body.getvalue())
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise IngestionError("GitHub returned invalid repository metadata.") from exc
-    if not isinstance(result, dict):
+    if not isinstance(result, expected):
         raise IngestionError("GitHub returned invalid repository metadata.")
     return result
 
