@@ -1,0 +1,13 @@
+from .storage import Item as StoredItem
+import logging, os
+
+
+class Service:
+    @staticmethod
+    async def load(key: str, *, strict: bool = False) -> StoredItem:
+        from . import fallback
+
+        def normalize() -> str:
+            return key.strip()
+
+        return fallback.find(normalize(), strict)
