@@ -1,9 +1,10 @@
 import json
 import math
+from time import monotonic
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.architecture.models import GraphEdge, GraphNode
@@ -56,8 +57,21 @@ class RepositoryTools:
     def __init__(self, db: Session, version_id: UUID, embedder: Embedder | None, limit: int):
         self.db, self.version_id, self.embedder, self.limit = db, version_id, embedder, limit
         self.evidence: dict[str, Evidence] = {}
+        self.deadline: float | None = None
 
     def execute(self, name: str, args: Arguments) -> str:
+        if self.deadline is not None:
+            remaining = self.deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Investigation time limit reached.")
+            if self.db.get_bind().dialect.name == "postgresql":
+                self.db.execute(
+                    select(
+                        func.set_config(
+                            "statement_timeout", f"{max(1, int(remaining * 1000))}ms", True
+                        )
+                    )
+                )
         items: list[dict] = []
         if name == "list_files":
             rows = self.db.scalars(
@@ -157,6 +171,18 @@ class RepositoryTools:
             if self.embedder is None:
                 return json.dumps({"error": "Semantic search is not configured."})
             vector = self.embedder.embed([args.query])[0]
+            if self.deadline is not None:
+                remaining = self.deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Investigation time limit reached.")
+                if self.db.get_bind().dialect.name == "postgresql":
+                    self.db.execute(
+                        select(
+                            func.set_config(
+                                "statement_timeout", f"{max(1, int(remaining * 1000))}ms", True
+                            )
+                        )
+                    )
             rows = self.db.execute(
                 select(CodeChunk, SourceFile, ChunkEmbedding.vector)
                 .join(SourceFile, SourceFile.id == CodeChunk.file_id)

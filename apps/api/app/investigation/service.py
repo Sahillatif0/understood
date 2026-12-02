@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import ROOT
@@ -104,6 +105,7 @@ def run_investigation(
 ) -> Investigation:
     start = monotonic()
     deadline = start + limits.timeout_seconds
+    tools.deadline = deadline
     for provider in (generator, embedder):
         if isinstance(provider, OpenAICompatible):
             provider.request_deadline = deadline
@@ -137,7 +139,7 @@ def run_investigation(
                 + (len(SYSTEM.encode()) + len(json.dumps(payload, ensure_ascii=False).encode()) + 2)
                 // 3
             )
-            reserve = min(1200, limits.input_tokens // 3)
+            reserve = min(1800, max(800, limits.input_tokens // 3))
             if (
                 not last
                 and result.input_tokens_estimate + estimated + reserve > limits.input_tokens
@@ -191,8 +193,13 @@ def run_investigation(
             if not turn.tools:
                 result.uncertainties.append("Model returned neither tools nor an answer.")
                 break
+            storage_failed = False
             for call in turn.tools:
                 if len(seen) >= limits.tool_calls or monotonic() >= deadline:
+                    break
+                # Keep the next request small enough to reserve room for a final answer.
+                available = (3000 - len(json.dumps(latest, ensure_ascii=False)) - 200) // 2
+                if available < 300:
                     break
                 try:
                     if call.name not in ARGUMENTS:
@@ -203,7 +210,12 @@ def run_investigation(
                         latest.append({"name": call.name, "error": "Duplicate call skipped."})
                         continue
                     seen.add(key)
-                    output = tools.execute(call.name, args)
+                    original_limit = tools.limit
+                    tools.limit = min(original_limit, available)
+                    try:
+                        output = tools.execute(call.name, args)
+                    finally:
+                        tools.limit = original_limit
                     result.tool_history.append(
                         History(name=call.name, arguments=args.model_dump(), outcome="executed")
                     )
@@ -213,5 +225,19 @@ def run_investigation(
                         History(name=call.name, arguments=call.arguments, outcome="error")
                     )
                     latest.append({"name": call.name, "error": str(exc)[:200]})
+                except (TimeoutError, SQLAlchemyError):
+                    tools.db.rollback()
+                    result.tool_history.append(
+                        History(name=call.name, arguments=call.arguments, outcome="error")
+                    )
+                    result.uncertainties.append(
+                        "Investigation timed out or repository storage failed."
+                    )
+                    storage_failed = True
+                    break
+            if storage_failed:
+                break
+    if result.status == "partial" and not result.citations:
+        result.citations = list(tools.evidence.values())
     result.duration_seconds = round(monotonic() - start, 3)
     return result

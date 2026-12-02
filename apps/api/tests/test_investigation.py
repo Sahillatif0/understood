@@ -170,3 +170,32 @@ def test_provider_failure_is_partial(tools):
     result = run_investigation("Explain", Broken(), tools, Limits(_env_file=None))
     assert result.status == "partial" and result.answer is None
     assert result.uncertainties == ["Provider unavailable."]
+
+
+def test_input_budget_reserves_final_request(tools):
+    generator = Scripted(
+        [
+            {"tools": [call("read_file", path="api.py", start_line=1, end_line=3)]},
+            answer,
+        ]
+    )
+    result = run_investigation(
+        "Explain", generator, tools, Limits(_env_file=None, input_tokens=1900)
+    )
+    assert result.input_tokens_estimate <= 1900
+    assert result.model_requests <= 2
+    assert result.status == "partial"
+
+
+def test_result_limit_preserves_citation_ranges(tools):
+    tools.limit = 300
+    output = execute(tools, "read_file", path="api.py", start_line=1, end_line=3)
+    assert len(output) <= 300
+    evidence = next(iter(tools.evidence.values()))
+    assert evidence.end_line == evidence.start_line + len(evidence.text.splitlines()) - 1
+
+
+def test_expired_tool_deadline_does_not_run_query(tools):
+    tools.deadline = 0
+    with pytest.raises(TimeoutError):
+        execute(tools, "list_files")
