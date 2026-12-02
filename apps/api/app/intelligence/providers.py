@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from functools import cache
 from hashlib import sha256
 from time import monotonic
@@ -38,7 +39,47 @@ class ProviderSettings(BaseSettings):
 
 
 class ProviderUnavailable(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
+    # Provider errors may echo prompts, source, or credentials in message/failed_generation.
+    # Preserve only recognized, constant diagnostic sentences and safe identifier codes.
+    code = None
+    detail = None
+    try:
+        error = json.loads(body).get("error", {})
+        raw_code = error.get("code")
+        if isinstance(raw_code, str) and re.fullmatch(r"[a-z_]{1,64}", raw_code):
+            if raw_code in {
+                "json_validate_failed",
+                "tool_use_failed",
+                "invalid_request_error",
+                "model_not_found",
+                "invalid_api_key",
+                "rate_limit_exceeded",
+            }:
+                code = raw_code
+        raw_message = error.get("message", "")
+        if isinstance(raw_message, str):
+            for known in (
+                "Failed to generate JSON. Please try again.",
+                "Failed to call a function. Please adjust your prompt.",
+                "Invalid API Key",
+            ):
+                if raw_message.startswith(known):
+                    detail = known
+                    break
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    parts = [f"Model provider returned HTTP {status}."]
+    if code:
+        parts.append(f"Code: {code}.")
+    parts.append(detail or "Provider message redacted or unavailable.")
+    return ProviderUnavailable(" ".join(parts), status=status, code=code)
 
 
 class Embedder(Protocol):
@@ -84,7 +125,6 @@ class OpenAICompatible:
                 headers=headers, trust_env=False, timeout=min(30.0, remaining)
             ) as client:
                 with client.stream("POST", endpoint, json=payload) as response:
-                    response.raise_for_status()
                     body = bytearray()
                     encoding = response.headers.get("Content-Encoding", "identity").lower()
                     if encoding != "identity":
@@ -95,18 +135,11 @@ class OpenAICompatible:
                         if len(body) + len(chunk) > 4 * 1024 * 1024:
                             raise ProviderUnavailable("Model response exceeded the size limit.")
                         body.extend(chunk)
+                    if response.is_error:
+                        raise _provider_error(response.status_code, body)
             output = json.loads(body)
         except httpx.TimeoutException as exc:
             raise ProviderUnavailable("Model request timed out. Try again.") from exc
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if status in (401, 403):
-                message = "Model provider rejected the credentials or access."
-            elif status == 429:
-                message = "Model provider rate limit reached. Try again later."
-            else:
-                message = f"Model provider returned HTTP {status}. Try again."
-            raise ProviderUnavailable(message) from exc
         except (httpx.HTTPError, ValueError, RecursionError) as exc:
             raise ProviderUnavailable("Could not read the model provider response.") from exc
         if not isinstance(output, dict):

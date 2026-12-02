@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -95,6 +96,40 @@ def test_generation_timeout_reports_safe_fallback():
     answer = answer_question("What is value?", [evidence], Timeout())
     assert answer.mode == "extractive"
     assert answer.generation_error == "Model request timed out. Try again."
+
+
+def test_provider_error_details_are_sanitized(monkeypatch):
+    def respond(request):
+        body = json.dumps(
+            {
+                "error": {
+                    "code": "json_validate_failed",
+                    "message": "Failed to generate JSON. Please try again. "
+                    "private source and secret",
+                    "failed_generation": "private source and secret",
+                }
+            }
+        ).encode()
+        return httpx.Response(400, stream=httpx.ByteStream(body))
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        "app.intelligence.providers.httpx.Client",
+        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        model_base_url="https://models.example/v1",
+        chat_model="chat",
+    )
+    with pytest.raises(ProviderUnavailable) as captured:
+        OpenAICompatible(settings).generate_structured("JSON", {"source": "private source"})
+    assert captured.value.status == 400
+    assert captured.value.code == "json_validate_failed"
+    assert "Failed to generate JSON" in str(captured.value)
+    assert "private source" not in str(captured.value)
+    assert "secret" not in str(captured.value)
 
 
 def test_provider_requires_opt_in_and_checks_embedding_schema(monkeypatch):
