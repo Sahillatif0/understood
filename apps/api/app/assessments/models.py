@@ -36,7 +36,6 @@ class AssessmentConcept(Base):
         ForeignKey("assessments.id", ondelete="CASCADE"), primary_key=True
     )
     concept_id: Mapped[str] = mapped_column(
-        String(100),
         ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True
     )
 

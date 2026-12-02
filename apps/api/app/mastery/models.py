@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, String
+from sqlalchemy import DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -15,7 +15,6 @@ class ConceptMastery(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
     )
     concept_id: Mapped[str] = mapped_column(
-        String(100),
         ForeignKey("concepts.id", ondelete="CASCADE"), primary_key=True
     )
     last_attempt_id: Mapped[UUID] = mapped_column(
