@@ -1,6 +1,7 @@
 import ast
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -19,6 +20,7 @@ from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
+_generation_error: ContextVar[str | None] = ContextVar("generation_error", default=None)
 
 
 @router.get("/experience/settings")
@@ -108,6 +110,7 @@ class Connection(BaseModel):
 class Project(BaseModel):
     overview: str
     mode: Literal["source", "generated"] = "source"
+    generation_error: str | None = None
     introduction: Evidence | None
     features: list[Feature]
     parts: list[SystemPart]
@@ -131,6 +134,7 @@ class Walkthrough(BaseModel):
     steps: list[Step]
     summary: str
     mode: Literal["source", "generated"] = "source"
+    generation_error: str | None = None
 
 
 @dataclass
@@ -150,12 +154,26 @@ def _document[T: BaseModel](
 ) -> T:
     saved = db.get(Briefing, (version_id, key))
     if saved:
-        return model.model_validate(saved.document)
-    result = build()
+        document = model.model_validate(saved.document)
+        if not (getattr(document, "mode", None) == "source" and _mode() != "source"):
+            return document
+    token = _generation_error.set(None)
+    try:
+        result = build()
+        error = _generation_error.get()
+    finally:
+        _generation_error.reset(token)
+    if hasattr(result, "generation_error"):
+        result = result.model_copy(update={"generation_error": error})
+    if getattr(result, "mode", None) == "source" and error:
+        return result
     db.execute(
         insert(Briefing)
         .values(version_id=version_id, key=key, document=result.model_dump(mode="json"))
-        .on_conflict_do_nothing()
+        .on_conflict_do_update(
+            index_elements=[Briefing.version_id, Briefing.key],
+            set_={"document": result.model_dump(mode="json")},
+        )
     )
     return result
 
@@ -383,8 +401,12 @@ def _generate[T: BaseModel](model: type[T], instructions: str, evidence: dict) -
                 evidence,
             )
             return model.model_validate(answer)
-        except (ProviderUnavailable, ValidationError):
-            pass
+        except ProviderUnavailable as exc:
+            _generation_error.set(str(exc))
+        except ValidationError:
+            _generation_error.set("Model response did not match the required format.")
+    else:
+        _generation_error.set("AI generation is not configured or source sharing is disabled.")
     return None
 
 
@@ -574,6 +596,8 @@ def _walkthrough(
         "Mention edge cases only when the excerpt supports them.",
         {"feature": feature.title, "steps": [step.evidence.model_dump() for step in steps]},
     )
+    if generated and len(generated.steps) != len(steps):
+        _generation_error.set("Model response did not include every walkthrough step.")
     if generated and len(generated.steps) == len(steps):
         return Walkthrough(
             title=feature.title,

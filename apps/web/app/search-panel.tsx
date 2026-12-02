@@ -17,6 +17,7 @@ type Result = {
   results: Excerpt[];
   answer?: string;
   insufficient_evidence?: boolean;
+  generation_error?: string | null;
 };
 
 export function SearchPanel({
@@ -102,6 +103,15 @@ export function SearchPanel({
           {search.data.answer && (
             <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
               {search.data.answer}
+            </p>
+          )}
+          {question && (
+            <p className="text-xs text-muted">
+              {search.data.mode === "generated"
+                ? "AI-generated answer"
+                : "Source excerpt fallback"}
+              {search.data.generation_error &&
+                ` · ${search.data.generation_error}`}
             </p>
           )}
           <p className="text-xs text-muted" role="status">

@@ -11,6 +11,7 @@ type History = {
 };
 type Brief = {
   mode: string;
+  generation_error?: string | null;
   head: string;
   base: string | null;
   summary: string;
@@ -126,6 +127,12 @@ export function ChangeFeed({
       {brief.data && (
         <>
           <p className="max-w-prose text-lg leading-8">{brief.data.summary}</p>
+          <p className="text-xs text-muted">
+            {brief.data.mode === "generated"
+              ? "AI-generated briefing"
+              : "Source-based fallback"}
+            {brief.data.generation_error && ` · ${brief.data.generation_error}`}
+          </p>
           {brief.data.groups.map((group) => (
             <section key={group.title} className="border-t border-line pt-4">
               <h2 className="font-semibold">{group.title}</h2>

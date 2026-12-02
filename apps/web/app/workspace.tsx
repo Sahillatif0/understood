@@ -404,6 +404,13 @@ function ProjectExperience({
                   <p className="max-w-prose text-lg leading-8">
                     {project.data.overview}
                   </p>
+                  <p className="text-xs text-muted">
+                    {project.data.mode === "generated"
+                      ? "AI-generated explanation"
+                      : "Source-based fallback"}
+                    {project.data.generation_error &&
+                      ` · ${project.data.generation_error}`}
+                  </p>
                   {recent.data && (
                     <section className="border-t border-line pt-5">
                       <h2 className="mb-2 text-xl font-semibold">
@@ -411,6 +418,13 @@ function ProjectExperience({
                       </h2>
                       <p className="max-w-prose leading-7 text-muted">
                         {recent.data.summary}
+                      </p>
+                      <p className="mt-2 text-xs text-muted">
+                        {recent.data.mode === "generated"
+                          ? "AI-generated briefing"
+                          : "Source-based fallback"}
+                        {recent.data.generation_error &&
+                          ` · ${recent.data.generation_error}`}
                       </p>
                       <button
                         type="button"

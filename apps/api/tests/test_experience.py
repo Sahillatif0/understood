@@ -5,6 +5,59 @@ from app.experience.routes import File, _intro, _scan, _walkthrough
 from app.intelligence import providers
 
 
+def test_failed_generation_does_not_cache_and_previous_fallback_is_replaced(monkeypatch):
+    from app.experience import routes
+
+    class Database:
+        def __init__(self):
+            self.saved = routes.Briefing(
+                document={
+                    "overview": "old",
+                    "mode": "source",
+                    "introduction": None,
+                    "features": [],
+                    "parts": [],
+                    "connections": [],
+                }
+            )
+            self.writes = []
+
+        def get(self, *_args):
+            return self.saved
+
+        def execute(self, statement):
+            self.writes.append(statement)
+
+    monkeypatch.setattr(routes, "_mode", lambda: "provider")
+    db = Database()
+
+    def failed():
+        routes._generation_error.set("temporary failure")
+        return routes.Project(
+            overview="fallback", introduction=None, features=[], parts=[], connections=[]
+        )
+
+    result = routes._document(db, uuid4(), "project", routes.Project, failed)
+    assert result.generation_error == "temporary failure"
+    assert not db.writes
+    result = routes._document(
+        db,
+        uuid4(),
+        "project",
+        routes.Project,
+        lambda: routes.Project(
+            overview="generated",
+            mode="generated",
+            introduction=None,
+            features=[],
+            parts=[],
+            connections=[],
+        ),
+    )
+    assert result.mode == "generated"
+    assert len(db.writes) == 1
+
+
 def test_change_signals_point_to_new_source_and_filter_sensitive_patches():
     patch = "@@ -6,2 +6,3 @@\n context\n-def old():\n+def save():\n+    return True"
     assert _span(patch) == 7

@@ -22,6 +22,7 @@ type Feature = {
 export type Project = {
   overview: string;
   mode: string;
+  generation_error?: string | null;
   introduction: Evidence | null;
   features: Feature[];
   parts: {
@@ -43,6 +44,7 @@ type Step = {
 type Walkthrough = {
   title: string;
   mode: string;
+  generation_error?: string | null;
   steps: Step[];
   summary: string;
 };
@@ -134,6 +136,12 @@ export function Understanding({
       <section>
         <h2 className="text-xl font-semibold">Project overview</h2>
         <p className="mt-3 max-w-prose leading-7">{project.overview}</p>
+        <p className="mt-2 text-xs text-muted">
+          {project.mode === "generated"
+            ? "AI-generated explanation"
+            : "Source-based fallback"}
+          {project.generation_error && ` · ${project.generation_error}`}
+        </p>
         {project.mode === "source" && (
           <p className="mt-2 text-xs text-muted">
             Briefing from indexed source.
@@ -229,6 +237,13 @@ function FeatureWalkthrough({
       {result.data && current && (
         <>
           <h2 className="text-2xl font-semibold">{result.data.title}</h2>
+          <p className="text-xs text-muted">
+            {result.data.mode === "generated"
+              ? "AI-generated explanation"
+              : "Source-based fallback"}
+            {result.data.generation_error &&
+              ` · ${result.data.generation_error}`}
+          </p>
           <p className="text-sm text-muted">
             Static execution flow · {result.data.steps.length} steps
           </p>

@@ -50,6 +50,7 @@ class ChangeText(BaseModel):
 
 class ChangeBrief(ChangeText):
     mode: str = "source"
+    generation_error: str | None = None
     head: str
     base: str | None
     groups: list[ChangeGroup]
