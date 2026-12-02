@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.architecture.routes import router as architecture_router
+from app.assessments.routes import router as assessments_router
 from app.core.database import get_engine
 from app.learning.routes import router as learning_router
 from app.repositories.routes import router
@@ -21,6 +22,7 @@ app.include_router(router)
 app.include_router(architecture_router)
 app.include_router(retrieval_router)
 app.include_router(learning_router)
+app.include_router(assessments_router)
 
 
 @app.middleware("http")
