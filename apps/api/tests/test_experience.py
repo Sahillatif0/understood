@@ -1,0 +1,43 @@
+from uuid import uuid4
+
+from app.experience.routes import File, _intro, _scan, _walkthrough
+from app.intelligence import providers
+
+
+def test_project_uses_readme_and_real_route_evidence(monkeypatch):
+    monkeypatch.setenv("UNDERSTOOD_ALLOW_SOURCE_SHARING", "false")
+    providers.provider_settings.cache_clear()
+    files = {
+        "README.md": File(
+            "README.md", ["# Notes", "Create and read notes from a local application."]
+        ),
+        "main.py": File(
+            "main.py",
+            [
+                "from fastapi import FastAPI",
+                "app = FastAPI()",
+                '@app.post("/notes")',
+                "def create():",
+                "    return save()",
+            ],
+        ),
+        "tests/test_api.py": File("tests/test_api.py", ['@app.post("/made-up")']),
+    }
+    try:
+        summary, evidence = _intro(files)
+        assert summary.startswith("Create and read notes")
+        assert evidence and evidence.start == 2
+        features, parts, _ = _scan(files)
+        assert [feature.title for feature in features] == ["Submit notes"]
+        assert parts["HTTP API"].evidence.path == "main.py"
+
+        class EmptyGraph:
+            def scalars(self, _statement):
+                return []
+
+        walk = _walkthrough(EmptyGraph(), uuid4(), features[0], files)
+        assert walk.mode == "source"
+        assert walk.steps[0].evidence.start == 3
+        assert "def create()" in walk.steps[0].evidence.code
+    finally:
+        providers.provider_settings.cache_clear()

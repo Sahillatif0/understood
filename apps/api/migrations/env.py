@@ -4,6 +4,7 @@ from app.architecture.models import Base
 from app.assessments import models as assessment_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import get_engine
+from app.experience import models as experience_models  # noqa: F401
 from app.learning import models as learning_models  # noqa: F401
 from app.mastery import models as mastery_models  # noqa: F401
 from app.repositories import models as repository_models  # noqa: F401
