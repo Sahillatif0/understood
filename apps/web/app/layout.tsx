@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Understood",
-  description: "Build it. Understand it. Own it.",
+  description: "You built it. Now understand it.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

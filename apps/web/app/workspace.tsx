@@ -19,6 +19,7 @@ import {
   type SourceSlice,
 } from "./api";
 import { ChangeFeed, useChanges } from "./changes";
+import { Knowledge, Reflection, useConcepts, useReviews } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
 import { FeatureList, Understanding, useProject } from "./understand";
@@ -50,6 +51,17 @@ function Explorer() {
   const client = useQueryClient();
   const [selectedId, selectRepository] = useState<string>();
   const [importOpen, setImportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useQuery({
+    queryKey: ["experience-settings"],
+    queryFn: () =>
+      api<{
+        source_sharing: boolean;
+        chat_model: string | null;
+        embedding_model: string | null;
+      }>("/experience/settings"),
+    enabled: settingsOpen,
+  });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
   const repositories = useQuery({
@@ -144,12 +156,30 @@ function Explorer() {
             </button>
           )}
           {repository && (
-            <details className="relative">
+            <details
+              className="relative"
+              onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
+            >
               <summary className="action cursor-pointer">Settings</summary>
               <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <p className="text-muted">
-                  Model provider settings come from the API environment.
+                  Configure the provider in the project’s .env file and restart
+                  the API.
                 </p>
+                <Issue error={settings.error} />
+                {settings.data && (
+                  <div className="space-y-1 break-all text-xs">
+                    <p>
+                      Source sharing ·{" "}
+                      {settings.data.source_sharing ? "Enabled" : "Off"}
+                    </p>
+                    <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
+                    <p>
+                      Embeddings ·{" "}
+                      {settings.data.embedding_model ?? "Unconfigured"}
+                    </p>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -280,9 +310,24 @@ function ProjectExperience({
 }) {
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
   const [feature, setFeature] = useState<string>();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const base = `/repositories/${repository.id}/versions/${versionId}`;
   const project = useProject(base);
   const recent = useChanges(base, "", "", tab === "Today" && !!project.data);
+  const concepts = useConcepts(base);
+  const reviews = useReviews();
+  const due = reviews.data?.items.filter(
+    (item) =>
+      item.due &&
+      concepts.data?.concepts.some((concept) => concept.id === item.concept_id),
+  );
+  const changed = recent.data?.groups.flatMap((group) => group.features) ?? [];
+  function showAdvanced(detail: { path: string; line: number } | "practice") {
+    const panel = document.getElementById("advanced");
+    panel?.setAttribute("open", "");
+    window.dispatchEvent(new CustomEvent("understood:source", { detail }));
+    panel?.scrollIntoView({ block: "start" });
+  }
   const open = (id?: string) => {
     setFeature(id);
     setTab("Understand");
@@ -316,21 +361,25 @@ function ProjectExperience({
         </p>
         <h1 className="mb-8 text-4xl font-semibold tracking-tight">{tab}</h1>
         {tab === "Knowledge" && (
-          <LearningPanel
+          <Knowledge
             base={base}
-            versionId={versionId}
-            open={(path, line) => {
-              document.getElementById("advanced")?.setAttribute("open", "");
-              window.dispatchEvent(
-                new CustomEvent("understood:source", {
-                  detail: { path, line },
-                }),
-              );
-            }}
+            open={(path, line) => showAdvanced({ path, line })}
+            practice={() => showAdvanced("practice")}
           />
         )}
         {tab === "Changes" && (
-          <ChangeFeed base={base} project={project.data} select={open} />
+          <ChangeFeed
+            base={base}
+            project={project.data}
+            select={open}
+            reflect={(evidence, title) => (
+              <Reflection
+                title={title}
+                hint={`Read the indexed excerpt at ${evidence.path}:${evidence.start}.`}
+                explanation={`Compare your description with lines ${evidence.start}–${evidence.end} and the GitHub diff. The excerpt shows the updated implementation.`}
+              />
+            )}
+          />
         )}
         {(tab === "Today" || tab === "Understand") && (
           <>
@@ -381,10 +430,6 @@ function ProjectExperience({
                         ...project.data,
                         features: [...project.data.features]
                           .sort((left, right) => {
-                            const changed =
-                              recent.data?.groups.flatMap(
-                                (group) => group.features,
-                              ) ?? [];
                             return (
                               Number(changed.includes(right.id)) -
                               Number(changed.includes(left.id))
@@ -395,6 +440,32 @@ function ProjectExperience({
                       select={open}
                     />
                   </section>
+                  {!!concepts.data?.concepts.length && (
+                    <section className="border-t border-line pt-5">
+                      <h2 className="font-semibold">
+                        Concepts in this project
+                      </h2>
+                      <p className="mt-2 text-sm text-muted">
+                        {concepts.data.concepts
+                          .slice(0, 5)
+                          .map((item) => item.name)
+                          .join(" · ")}
+                      </p>
+                      {!!due?.length && (
+                        <p className="mt-2 text-sm">
+                          Review suggested ·{" "}
+                          {due.map((item) => item.concept_name).join(", ")}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        className="action mt-3"
+                        onClick={() => setTab("Knowledge")}
+                      >
+                        Explore concepts
+                      </button>
+                    </section>
+                  )}
                   <button
                     type="button"
                     className="action"
@@ -414,11 +485,19 @@ function ProjectExperience({
           </>
         )}
       </article>
-      <details id="advanced" className="border-y border-line">
+      <details
+        id="advanced"
+        className="border-y border-line"
+        onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+      >
         <summary className="cursor-pointer px-6 py-4 text-sm text-muted">
           Advanced · files, dependency graph and search
         </summary>
-        <AdvancedExplorer base={base} versionId={versionId} />
+        <AdvancedExplorer
+          base={base}
+          versionId={versionId}
+          enabled={advancedOpen}
+        />
       </details>
     </>
   );
@@ -434,9 +513,11 @@ function Issue({ error }: { error: Error | null }) {
 function AdvancedExplorer({
   base,
   versionId,
+  enabled,
 }: {
   base: string;
   versionId: string;
+  enabled: boolean;
 }) {
   const [view, setView] = useState<"graph" | "source" | "search" | "learn">(
     "graph",
@@ -449,6 +530,7 @@ function AdvancedExplorer({
   const [directory, setDirectory] = useState("");
   const [cursor, setCursor] = useState("");
   const inventory = useQuery({
+    enabled,
     queryKey: [base, "files", directory, cursor],
     queryFn: () =>
       api<SourceFile[]>(
@@ -456,6 +538,7 @@ function AdvancedExplorer({
       ),
   });
   const graph = useQuery({
+    enabled: enabled && view === "graph",
     queryKey: [base, "graph", focus],
     queryFn: () =>
       api<Graph>(
@@ -479,9 +562,14 @@ function AdvancedExplorer({
 
   useEffect(() => {
     function navigate(event: Event) {
-      const { path, line } = (
-        event as CustomEvent<{ path: string; line: number }>
+      const detail = (
+        event as CustomEvent<{ path: string; line: number } | "practice">
       ).detail;
+      if (detail === "practice") {
+        setView("learn");
+        return;
+      }
+      const { path, line } = detail;
       resolve.mutate({ path, line });
     }
     window.addEventListener("understood:source", navigate);

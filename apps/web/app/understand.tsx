@@ -3,6 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import { Reflection } from "./knowledge";
+import { SearchPanel } from "./search-panel";
 
 export type Evidence = {
   path: string;
@@ -132,6 +134,11 @@ export function Understanding({
       <section>
         <h2 className="text-xl font-semibold">Project overview</h2>
         <p className="mt-3 max-w-prose leading-7">{project.overview}</p>
+        {project.mode === "source" && (
+          <p className="mt-2 text-xs text-muted">
+            Briefing from indexed source.
+          </p>
+        )}
         {project.introduction && (
           <SourceEvidence evidence={project.introduction} />
         )}
@@ -176,6 +183,15 @@ export function Understanding({
         <h2 className="mb-4 text-xl font-semibold">Feature walkthroughs</h2>
         <FeatureList project={project} select={select} />
       </section>
+      <details className="border-t border-line pt-4">
+        <summary className="cursor-pointer text-sm">
+          Ask about the project
+        </summary>
+        <SearchPanel
+          base={base}
+          suggested="How do the main components of this project work together?"
+        />
+      </details>
     </div>
   );
 }
@@ -264,6 +280,12 @@ function FeatureWalkthrough({
                 <p className="mt-2 text-sm">{current.edge_case}</p>
               )}
               <SourceEvidence evidence={current.evidence} />
+              <Reflection
+                key={active}
+                title={result.data.title}
+                hint={`Look for ${current.concept.toLowerCase()} in the excerpt.`}
+                explanation={`${current.simple} ${current.why}`}
+              />
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -287,6 +309,17 @@ function FeatureWalkthrough({
                   {result.data.summary}
                 </p>
               )}
+              <details className="mt-4 border-t border-line pt-3">
+                <summary className="cursor-pointer text-sm">
+                  Ask about this step
+                </summary>
+                <SearchPanel
+                  key={active}
+                  base={base}
+                  path={current.evidence.path}
+                  suggested={`How does this code contribute to ${result.data.title}?`}
+                />
+              </details>
             </div>
           </div>
         </>

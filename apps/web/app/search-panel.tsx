@@ -22,17 +22,23 @@ type Result = {
 export function SearchPanel({
   base,
   open,
+  suggested,
+  path,
 }: {
   base: string;
-  open: (path: string, line: number) => void;
+  open?: (path: string, line: number) => void;
+  suggested?: string;
+  path?: string;
 }) {
-  const [query, setQuery] = useState("");
-  const [question, setQuestion] = useState(false);
+  const [query, setQuery] = useState(suggested ?? "");
+  const [question, setQuestion] = useState(!!suggested);
   const search = useMutation({
     mutationFn: async (): Promise<Result> => {
       const request = {
         method: "POST",
-        body: JSON.stringify(question ? { question: query } : { query }),
+        body: JSON.stringify(
+          question ? { question: query, path_prefix: path } : { query },
+        ),
       };
       if (question) {
         const result = await api<
@@ -52,15 +58,19 @@ export function SearchPanel({
   return (
     <section className="space-y-5 p-5">
       <form className="grid max-w-2xl gap-3" onSubmit={submit}>
-        <h2 className="text-lg font-semibold">Repository search</h2>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          <input
-            type="checkbox"
-            checked={question}
-            onChange={(event) => setQuestion(event.target.checked)}
-          />
-          Ask a question using repository evidence
-        </label>
+        {!suggested && (
+          <h2 className="text-lg font-semibold">Repository search</h2>
+        )}
+        {!suggested && (
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              checked={question}
+              onChange={(event) => setQuestion(event.target.checked)}
+            />
+            Ask a question using repository evidence
+          </label>
+        )}
         <label className="field">
           {question ? "Question" : "Search terms"}
           <input
@@ -102,13 +112,19 @@ export function SearchPanel({
               key={item.id}
               className="overflow-hidden rounded-md border border-line"
             >
-              <button
-                type="button"
-                className="file-row w-full bg-panel px-4 py-2"
-                onClick={() => open(item.path, item.start_line)}
-              >
-                {item.path}:{item.start_line}–{item.end_line}
-              </button>
+              {open ? (
+                <button
+                  type="button"
+                  className="file-row w-full bg-panel px-4 py-2"
+                  onClick={() => open(item.path, item.start_line)}
+                >
+                  {item.path}:{item.start_line}–{item.end_line}
+                </button>
+              ) : (
+                <p className="break-all bg-panel px-4 py-2 font-mono text-xs">
+                  {item.path}:{item.start_line}–{item.end_line}
+                </p>
+              )}
               <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
                 <code>{item.text}</code>
               </pre>

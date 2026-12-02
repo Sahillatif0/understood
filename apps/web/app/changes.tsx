@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import { SearchPanel } from "./search-panel";
 import { type Evidence, type Project, SourceEvidence } from "./understand";
 
 type History = {
@@ -25,6 +26,7 @@ type Brief = {
       status: string;
       url: string;
       evidence: Evidence | null;
+      signals: string[];
     }[];
   }[];
 };
@@ -141,6 +143,11 @@ export function ChangeFeed({
                     <span className="ml-2 text-xs text-muted">
                       {file.status}
                     </span>
+                    {file.signals.length > 0 && (
+                      <p className="mt-1 text-xs text-muted">
+                        {file.signals.join(" · ")}
+                      </p>
+                    )}
                     {file.evidence && (
                       <SourceEvidence evidence={file.evidence} />
                     )}
@@ -161,6 +168,19 @@ export function ChangeFeed({
               ))}
               {group.files[0]?.evidence &&
                 reflect?.(group.files[0].evidence, group.title)}
+              {group.files[0]?.evidence && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-sm">
+                    Ask about this implementation
+                  </summary>
+                  <SearchPanel
+                    key={brief.data.head + group.files[0].path}
+                    base={base}
+                    path={group.files[0].path}
+                    suggested={`How does the indexed code handle ${group.title.toLowerCase()}?`}
+                  />
+                </details>
+              )}
             </section>
           ))}
           {brief.data.implications.length > 0 && (
