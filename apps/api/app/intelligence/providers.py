@@ -208,6 +208,50 @@ class OpenAICompatible:
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 
+    def generate_investigation(self, system: str, payload: dict, definitions: list[dict]) -> object:
+        options = (
+            {"parallel_tool_calls": False, "tool_choice": "auto", "tools": definitions}
+            if definitions
+            else {"response_format": {"type": "json_object"}}
+        )
+        response = self._post(
+            "chat/completions",
+            {
+                "model": self.settings.chat_model,
+                "max_tokens": 1000,
+                "reasoning_format": "hidden",
+                "reasoning_effort": "low",
+                **options,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+            },
+        )
+        self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
+        try:
+            choice = response["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ProviderUnavailable("Model response was truncated. Try again.")
+            message = choice["message"]
+            calls = message.get("tool_calls") or []
+            if calls:
+                if len(calls) != 1 or calls[0].get("type") != "function":
+                    raise ProviderUnavailable("Model returned unsupported parallel tool calls.")
+                function = calls[0]["function"]
+                arguments = json.loads(function["arguments"])
+                if not isinstance(arguments, dict):
+                    raise ValueError("Tool arguments must be an object.")
+                notes = arguments.pop("investigation_notes", "")
+                return {
+                    "notes": notes,
+                    "tools": [{"name": function["name"], "arguments": arguments}],
+                    "answer": None,
+                }
+            return json.loads(message["content"])
+        except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
+            raise ProviderUnavailable("Model investigation response was invalid.") from exc
+
 
 @cache
 def provider_settings() -> ProviderSettings:
