@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.providers import ProviderUnavailable
-from app.investigation.service import Limits, run_investigation
+from app.investigation.service import Limits, native_definitions, run_investigation
 from app.investigation.tools import ARGUMENTS, RepositoryTools
 from app.repositories.models import SourceFile
 
@@ -88,7 +88,8 @@ def test_scoped_tools(tools):
     assert "endpoint" in execute(tools, "search_code", query="def endpoint")
     assert "Hello" in execute(tools, "read_file", path="service.py", start_line=1, end_line=2)
     assert execute(tools, "read_file", path="secret.py", start_line=1, end_line=2) == "[]"
-    assert "range" in execute(tools, "read_file", path="api.py", start_line=1, end_line=101)
+    with pytest.raises(ValueError, match="at most 100 lines"):
+        execute(tools, "read_file", path="api.py", start_line=1, end_line=101)
     assert "not configured" in execute(tools, "semantic_search", query="greeting")
 
 
@@ -199,3 +200,19 @@ def test_expired_tool_deadline_does_not_run_query(tools):
     tools.deadline = 0
     with pytest.raises(TimeoutError):
         execute(tools, "list_files")
+
+
+def test_read_file_tool_documents_and_validates_its_range():
+    read_tool = next(
+        d["function"] for d in native_definitions() if d["function"]["name"] == "read_file"
+    )
+    assert "100" in read_tool["description"]
+    assert "start_line + 99" in read_tool["parameters"]["properties"]["end_line"]["description"]
+    assert (
+        ARGUMENTS["read_file"]
+        .model_validate({"path": "api.py", "start_line": 2, "end_line": 101})
+        .end_line
+        == 101
+    )
+    with pytest.raises(ValueError, match="at most 100 lines"):
+        ARGUMENTS["read_file"].model_validate({"path": "api.py", "start_line": 2, "end_line": 102})

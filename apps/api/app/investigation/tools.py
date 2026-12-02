@@ -3,7 +3,7 @@ import math
 from time import monotonic
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -28,7 +28,13 @@ class Files(Arguments):
 class Read(Arguments):
     path: str = Field(min_length=1, max_length=512)
     start_line: int = Field(ge=1)
-    end_line: int = Field(ge=1)
+    end_line: int = Field(ge=1, description="Inclusive; at most start_line + 99.")
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.end_line < self.start_line or self.end_line - self.start_line >= 100:
+            raise ValueError("Line range must be ordered and at most 100 lines.")
+        return self
 
 
 class Dependency(Arguments):

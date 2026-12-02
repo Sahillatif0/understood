@@ -44,7 +44,7 @@ DESCRIPTIONS = {
     "list_files": "List paths in the selected repository revision by prefix.",
     "search_code": "Search for an exact literal in repository source.",
     "semantic_search": "Find conceptually related indexed source.",
-    "read_file": "Read a bounded source line range and collect citable evidence.",
+    "read_file": "Read up to 100 source lines: end_line must not exceed start_line + 99.",
     "find_symbol": "Find indexed definitions by name.",
     "get_dependencies": "Find indexed import and call relationships for a path.",
 }
