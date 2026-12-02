@@ -1,0 +1,34 @@
+{
+  "symbols": [
+    ["backend/app.py", "function", "load_order"],
+    ["backend/store.py", "class", "RecordStore"],
+    ["backend/store.py", "method", "RecordStore.lookup"],
+    ["backend/store.py", "function", "lookup_record"],
+    ["frontend/client.ts", "function", "httpRequest"],
+    ["frontend/orders.ts", "function", "loadOrders"],
+    ["frontend/orders.ts", "function", "loadFallback"],
+    ["frontend/title.tsx", "function", "OrderHeading"]
+  ],
+  "relationships": [
+    ["imports", "backend/app.py", "backend/store.py", "static", "backend/app.py", 3],
+    ["calls", "load_order", "lookup_record", "inferred", "backend/app.py", 10],
+    ["imports", "frontend/orders.ts", "frontend/client.ts", "static", "frontend/orders.ts", 1],
+    ["calls", "loadOrders", "httpRequest", "inferred", "frontend/orders.ts", 5]
+  ],
+  "unresolved": [
+    ["imports", "backend/app.py", "fastapi", "unresolved", "backend/app.py", 1],
+    ["calls", "backend/app.py", "FastAPI", "unresolved", "backend/app.py", 5],
+    ["calls", "httpRequest", "fetch", "unresolved", "frontend/client.ts", 2],
+    ["imports", "frontend/orders.ts", "./unavailable.js", "unresolved", "frontend/orders.ts", 2],
+    ["calls", "loadFallback", "unavailable", "unresolved", "frontend/orders.ts", 9]
+  ],
+  "frameworks": [["FastAPI", "backend/app.py", 1]],
+  "queries": [
+    {"query": "HTTP endpoint order ID", "paths": ["README.md", "backend/app.py"]},
+    {"query": "lookup_record", "paths": ["backend/app.py", "backend/store.py"]},
+    {"query": "httpRequest", "paths": ["frontend/client.ts", "frontend/orders.ts"]},
+    {"query": "OrderHeading", "paths": ["frontend/title.tsx"]},
+    {"query": "RecordStore", "paths": ["backend/store.py"]}
+  ],
+  "unknown_question": "Where does neutron diffraction scheduling occur?"
+}
