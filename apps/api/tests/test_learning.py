@@ -1,5 +1,5 @@
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
 
@@ -7,10 +7,13 @@ import pytest
 from sqlalchemy import select
 
 from app.architecture.indexing import persist_projection, prepare_snapshot
+from app.assessments.models import Assessment, AssessmentAttempt
 from app.core.database import get_session_factory
 from app.ingestion.models import Language, Snapshot, SourceFile
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.routes import concepts, knowledge_map
+from app.mastery.models import ConceptMastery
+from app.mastery.scheduling import record_practice
 from app.repositories.models import Repository, RepositoryVersion, Workspace
 
 
@@ -110,3 +113,51 @@ def test_learning_reads_repository_evidence_and_unassessed_prerequisites() -> No
             edge.concept_id == "async" and edge.prerequisite_id == "functions"
             for edge in knowledge.edges
         )
+        assert ("async", "decorators") in {(edge.source, edge.target) for edge in knowledge.related}
+
+        assessment = Assessment(
+            version_id=version.id,
+            category="explain",
+            difficulty="easy",
+            prompt="What does async mean?",
+            choices=[{"id": "A", "text": "May suspend"}],
+            answer="A",
+            explanation="It declares a coroutine function.",
+            hints=[],
+            evidence=[],
+            rubric="Match the correct option.",
+        )
+        session.add(assessment)
+        session.flush()
+        attempt = AssessmentAttempt(
+            assessment_id=assessment.id,
+            idempotency_key=uuid4(),
+            answer="A",
+            hints_used=0,
+        )
+        session.add(attempt)
+        session.flush()
+        now = datetime.now(UTC)
+        record_practice(
+            session,
+            workspace.id,
+            ["async"],
+            attempt_id=attempt.id,
+            practiced_at=now,
+            correct=True,
+            hints_used=0,
+        )
+        session.flush()
+
+        nodes = {node.id: node for node in knowledge_map(repository.id, version.id, session).nodes}
+        assert nodes["async"].mastery == "demonstrated"
+        assert nodes["async"].attempts == 1
+        assert nodes["async"].due_at == now + timedelta(days=1)
+        assert nodes["functions"].mastery == "unassessed"
+
+        progress = session.get(ConceptMastery, (workspace.id, "async"))
+        assert progress is not None
+        progress.due_at = now - timedelta(seconds=1)
+        session.flush()
+        nodes = {node.id: node for node in knowledge_map(repository.id, version.id, session).nodes}
+        assert nodes["async"].mastery == "retention_review_due"

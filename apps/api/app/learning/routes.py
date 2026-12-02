@@ -1,5 +1,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from itertools import combinations
 from typing import Annotated
 from uuid import UUID
 
@@ -9,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.core.http import Database
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
+from app.mastery.models import ConceptMastery
+from app.repositories.models import Repository
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["learning"])
@@ -50,6 +54,8 @@ class KnowledgeNode:
     category: str
     detected: bool
     mastery: str = "unassessed"
+    attempts: int = 0
+    due_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +65,16 @@ class KnowledgeEdge:
 
 
 @dataclass(frozen=True, slots=True)
+class RelatedConcepts:
+    source: str
+    target: str
+
+
+@dataclass(frozen=True, slots=True)
 class KnowledgeMap:
     nodes: tuple[KnowledgeNode, ...]
     edges: tuple[KnowledgeEdge, ...]
+    related: tuple[RelatedConcepts, ...]
 
 
 def _prerequisites(db: Session) -> dict[str, list[str]]:
@@ -156,11 +169,30 @@ def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> Knowle
     nodes = db.scalars(
         select(Concept).where(Concept.id.in_(included)).order_by(Concept.name, Concept.id)
     )
+    mastery = {
+        state.concept_id: state
+        for state in db.scalars(
+            select(ConceptMastery)
+            .join(Repository, Repository.workspace_id == ConceptMastery.workspace_id)
+            .where(Repository.id == repository_id, ConceptMastery.concept_id.in_(included))
+        )
+    }
+    evidence_groups: dict[tuple[str, str | int], set[str]] = defaultdict(set)
+    for evidence in db.scalars(
+        select(ConceptEvidence).where(ConceptEvidence.version_id == version_id)
+    ):
+        key = (evidence.path, evidence.symbol_id or evidence.start_line)
+        evidence_groups[key].add(evidence.concept_id)
+    related = {
+        (source, target)
+        for group in evidence_groups.values()
+        for source, target in combinations(sorted(group), 2)
+        if target not in parents[source] and source not in parents[target]
+    }
+    now = datetime.now(UTC)
     return KnowledgeMap(
         tuple(
-            KnowledgeNode(
-                topic.id, topic.name, topic.description, topic.category, topic.id in detected
-            )
+            _knowledge_node(topic, topic.id in detected, mastery.get(topic.id), now)
             for topic in nodes
         ),
         tuple(
@@ -168,4 +200,30 @@ def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> Knowle
             for concept in sorted(included)
             for prerequisite in parents[concept]
         ),
+        tuple(RelatedConcepts(source, target) for source, target in sorted(related)),
+    )
+
+
+def _knowledge_node(
+    topic: Concept, detected: bool, progress: ConceptMastery | None, now: datetime
+) -> KnowledgeNode:
+    if progress is None or progress.attempts == 0:
+        return KnowledgeNode(topic.id, topic.name, topic.description, topic.category, detected)
+    if progress.due_at <= now:
+        state = "retention_review_due"
+    elif progress.streak > 0:
+        state = "demonstrated"
+    elif progress.attempts > 1:
+        state = "practicing"
+    else:
+        state = "learning"
+    return KnowledgeNode(
+        topic.id,
+        topic.name,
+        topic.description,
+        topic.category,
+        detected,
+        state,
+        progress.attempts,
+        progress.due_at,
     )
