@@ -4,7 +4,7 @@ import re
 from functools import cache
 from hashlib import sha256
 from time import monotonic
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 from pydantic import Field, HttpUrl, SecretStr, ValidationError, field_validator
@@ -18,6 +18,9 @@ class ProviderSettings(BaseSettings):
         env_prefix="UNDERSTOOD_", env_file=ROOT / ".env", extra="ignore"
     )
     allow_source_sharing: bool = False
+    v3_generation_provider: Literal["chat_completions", "chatgpt"] = "chat_completions"
+    chatgpt_model: str = "gpt-6.2-sol"
+    allow_chatgpt_source_sharing: bool = False
     model_base_url: HttpUrl | None = None
     model_api_key: SecretStr | None = None
     chat_base_url: HttpUrl | None = None
@@ -308,3 +311,26 @@ def configured_generator() -> Generator | None:
     if settings.allow_source_sharing and settings.model_base_url and settings.chat_model:
         return OpenAICompatible(settings)
     return None
+
+
+def v3_provider_identity(settings: ProviderSettings) -> tuple[str, str, str]:
+    if settings.v3_generation_provider == "chatgpt":
+        return "chatgpt_responses", settings.chatgpt_model, "https://api.openai.com/v1"
+    return (
+        "chat_completions",
+        settings.chat_model or "unconfigured",
+        str(settings.chat_base_url or settings.model_base_url or ""),
+    )
+
+
+def configured_v3_generator():
+    settings = provider_settings()
+    if settings.v3_generation_provider == "chatgpt":
+        from app.intelligence.chatgpt import ChatGPTResponses
+
+        return ChatGPTResponses(
+            settings.chatgpt_model,
+            source_authorized=settings.allow_source_sharing
+            and settings.allow_chatgpt_source_sharing,
+        )
+    return configured_generator()

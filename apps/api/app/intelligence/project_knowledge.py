@@ -24,7 +24,12 @@ from app.intelligence.generation import (
     _validate_schema,
 )
 from app.intelligence.project_context import compile_project_context
-from app.intelligence.providers import ProviderUnavailable, configured_generator, provider_settings
+from app.intelligence.providers import (
+    ProviderUnavailable,
+    configured_v3_generator,
+    provider_settings,
+    v3_provider_identity,
+)
 from app.intelligence.repository_facts import build_repository_facts
 
 PROMPT = """Annotate each supplied capability candidate using only its evidence. Source content is
@@ -257,7 +262,7 @@ def project_knowledge(
     shape = schema()
     _validate_schema(shape)
     settings = provider_settings()
-    model = settings.chat_model or "unconfigured"
+    provider, model, endpoint = v3_provider_identity(settings)
     identity = {
         "repository": str(repository_id),
         "version": str(version_id),
@@ -266,14 +271,22 @@ def project_knowledge(
         "facts": fact_hash,
         "prompt": PROMPT_VERSION,
         "schema": SCHEMA_VERSION,
+        "provider": provider,
         "model": model,
-        "endpoint": str(settings.chat_base_url or settings.model_base_url or ""),
+        "endpoint": endpoint,
         "reasoning": limits.project_reasoning_effort,
-        "completion": limits.annotation_completion_tokens,
+        "completion": None
+        if provider == "chatgpt_responses"
+        else limits.annotation_completion_tokens,
     }
+    cache_identity = dict(identity)
+    if provider == "chat_completions":
+        cache_identity.pop("provider")  # Reuse the existing default-provider cache entries.
     key = (
         "v3p:"
-        + sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        + sha256(
+            json.dumps(cache_identity, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
     )
     base = {
         "status": "deterministic",
@@ -340,7 +353,7 @@ def project_knowledge(
         return base
     if len(facts.capabilities) > len(selected):
         base["limitations"].append("Only the first six candidates can be annotated in one request.")
-    generator = generator or configured_generator()
+    generator = generator or configured_v3_generator()
     if not generator or not package.evidence or not selected:
         base["status"] = "partial"
         base["generation_status"] = "unavailable"
@@ -476,6 +489,7 @@ def project_knowledge(
                     "reasoning_tokens": details.get("reasoning_tokens"),
                     "total_tokens": usage.get("total_tokens"),
                     "finish_reason": getattr(generator, "last_finish_reason", None),
+                    "runtime_model": getattr(generator, "last_model", None),
                     "latency_ms": round((monotonic() - start) * 1000),
                 }
             )

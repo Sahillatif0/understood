@@ -1,0 +1,150 @@
+from time import monotonic
+
+import httpx
+import pytest
+
+from app.intelligence import chatgpt
+from app.intelligence.project_knowledge import _claims_security
+from app.intelligence.providers import ProviderUnavailable
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Calls authenticate(user).", False),
+        ("Calls `authenticate` and returns the identifier.", False),
+        ("The check does not verify credentials.", False),
+        ("The user is not authenticated.", False),
+        ("No credential verification is performed.", False),
+        ("Calls authenticate(user), then authenticates the caller.", True),
+        ("It does not check a password but verifies the user credentials.", True),
+        ("An authenticated caller retrieves notes.", True),
+    ],
+)
+def test_security_claims(text, expected):
+    assert _claims_security(text) is expected
+
+
+def test_callback_requires_state_and_issued_client():
+    args = {"code": ["code"], "state": ["state"], "client_id": ["oaiapp_example"]}
+    assert chatgpt._callback(args, "state", None) == ("oaiapp_example", "code")
+    for invalid, state, registered in (
+        (args, "wrong", None),
+        (args, "state", "other"),
+        ({**args, "client_id": [chatgpt.DYNAMIC]}, "state", None),
+        ({**args, "error": ["access_denied"]}, "state", None),
+    ):
+        with pytest.raises(ProviderUnavailable):
+            chatgpt._callback(invalid, state, registered)
+
+
+@pytest.mark.parametrize("terminal", ["completed", "incomplete", "missing"])
+def test_responses_requires_terminal_success(monkeypatch, terminal):
+    import json
+
+    def respond(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={
+                    "models": [{"visibility": "list", "slug": "gpt-6.2-sol", "display_name": "Sol"}]
+                },
+            )
+        body = json.loads(request.content)
+        assert body["store"] is False and body["stream"] is True
+        assert body["text"]["format"]["strict"] and "max_output_tokens" not in body
+        assert body["model"] == "gpt-6.2-sol" and body["reasoning"]["effort"] == "medium"
+        events = [{"type": "response.output_text.delta", "delta": '{"ok":true}'}]
+        if terminal != "missing":
+            events.append(
+                {
+                    "type": "response." + terminal,
+                    "response": {
+                        "status": terminal,
+                        "model": "gpt-6.2-sol-verified",
+                        "usage": {"input_tokens": 20},
+                    },
+                }
+            )
+        return httpx.Response(200, text="".join(f"data: {json.dumps(e)}\n\n" for e in events))
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        chatgpt.httpx, "Client", lambda **_: client(transport=httpx.MockTransport(respond))
+    )
+    monkeypatch.setattr(chatgpt, "_access_token", lambda _: "test-token")
+    gen = chatgpt.ChatGPTResponses("gpt-6.2-sol", source_authorized=True)
+    if terminal == "completed":
+        assert gen.generate_json_schema("system", {}, {}, reasoning_effort="medium") == {"ok": True}
+        assert gen.last_model == "gpt-6.2-sol-verified" and gen.last_usage["prompt_tokens"] == 20
+    else:
+        with pytest.raises(ProviderUnavailable):
+            gen.generate_json_schema("system", {}, {}, reasoning_effort="medium")
+
+
+def test_source_sharing_is_explicit_and_stream_is_bounded(monkeypatch):
+    def deny(*_args, **_kwargs):
+        pytest.fail("No connection should be opened.")
+
+    monkeypatch.setattr(chatgpt.httpx, "Client", deny)
+    with pytest.raises(ProviderUnavailable, match="Explicit authorization"):
+        chatgpt.ChatGPTResponses("model", source_authorized=False).generate_json_schema("", {}, {})
+    with pytest.raises(ProviderUnavailable, match="time limit"):
+        list(chatgpt._events(["data: {}"], monotonic() - 1))
+
+
+def test_refresh_rotates_protected_tokens_and_preserves_identity(tmp_path, monkeypatch):
+    from time import time
+
+    monkeypatch.setattr(chatgpt, "_storage", lambda: tmp_path)
+    path = tmp_path / "session"
+    chatgpt._write(
+        path,
+        {
+            "client_id": "oaiapp_test",
+            "scopes": sorted(chatgpt.REQUIRED),
+            "refresh_token": "old-refresh",
+            "id_token": "verified-id-token",
+            "expires_at": time() - 1,
+        },
+    )
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        assert request.url == chatgpt.TOKEN
+        assert b"refresh_token=old-refresh" in request.content
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "new-access",
+                "refresh_token": "new-refresh",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        assert chatgpt._access_token(client) == "new-access"
+        assert chatgpt._access_token(client) == "new-access"
+    saved = chatgpt._read(path)
+    assert len(calls) == 1 and saved["refresh_token"] == "new-refresh"
+    assert saved["id_token"] == "verified-id-token"
+
+
+def test_token_exchange_requires_plan_grant():
+    def respond(_request):
+        return httpx.Response(
+            200,
+            json={
+                "scope": "openid profile",
+                "token_type": "Bearer",
+                "access_token": "access",
+                "refresh_token": "refresh",
+                "expires_in": 3600,
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(ProviderUnavailable, match="required plan permissions"):
+            chatgpt._tokens(client, {})

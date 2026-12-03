@@ -1,0 +1,526 @@
+"""Local, single-account Sign in with ChatGPT proof of concept."""
+
+import argparse
+import base64
+import ctypes
+import json
+import os
+import secrets
+import tempfile
+import webbrowser
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from time import monotonic, time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from uuid import uuid4
+
+import httpx
+import jwt
+from filelock import FileLock, Timeout
+
+from app.intelligence.providers import ProviderUnavailable
+
+AUTH = "https://auth.openai.com"
+API = "https://api.openai.com/v1"
+TOKEN = AUTH + "/api/accounts/oauth/token"
+DYNAMIC = "dynamic_agent_client"
+SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+REQUIRED = {"resource.invoke", "chatgpt.tokens.use.direct"}
+CALLBACK = "/auth/callback"
+USAGE_LIMIT = "subscription_sharing_usage_limit_exceeded"
+EXPIRED_REFRESH = {
+    "invalid_grant",
+    "invalid_refresh_token",
+    "token_expired",
+    "refresh_token_expired",
+    "refresh_token_invalidated",
+    "refresh_token_reused",
+}
+
+
+def _storage() -> Path:
+    root = Path(os.environ["LOCALAPPDATA"]) if os.name == "nt" else Path.home() / ".config"
+    directory = root / "Understood" / "chatgpt"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or (
+        os.name != "nt"
+        and (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077)
+    ):
+        raise ProviderUnavailable("ChatGPT storage must be private to the local user.")
+    return directory
+
+
+def _dpapi(data: bytes, *, decrypt: bool) -> bytes:
+    if os.name != "nt":
+        return data
+
+    class DataBlob(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint32), ("data", ctypes.c_void_p)]
+
+    buffer = ctypes.create_string_buffer(data)
+    source = DataBlob(len(data), ctypes.addressof(buffer))
+    result = DataBlob()
+    crypt = ctypes.windll.crypt32
+    operation = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    no_ui = 1  # CRYPTPROTECT_UI_FORBIDDEN, with DPAPI scoped to the current user.
+    if not operation(ctypes.byref(source), None, None, None, None, no_ui, ctypes.byref(result)):
+        raise ProviderUnavailable("Windows could not access local ChatGPT credential storage.")
+    try:
+        return ctypes.string_at(result.data, result.length)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(result.data))
+
+
+def _read(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    if path.is_symlink() or (
+        os.name != "nt" and (path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077)
+    ):
+        raise ProviderUnavailable("ChatGPT credential file must be private to the local user.")
+    return json.loads(_dpapi(path.read_bytes(), decrypt=True))
+
+
+def _write(path: Path, data: dict) -> None:
+    protected = _dpapi(json.dumps(data).encode(), decrypt=False)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(protected)
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _check(response: httpx.Response) -> None:
+    if response.is_success:
+        return
+    status = response.status_code
+    message = {
+        401: "ChatGPT authorization expired or was rejected. Sign in again.",
+        403: "ChatGPT account, workspace, or model access was denied.",
+        429: "ChatGPT usage limit reached. See https://chatgpt.com/settings/usage.",
+    }.get(status, f"ChatGPT request returned HTTP {status}.")
+    code = None
+    try:
+        error = response.json().get("error")
+        candidate = error.get("code") if isinstance(error, dict) else error
+        if isinstance(candidate, str) and candidate in {
+            USAGE_LIMIT,
+            "subscription_sharing_unsupported_capability",
+            "subscription_sharing_user_not_eligible",
+            *EXPIRED_REFRESH,
+        }:
+            code = candidate
+    except (ValueError, httpx.ResponseNotRead, AttributeError):
+        pass
+    if code:
+        message += f" Code: {code}."
+    raise ProviderUnavailable(message, status=status, code=code)
+
+
+def _tokens(client: httpx.Client, data: dict, *, previous_scopes: list | None = None) -> dict:
+    response = client.post(TOKEN, data={**data, "resource": API})
+    _check(response)
+    body = response.json()
+    granted = body["scope"].split() if "scope" in body else previous_scopes or []
+    if not REQUIRED <= set(granted) or body.get("token_type", "").lower() != "bearer":
+        raise ProviderUnavailable("ChatGPT did not grant the required plan permissions.")
+    if not all(
+        isinstance(body.get(k), str) and body[k].strip() and not any(c.isspace() for c in body[k])
+        for k in ("access_token", "refresh_token")
+    ):
+        raise ProviderUnavailable("ChatGPT returned incomplete credentials.")
+    expires = body.get("expires_in")
+    if type(expires) is not int or expires <= 0:
+        raise ProviderUnavailable("ChatGPT returned an invalid token expiry.")
+    return {
+        "access_token": body["access_token"],
+        "refresh_token": body["refresh_token"],
+        "id_token": body.get("id_token"),
+        "scopes": granted,
+        "expires_at": time() + expires,
+    }
+
+
+def _discovery(client: httpx.Client, field: str) -> str:
+    response = client.get(AUTH + "/.well-known/openid-configuration")
+    _check(response)
+    url = response.json().get(field)
+    if not isinstance(url, str) or not url.startswith(AUTH + "/"):
+        raise ProviderUnavailable("OpenAI authorization metadata was invalid.")
+    return url
+
+
+def _identity(client: httpx.Client, token: str, issued: str, nonce: str) -> str:
+    response = client.get(_discovery(client, "jwks_uri"))
+    _check(response)
+    kid = jwt.get_unverified_header(token).get("kid")
+    if not isinstance(kid, str) or not kid:
+        raise ProviderUnavailable("ChatGPT ID token is missing its signing key identifier.")
+    keys = [key for key in response.json()["keys"] if key.get("kid") == kid]
+    if len(keys) != 1:
+        raise ProviderUnavailable("ChatGPT ID token signing key could not be verified.")
+    claims = jwt.decode(
+        token,
+        jwt.PyJWK.from_dict(keys[0], algorithm="RS256").key,
+        algorithms=["RS256"],
+        audience=issued,
+        issuer=AUTH,
+        options={"require": ["exp", "sub", "nonce", "iat"]},
+    )
+    if not isinstance(claims["nonce"], str) or not secrets.compare_digest(claims["nonce"], nonce):
+        raise ProviderUnavailable("ChatGPT sign-in nonce did not match.")
+    if claims.get("azp", issued) != issued or (
+        isinstance(claims["aud"], list) and len(claims["aud"]) > 1 and claims.get("azp") != issued
+    ):
+        raise ProviderUnavailable("ChatGPT ID token authorized party did not match.")
+    return claims["sub"]
+
+
+def _callback(params: dict, state: str, registered: str | None) -> tuple[str, str]:
+    if any(len(values) != 1 for values in params.values()):
+        raise ProviderUnavailable("Ambiguous ChatGPT authorization callback.")
+    values = {key: value[0] for key, value in params.items()}
+    if not secrets.compare_digest(values.get("state", "").encode(), state.encode()):
+        raise ProviderUnavailable("ChatGPT authorization state did not match.")
+    if "error" in values:
+        raise ProviderUnavailable("ChatGPT authorization was denied or could not complete.")
+    issued = values.get("client_id", registered)
+    if (
+        not issued
+        or issued == DYNAMIC
+        or (registered and registered != issued)
+        or not values.get("code")
+    ):
+        raise ProviderUnavailable("ChatGPT authorization did not return a valid registration.")
+    return issued, values["code"]
+
+
+def _sign_in(client: httpx.Client, path: Path, saved: dict) -> None:
+    state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
+    result = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if (
+                self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}"
+                or url.path != CALLBACK
+            ):
+                self.send_error(404)
+                return
+            try:
+                result["registration"] = _callback(
+                    parse_qs(url.query, keep_blank_values=True), state, saved.get("client_id")
+                )
+            except ProviderUnavailable as exc:
+                result["error"] = exc
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Return to Understood to see the authorization result.")
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        redirect = f"http://127.0.0.1:{server.server_port}{CALLBACK}"
+        params = {
+            "client_id": saved.get("client_id", DYNAMIC),
+            "response_type": "code",
+            "redirect_uri": redirect,
+            "scope": SCOPES,
+            "state": state,
+            "nonce": nonce,
+            "resource": API,
+            "ext_agent_host_id": saved["host"],
+            "code_challenge_method": "S256",
+            "code_challenge": base64.urlsafe_b64encode(sha256(verifier.encode()).digest())
+            .decode()
+            .rstrip("="),
+        }
+        if not saved.get("client_id"):
+            params["agent_name_hint"] = "Understood"
+        elif saved.get("id_token"):
+            params["id_token_hint"] = saved["id_token"]
+        if not webbrowser.open(AUTH + "/api/accounts/authorize?" + urlencode(params)):
+            raise ProviderUnavailable("Could not open the system browser for ChatGPT sign-in.")
+        deadline = monotonic() + 180
+        server.timeout = 1
+        while not result and monotonic() < deadline:
+            server.handle_request()
+    if "error" in result:
+        raise result["error"]
+    if "registration" not in result:
+        raise ProviderUnavailable("ChatGPT sign-in timed out.")
+    issued, code = result["registration"]
+    tokens = _tokens(
+        client,
+        {
+            "client_id": issued,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": redirect,
+            "grant_type": "authorization_code",
+        },
+    )
+    subject = _identity(client, tokens["id_token"], issued, nonce)
+    if saved.get("subject", subject) != subject:
+        raise ProviderUnavailable(
+            "ChatGPT returned a different account than the saved registration."
+        )
+    _write(path, {**saved, **tokens, "client_id": issued, "subject": subject})
+
+
+def _access_token(client: httpx.Client) -> str:
+    path = _storage() / "session"
+    try:
+        with FileLock(str(path) + ".lock", timeout=5):
+            saved = _read(path)
+            if not saved.get("refresh_token") or not REQUIRED <= set(saved.get("scopes", [])):
+                raise ProviderUnavailable("Run python -m app.intelligence.chatgpt sign-in first.")
+            if saved["expires_at"] <= time() + 60:
+                try:
+                    fresh = _tokens(
+                        client,
+                        {
+                            "client_id": saved["client_id"],
+                            "refresh_token": saved["refresh_token"],
+                            "grant_type": "refresh_token",
+                        },
+                        previous_scopes=saved["scopes"],
+                    )
+                except ProviderUnavailable as exc:
+                    if exc.code in EXPIRED_REFRESH:
+                        _write(path, {k: saved[k] for k in ("host", "client_id", "subject")})
+                        raise ProviderUnavailable(
+                            "ChatGPT session can no longer renew. Run sign-in again.",
+                            status=exc.status,
+                            code=exc.code,
+                        ) from exc
+                    raise
+                # Retain the previously verified identity token as a later sign-in hint.
+                fresh["id_token"] = saved["id_token"]
+                saved.update(fresh)
+                _write(path, saved)
+            return saved["access_token"]
+    except Timeout as exc:
+        raise ProviderUnavailable("The local ChatGPT session is busy.") from exc
+
+
+def _models(client: httpx.Client, token: str) -> dict[str, str]:
+    response = client.get(API + "/models", headers={"Authorization": f"Bearer {token}"})
+    _check(response)
+    return {
+        item["slug"]: item["display_name"]
+        for item in response.json()["models"]
+        if item.get("visibility") == "list"
+    }
+
+
+def _events(lines, deadline: float):
+    data = []
+    size = 0
+    for line in lines:
+        size += len(line)
+        if size > 4_000_000 or monotonic() > deadline:
+            raise ProviderUnavailable("ChatGPT response exceeded its size or time limit.")
+        if line.startswith("data:"):
+            data.append(line[5:].lstrip())
+        elif not line and data:
+            yield json.loads("\n".join(data))
+            data.clear()
+
+
+class ChatGPTResponses:
+    last_usage = None
+    last_finish_reason = None
+    last_model = None
+
+    def __init__(self, model: str, *, source_authorized: bool):
+        self.model = model
+        self.source_authorized = source_authorized
+
+    def generate_structured(self, system: str, payload: dict) -> object:
+        return self._generate(system, payload, {"type": "json_object"}, "low")
+
+    def generate_json_schema(
+        self,
+        system: str,
+        payload: dict,
+        schema: dict,
+        *,
+        max_completion_tokens: int = 1000,
+        reasoning_effort: str = "low",
+    ):
+        # The plan-usage endpoint rejects max_output_tokens. Use the existing local input budget
+        # and bounded stream; the server does not enforce this workflow's completion allowance.
+        return self._generate(
+            system,
+            payload,
+            {
+                "type": "json_schema",
+                "strict": True,
+                "name": "understood_response",
+                "schema": schema,
+            },
+            reasoning_effort,
+        )
+
+    def _generate(self, system: str, payload: dict, response_format: dict, reasoning: str):
+        self.last_usage = self.last_model = self.last_finish_reason = None
+        if not self.source_authorized:
+            raise ProviderUnavailable(
+                "Explicit authorization to share source with ChatGPT is required."
+            )
+        try:
+            with httpx.Client(timeout=30, trust_env=False) as client:
+                token = _access_token(client)
+                if self.model not in _models(client, token):
+                    raise ProviderUnavailable(
+                        "The selected model is absent from the ChatGPT catalog."
+                    )
+                body = {
+                    "model": self.model,
+                    "instructions": system,
+                    "input": [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                    "store": False,
+                    "stream": True,
+                    "reasoning": {"effort": reasoning},
+                    "text": {"format": response_format},
+                }
+                deadline = monotonic() + 60
+                with client.stream(
+                    "POST",
+                    API + "/responses",
+                    json=body,
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as response:
+                    if response.is_error:
+                        body = bytearray()
+                        for chunk in response.iter_bytes(4096):
+                            body.extend(chunk)
+                            if len(body) >= 16384 or monotonic() > deadline:
+                                break
+                        _check(httpx.Response(response.status_code, content=bytes(body)))
+                    _check(response)
+                    chunks = []
+                    for event in _events(response.iter_lines(), deadline):
+                        kind = event.get("type")
+                        if kind == "response.output_text.delta":
+                            chunks.append(event["delta"])
+                        elif kind in {"response.failed", "response.incomplete", "error"}:
+                            self.last_finish_reason = kind
+                            error = (
+                                event.get("response", {}).get("error")
+                                or event.get("error")
+                                or event
+                            )
+                            if error.get("code") in {
+                                "rate_limit_exceeded",
+                                "usage_limit_reached",
+                                USAGE_LIMIT,
+                            }:
+                                raise ProviderUnavailable(
+                                    "ChatGPT usage limit reached. See https://chatgpt.com/settings/usage.",
+                                    status=429,
+                                    code=USAGE_LIMIT,
+                                )
+                            raise ProviderUnavailable("ChatGPT inference failed or was incomplete.")
+                        elif kind == "response.completed":
+                            final = event["response"]
+                            if final.get("status") != "completed":
+                                raise ProviderUnavailable("ChatGPT response did not complete.")
+                            self.last_model = final.get("model")
+                            self.last_finish_reason = "completed"
+                            usage = final.get("usage") or {}
+                            self.last_usage = {
+                                "prompt_tokens": usage.get("input_tokens"),
+                                "completion_tokens": usage.get("output_tokens"),
+                                "completion_tokens_details": usage.get("output_tokens_details"),
+                                "total_tokens": usage.get("total_tokens"),
+                            }
+                            result = json.loads("".join(chunks))
+                            if not isinstance(result, dict):
+                                raise ProviderUnavailable("ChatGPT response is not a JSON object.")
+                            return result
+                raise ProviderUnavailable("ChatGPT stream ended before successful completion.")
+        except (
+            httpx.HTTPError,
+            ValueError,
+            KeyError,
+            TypeError,
+            OSError,
+        ) as exc:
+            raise ProviderUnavailable(
+                "ChatGPT connection, local session, or response was invalid."
+            ) from exc
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Manage Understood's local ChatGPT plan connection."
+    )
+    parser.add_argument("action", choices=["sign-in", "models", "sign-out"])
+    action = parser.parse_args().action
+    try:
+        path = _storage() / "session"
+        with httpx.Client(timeout=15, trust_env=False) as client:
+            if action == "models":
+                print(json.dumps(_models(client, _access_token(client)), indent=2))
+                return
+            with FileLock(str(path) + ".lock", timeout=5):
+                saved = _read(path)
+                if action == "sign-in":
+                    if "host" not in saved:
+                        saved["host"] = f"urn:uuid:{uuid4()}"
+                        _write(path, saved)
+                    _sign_in(client, path, saved)
+                    print("ChatGPT account authorized. Use models to see available slugs.")
+                else:
+                    confirmed = not saved.get("refresh_token")
+                    try:
+                        if not confirmed:
+                            response = client.post(
+                                _discovery(client, "revocation_endpoint"),
+                                data={
+                                    "token": saved["refresh_token"],
+                                    "token_type_hint": "refresh_token",
+                                    "client_id": saved["client_id"],
+                                },
+                            )
+                            confirmed = response.status_code == 200 and not response.content
+                    except (httpx.HTTPError, ProviderUnavailable, ValueError):
+                        pass
+                    finally:
+                        retained = {
+                            k: saved[k] for k in ("host", "client_id", "subject") if k in saved
+                        }
+                        _write(path, retained)
+                    print(
+                        "Signed out locally."
+                        if confirmed
+                        else "Signed out locally. Remote revocation unconfirmed. "
+                        "Disconnect in ChatGPT Settings."
+                    )
+    except ProviderUnavailable as exc:
+        parser.exit(1, str(exc) + "\n")
+    except (
+        httpx.HTTPError,
+        jwt.PyJWTError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        Timeout,
+    ):
+        parser.exit(1, "ChatGPT authorization or protected local storage could not be validated.\n")
+
+
+if __name__ == "__main__":
+    main()
