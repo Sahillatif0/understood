@@ -1,0 +1,39 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class EvidenceItem(BaseModel):
+    id: str
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    path: str
+    start_line: int
+    end_line: int
+    content: str
+    content_hash: str
+    symbol_name: str | None = None
+    evidence_type: Literal["source", "test", "configuration", "manifest", "documentation"]
+    retrieval_reason: str
+    partial: bool = False
+
+
+class EvidencePackage(BaseModel):
+    task_type: str
+    repository_id: UUID
+    version_id: UUID
+    target: str
+    repository_summary: dict
+    evidence: list[EvidenceItem]
+    relationships: list[dict]
+    missing_evidence: list[str]
+    estimated_input_tokens: int
+    evidence_hash: str
+
+
+class GroundedClaim(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    evidence_ids: list[str] = Field(min_length=1, max_length=8)
+    support: Literal["direct", "inferred", "uncertain"]
