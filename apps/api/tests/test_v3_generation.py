@@ -156,6 +156,20 @@ def test_unrelated_coverage_evidence_rejected(package):
         _validate_walkthrough(raw, package)
 
 
+def test_implementation_coverage_needs_more_than_symbol_name(package):
+    package.evidence[0].content = (
+        "def verify_signature(value, sig):\n"
+        " sig = base64_decode(sig)\n key = derive_key()\n return algorithm.verify(key, value, sig)"
+    )
+    package.evidence[0].symbol_name = "Signer.verify_signature"
+    raw = Generator().generate_json_schema("", {}, {})
+    raw["steps"][0]["simple_explanation"] = "It verifies the signature."
+    raw["steps"][0]["technical_explanation"] = "Calls verify_signature."
+    assert _validate_walkthrough(raw, package).coverage[0].status == "uncertain"
+    raw["steps"][0]["technical_explanation"] = "Decodes the signature and derives a key."
+    assert _validate_walkthrough(raw, package).coverage[0].status == "covered"
+
+
 def test_cache_reuse_and_failed_retry(monkeypatch, package):
     monkeypatch.setattr("app.intelligence.generation.compile_context", lambda *a, **k: package)
     monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)

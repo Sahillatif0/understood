@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -173,6 +174,7 @@ def _validate_walkthrough(raw: object, package: EvidencePackage) -> Walkthrough:
     if len({s.id for s in result.steps}) != len(result.steps):
         raise ValueError("Generated output has duplicate step IDs.")
     aspects = {aspect.id: aspect for aspect in package.aspects}
+    evidence_by_id = {item.id: item for item in package.evidence}
     if any(not set(step.aspect_ids) <= aspects.keys() for step in result.steps):
         raise ValueError("Generated output references an unknown aspect.")
     seen: set[str] = set()
@@ -192,6 +194,25 @@ def _validate_walkthrough(raw: object, package: EvidencePackage) -> Walkthrough:
             if not cited or not addressed:
                 coverage.status = "uncovered"
                 coverage.explanation = "No matching explanatory step and evidence were supplied."
+            elif aspect.kind == "implementation" and len(aspect.evidence_ids) == 1:
+                source = evidence_by_id[aspect.evidence_ids[0]]
+                symbol_words = _meaningful_words(source.symbol_name or "")
+                anchors = _meaningful_words(source.content) - symbol_words
+                explained = set().union(
+                    *(
+                        _meaningful_words(
+                            step.simple_explanation + " " + step.technical_explanation
+                        )
+                        for step in result.steps
+                        if coverage.aspect_id in step.aspect_ids
+                    )
+                )
+                if len(anchors) >= 2 and not anchors.intersection(explained):
+                    coverage.status = "uncertain"
+                    coverage.explanation = (
+                        "The tagged step does not identify observable implementation details; "
+                        "review the source manually."
+                    )
         elif not coverage.explanation.strip():
             coverage.explanation = "The explanation does not establish this aspect."
     for aspect in package.aspects:
@@ -217,6 +238,54 @@ def _validate_walkthrough(raw: object, package: EvidencePackage) -> Walkthrough:
     ):
         result.limitations.append("Some cited call relationships are unresolved candidates.")
     return result
+
+
+def _meaningful_words(text: str) -> set[str]:
+    ignored = {
+        "self",
+        "return",
+        "value",
+        "bytes",
+        "string",
+        "true",
+        "false",
+        "none",
+        "input",
+        "output",
+        "payload",
+        "raise",
+        "except",
+        "class",
+        "method",
+        "result",
+        "given",
+        "from",
+        "with",
+        "that",
+        "this",
+        "object",
+        "will",
+        "into",
+        "call",
+        "calls",
+        "function",
+        "data",
+        "does",
+        "check",
+    }
+    words = set()
+    for word in re.findall(r"[A-Za-z]+", text.lower()):
+        if len(word) > 5 and word.endswith("ies"):
+            word = word[:-3] + "y"
+        elif len(word) > 5 and word.endswith("ing"):
+            word = word[:-3]
+        elif len(word) > 5 and word.endswith("ed"):
+            word = word[:-2]
+        elif len(word) > 5 and word.endswith("s"):
+            word = word[:-1]
+        if len(word) >= 4 and word not in ignored:
+            words.add(word)
+    return words
 
 
 def trace_feature(
