@@ -33,6 +33,10 @@ def test_compiler_exact_symbol_cross_file_and_scope():
                 "class Signer:\n def unsign(self, x):\n  return self.verify_signature(x)\n"
                 " def verify_signature(self, x):\n  return x",
             ),
+            (
+                "tests/test_serializer.py",
+                "def test_invalid():\n with raises(Error):\n  serializer.loads('bad')",
+            ),
         ):
             db.add(
                 SourceFile(
@@ -46,6 +50,16 @@ def test_compiler_exact_symbol_cross_file_and_scope():
             )
         db.add_all(
             [
+                GraphNode(
+                    version_id=version,
+                    id="test",
+                    kind="function",
+                    label="test_invalid",
+                    path="tests/test_serializer.py",
+                    start_line=1,
+                    end_line=3,
+                    provenance="static",
+                ),
                 GraphNode(
                     version_id=version,
                     id="a",
@@ -130,7 +144,9 @@ def test_compiler_exact_symbol_cross_file_and_scope():
             "Serializer.loads",
             "Signer.unsign",
             "Signer.verify_signature",
+            "test_invalid",
         }
+        assert any(e.evidence_type == "test" for e in p.evidence)
         assert p.estimated_input_tokens <= 6500
         assert all(e.repository_id == repo and e.version_id == version for e in p.evidence)
         assert any("not resolved" in m for m in p.missing_evidence)

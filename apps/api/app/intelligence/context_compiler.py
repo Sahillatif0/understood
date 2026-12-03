@@ -207,6 +207,25 @@ def compile_context(
                     )
                 else:
                     missing.append(f"Unresolved call {neighbor.label} in {node.label}.")
+    if seeds:
+        symbol = seeds[0].label.rsplit(".", 1)[-1]
+        test_candidates = []
+        for node in nodes:
+            if (
+                node.path not in file_by_path
+                or _kind(node.path) != "test"
+                or node.kind not in ("method", "function")
+                or not node.start_line
+                or not node.end_line
+            ):
+                continue
+            lines = file_by_path[node.path].text.splitlines()
+            content = "\n".join(lines[node.start_line - 1 : node.end_line])
+            if re.search(r"\b" + re.escape(symbol) + r"\s*\(", content):
+                test_candidates.append((0 if "raises(" in content else 1, node))
+        test_candidates.sort(key=lambda item: (item[0], item[1].path, item[1].start_line))
+        for _, node in test_candidates[:1]:
+            ranked.append((2, node, f"test references {seeds[0].label}"))
     ranked.sort(
         key=lambda x: (
             x[0],
@@ -274,8 +293,8 @@ def compile_context(
             "Some call targets are lexical candidates, not resolved runtime relationships."
         )
     summary = repository_map(files, nodes)
-    relationships = relationships[:30]
-    missing = sorted(set(missing))[:12]
+    relationships = relationships[:20]
+    missing = sorted(set(missing))[:6]
     canonical = {
         "repository_id": str(repository_id),
         "version_id": str(version_id),
@@ -287,7 +306,26 @@ def compile_context(
     }
     estimate = (len(json.dumps(canonical, ensure_ascii=False).encode()) + 2) // 3 + 3000
     while estimate > 6500 and len(evidence) > 1:
-        removed = evidence.pop()
+        helper = next(
+            (
+                i
+                for i in range(len(evidence) - 1, 0, -1)
+                if evidence[i].retrieval_reason.startswith("calls relationship")
+                and "." not in (evidence[i].symbol_name or "")
+            ),
+            None,
+        )
+        if helper is None and any(e.evidence_type == "test" for e in evidence):
+            helper = next(
+                (
+                    i
+                    for i in range(len(evidence) - 1, 0, -1)
+                    if evidence[i].evidence_type == "source"
+                    and evidence[i].path == evidence[0].path
+                ),
+                None,
+            )
+        removed = evidence.pop(helper if helper is not None else -1)
         missing = sorted(set([*missing, f"Budget excluded {removed.symbol_name}."]))
         canonical["evidence"] = [e.model_dump(mode="json") for e in evidence]
         canonical["missing"] = missing
