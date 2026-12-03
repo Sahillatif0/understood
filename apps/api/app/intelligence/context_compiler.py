@@ -151,11 +151,15 @@ def compile_context(
         n.label.lower(): n for n in nodes if n.path and n.kind in ("method", "function", "class")
     }
     target_lower = target.lower()
+    seed_path = options.get("seed_path")
+    if seed_path is not None and (not isinstance(seed_path, str) or seed_path not in file_by_path):
+        raise ValueError("Requested seed path is not in the selected revision.")
     words = set(x.lower() for x in TOKEN.findall(target) if len(x) >= 3)
     exact = [
         n
         for n in nodes
         if n.path
+        and (seed_path is None or n.path == seed_path)
         and n.kind in ("method", "function", "class")
         and (n.label.lower() == target_lower or n.label.lower() in target_lower)
     ]
@@ -163,7 +167,13 @@ def compile_context(
     # Prefer fully qualified exact symbols over unrelated identically named methods.
     seeds = exact[:1]
     if not seeds:
-        candidates = [n for n in nodes if n.path and n.kind in ("method", "function", "class")]
+        candidates = [
+            n
+            for n in nodes
+            if n.path
+            and n.kind in ("method", "function", "class")
+            and (seed_path is None or n.path == seed_path)
+        ]
 
         def score(n):
             label = set(x.lower() for x in TOKEN.findall(n.label))

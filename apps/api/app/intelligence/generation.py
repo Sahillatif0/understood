@@ -296,10 +296,11 @@ def trace_feature(
     generator=None,
     limits: UsageLimits | None = None,
     refresh: bool = False,
+    options: dict | None = None,
 ) -> dict:
     start = monotonic()
     limits = limits or UsageLimits()
-    package = compile_context(db, repository_id, version_id, "feature_walkthrough", target)
+    package = compile_context(db, repository_id, version_id, "feature_walkthrough", target, options)
     schema = walkthrough_schema()
     _validate_schema(schema)
     settings = provider_settings()

@@ -117,6 +117,7 @@ class OpenAICompatible:
         self.settings = settings
         self.request_deadline: float | None = None
         self.last_usage: dict | None = None
+        self.last_finish_reason: str | None = None
 
     @property
     def key(self) -> str:
@@ -206,6 +207,8 @@ class OpenAICompatible:
     def generate_structured(self, system: str, payload: dict) -> object:
         if not self.settings.chat_model:
             raise ProviderUnavailable("A chat model has not been configured.")
+        self.last_usage = None
+        self.last_finish_reason = None
         response = self._post(
             "chat/completions",
             {
@@ -221,6 +224,7 @@ class OpenAICompatible:
         self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
         try:
             choice = response["choices"][0]
+            self.last_finish_reason = choice.get("finish_reason")
             if choice.get("finish_reason") == "length":
                 raise ProviderUnavailable("Model response was truncated. Try again.")
             return json.loads(choice["message"]["content"])
@@ -230,6 +234,8 @@ class OpenAICompatible:
     def generate_json_schema(
         self, system: str, payload: dict, schema: dict, *, max_completion_tokens: int = 1000
     ) -> object:
+        self.last_usage = None
+        self.last_finish_reason = None
         options = {}
         if (
             self.settings.model_base_url
@@ -260,6 +266,7 @@ class OpenAICompatible:
         self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
         try:
             choice = response["choices"][0]
+            self.last_finish_reason = choice.get("finish_reason")
             if choice.get("finish_reason") == "length":
                 raise ProviderUnavailable("Model response was truncated. Try again.")
             return json.loads(choice["message"]["content"])
