@@ -1,0 +1,541 @@
+import re
+from collections import defaultdict
+from hashlib import sha256
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.contracts import EvidencePackage
+
+
+class RepositoryFact(BaseModel):
+    id: str
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    kind: str
+    path: str
+    symbol_id: str | None = None
+    label: str | None = None
+    method: str | None = None
+    route: str | None = None
+    evidence_ids: list[str]
+    provenance: str
+
+
+class RelationshipFact(BaseModel):
+    id: str
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    kind: str
+    source_id: str
+    target_id: str | None
+    status: Literal["resolved", "inferred", "unmatched", "unresolved"]
+    evidence_ids: list[str]
+    provenance: str
+    detail: str
+
+
+class ComponentCandidate(BaseModel):
+    id: str
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    responsibility: str
+    member_files: list[str]
+    symbol_ids: list[str]
+    evidence_ids: list[str]
+    relationship_ids: list[str]
+    provenance: str
+
+
+class CapabilityCandidate(BaseModel):
+    id: str
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    responsibility: str
+    entry_point_symbol_ids: list[str]
+    related_symbol_ids: list[str]
+    component_ids: list[str]
+    evidence_ids: list[str]
+    relationship_ids: list[str]
+    unresolved_boundaries: list[str]
+    trace_target: str | None
+    trace_options: dict
+    provenance: str
+
+
+class RepositoryUnderstandingInput(BaseModel):
+    repository_id: UUID
+    version_id: UUID
+    commit_sha: str
+    facts: list[RepositoryFact] = Field(default_factory=list)
+    relationships: list[RelationshipFact] = Field(default_factory=list)
+    components: list[ComponentCandidate] = Field(default_factory=list)
+    capabilities: list[CapabilityCandidate] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
+def _id(prefix: str, *parts: object) -> str:
+    return prefix + sha256("\0".join(str(p) for p in parts).encode()).hexdigest()[:14]
+
+
+def route_matches(method: str, route: str, request_method: str, request: str) -> bool:
+    if (
+        method.upper() != request_method.upper()
+        or not route.startswith("/")
+        or not request.startswith("/")
+    ):
+        return False
+    if any(x in route + request for x in ("?", "#", "${", "*")):
+        return False
+    left, right = route.strip("/").split("/"), request.strip("/").split("/")
+    if len(left) != len(right):
+        return False
+    return all(
+        a == b or bool(re.fullmatch(r"\{[A-Za-z_]\w*(?::[^}]+)?\}|:[A-Za-z_]\w*", a))
+        for a, b in zip(left, right, strict=True)
+    )
+
+
+def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryUnderstandingInput:
+    evidence = package.evidence
+    sha = evidence[0].commit_sha if evidence else ""
+    base = {
+        "repository_id": package.repository_id,
+        "version_id": package.version_id,
+        "commit_sha": sha,
+    }
+    out = RepositoryUnderstandingInput(**base)
+    paths = {e.path for e in evidence}
+    nodes = list(
+        db.scalars(
+            select(GraphNode)
+            .where(GraphNode.version_id == package.version_id, GraphNode.path.in_(paths))
+            .order_by(GraphNode.path, GraphNode.start_line, GraphNode.id)
+            .limit(5000)
+        )
+    )
+    nodes = [
+        n
+        for n in nodes
+        if any(
+            e.path == n.path and n.start_line and e.start_line <= n.start_line <= e.end_line
+            for e in evidence
+        )
+    ]
+    by_id = {n.id: n for n in nodes}
+
+    def add_fact(kind, e, **kwargs):
+        fact = RepositoryFact(
+            id=_id(
+                "F",
+                package.version_id,
+                kind,
+                e.path,
+                kwargs.get("method"),
+                kwargs.get("route"),
+                kwargs.get("symbol_id"),
+            ),
+            **base,
+            kind=kind,
+            path=e.path,
+            evidence_ids=[e.id],
+            provenance="source",
+            **kwargs,
+        )
+        if all(x.id != fact.id for x in out.facts):
+            out.facts.append(fact)
+        return fact
+
+    node_fact = {}
+    for n in nodes:
+        ev = next(
+            e
+            for e in evidence
+            if e.path == n.path and n.start_line and e.start_line <= n.start_line <= e.end_line
+        )
+        node_fact[n.id] = add_fact("symbol", ev, symbol_id=n.id, label=n.label)
+    route_facts = []
+    request_facts = []
+    for e in evidence:
+        lines = e.content.splitlines()
+        prefixes = dict(
+            re.findall(
+                r"\b(\w+)\s*=\s*APIRouter\(\s*prefix\s*=\s*['\"](/[^'\"]*)['\"]",
+                e.content,
+            )
+        )
+        for index, line in enumerate(lines):
+            route = re.search(
+                r"(?:@\w+|\b(?:app|router))\.(get|post|put|patch|delete)\(\s*['\"](/[^'\"]*)['\"]",
+                line,
+                re.I,
+            )
+            if route:
+                method, path = route.group(1).upper(), route.group(2)
+                owner = re.search(r"@?(\w+)\.(?:get|post|put|patch|delete)\(", line, re.I)
+                if owner and owner.group(1) in prefixes:
+                    path = prefixes[owner.group(1)].rstrip("/") + path
+                candidates = [
+                    n
+                    for n in nodes
+                    if n.path == e.path
+                    and n.kind in {"function", "method"}
+                    and n.start_line
+                    and e.start_line + index <= n.start_line <= e.start_line + index + 5
+                ]
+                symbol = min(candidates, key=lambda n: n.start_line).id if candidates else None
+                route_facts.append(
+                    add_fact("route", e, method=method, route=path, symbol_id=symbol)
+                )
+            req = re.search(r"\b(?:fetch|request|httpRequest)\(\s*['\"](/[^'\"]*)['\"]", line)
+            if req:
+                context = "\n".join(lines[index : index + 4]).split(";", 1)[0]
+                method_match = re.search(
+                    r"\bmethod\s*:\s*['\"](GET|POST|PUT|PATCH|DELETE)['\"]", context, re.I
+                )
+                method = (
+                    method_match.group(1).upper()
+                    if method_match
+                    else None
+                    if re.search(r"\bmethod\s*:", context)
+                    else "GET"
+                )
+                request_facts.append(
+                    add_fact("client_request", e, method=method, route=req.group(1))
+                )
+            elif re.search(r"\b(?:fetch|request|httpRequest)\(\s*[^'\"\s]", line):
+                request_facts.append(add_fact("client_request", e, method=None, route=None))
+        if re.search(
+            r"\b(?:sqlite3\.connect|create_engine|prisma|mongoose|psycopg\.connect)\b",
+            e.content,
+            re.I,
+        ):
+            add_fact("persistence_boundary", e)
+        if re.search(
+            r"\b(?:Depends\(|middleware|authenticate|authorize|validation)\b", e.content, re.I
+        ):
+            add_fact("access_or_validation", e)
+        if e.evidence_type == "test":
+            add_fact("test", e)
+
+    def relation(kind, source, target, status, provenance, detail, ids):
+        relationship_id = _id("R", package.version_id, kind, source, target, status)
+        if any(existing.id == relationship_id for existing in out.relationships):
+            return
+        out.relationships.append(
+            RelationshipFact(
+                id=relationship_id,
+                **base,
+                kind=kind,
+                source_id=source,
+                target_id=target,
+                status=status,
+                provenance=provenance,
+                detail=detail,
+                evidence_ids=sorted(set(ids)),
+            )
+        )
+
+    for request in request_facts:
+        if request.method is None or request.route is None:
+            relation(
+                "http_match",
+                request.id,
+                None,
+                "unresolved",
+                "dynamic_expression",
+                "A request uses a dynamic path or method; its destination is not established.",
+                request.evidence_ids,
+            )
+            continue
+        matches = [
+            r
+            for r in route_facts
+            if route_matches(r.method, r.route, request.method, request.route)
+        ]
+        if matches:
+            for route in matches:
+                relation(
+                    "http_match",
+                    request.id,
+                    route.id,
+                    "inferred",
+                    "static_path_match",
+                    f"{request.method} {request.route} matches {route.method} {route.route}; "
+                    "runtime not verified.",
+                    request.evidence_ids + route.evidence_ids,
+                )
+        else:
+            relation(
+                "http_match",
+                request.id,
+                None,
+                "unmatched",
+                "static_path_match",
+                f"No selected route matches {request.method} {request.route}; "
+                "other servers or prefixes may exist.",
+                request.evidence_ids,
+            )
+    for route in route_facts:
+        if route.symbol_id and route.symbol_id in node_fact:
+            relation(
+                "route_handler",
+                route.id,
+                node_fact[route.symbol_id].id,
+                "resolved",
+                "source_declaration",
+                "Route declaration names the handler.",
+                route.evidence_ids,
+            )
+        else:
+            relation(
+                "route_handler",
+                route.id,
+                None,
+                "unresolved",
+                "source_declaration",
+                "Route handler could not be resolved.",
+                route.evidence_ids,
+            )
+    edges = list(
+        db.scalars(
+            select(GraphEdge)
+            .where(
+                GraphEdge.version_id == package.version_id,
+                GraphEdge.source.in_(by_id),
+                GraphEdge.kind.in_(("calls", "imports")),
+            )
+            .order_by(GraphEdge.path, GraphEdge.start_line, GraphEdge.id)
+            .limit(1000)
+        )
+    )
+    unknown_ids = {edge.target for edge in edges if edge.target not in node_fact}
+    unknown_nodes = {
+        node.id: node
+        for node in db.scalars(
+            select(GraphNode)
+            .where(GraphNode.version_id == package.version_id, GraphNode.id.in_(unknown_ids))
+            .limit(1000)
+        )
+    }
+    unresolved_count = 0
+    for edge in edges:
+        if (
+            edge.source in node_fact
+            and edge.target not in node_fact
+            and edge.provenance == "unresolved"
+            and unresolved_count < 12
+            and any(
+                e.path == edge.path and e.start_line <= edge.start_line <= e.end_line
+                for e in evidence
+            )
+        ):
+            source = node_fact[edge.source]
+            target = unknown_nodes.get(edge.target)
+            label = target.label if target else "unknown target"
+            relation(
+                edge.kind,
+                source.id,
+                None,
+                "unresolved",
+                "static_analysis",
+                f"Static analysis could not resolve {label}; runtime is not established.",
+                source.evidence_ids,
+            )
+            unresolved_count += 1
+            continue
+        if (
+            edge.source in node_fact
+            and edge.target in node_fact
+            and any(
+                e.path == edge.path and e.start_line <= edge.start_line <= e.end_line
+                for e in evidence
+            )
+        ):
+            src, dst = node_fact[edge.source], node_fact[edge.target]
+            status = "resolved" if edge.provenance == "static" else "inferred"
+            relation(
+                edge.kind,
+                src.id,
+                dst.id,
+                status,
+                edge.provenance,
+                f"Static analysis recorded {edge.kind}; runtime execution is not verified.",
+                src.evidence_ids + dst.evidence_ids,
+            )
+            if any(e.id in src.evidence_ids and e.evidence_type == "test" for e in evidence):
+                relation(
+                    "test_reference",
+                    src.id,
+                    dst.id,
+                    status,
+                    edge.provenance,
+                    "A selected test references the implementation.",
+                    src.evidence_ids + dst.evidence_ids,
+                )
+    groups = defaultdict(set)
+    for e in evidence:
+        if e.evidence_type != "source":
+            continue
+        if any(f.path == e.path and f.kind == "route" for f in route_facts):
+            groups["HTTP interface"].add(e.path)
+        elif any(f.path == e.path and f.kind == "client_request" for f in request_facts) or (
+            e.path.endswith((".tsx", ".jsx")) and re.search(r"<\w+", e.content)
+        ):
+            groups["Web interface"].add(e.path)
+        elif any(f.path == e.path and f.kind == "persistence_boundary" for f in out.facts):
+            groups["Data access"].add(e.path)
+        elif re.search(r"\b(?:class|def|function|export function)\b", e.content):
+            groups["Core implementation"].add(e.path)
+    for role, member in sorted(groups.items()):
+        symbol_ids = [n.id for n in nodes if n.path in member]
+        ids = [e.id for e in evidence if e.path in member]
+        rid = [r.id for r in out.relationships if set(r.evidence_ids) & set(ids)]
+        out.components.append(
+            ComponentCandidate(
+                id=_id("C", package.version_id, role, *sorted(member)),
+                **base,
+                responsibility=role,
+                member_files=sorted(member),
+                symbol_ids=symbol_ids,
+                evidence_ids=ids,
+                relationship_ids=rid,
+                provenance="source_grouping",
+            )
+        )
+    cap_groups = defaultdict(list)
+    for route in route_facts:
+        parts = [x for x in route.route.split("/") if x and not x.startswith(("{", ":"))]
+        namespace = (
+            (parts[1] if len(parts) > 1 and parts[0].lower() in {"api", "v1", "v2"} else parts[0])
+            if parts
+            else "root"
+        )
+        cap_groups[namespace.lower()].append(route)
+    for namespace, routes in sorted(cap_groups.items()):
+        related = [
+            r for r in out.relationships if any(x.id in (r.source_id, r.target_id) for x in routes)
+        ]
+        request_by_id = {request.id: request for request in request_facts}
+        for relationship in out.relationships:
+            request = request_by_id.get(relationship.source_id)
+            if relationship.status != "unmatched" or request is None or not request.route:
+                continue
+            segments = [part.lower() for part in request.route.split("/") if part]
+            if namespace in segments[:2] and relationship not in related:
+                related.append(relationship)
+        route_symbols = {node_fact[x.symbol_id].id for x in routes if x.symbol_id in node_fact}
+        related += [
+            r
+            for r in out.relationships
+            if r.kind in {"calls", "imports"} and r.source_id in route_symbols and r not in related
+        ]
+        for _ in range(2):
+            frontier = {r.target_id for r in related if r.target_id}
+            related += [
+                r
+                for r in out.relationships
+                if r.kind in {"calls", "imports", "test_reference"}
+                and (
+                    r.source_id in frontier
+                    or (r.kind == "test_reference" and r.target_id in frontier)
+                )
+                and r not in related
+            ]
+        ids = sorted(
+            {e for r in routes for e in r.evidence_ids}
+            | {e for r in related for e in r.evidence_ids}
+        )
+        symbols = [r.symbol_id for r in routes if r.symbol_id]
+        fact_to_symbol = {f.id: f.symbol_id for f in out.facts if f.symbol_id}
+        related_symbols = sorted(
+            set(
+                symbols
+                + [fact_to_symbol[r.target_id] for r in related if r.target_id in fact_to_symbol]
+            )
+        )
+        components = [c.id for c in out.components if set(c.evidence_ids) & set(ids)]
+        first = by_id.get(symbols[0]) if symbols else None
+        out.capabilities.append(
+            CapabilityCandidate(
+                id=_id("CAP", package.version_id, namespace, *sorted(x.id for x in routes)),
+                **base,
+                responsibility=f"HTTP operations under /{namespace}",
+                entry_point_symbol_ids=symbols,
+                related_symbol_ids=related_symbols,
+                component_ids=components,
+                evidence_ids=ids,
+                relationship_ids=[r.id for r in related],
+                unresolved_boundaries=[
+                    r.detail for r in related if r.status in {"unmatched", "unresolved"}
+                ],
+                trace_target=first.label if first else None,
+                trace_options={"seed_path": first.path} if first else {},
+                provenance="route_namespace",
+            )
+        )
+    if not route_facts:
+        public_classes = []
+        exception_names = {"Exception", "BaseException", "ValueError", "RuntimeError"}
+        declarations = [
+            pair for e in evidence for pair in re.findall(r"(?m)^class\s+(\w+)\((\w+)\)", e.content)
+        ]
+        for _ in range(4):
+            exception_names.update(
+                name for name, parent in declarations if parent in exception_names
+            )
+        for e in evidence:
+            if not e.path.endswith("/__init__.py"):
+                continue
+            for module, name in re.findall(r"(?m)^from\s+\.(\w+)\s+import\s+([A-Z]\w*)", e.content):
+                if name in exception_names:
+                    continue
+                node = next(
+                    (
+                        n
+                        for n in nodes
+                        if n.kind == "class"
+                        and n.label == name
+                        and n.path
+                        and n.path.endswith("/" + module + ".py")
+                    ),
+                    None,
+                )
+                if node:
+                    public_classes.append((e, node))
+        for export, node in public_classes[:8]:
+            source_ids = sorted({export.id} | {e.id for e in evidence if e.path == node.path})
+            out.capabilities.append(
+                CapabilityCandidate(
+                    id=_id("CAP", package.version_id, "public", node.id),
+                    **base,
+                    responsibility=f"Public library interface {node.label}",
+                    entry_point_symbol_ids=[node.id],
+                    related_symbol_ids=[node.id],
+                    component_ids=[
+                        c.id for c in out.components if set(c.evidence_ids) & set(source_ids)
+                    ],
+                    evidence_ids=source_ids,
+                    relationship_ids=[],
+                    unresolved_boundaries=["Public interface behavior is sampled."],
+                    trace_target=node.label,
+                    trace_options={"seed_path": node.path},
+                    provenance="public_export",
+                )
+            )
+        if not public_classes:
+            out.limitations.append(
+                "No supported public capabilities were established from selected evidence."
+            )
+    out.limitations += [
+        r.detail for r in out.relationships if r.status in {"unmatched", "unresolved"}
+    ]
+    return out

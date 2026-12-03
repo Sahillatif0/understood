@@ -61,7 +61,12 @@ def repository_map(files: list[SourceFile], nodes: list[GraphNode]) -> dict:
 def _kind(path: str) -> str:
     low = path.lower()
     name = low.rsplit("/", 1)[-1]
-    if "/test" in low or name.startswith("test_") or ".test." in name:
+    if (
+        low.startswith(("tests/", "test/"))
+        or "/test" in low
+        or name.startswith("test_")
+        or ".test." in name
+    ):
         return "test"
     if name in {"package.json", "pyproject.toml", "requirements.txt", "go.mod", "cargo.toml"}:
         return "manifest"
