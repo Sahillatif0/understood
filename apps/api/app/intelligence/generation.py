@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import ROOT
+from app.core.database import get_session_factory
 from app.experience.models import Briefing
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.contracts import EvidencePackage, GroundedClaim
@@ -149,6 +150,18 @@ def _validate_walkthrough(raw: object, package: EvidencePackage) -> Walkthrough:
         raise ValueError("Generated output has invalid or missing evidence IDs.")
     if len({s.id for s in result.steps}) != len(result.steps):
         raise ValueError("Generated output has duplicate step IDs.")
+    unresolved = {
+        e.id for e in package.evidence if e.retrieval_reason.startswith("unresolved call candidate")
+    }
+    for claim in claims:
+        if claim.support == "direct" and unresolved.intersection(claim.evidence_ids):
+            claim.support = "inferred"
+    if (
+        unresolved
+        and len(result.limitations) < 12
+        and "Some cited call relationships are unresolved candidates." not in result.limitations
+    ):
+        result.limitations.append("Some cited call relationships are unresolved candidates.")
     return result
 
 
@@ -212,10 +225,11 @@ def trace_feature(
         out = dict(cached.document)
         # Cache entries are revalidated against the newly compiled revision before reuse.
         try:
-            _validate_walkthrough(out["data"], package)
+            checked = _validate_walkthrough(out["data"], package)
         except (ValueError, ValidationError, KeyError, TypeError):
             pass
         else:
+            out["data"] = checked.model_dump(mode="json")
             out["status"] = "cached" if out["status"] == "generated" else "partial"
             out["usage"] = {
                 "requests": 0,
@@ -293,8 +307,13 @@ def trace_feature(
             key="v3-usage:" + str(uuid4()),
             document={"date": today, "reserved_tokens": estimate},
         )
-        db.add(ledger)
-        db.flush()
+        if db.get_bind().dialect.name == "postgresql":
+            # Reserve usage in its own committed transaction, even if the caller later rolls back.
+            with get_session_factory().begin() as tracker:
+                tracker.add(ledger)
+        else:
+            db.add(ledger)
+            db.flush()
         base["usage"]["requests"] = 1
         try:
             raw = generator.generate_json_schema(

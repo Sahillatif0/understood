@@ -109,6 +109,15 @@ def test_strict_schema_and_citation_validation(package):
         _validate_walkthrough(raw, package)
 
 
+def test_unresolved_candidate_claims_are_inferred(package):
+    package.evidence[0].retrieval_reason = "unresolved call candidate signer.unsign"
+    raw = Generator().generate_json_schema("", {}, {})
+    result = _validate_walkthrough(raw, package)
+    assert result.summary.support == "inferred"
+    assert result.steps[0].support == "inferred"
+    assert "Some cited call relationships are unresolved candidates." in result.limitations
+
+
 def test_cache_reuse_and_failed_retry(monkeypatch, package):
     monkeypatch.setattr("app.intelligence.generation.compile_context", lambda *a, **k: package)
     monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)

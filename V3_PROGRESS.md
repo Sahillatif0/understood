@@ -1,8 +1,10 @@
 # V3 progress
 
-- Current: Milestone 2, structured walkthrough generation and caching.
-- Milestone 1: deterministic compiler implemented and verified on indexed ItsDangerous; collected Serializer.loads (serializer.py:328-343), Serializer.load_payload (243-269), Serializer.iter_unsigners (287-307), Signer.unsign (signer.py:244-256), and Signer.verify_signature (227-242). Actual source ranges and hashes checked; repeated compilation was identical; estimated total 6,274 tokens.
-- Decision: unresolved graph calls produce explicitly labeled lexical candidates, never proven runtime connections. Existing Gemini settings are unchanged.
-- Tests: context compiler fixture passed; indexed-repository deterministic gate passed. No Groq calls used.
-- Limitations: test evidence was not established; ranking and repository inventory are deliberately bounded and do not establish complete coverage. Further compiler strategies and richer cross-layer enrichment remain future work.
-- Next: implement and verify grounded walkthrough generation and persistent cache; at most two Groq requests remain.
+- Current milestone: 2, verification completed with a partial walkthrough. Stop before milestone 3.
+- Milestone 1: compiler retrieves Serializer.loads (serializer.py:328-343), Serializer.load_payload (243-269), Serializer.iter_unsigners (287-307), Signer.unsign (signer.py:244-256), and Signer.verify_signature (227-242). Deterministic repeat, source ranges and hashes, and 6,500-token estimate were verified against indexed ItsDangerous with zero Groq requests.
+- Milestone 2: strict task schema, grounded walkthrough service, source and citation validation, provider usage tracking, request limits, and application-level caching use existing PostgreSQL briefings. Unresolved call candidates are labeled inferred. Gemini embeddings are unchanged.
+- Live verification: 2 Groq requests. The first result could not be recorded because the Windows console could not encode its output and its transaction rolled back; usage is unavailable. The second returned a partial walkthrough in 3,886 ms using 2,902 input and 1,274 output tokens. A repeated request reused cached data with zero Groq requests.
+- Semantic review: the result correctly describes input conversion, signer iteration, unsigning, payload loading and BadSignature handling. It omitted the collected verify_signature implementation details; a claim about the last exception giving the most relevant information is unsupported. Cross-file call targets remain unresolved candidates. Do not treat the result as a fully verified walkthrough.
+- Tests: compiler fixture and generation validation/cache/retry/budget tests plus retrieval tests: 14 passed, 1 skipped (PostgreSQL-marked test); Ruff passed. Indexed Postgres compiler and cache checks also passed.
+- Limitations: no relevant test evidence was collected; compiler rankings, long-symbol selection, cross-layer enrichment and cross-revision cache reuse need broader coverage. Successful partial artifacts are cached with partial status. Generation usage reserved after the first live console failure cannot be reconstructed; later PostgreSQL reservations commit independently of caller rollback.
+- Next: improve compiler coverage and grounded walkthrough quality before milestone 3; preserve the two-request limit for this session.
