@@ -147,6 +147,13 @@ def test_compiler_exact_symbol_cross_file_and_scope():
             "test_invalid",
         }
         assert any(e.evidence_type == "test" for e in p.evidence)
+        assert {a.description for a in p.aspects} >= {
+            "Behavior implemented by Serializer.loads",
+            "Behavior implemented by Signer.unsign",
+            "Behavior implemented by Signer.verify_signature",
+            "Observable successful return paths",
+        }
+        assert all(set(a.evidence_ids) <= {e.id for e in p.evidence} for a in p.aspects)
         assert p.estimated_input_tokens <= 6500
         assert all(e.repository_id == repo and e.version_id == version for e in p.evidence)
         assert any("not resolved" in m for m in p.missing_evidence)

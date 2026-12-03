@@ -20,6 +20,13 @@ class EvidenceItem(BaseModel):
     partial: bool = False
 
 
+class EvidenceAspect(BaseModel):
+    id: str
+    description: str
+    kind: Literal["implementation", "success_path", "failure_path"]
+    evidence_ids: list[str]
+
+
 class EvidencePackage(BaseModel):
     task_type: str
     repository_id: UUID
@@ -27,6 +34,7 @@ class EvidencePackage(BaseModel):
     target: str
     repository_summary: dict
     evidence: list[EvidenceItem]
+    aspects: list[EvidenceAspect] = Field(default_factory=list)
     relationships: list[dict]
     missing_evidence: list[str]
     estimated_input_tokens: int

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
-from app.intelligence.contracts import EvidenceItem, EvidencePackage
+from app.intelligence.contracts import EvidenceAspect, EvidenceItem, EvidencePackage
 from app.repositories.models import RepositoryVersion, SourceFile
 
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
@@ -70,6 +70,32 @@ def _kind(path: str) -> str:
     if name.endswith((".toml", ".yaml", ".yml", ".json", ".ini")):
         return "configuration"
     return "source"
+
+
+def behavioral_aspects(evidence: list[EvidenceItem]) -> list[EvidenceAspect]:
+    aspects: list[EvidenceAspect] = []
+
+    def add(description: str, kind: str, ids: list[str]) -> None:
+        aspects.append(
+            EvidenceAspect(
+                id=f"A{len(aspects) + 1:03}", description=description, kind=kind, evidence_ids=ids
+            )
+        )
+
+    for item in evidence:
+        if item.evidence_type == "source" and item.symbol_name and "." in item.symbol_name:
+            add(f"Behavior implemented by {item.symbol_name}", "implementation", [item.id])
+    success = [
+        e.id
+        for e in evidence
+        if e.evidence_type == "source" and re.search(r"\breturn\b", e.content)
+    ]
+    failure = [e.id for e in evidence if re.search(r"\b(?:raise|except|raises)\b", e.content)]
+    if success:
+        add("Observable successful return paths", "success_path", success)
+    if failure:
+        add("Observable failure and exception paths", "failure_path", failure)
+    return aspects
 
 
 def compile_context(
@@ -293,8 +319,8 @@ def compile_context(
             "Some call targets are lexical candidates, not resolved runtime relationships."
         )
     summary = repository_map(files, nodes)
-    relationships = relationships[:20]
-    missing = sorted(set(missing))[:6]
+    relationships = relationships[:8]
+    missing = sorted(set(missing), key=lambda item: ("not resolved" not in item, item))[:3]
     canonical = {
         "repository_id": str(repository_id),
         "version_id": str(version_id),
@@ -304,6 +330,7 @@ def compile_context(
         "relationships": relationships,
         "missing": missing,
     }
+    canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
     estimate = (len(json.dumps(canonical, ensure_ascii=False).encode()) + 2) // 3 + 3000
     while estimate > 6500 and len(evidence) > 1:
         helper = next(
@@ -329,7 +356,9 @@ def compile_context(
         missing = sorted(set([*missing, f"Budget excluded {removed.symbol_name}."]))
         canonical["evidence"] = [e.model_dump(mode="json") for e in evidence]
         canonical["missing"] = missing
+        canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
         estimate = (len(json.dumps(canonical, ensure_ascii=False).encode()) + 2) // 3 + 3000
+    aspects = behavioral_aspects(evidence) if task_type == "feature_walkthrough" else []
     return EvidencePackage(
         task_type=task_type,
         repository_id=repository_id,
@@ -337,6 +366,7 @@ def compile_context(
         target=target,
         repository_summary=summary,
         evidence=evidence,
+        aspects=aspects,
         relationships=relationships,
         missing_evidence=missing,
         estimated_input_tokens=estimate,
