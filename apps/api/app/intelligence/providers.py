@@ -39,10 +39,18 @@ class ProviderSettings(BaseSettings):
 
 
 class ProviderUnavailable(RuntimeError):
-    def __init__(self, message: str, *, status: int | None = None, code: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        code: str | None = None,
+        diagnostics: dict | None = None,
+    ):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.diagnostics = diagnostics or {}
 
 
 def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
@@ -50,6 +58,7 @@ def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
     # Preserve only recognized, constant diagnostic sentences and safe identifier codes.
     code = None
     detail = None
+    diagnostics = {}
     try:
         error = json.loads(body).get("error", {})
         raw_code = error.get("code")
@@ -68,18 +77,28 @@ def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
             for known in (
                 "Failed to generate JSON.",
                 "Failed to call a function.",
+                "Generated JSON does not match the expected schema.",
                 "Invalid API Key",
             ):
                 if raw_message.casefold().startswith(known.casefold()):
                     detail = raw_message[: len(known)]
                     break
+        failed = error.get("failed_generation")
+        if isinstance(failed, str):
+            diagnostics["failed_generation_characters"] = len(failed)
+            try:
+                json.loads(failed)
+            except (ValueError, RecursionError):
+                diagnostics["failed_generation_valid_json"] = False
+            else:
+                diagnostics["failed_generation_valid_json"] = True
     except (ValueError, TypeError, AttributeError, RecursionError):
         pass
     parts = [f"Model provider returned HTTP {status}."]
     if code:
         parts.append(f"Code: {code}.")
     parts.append(detail or "Provider message redacted or unavailable.")
-    return ProviderUnavailable(" ".join(parts), status=status, code=code)
+    return ProviderUnavailable(" ".join(parts), status=status, code=code, diagnostics=diagnostics)
 
 
 class Embedder(Protocol):

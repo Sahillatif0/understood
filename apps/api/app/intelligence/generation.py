@@ -380,6 +380,12 @@ def trace_feature(
             parsed = _validate_walkthrough(raw, package)
         except (ProviderUnavailable, ValidationError, ValueError) as exc:
             base["status"] = "failed"
+            if isinstance(exc, ProviderUnavailable):
+                base["provider_error"] = {
+                    "status": exc.status,
+                    "code": exc.code,
+                    "diagnostics": exc.diagnostics,
+                }
             base["limitations"].append(
                 str(exc)
                 if isinstance(exc, ProviderUnavailable)

@@ -128,6 +128,10 @@ def test_provider_error_details_are_sanitized(monkeypatch):
         OpenAICompatible(settings).generate_structured("JSON", {"source": "private source"})
     assert captured.value.status == 400
     assert captured.value.code == "json_validate_failed"
+    assert captured.value.diagnostics == {
+        "failed_generation_characters": len("private source and secret"),
+        "failed_generation_valid_json": False,
+    }
     assert "Failed to generate JSON" in str(captured.value)
     assert "private source" not in str(captured.value)
     assert "secret" not in str(captured.value)
