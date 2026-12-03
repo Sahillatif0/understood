@@ -172,6 +172,22 @@ def test_relationship_certainty_requires_supporting_static_graph(package):
     assert validate_knowledge(raw, package).architecture.relationships[0].support == "inferred"
 
 
+def test_invalid_relationship_is_omitted_with_limitation(package):
+    raw = Generator().generate_json_schema("", {}, {})
+    raw["architecture"]["relationships"].append(
+        {
+            "source": "api",
+            "target": "not-a-component",
+            "description": "Calls unknown.",
+            "support": "resolved",
+            "evidence_ids": ["E001"],
+        }
+    )
+    checked = validate_knowledge(raw, package)
+    assert checked.architecture.relationships == []
+    assert "omitted" in checked.architecture.limitations[0]
+
+
 def test_combined_sections_cache_trace_and_invalidation(monkeypatch, package):
     monkeypatch.setattr(
         "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: package

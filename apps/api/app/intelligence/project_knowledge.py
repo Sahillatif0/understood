@@ -32,8 +32,10 @@ resolved, inferred and uncertain; do not infer runtime behavior from imports. Do
 functionality, developer intentions, persistence, external services or connections. In particular,
 do not assume two different request paths connect. List unknowns and limitations. Return only
 structured JSON. Entry points and related symbols must be literal names visible in cited source.
+Each relationship connects two different component IDs; use empty arrays when none are supported.
+Feature related_components must contain only component IDs present in the architecture.
 Keep claims concise; use at most five features, five components and six relationships."""
-PROMPT_VERSION = "v3-project-1"
+PROMPT_VERSION = "v3-project-2"
 SCHEMA_VERSION = "1"
 
 
@@ -179,11 +181,17 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
     component_ids = {item.id for item in result.architecture.components}
     if len(component_ids) != len(result.architecture.components):
         raise ValueError("Project output has duplicate component IDs.")
-    if any(
-        r.source not in component_ids or r.target not in component_ids or r.source == r.target
+    relationships = [
+        r
         for r in result.architecture.relationships
-    ):
-        raise ValueError("Project output has invalid component relationships.")
+        if r.source in component_ids and r.target in component_ids and r.source != r.target
+    ]
+    if len(relationships) != len(result.architecture.relationships):
+        result.architecture.relationships = relationships
+        if len(result.architecture.limitations) < 8:
+            result.architecture.limitations.append(
+                "Invalid or self-referential component relationships were omitted."
+            )
     if any(not set(f.related_components) <= component_ids for f in result.features):
         raise ValueError("Feature references unknown components.")
     if len({f.name.casefold().strip() for f in result.features}) != len(result.features):
@@ -465,6 +473,9 @@ def project_knowledge(
         base["status"] = (
             "partial"
             if package.missing_evidence
+            or parsed.project.limitations
+            or parsed.architecture.limitations
+            or any(f["limitations"] for f in base["data"]["features"])
             or any(not f["trace_target"] for f in base["data"]["features"])
             else "generated"
         )
