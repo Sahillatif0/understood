@@ -371,7 +371,6 @@ def project_knowledge(
                 "method": f.method,
                 "route": f.route,
                 "label": f.label,
-                "symbol_id": f.symbol_id,
                 "evidence_ids": f.evidence_ids,
             }
             for f in facts.facts
@@ -406,9 +405,19 @@ def project_knowledge(
                 "detail": r.detail,
                 "evidence_ids": r.evidence_ids,
             }
-            for r in facts.relationships
+            for r in sorted(
+                facts.relationships,
+                key=lambda r: (
+                    r.status in {"unresolved", "unmatched"},
+                    r.kind not in {"http_match", "route_handler", "calls", "test_reference"},
+                    r.id,
+                ),
+            )[:14]
         ],
         "missing_evidence": package.missing_evidence,
+        "fact_limitations": sorted(
+            facts.limitations, key=lambda item: ("No selected route" not in item, item)
+        )[:6],
     }
     estimate = (
         len(json.dumps(compact, ensure_ascii=False).encode())
