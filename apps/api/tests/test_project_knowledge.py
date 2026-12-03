@@ -234,6 +234,8 @@ def test_combined_sections_cache_trace_and_invalidation(monkeypatch, package):
     features = discover_features(db, package.repository_id, package.version_id, generator=g)
     architecture = explain_architecture(db, package.repository_id, package.version_id, generator=g)
     assert project["status"] == "generated" and features["status"] == "cached"
+    assert project["artifact"]["evidence"] == package.evidence_hash
+    assert project["artifact"]["prompt"] and project["artifact"]["schema"]
     assert architecture["usage"]["requests"] == 0 and g.calls == 1
     assert (
         project["usage"]["finish_reason"] == "stop" and project["usage"]["reasoning_tokens"] == 10

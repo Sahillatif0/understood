@@ -252,7 +252,7 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
                 "Some client request paths do not match selected server routes; "
                 "connection is unverified."
             )
-            if len(result.project.limitations) < 8:
+            if warning not in result.project.limitations and len(result.project.limitations) < 8:
                 result.project.limitations.append(warning)
             if set(result.project.purpose.evidence_ids) & {eid for eid, _ in unmatched} and set(
                 result.project.purpose.evidence_ids
@@ -262,17 +262,19 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
                     "their connection is not established."
                 )
                 result.project.purpose.support = "uncertain"
+    technical_warning = (
+        "Some discovered features describe technical entry points rather than "
+        "functional capabilities."
+    )
     if (
         any(
             re.search(r"\b(?:function|method|component|helper|endpoint)\b", f.name, re.I)
             for f in result.features
         )
+        and technical_warning not in result.project.limitations
         and len(result.project.limitations) < 8
     ):
-        result.project.limitations.append(
-            "Some discovered features describe technical entry points rather than "
-            "functional capabilities."
-        )
+        result.project.limitations.append(technical_warning)
     component_paths = {
         item.id: {sources[e].path for e in item.evidence_ids}
         for item in result.architecture.components
@@ -390,6 +392,7 @@ def project_knowledge(
         "version_id": str(version_id),
         "scope": path_prefix,
         "evidence_hash": package.evidence_hash,
+        "artifact": identity,
         "data": None,
         "evidence": [e.model_dump(mode="json") for e in package.evidence],
         "limitations": list(package.missing_evidence),
