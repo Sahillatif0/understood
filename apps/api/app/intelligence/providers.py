@@ -208,19 +208,21 @@ class OpenAICompatible:
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 
-    def generate_json_schema(self, system: str, payload: dict, schema: dict) -> object:
+    def generate_json_schema(
+        self, system: str, payload: dict, schema: dict, *, max_completion_tokens: int = 1000
+    ) -> object:
         options = {}
         if (
             self.settings.model_base_url
             and self.settings.model_base_url.host == "api.groq.com"
             and (self.settings.chat_model or "").startswith("openai/gpt-oss-")
         ):
-            options = {"reasoning_format": "hidden", "reasoning_effort": "low"}
+            options = {"reasoning_effort": "low"}
         response = self._post(
             "chat/completions",
             {
                 "model": self.settings.chat_model,
-                "max_tokens": 1000,
+                "max_completion_tokens": max_completion_tokens,
                 "response_format": {
                     "type": "json_schema",
                     "json_schema": {

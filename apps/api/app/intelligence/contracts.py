@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EvidenceItem(BaseModel):
@@ -34,6 +34,7 @@ class EvidencePackage(BaseModel):
 
 
 class GroundedClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=1000)
     evidence_ids: list[str] = Field(min_length=1, max_length=8)
     support: Literal["direct", "inferred", "uncertain"]
