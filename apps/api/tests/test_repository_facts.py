@@ -15,7 +15,7 @@ from app.ingestion.models import SourceFile as SnapshotFile
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.generation import _source_integrity, _validate_schema
 from app.intelligence.project_context import compile_project_context
-from app.intelligence.project_knowledge import schema, validate_knowledge
+from app.intelligence.project_knowledge import schema, validate_annotations
 from app.intelligence.repository_facts import build_repository_facts, route_matches
 from app.repositories.models import RepositoryVersion, SourceFile
 
@@ -134,17 +134,22 @@ def test_fact_gate(indexed):
         assert all(r.status != "resolved" for r in facts.relationships if r.kind == "http_match")
 
 
-def test_unknown_relationship_is_quarantined(indexed):
-    _, db, p = indexed
-    facts = build_repository_facts(db, p)
+def test_unknown_candidate_is_quarantined(indexed):
+    _, db, package = indexed
+    facts = build_repository_facts(db, package)
     raw = {
-        "purpose": {"text": "A project.", "evidence_ids": [p.evidence[0].id], "support": "direct"},
-        "features": [],
-        "components": [],
-        "relationship_explanations": [{"relationship_id": "R_fake", "explanation": "Invented."}],
-        "limitations": [],
-        "recommended_learning": [],
+        "annotations": [
+            {
+                "candidate_id": "CAP_fake",
+                "status": "annotated",
+                "name": "Fake",
+                "behavior": "Invented",
+                "technical_explanation": "Invented",
+                "limitations": [],
+                "evidence_ids": [package.evidence[0].id],
+            }
+        ]
     }
-    result, issues = validate_knowledge(raw, p, facts)
-    assert result.relationship_explanations == []
-    assert any("Unknown relationship" in item for item in issues)
+    result, issues = validate_annotations(raw, package, facts, [c.id for c in facts.capabilities])
+    assert not result
+    assert any("unknown candidate" in item for item in issues)

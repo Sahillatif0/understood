@@ -40,6 +40,8 @@ class UsageLimits(BaseSettings):
     daily_requests: int = Field(default=20, ge=0, le=10000)
     daily_tokens: int = Field(default=100000, ge=0, le=10000000)
     request_tokens: int = Field(default=6500, ge=1000, le=6500)
+    project_reasoning_effort: Literal["low", "medium"] = "low"
+    annotation_completion_tokens: int = Field(default=1200, ge=300, le=1800)
 
 
 class Step(BaseModel):

@@ -232,7 +232,13 @@ class OpenAICompatible:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 
     def generate_json_schema(
-        self, system: str, payload: dict, schema: dict, *, max_completion_tokens: int = 1000
+        self,
+        system: str,
+        payload: dict,
+        schema: dict,
+        *,
+        max_completion_tokens: int = 1000,
+        reasoning_effort: str = "low",
     ) -> object:
         self.last_usage = None
         self.last_finish_reason = None
@@ -242,7 +248,7 @@ class OpenAICompatible:
             and self.settings.model_base_url.host == "api.groq.com"
             and (self.settings.chat_model or "").startswith("openai/gpt-oss-")
         ):
-            options = {"reasoning_effort": "low"}
+            options = {"reasoning_effort": reasoning_effort}
         response = self._post(
             "chat/completions",
             {

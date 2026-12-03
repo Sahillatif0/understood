@@ -10,12 +10,13 @@ from app.intelligence.project_knowledge import (
     explain_architecture,
     schema,
     understand_project,
-    validate_knowledge,
+    validate_annotations,
 )
 from app.intelligence.providers import ProviderUnavailable
 from app.intelligence.repository_facts import (
     CapabilityCandidate,
     ComponentCandidate,
+    RepositoryFact,
     RepositoryUnderstandingInput,
 )
 
@@ -52,34 +53,26 @@ class Generator:
     def __init__(self):
         self.calls = 0
         self.bad = False
+        self.last_payload = None
 
     def generate_json_schema(self, system, payload, shape, **kwargs):
         self.calls += 1
+        self.last_payload = payload
         if self.bad:
             raise ProviderUnavailable("Provider unavailable.")
-        cap = payload["capabilities"][0]["id"]
-        comp = payload["components"][0]["id"]
         return {
-            "purpose": {"text": "Serves records.", "evidence_ids": ["E001"], "support": "direct"},
-            "features": [
+            "annotations": [
                 {
-                    "candidate_ids": [cap],
+                    "candidate_id": c["id"],
+                    "status": "annotated",
                     "name": "Record lookup",
-                    "description": "Returns records.",
+                    "behavior": "Returns a record.",
+                    "technical_explanation": "The handler returns a mapping.",
+                    "limitations": [],
                     "evidence_ids": ["E001"],
                 }
-            ],
-            "components": [
-                {
-                    "component_id": comp,
-                    "name": "API",
-                    "responsibility": "Serves records.",
-                    "evidence_ids": ["E001"],
-                }
-            ],
-            "relationship_explanations": [],
-            "limitations": [],
-            "recommended_learning": [],
+                for c in payload["candidates"]
+            ]
         }
 
 
@@ -93,7 +86,7 @@ def fixture():
         path="api.py",
         start_line=1,
         end_line=1,
-        content="def load(): pass",
+        content="def load(): return {}",
         content_hash="a" * 64,
         symbol_name="load",
         evidence_type="source",
@@ -135,65 +128,29 @@ def fixture():
         trace_options={"seed_path": "api.py"},
         provenance="route_namespace",
     )
-    facts = RepositoryUnderstandingInput(**base, components=[c], capabilities=[cap])
-    return p, facts
+    return p, RepositoryUnderstandingInput(**base, components=[c], capabilities=[cap])
 
 
-def test_candidate_and_relationship_validation(fixture):
+def test_validation_quarantines_unknown_duplicate_and_security_claim(fixture):
     p, facts = fixture
     _validate_schema(schema())
-    raw = Generator().generate_json_schema(
-        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
+    g = Generator()
+    raw = g.generate_json_schema("", {"candidates": [{"id": "CAP1"}]}, {})
+    assert "CAP1" in validate_annotations(raw, p, facts, ["CAP1"])[0]
+    unknown = {**raw["annotations"][0], "candidate_id": "CAP_fake"}
+    accepted, issues = validate_annotations({"annotations": [unknown]}, p, facts, ["CAP1"])
+    assert not accepted and any("unknown candidate" in x for x in issues)
+    duplicate = raw["annotations"][0]
+    accepted, issues = validate_annotations(
+        {"annotations": [duplicate, duplicate]}, p, facts, ["CAP1"]
     )
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert len(checked.features) == 1 and not issues
-    raw["relationship_explanations"] = [{"relationship_id": "R_fake", "explanation": "Invented."}]
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert not checked.relationship_explanations and any(
-        "Unknown relationship" in x for x in issues
-    )
-    raw["features"][0]["candidate_ids"] = ["CAP_fake"]
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert not checked.features and any("quarantined" in x for x in issues)
+    assert not accepted and any("Duplicate" in x for x in issues)
+    raw["annotations"][0]["behavior"] = "Returns data for an authenticated user."
+    accepted, issues = validate_annotations(raw, p, facts, ["CAP1"])
+    assert not accepted and any("security annotation" in x for x in issues)
 
 
-def test_authentication_claim_requires_credential_evidence(fixture):
-    p, facts = fixture
-    raw = Generator().generate_json_schema(
-        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
-    )
-    raw["features"][0]["description"] = "Returns data for an authenticated user."
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert not checked.features
-    assert any("credential-verification evidence" in item for item in issues)
-    p.evidence[0].content += "\nverify_password(password)"
-    checked, _ = validate_knowledge(raw, p, facts)
-    assert checked.features
-
-
-def test_login_purpose_is_uncertain_without_authentication_evidence(fixture):
-    p, facts = fixture
-    raw = Generator().generate_json_schema(
-        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
-    )
-    raw["purpose"]["text"] = "Provides secure login."
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert checked.purpose.support == "uncertain"
-    assert any("credential-verification evidence" in item for item in issues)
-
-
-def test_supporting_infrastructure_is_not_a_route_capability(fixture):
-    p, facts = fixture
-    raw = Generator().generate_json_schema(
-        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
-    )
-    raw["features"][0]["name"] = "SQLite persistence layer"
-    checked, issues = validate_knowledge(raw, p, facts)
-    assert not checked.features
-    assert any("infrastructure" in item for item in issues)
-
-
-def test_combined_cache_partial_refresh_and_invalidation(monkeypatch, fixture):
+def test_provider_free_artifact_and_cached_annotations(monkeypatch, fixture):
     package, facts = fixture
     monkeypatch.setattr(
         "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: package
@@ -203,31 +160,71 @@ def test_combined_cache_partial_refresh_and_invalidation(monkeypatch, fixture):
     )
     monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
     db, g = MemoryDB(), Generator()
-    project = understand_project(db, package.repository_id, package.version_id, generator=g)
-    features = discover_features(db, package.repository_id, package.version_id, generator=g)
-    architecture = explain_architecture(db, package.repository_id, package.version_id, generator=g)
-    assert project["status"] == "generated" and features["status"] == "cached"
-    assert architecture["usage"]["requests"] == 0 and g.calls == 1
+    base = discover_features(db, package.repository_id, package.version_id, generator=g)
+    assert base["status"] == "deterministic" and base["usage"]["requests"] == 0 and g.calls == 0
+    assert base["data"][0]["id"] == "CAP1" and base["data"][0]["provenance"] == "source_derived"
+    arch = explain_architecture(db, package.repository_id, package.version_id, generator=g)
     assert (
-        project["usage"]["reasoning_tokens"] == 10 and project["usage"]["finish_reason"] == "stop"
+        arch["data"]["components"][0]["id"] == "C1"
+        and arch["data"]["provenance"] == "source_derived"
     )
-    assert features["data"][0]["trace_target"] == "load" and features["data"][0][
-        "trace_options"
-    ] == {"seed_path": "api.py"}
-    package.evidence_hash = "d" * 64
-    discover_features(db, package.repository_id, package.version_id, generator=g)
+    enriched = discover_features(
+        db, package.repository_id, package.version_id, generator=g, annotate=True
+    )
+    assert (
+        enriched["status"] == "generated"
+        and enriched["data"][0]["annotation_status"] == "annotated"
+    )
+    assert g.last_payload["candidates"][0]["id"] == "CAP1"
+    cached = understand_project(db, package.repository_id, package.version_id, generator=g)
+    assert cached["status"] == "cached" and cached["usage"]["requests"] == 0 and g.calls == 1
+    assert (
+        enriched["usage"]["reasoning_tokens"] == 10 and enriched["usage"]["finish_reason"] == "stop"
+    )
+    package.evidence_hash = "c" * 64
+    assert (
+        discover_features(db, package.repository_id, package.version_id, generator=g)["status"]
+        == "deterministic"
+    )
+    discover_features(db, package.repository_id, package.version_id, generator=g, annotate=True)
     assert g.calls == 2
-    package.missing_evidence = ["Unresolved boundary"]
-    package.evidence_hash = "e" * 64
-    p = discover_features(db, package.repository_id, package.version_id, generator=g)
-    assert p["status"] == "partial"
-    p = discover_features(db, package.repository_id, package.version_id, generator=g)
-    assert p["status"] == "partial" and p["usage"]["requests"] == 0
-    discover_features(db, package.repository_id, package.version_id, generator=g, refresh=True)
-    assert g.calls == 4
 
 
-def test_failed_generation_retryable(monkeypatch, fixture):
+def test_name_only_annotation_is_quarantined(fixture):
+    p, facts = fixture
+    p.evidence[0].content = "def load():\n  decoded = decode_payload()\n  return decoded"
+    facts.facts.append(
+        RepositoryFact(
+            id="F1",
+            repository_id=p.repository_id,
+            version_id=p.version_id,
+            commit_sha="a" * 40,
+            kind="symbol",
+            path="api.py",
+            symbol_id="node",
+            label="load",
+            evidence_ids=["E001"],
+            provenance="source",
+        )
+    )
+    raw = {
+        "annotations": [
+            {
+                "candidate_id": "CAP1",
+                "status": "annotated",
+                "name": "Load",
+                "behavior": "Load handles load.",
+                "technical_explanation": "Calls load.",
+                "limitations": [],
+                "evidence_ids": ["E001"],
+            }
+        ]
+    }
+    accepted, issues = validate_annotations(raw, p, facts, ["CAP1"])
+    assert not accepted and any("implementation details" in item for item in issues)
+
+
+def test_invalid_annotation_and_failure_preserve_candidates(monkeypatch, fixture):
     p, facts = fixture
     monkeypatch.setattr(
         "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: p
@@ -236,9 +233,27 @@ def test_failed_generation_retryable(monkeypatch, fixture):
         "app.intelligence.project_knowledge.build_repository_facts", lambda *a, **k: facts
     )
     monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
-    db, g = MemoryDB(), Generator()
-    g.bad = True
-    assert understand_project(db, p.repository_id, p.version_id, generator=g)["status"] == "failed"
-    g.bad = False
-    assert understand_project(db, p.repository_id, p.version_id, generator=g)["data"] is not None
-    assert g.calls == 2
+
+    class Bad(Generator):
+        def generate_json_schema(self, *args, **kwargs):
+            result = super().generate_json_schema(*args, **kwargs)
+            result["annotations"][0]["candidate_id"] = "CAP_fake"
+            return result
+
+    db, g = MemoryDB(), Bad()
+    out = discover_features(db, p.repository_id, p.version_id, generator=g, annotate=True)
+    assert out["status"] == "partial" and out["data"][0]["id"] == "CAP1"
+    assert out["data"][0]["annotation"] is None and any(
+        "unknown candidate" in x for x in out["limitations"]
+    )
+    cached = discover_features(db, p.repository_id, p.version_id, generator=g)
+    assert cached["status"] == "partial" and cached["usage"]["requests"] == 0
+    failed = Generator()
+    failed.bad = True
+    refreshed = discover_features(
+        db, p.repository_id, p.version_id, generator=failed, annotate=True, refresh=True
+    )
+    assert refreshed["generation_status"] == "failed" and refreshed["data"][0]["id"] == "CAP1"
+    assert explain_architecture(db, p.repository_id, p.version_id, generator=failed)["data"][
+        "components"
+    ]
