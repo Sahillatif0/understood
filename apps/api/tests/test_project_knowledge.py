@@ -157,6 +157,42 @@ def test_candidate_and_relationship_validation(fixture):
     assert not checked.features and any("quarantined" in x for x in issues)
 
 
+def test_authentication_claim_requires_credential_evidence(fixture):
+    p, facts = fixture
+    raw = Generator().generate_json_schema(
+        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
+    )
+    raw["features"][0]["description"] = "Returns data for an authenticated user."
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert not checked.features
+    assert any("credential-verification evidence" in item for item in issues)
+    p.evidence[0].content += "\nverify_password(password)"
+    checked, _ = validate_knowledge(raw, p, facts)
+    assert checked.features
+
+
+def test_login_purpose_is_uncertain_without_authentication_evidence(fixture):
+    p, facts = fixture
+    raw = Generator().generate_json_schema(
+        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
+    )
+    raw["purpose"]["text"] = "Provides secure login."
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert checked.purpose.support == "uncertain"
+    assert any("credential-verification evidence" in item for item in issues)
+
+
+def test_supporting_infrastructure_is_not_a_route_capability(fixture):
+    p, facts = fixture
+    raw = Generator().generate_json_schema(
+        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
+    )
+    raw["features"][0]["name"] = "SQLite persistence layer"
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert not checked.features
+    assert any("infrastructure" in item for item in issues)
+
+
 def test_combined_cache_partial_refresh_and_invalidation(monkeypatch, fixture):
     package, facts = fixture
     monkeypatch.setattr(

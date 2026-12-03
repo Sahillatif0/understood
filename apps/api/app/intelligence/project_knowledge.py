@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import monotonic
@@ -134,9 +135,27 @@ def validate_knowledge(raw: object, package: EvidencePackage, facts) -> tuple[Kn
     components = {c.id: c for c in facts.components}
     capabilities = {c.id: c for c in facts.capabilities}
     relationships = {r.id: r for r in facts.relationships}
+    evidence_by_id = {item.id: item for item in package.evidence}
+
+    def unsupported_authentication(text: str, ids: list[str]) -> bool:
+        if not re.search(r"\b(?:authenticat(?:e|es|ed|ion)|login|sign[ -]?in)\b", text, re.I):
+            return False
+        source = "\n".join(evidence_by_id[item].content for item in ids if item in evidence_by_id)
+        return not re.search(
+            r"\b(?:password|passphrase|credential|token|bearer|oauth|jwt|bcrypt|scrypt|argon2|"
+            r"verify_password|verify_signature|session|api_key)\b",
+            source,
+            re.I,
+        )
+
     if result.purpose and not set(result.purpose.evidence_ids) <= evidence:
         result.purpose = None
         issues.append("Project purpose with invalid evidence IDs was quarantined.")
+    if result.purpose and unsupported_authentication(
+        result.purpose.text, result.purpose.evidence_ids
+    ):
+        result.purpose.support = "uncertain"
+        issues.append("Login or authentication behavior lacks credential-verification evidence.")
     kept = []
     seen_capabilities: set[str] = set()
     for item in result.features:
@@ -150,6 +169,13 @@ def validate_knowledge(raw: object, package: EvidencePackage, facts) -> tuple[Kn
             issues.append("Feature with invalid candidate or evidence references was quarantined.")
             continue
         candidates = [capabilities[i] for i in item.candidate_ids]
+        if all(c.provenance == "route_namespace" for c in candidates) and re.search(
+            r"\b(?:helper|heading|(?:storage|persistence)\s+(?:layer|module|component))\b",
+            item.name,
+            re.I,
+        ):
+            issues.append("Supporting infrastructure was not accepted as a standalone capability.")
+            continue
         allowed = set().union(*(set(c.evidence_ids) for c in candidates))
         # Only merge candidates sharing implementation symbols or explicit relationships.
         if len(candidates) > 1 and not all(
@@ -161,6 +187,11 @@ def validate_knowledge(raw: object, package: EvidencePackage, facts) -> tuple[Kn
             continue
         if not set(item.evidence_ids) <= allowed:
             issues.append("Feature evidence is unrelated to its candidate.")
+            continue
+        if unsupported_authentication(item.name + " " + item.description, item.evidence_ids):
+            issues.append(
+                "Authentication claim lacks credential-verification evidence and was quarantined."
+            )
             continue
         kept.append(item)
         seen_capabilities.update(ids)
@@ -174,6 +205,11 @@ def validate_knowledge(raw: object, package: EvidencePackage, facts) -> tuple[Kn
             or not set(item.evidence_ids) <= set(components[item.component_id].evidence_ids)
         ):
             issues.append("Component with invalid references was quarantined.")
+            continue
+        if unsupported_authentication(item.name + " " + item.responsibility, item.evidence_ids):
+            issues.append(
+                "Authentication claim lacks credential-verification evidence and was quarantined."
+            )
             continue
         kept_components.append(item)
         seen_components.add(item.component_id)
