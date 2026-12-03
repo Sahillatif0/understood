@@ -148,6 +148,9 @@ def test_validation_quarantines_unknown_duplicate_and_security_claim(fixture):
     raw["annotations"][0]["behavior"] = "Returns data for an authenticated user."
     accepted, issues = validate_annotations(raw, p, facts, ["CAP1"])
     assert not accepted and any("security annotation" in x for x in issues)
+    p.evidence[0].content += "\n# password == expected\ndef verify_password(password): return True"
+    accepted, _ = validate_annotations(raw, p, facts, ["CAP1"])
+    assert not accepted
 
 
 def test_provider_free_artifact_and_cached_annotations(monkeypatch, fixture):
@@ -257,3 +260,28 @@ def test_invalid_annotation_and_failure_preserve_candidates(monkeypatch, fixture
     assert explain_architecture(db, p.repository_id, p.version_id, generator=failed)["data"][
         "components"
     ]
+
+
+def test_bad_annotation_does_not_remove_other_valid_candidate(monkeypatch, fixture):
+    p, facts = fixture
+    facts.capabilities.append(facts.capabilities[0].model_copy(update={"id": "CAP2"}))
+    monkeypatch.setattr(
+        "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: p
+    )
+    monkeypatch.setattr(
+        "app.intelligence.project_knowledge.build_repository_facts", lambda *a, **k: facts
+    )
+    monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
+
+    class Mixed(Generator):
+        def generate_json_schema(self, *args, **kwargs):
+            raw = super().generate_json_schema(*args, **kwargs)
+            raw["annotations"][0]["behavior"] = "The authenticated user is verified."
+            return raw
+
+    out = discover_features(
+        MemoryDB(), p.repository_id, p.version_id, generator=Mixed(), annotate=True
+    )
+    assert out["status"] == "partial"
+    assert [item["id"] for item in out["data"]] == ["CAP1", "CAP2"]
+    assert [item["annotation_status"] for item in out["data"]] == ["unavailable", "annotated"]

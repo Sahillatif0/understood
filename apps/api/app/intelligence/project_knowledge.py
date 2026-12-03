@@ -1,5 +1,7 @@
+import io
 import json
 import re
+import tokenize
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import monotonic
@@ -34,6 +36,18 @@ if evidence is insufficient, mark it insufficient and explain why. Cite only tha
 provided evidence IDs. Do not add candidates or repeat source locations or architecture topology."""
 PROMPT_VERSION = "v3-capability-annotations-1"
 SCHEMA_VERSION = "3"
+
+
+def _executable_text(source: str) -> str:
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        return " ".join(
+            token.string
+            for token in tokens
+            if token.type not in {tokenize.COMMENT, tokenize.STRING}
+        )
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return re.sub(r"//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|['\"][^'\"]*['\"]", " ", source)
 
 
 class CapabilityAnnotation(BaseModel):
@@ -102,13 +116,20 @@ def validate_annotations(raw: object, package: EvidencePackage, facts, selected_
             continue
         source = "\n".join(sources[e].content for e in item.evidence_ids if e in sources)
         description = " ".join((item.name, item.behavior, item.technical_explanation))
+        executable = _executable_text(source)
+        verification = re.search(
+            r"==|!=|\b(?:compare|checkpw|verify|decode|compare_digest)\s*\(", executable, re.I
+        )
         if re.search(
             r"\b(?:authenticat(?:e|es|ed|ion)|secure\s+(?:login|sign[ -]?in))\b", description, re.I
-        ) and not re.search(
-            r"\b(?:password|passphrase|credential|token|bearer|oauth|jwt|bcrypt|scrypt|argon2|"
-            r"verify_password|verify_signature|session|api_key)\b",
-            source,
-            re.I,
+        ) and (
+            not verification
+            or not re.search(
+                r"\b(?:password|passphrase|credential|token|bearer|oauth|jwt|bcrypt|scrypt|argon2|"
+                r"verify_password|verify_signature|session|api_key)\b",
+                executable,
+                re.I,
+            )
         ):
             issues.append(
                 "A security annotation lacked credential-verification evidence and was quarantined."
