@@ -83,7 +83,7 @@ def behavioral_aspects(evidence: list[EvidenceItem]) -> list[EvidenceAspect]:
         )
 
     for item in evidence:
-        if item.evidence_type == "source" and item.symbol_name and "." in item.symbol_name:
+        if item.evidence_type == "source" and item.symbol_name:
             add(f"Behavior implemented by {item.symbol_name}", "implementation", [item.id])
     success = [
         e.id

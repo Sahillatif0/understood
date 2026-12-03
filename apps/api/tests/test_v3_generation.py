@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.intelligence.context_compiler import behavioral_aspects
 from app.intelligence.contracts import EvidenceAspect, EvidenceItem, EvidencePackage
 from app.intelligence.generation import (
     UsageLimits,
@@ -123,6 +124,13 @@ def test_strict_schema_and_citation_validation(package):
         _validate_walkthrough(raw, package)
 
 
+def test_top_level_symbols_produce_behavior_aspects(package):
+    assert any(
+        a.description == "Behavior implemented by verify"
+        for a in behavioral_aspects(package.evidence)
+    )
+
+
 def test_unresolved_candidate_claims_are_inferred(package):
     package.evidence[0].retrieval_reason = "unresolved call candidate signer.unsign"
     raw = Generator().generate_json_schema("", {}, {})
@@ -195,3 +203,21 @@ def test_partial_refresh_and_changed_evidence_invalidate_cache(monkeypatch, pack
     package.evidence_hash = "c" * 64
     trace_feature(db, package.repository_id, package.version_id, "verify", generator)
     assert generator.calls == 3
+
+
+def test_incomplete_coverage_is_partial_and_cached(monkeypatch, package):
+    monkeypatch.setattr("app.intelligence.generation.compile_context", lambda *a, **k: package)
+    monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)
+
+    class Incomplete(Generator):
+        def generate_json_schema(self, *args, **kwargs):
+            result = super().generate_json_schema(*args, **kwargs)
+            result["coverage"] = []
+            return result
+
+    db, generator = MemoryDB(), Incomplete()
+    first = trace_feature(db, package.repository_id, package.version_id, "verify", generator)
+    assert first["status"] == "partial"
+    assert first["data"]["coverage"][0]["status"] == "uncovered"
+    again = trace_feature(db, package.repository_id, package.version_id, "verify", generator)
+    assert again["status"] == "partial" and again["usage"]["requests"] == 0
