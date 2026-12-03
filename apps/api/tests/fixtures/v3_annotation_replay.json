@@ -1,0 +1,76 @@
+{
+  "correct": {
+    "annotations": [
+      {
+        "candidate_id": "CAPe648649d648e0a",
+        "status": "annotated",
+        "name": "User identifier validation",
+        "behavior": "The handler passes the supplied user identifier to a presence check. It returns the identifier unchanged if nonempty and raises ValueError if empty.",
+        "technical_explanation": "The handler returns authenticate(user). For the declared string input, the helper?s `if not user` branch rejects an empty string. The test invokes the helper with an empty string and catches ValueError, but would also pass if the helper returned normally.",
+        "limitations": [
+          "The shown check does not verify credentials or establish a session.",
+          "The source does not establish how the exception is presented to an HTTP caller."
+        ],
+        "evidence_ids": [
+          "E001",
+          "E003",
+          "E005"
+        ]
+      },
+      {
+        "candidate_id": "CAPde5189ae77c8d5",
+        "status": "annotated",
+        "name": "Notes retrieval by owner",
+        "behavior": "The handler looks up note bodies whose owner equals the user identifier supplied by its dependency.",
+        "technical_explanation": "The dependency supplies the identifier after a presence check. The handler delegates through list_notes to get_notes, which opens notes.db with SQLite, binds the identifier to the owner filter, and returns all matching rows.",
+        "limitations": [
+          "The presence check does not establish the caller?s identity or authority to read that owner?s notes.",
+          "The database contents and successful HTTP execution are not established by the excerpts."
+        ],
+        "evidence_ids": [
+          "E001",
+          "E003",
+          "E004"
+        ]
+      }
+    ]
+  },
+  "incorrect": {
+    "annotations": [
+      {
+        "name": "User Authentication Endpoint",
+        "status": "annotated",
+        "behavior": "Provides a login HTTP POST endpoint that forwards the supplied user identifier to an internal `authenticate` function, which returns the user identifier if non‑empty and raises a `ValueError` when the identifier is missing.",
+        "limitations": [
+          "The check only validates that a non‑empty string is provided; no password or token verification is performed.",
+          "Static analysis could not confirm runtime handling of the raised `ValueError` within the HTTP request lifecycle.",
+          "No evidence of rate limiting, logging, or secure transmission."
+        ],
+        "candidate_id": "CAPe648649d648e0a",
+        "evidence_ids": [
+          "E001",
+          "E003",
+          "E005"
+        ],
+        "technical_explanation": "Source `E001` defines a FastAPI route `/api/account/login` that calls `authenticate`. Source `E003` implements `authenticate` with a check for an empty `user` argument and raises `ValueError` on failure, otherwise returning the argument. Test `E005` confirms that calling `authenticate` with an empty string raises `ValueError`. Thus the candidate implements basic credential validation (presence check only) without any cryptographic verification or external credential store."
+      },
+      {
+        "name": "User Notes Retrieval Endpoint",
+        "status": "annotated",
+        "behavior": "Exposes a GET `/api/notes` endpoint that, after authenticating the caller via the `authenticate` dependency, invokes `list_notes` which in turn calls `get_notes` to query a SQLite database for note bodies belonging to the authenticated user.",
+        "limitations": [
+          "Static analysis could not resolve the `sqlite3.connect` call; the existence of the database file and successful connection are unverified at runtime.",
+          "No evidence of input sanitisation beyond the parameterised query, nor of access control beyond the simple presence check in `authenticate`.",
+          "Potential errors from database access (e.g., missing file, SQL errors) are not handled in the shown code."
+        ],
+        "candidate_id": "CAPde5189ae77c8d5",
+        "evidence_ids": [
+          "E001",
+          "E003",
+          "E004"
+        ],
+        "technical_explanation": "Source `E001` defines the FastAPI route `/api/notes` with a dependency on `authenticate`. Source `E003` shows `list_notes` delegating to `get_notes`. Source `E004` implements `get_notes` using `sqlite3.connect` to open `notes.db` and execute a parameterised SELECT query for rows where `owner = ?`. This demonstrates data retrieval from persistent storage based on the supplied user identifier."
+      }
+    ]
+  }
+}

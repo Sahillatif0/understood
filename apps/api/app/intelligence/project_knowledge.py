@@ -37,6 +37,35 @@ provided evidence IDs. Do not add candidates or repeat source locations or archi
 PROMPT_VERSION = "v3-capability-annotations-1"
 SCHEMA_VERSION = "3"
 
+SECURITY_CLAIM = re.compile(
+    r"\b(?:authenticat(?:e|es|ed|ing|ion)|secure\s+(?:login|sign[ -]?in)|"
+    r"credential[ -]+(?:verification|validation)|"
+    r"verif(?:y|ies|ied|ying)\s+(?:(?:the|user)\s+)*(?:credentials|passwords|tokens))\b",
+    re.I,
+)
+
+
+def _claims_security(description: str) -> bool:
+    # Ignore code mentions and local negation before checking for affirmative claims.
+    prose = re.sub(
+        r"\x60(?:\w+\.)*authenticate(?:\([^()\n]*\))?\x60|"
+        r"\b(?:\w+\.)*authenticate\s*\([^()\n]*\)",
+        " ",
+        description,
+        flags=re.I,
+    )
+    for clause in re.split(r"[.!?;\n,]|\b(?:but|however|although|yet|and)\b", prose, flags=re.I):
+        for match in SECURITY_CLAIM.finditer(clause):
+            if re.search(
+                r"\b(?:no evidence of|no|not|never|without|cannot|can't|doesn't|does not|"
+                r"do not|did not|fails to)\b(?!\s+only\b)(?:\s+[\w'-]+){0,5}\s*$",
+                clause[: match.start()],
+                re.I,
+            ) or re.match(r"\s+(?:is|was|are)\s+not\b", clause[match.end() :], re.I):
+                continue
+            return True
+    return False
+
 
 def _executable_text(source: str) -> str:
     try:
@@ -115,14 +144,15 @@ def validate_annotations(raw: object, package: EvidencePackage, facts, selected_
             issues.append("An incomplete annotation was quarantined.")
             continue
         source = "\n".join(sources[e].content for e in item.evidence_ids if e in sources)
-        description = " ".join((item.name, item.behavior, item.technical_explanation))
+        security_claim = any(
+            _claims_security(value)
+            for value in (item.name, item.behavior, item.technical_explanation)
+        )
         executable = _executable_text(source)
         verification = re.search(
             r"==|!=|\b(?:compare|checkpw|verify|decode|compare_digest)\s*\(", executable, re.I
         )
-        if re.search(
-            r"\b(?:authenticat(?:e|es|ed|ion)|secure\s+(?:login|sign[ -]?in))\b", description, re.I
-        ) and (
+        if security_claim and (
             not verification
             or not re.search(
                 r"\b(?:password|passphrase|credential|token|bearer|oauth|jwt|bcrypt|scrypt|argon2|"

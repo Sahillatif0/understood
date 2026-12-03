@@ -1,7 +1,8 @@
+import json
 from dataclasses import asdict
 from datetime import UTC, datetime
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -62,7 +63,10 @@ def indexed(request):
         files=tuple(source),
     )
     graph = prepare_snapshot(snap)
-    repo, version = uuid4(), uuid4()
+    repo = uuid4()
+    version = (
+        UUID("aeef681a-f209-4bed-9f28-25588e6e4990") if request.param == "positive" else uuid4()
+    )
     with Session(engine) as db:
         db.add(
             RepositoryVersion(
@@ -153,3 +157,19 @@ def test_unknown_candidate_is_quarantined(indexed):
     result, issues = validate_annotations(raw, package, facts, [c.id for c in facts.capabilities])
     assert not result
     assert any("unknown candidate" in item for item in issues)
+
+
+def test_recorded_annotation_replay(indexed):
+    name, db, package = indexed
+    if name != "positive":
+        return
+    facts = build_repository_facts(db, package)
+    expected = [c.id for c in facts.capabilities]
+    replay = json.loads(
+        (ROOT / "apps/api/tests/fixtures/v3_annotation_replay.json").read_text(encoding="utf-8")
+    )
+    assert set(expected) == {a["candidate_id"] for a in replay["correct"]["annotations"]}
+    accepted, issues = validate_annotations(replay["correct"], package, facts, expected)
+    assert set(accepted) == set(expected) and not issues
+    accepted, issues = validate_annotations(replay["incorrect"], package, facts, expected)
+    assert not accepted and any("credential-verification" in issue for issue in issues)
