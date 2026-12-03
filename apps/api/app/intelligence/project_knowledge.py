@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import monotonic
@@ -78,7 +79,7 @@ class Relationship(BaseModel):
     target: str
     description: str = Field(min_length=1, max_length=500)
     support: Literal["resolved", "inferred", "uncertain"]
-    evidence_ids: list[str] = Field(min_length=1, max_length=8)
+    evidence_ids: list[str] = Field(max_length=8)
 
 
 class Architecture(BaseModel):
@@ -174,7 +175,6 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
         *result.project.important_decisions,
         *result.features,
         *result.architecture.components,
-        *result.architecture.relationships,
     ]
     if any(not item.evidence_ids or not set(item.evidence_ids) <= valid for item in refs):
         raise ValueError("Project output has invalid or missing evidence IDs.")
@@ -184,7 +184,11 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
     relationships = [
         r
         for r in result.architecture.relationships
-        if r.source in component_ids and r.target in component_ids and r.source != r.target
+        if r.source in component_ids
+        and r.target in component_ids
+        and r.source != r.target
+        and r.evidence_ids
+        and set(r.evidence_ids) <= valid
     ]
     if len(relationships) != len(result.architecture.relationships):
         result.architecture.relationships = relationships
@@ -198,12 +202,77 @@ def validate_knowledge(raw: object, package: EvidencePackage) -> Knowledge:
         raise ValueError("Project output has duplicate features.")
     sources = {e.id: e for e in package.evidence}
     for feature in result.features:
-        source = "\n".join(sources[e].content for e in feature.evidence_ids).casefold()
+        selected = [sources[e] for e in feature.evidence_ids]
+        source = "\n".join(item.content for item in selected).casefold()
         for name in (*feature.entry_points, *feature.related_symbols):
-            if name.casefold() not in source:
+            path, separator, symbol = name.partition(":")
+            path_match = any(item.path.casefold() == path.casefold() for item in selected)
+            literal = name.casefold() in source
+            qualified = path_match and (not separator or symbol.casefold() in source)
+            if not literal and not qualified:
                 raise ValueError(
                     "Feature metadata references a symbol not present in its evidence."
                 )
+        feature.limitations = [
+            "Runtime behavior is not established by the selected source."
+            if re.search(r"\b(?:cannot|will|must|always|never)\b.*\bruntime\b", item, re.I)
+            else item
+            for item in feature.limitations
+        ]
+    routes = []
+    requests = []
+    for item in package.evidence:
+        routes.extend(
+            (item.id, path)
+            for path in re.findall(
+                r"(?:@\w+|\b(?:app|router))\.(?:get|post|put|patch|delete)\(\s*['\"](/[^'\"]*)",
+                item.content,
+                re.I,
+            )
+        )
+        requests.extend(
+            (item.id, path)
+            for path in re.findall(
+                r"\b(?:fetch|request|httpRequest)\(\s*['\"](/[^'\"]*)", item.content
+            )
+        )
+    if routes and requests:
+
+        def matches(route: str, request: str) -> bool:
+            pattern = re.sub(r"\\\{[^}]+\\\}", r"[^/]+", re.escape(route.rstrip("/")))
+            return re.fullmatch(pattern, request.rstrip("/")) is not None
+
+        unmatched = [
+            (eid, path)
+            for eid, path in requests
+            if not any(matches(route, path) for _, route in routes)
+        ]
+        if unmatched:
+            warning = (
+                "Some client request paths do not match selected server routes; "
+                "connection is unverified."
+            )
+            if len(result.project.limitations) < 8:
+                result.project.limitations.append(warning)
+            if set(result.project.purpose.evidence_ids) & {eid for eid, _ in unmatched} and set(
+                result.project.purpose.evidence_ids
+            ) & {eid for eid, _ in routes}:
+                result.project.purpose.text = (
+                    "The selected evidence contains client requests and server routes; "
+                    "their connection is not established."
+                )
+                result.project.purpose.support = "uncertain"
+    if (
+        any(
+            re.search(r"\b(?:function|method|component|helper|endpoint)\b", f.name, re.I)
+            for f in result.features
+        )
+        and len(result.project.limitations) < 8
+    ):
+        result.project.limitations.append(
+            "Some discovered features describe technical entry points rather than "
+            "functional capabilities."
+        )
     component_paths = {
         item.id: {sources[e].path for e in item.evidence_ids}
         for item in result.architecture.components

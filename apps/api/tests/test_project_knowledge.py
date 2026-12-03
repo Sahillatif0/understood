@@ -186,6 +186,32 @@ def test_invalid_relationship_is_omitted_with_limitation(package):
     checked = validate_knowledge(raw, package)
     assert checked.architecture.relationships == []
     assert "omitted" in checked.architecture.limitations[0]
+    raw["architecture"]["relationships"][0]["evidence_ids"] = []
+    assert validate_knowledge(raw, package).architecture.relationships == []
+
+
+def test_unmatched_client_route_does_not_establish_project_connection(package):
+    package.evidence[0].content = '@app.get("/orders/{order_id}")\ndef load_order(): pass'
+    package.evidence.append(
+        package.evidence[0].model_copy(
+            update={"id": "E002", "path": "frontend/orders.ts", "content": 'request("/orders")'}
+        )
+    )
+    raw = Generator().generate_json_schema("", {}, {})
+    raw["project"]["purpose"]["evidence_ids"] = ["E001", "E002"]
+    result = validate_knowledge(raw, package)
+    assert result.project.purpose.support == "uncertain"
+    assert "connection is not established" in result.project.purpose.text
+    assert any("paths do not match" in item for item in result.project.limitations)
+
+
+def test_file_qualified_entry_point_must_match_cited_source(package):
+    raw = Generator().generate_json_schema("", {}, {})
+    raw["features"][0]["entry_points"] = ["backend/app.py:load_order"]
+    assert validate_knowledge(raw, package).features[0].entry_points
+    raw["features"][0]["entry_points"] = ["backend/app.py:invented"]
+    with pytest.raises(ValueError, match="symbol not present"):
+        validate_knowledge(raw, package)
 
 
 def test_combined_sections_cache_trace_and_invalidation(monkeypatch, package):
