@@ -1,0 +1,150 @@
+from dataclasses import asdict
+from datetime import UTC, datetime
+from hashlib import sha256
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.architecture.indexing import prepare_snapshot
+from app.architecture.models import GraphEdge, GraphNode
+from app.core.config import ROOT
+from app.ingestion.models import Language, Snapshot
+from app.ingestion.models import SourceFile as SnapshotFile
+from app.intelligence.context_compiler import compile_context
+from app.intelligence.generation import _source_integrity, _validate_schema
+from app.intelligence.project_context import compile_project_context
+from app.intelligence.project_knowledge import schema, validate_knowledge
+from app.intelligence.repository_facts import build_repository_facts, route_matches
+from app.repositories.models import RepositoryVersion, SourceFile
+
+
+@pytest.fixture(params=["positive", "negative"])
+def indexed(request):
+    engine = create_engine("sqlite://")
+    for table in (
+        RepositoryVersion.__table__,
+        SourceFile.__table__,
+        GraphNode.__table__,
+        GraphEdge.__table__,
+    ):
+        table.create(engine)
+    root = (
+        (ROOT / "apps/api/tests/fixtures/v3_fullstack")
+        if request.param == "positive"
+        else (ROOT / "benchmarks/fixture")
+    )
+    source = []
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            text = p.read_text(encoding="utf-8")
+            lang = {
+                ".py": Language.PYTHON,
+                ".ts": Language.TYPESCRIPT,
+                ".tsx": Language.TSX,
+                ".md": Language.MARKDOWN,
+            }.get(p.suffix)
+            if lang:
+                source.append(
+                    SnapshotFile(
+                        path=p.relative_to(root).as_posix(),
+                        language=lang,
+                        text=text,
+                        content_hash=sha256(text.encode()).hexdigest(),
+                    )
+                )
+    snap = Snapshot(
+        source_key="fixture:test",
+        name="fixture",
+        branch=None,
+        commit_sha="a" * 40,
+        files=tuple(source),
+    )
+    graph = prepare_snapshot(snap)
+    repo, version = uuid4(), uuid4()
+    with Session(engine) as db:
+        db.add(
+            RepositoryVersion(
+                id=version,
+                repository_id=repo,
+                commit_sha=snap.commit_sha,
+                published_at=datetime.now(UTC),
+            )
+        )
+        db.add_all(
+            [
+                SourceFile(
+                    id=uuid4(),
+                    version_id=version,
+                    path=f.path,
+                    language=f.language.value,
+                    content_hash=f.content_hash,
+                    text=f.text,
+                )
+                for f in source
+            ]
+        )
+        db.add_all([GraphNode(version_id=version, **asdict(n)) for n in graph.nodes])
+        db.add_all([GraphEdge(version_id=version, **asdict(e)) for e in graph.edges])
+        db.flush()
+        package = compile_project_context(db, repo, version)
+        yield request.param, db, package
+
+
+def test_route_matching():
+    assert route_matches("GET", "/orders/{order_id}", "GET", "/orders/123")
+    assert not route_matches("GET", "/orders/{order_id}", "GET", "/orders")
+    assert not route_matches("POST", "/orders/{order_id}", "GET", "/orders/123")
+    assert not route_matches("GET", "/orders/{order_id}", "GET", "/orders/${id}")
+
+
+def test_fact_gate(indexed):
+    name, db, p = indexed
+    facts = build_repository_facts(db, p)
+    assert facts == build_repository_facts(db, p) and _source_integrity(db, p)
+    assert all(f.version_id == p.version_id and f.evidence_ids for f in facts.facts)
+    assert all(r.version_id == p.version_id and r.evidence_ids for r in facts.relationships)
+    assert all(c.trace_target and c.trace_options.get("seed_path") for c in facts.capabilities)
+    for candidate in facts.capabilities:
+        walkthrough = compile_context(
+            db,
+            p.repository_id,
+            p.version_id,
+            "feature_walkthrough",
+            candidate.trace_target,
+            candidate.trace_options,
+        )
+        assert walkthrough.evidence[0].path == candidate.trace_options["seed_path"]
+    _validate_schema(schema())
+    if name == "positive":
+        assert len(facts.capabilities) == 2
+        assert {r.status for r in facts.relationships if r.kind == "http_match"} == {"inferred"}
+        assert len([r for r in facts.relationships if r.kind == "http_match"]) == 2
+        assert any(c.responsibility == "Data access" for c in facts.components)
+    else:
+        assert len(facts.capabilities) == 1
+        assert any(r.status == "unmatched" and "/orders" in r.detail for r in facts.relationships)
+        assert facts.capabilities[0].unresolved_boundaries
+        assert all("may exist" in item for item in facts.capabilities[0].unresolved_boundaries)
+        assert not any(
+            "heading" in c.responsibility.lower() or "helper" in c.responsibility.lower()
+            for c in facts.capabilities
+        )
+        assert all(r.status != "resolved" for r in facts.relationships if r.kind == "http_match")
+
+
+def test_unknown_relationship_is_quarantined(indexed):
+    _, db, p = indexed
+    facts = build_repository_facts(db, p)
+    raw = {
+        "purpose": {"text": "A project.", "evidence_ids": [p.evidence[0].id], "support": "direct"},
+        "features": [],
+        "components": [],
+        "relationship_explanations": [{"relationship_id": "R_fake", "explanation": "Invented."}],
+        "limitations": [],
+        "recommended_learning": [],
+    }
+    result, issues = validate_knowledge(raw, p, facts)
+    assert result.relationship_explanations == []
+    assert any("Unknown relationship" in item for item in issues)

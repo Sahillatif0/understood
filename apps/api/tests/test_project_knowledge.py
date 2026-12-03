@@ -3,7 +3,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.architecture.models import GraphNode
 from app.intelligence.contracts import EvidenceItem, EvidencePackage
 from app.intelligence.generation import _validate_schema
 from app.intelligence.project_knowledge import (
@@ -14,12 +13,16 @@ from app.intelligence.project_knowledge import (
     validate_knowledge,
 )
 from app.intelligence.providers import ProviderUnavailable
+from app.intelligence.repository_facts import (
+    CapabilityCandidate,
+    ComponentCandidate,
+    RepositoryUnderstandingInput,
+)
 
 
 class MemoryDB:
-    def __init__(self, nodes):
+    def __init__(self):
         self.entries = {}
-        self.nodes = nodes
 
     def get(self, model, key):
         return self.entries.get(key)
@@ -28,7 +31,7 @@ class MemoryDB:
         return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
 
     def scalars(self, stmt):
-        return self.nodes if "graph_nodes" in str(stmt) else []
+        return []
 
     def add(self, item):
         self.entries[(item.version_id, item.key)] = item
@@ -54,214 +57,152 @@ class Generator:
         self.calls += 1
         if self.bad:
             raise ProviderUnavailable("Provider unavailable.")
-        claim = {"text": "Serves order records.", "evidence_ids": ["E001"], "support": "direct"}
+        cap = payload["capabilities"][0]["id"]
+        comp = payload["components"][0]["id"]
         return {
-            "project": {
-                "name": "Orders",
-                "purpose": claim,
-                "overview": [claim],
-                "technology_responsibilities": [],
-                "important_decisions": [],
-                "recommended_learning": [],
-                "limitations": [],
-            },
+            "purpose": {"text": "Serves records.", "evidence_ids": ["E001"], "support": "direct"},
             "features": [
                 {
-                    "name": "View order history",
-                    "description": "Returns an order record.",
-                    "category": "user_capability",
-                    "entry_points": ["load_order"],
-                    "related_components": ["api"],
-                    "related_symbols": ["load_order"],
+                    "candidate_ids": [cap],
+                    "name": "Record lookup",
+                    "description": "Returns records.",
                     "evidence_ids": ["E001"],
-                    "limitations": [],
                 }
             ],
-            "architecture": {
-                "components": [
-                    {
-                        "id": "api",
-                        "name": "API",
-                        "responsibility": "Serves orders.",
-                        "evidence_ids": ["E001"],
-                    }
-                ],
-                "relationships": [],
-                "limitations": [],
-            },
+            "components": [
+                {
+                    "component_id": comp,
+                    "name": "API",
+                    "responsibility": "Serves records.",
+                    "evidence_ids": ["E001"],
+                }
+            ],
+            "relationship_explanations": [],
+            "limitations": [],
+            "recommended_learning": [],
         }
 
 
 @pytest.fixture
-def package():
+def fixture():
     repo, version = uuid4(), uuid4()
-    item = EvidenceItem(
+    base = {"repository_id": repo, "version_id": version, "commit_sha": "a" * 40}
+    e = EvidenceItem(
         id="E001",
-        repository_id=repo,
-        version_id=version,
-        commit_sha="a" * 40,
-        path="backend/app.py",
+        **base,
+        path="api.py",
         start_line=1,
-        end_line=2,
-        content="def load_order():\n return {}",
-        content_hash="b" * 64,
-        symbol_name="load_order",
+        end_line=1,
+        content="def load(): pass",
+        content_hash="a" * 64,
+        symbol_name="load",
         evidence_type="source",
         retrieval_reason="interface",
     )
-    return EvidencePackage(
+    p = EvidencePackage(
         task_type="project_overview",
         repository_id=repo,
         version_id=version,
         target="project",
         repository_summary={},
-        evidence=[item],
+        evidence=[e],
         relationships=[],
         missing_evidence=[],
         estimated_input_tokens=3000,
-        evidence_hash="c" * 64,
+        evidence_hash="b" * 64,
     )
+    c = ComponentCandidate(
+        id="C1",
+        **base,
+        responsibility="HTTP",
+        member_files=["api.py"],
+        symbol_ids=["node"],
+        evidence_ids=["E001"],
+        relationship_ids=[],
+        provenance="source_grouping",
+    )
+    cap = CapabilityCandidate(
+        id="CAP1",
+        **base,
+        responsibility="Records",
+        entry_point_symbol_ids=["node"],
+        related_symbol_ids=["node"],
+        component_ids=["C1"],
+        evidence_ids=["E001"],
+        relationship_ids=[],
+        unresolved_boundaries=[],
+        trace_target="load",
+        trace_options={"seed_path": "api.py"},
+        provenance="route_namespace",
+    )
+    facts = RepositoryUnderstandingInput(**base, components=[c], capabilities=[cap])
+    return p, facts
 
 
-def test_project_schema_and_reference_validation(package):
+def test_candidate_and_relationship_validation(fixture):
+    p, facts = fixture
     _validate_schema(schema())
-    raw = Generator().generate_json_schema("", {}, {})
-    assert validate_knowledge(raw, package).features[0].name == "View order history"
-    raw["features"][0]["related_components"] = ["unknown"]
-    with pytest.raises(ValueError, match="unknown components"):
-        validate_knowledge(raw, package)
-    raw["features"][0]["related_components"] = ["api"]
-    raw["features"][0]["entry_points"] = ["invented"]
-    with pytest.raises(ValueError, match="symbol not present"):
-        validate_knowledge(raw, package)
-
-
-def test_relationship_certainty_requires_supporting_static_graph(package):
-    other = package.evidence[0].model_copy(update={"id": "E002", "path": "backend/store.py"})
-    package.evidence.append(other)
-    raw = Generator().generate_json_schema("", {}, {})
-    raw["architecture"]["components"].append(
-        {
-            "id": "store",
-            "name": "Store",
-            "responsibility": "Stores records.",
-            "evidence_ids": ["E002"],
-        }
+    raw = Generator().generate_json_schema(
+        "", {"capabilities": [{"id": "CAP1"}], "components": [{"id": "C1"}]}, {}
     )
-    raw["architecture"]["relationships"].append(
-        {
-            "source": "api",
-            "target": "store",
-            "description": "Imports the store.",
-            "support": "resolved",
-            "evidence_ids": ["E001", "E002"],
-        }
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert len(checked.features) == 1 and not issues
+    raw["relationship_explanations"] = [{"relationship_id": "R_fake", "explanation": "Invented."}]
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert not checked.relationship_explanations and any(
+        "Unknown relationship" in x for x in issues
     )
-    assert validate_knowledge(raw, package).architecture.relationships[0].support == "inferred"
-    package.relationships = [
-        {
-            "source_path": "backend/app.py",
-            "target_path": "backend/store.py",
-            "path": "backend/app.py",
-            "kind": "imports",
-            "provenance": "static",
-        }
-    ]
-    assert validate_knowledge(raw, package).architecture.relationships[0].support == "resolved"
-    raw["architecture"]["relationships"][0]["description"] = "Uses the store at runtime."
-    assert validate_knowledge(raw, package).architecture.relationships[0].support == "inferred"
+    raw["features"][0]["candidate_ids"] = ["CAP_fake"]
+    checked, issues = validate_knowledge(raw, p, facts)
+    assert not checked.features and any("quarantined" in x for x in issues)
 
 
-def test_invalid_relationship_is_omitted_with_limitation(package):
-    raw = Generator().generate_json_schema("", {}, {})
-    raw["architecture"]["relationships"].append(
-        {
-            "source": "api",
-            "target": "not-a-component",
-            "description": "Calls unknown.",
-            "support": "resolved",
-            "evidence_ids": ["E001"],
-        }
-    )
-    checked = validate_knowledge(raw, package)
-    assert checked.architecture.relationships == []
-    assert "omitted" in checked.architecture.limitations[0]
-    raw["architecture"]["relationships"][0]["evidence_ids"] = []
-    assert validate_knowledge(raw, package).architecture.relationships == []
-
-
-def test_unmatched_client_route_does_not_establish_project_connection(package):
-    package.evidence[0].content = '@app.get("/orders/{order_id}")\ndef load_order(): pass'
-    package.evidence.append(
-        package.evidence[0].model_copy(
-            update={"id": "E002", "path": "frontend/orders.ts", "content": 'request("/orders")'}
-        )
-    )
-    raw = Generator().generate_json_schema("", {}, {})
-    raw["project"]["purpose"]["evidence_ids"] = ["E001", "E002"]
-    result = validate_knowledge(raw, package)
-    assert result.project.purpose.support == "uncertain"
-    assert "connection is not established" in result.project.purpose.text
-    assert any("paths do not match" in item for item in result.project.limitations)
-
-
-def test_file_qualified_entry_point_must_match_cited_source(package):
-    raw = Generator().generate_json_schema("", {}, {})
-    raw["features"][0]["entry_points"] = ["backend/app.py:load_order"]
-    assert validate_knowledge(raw, package).features[0].entry_points
-    raw["features"][0]["entry_points"] = ["backend/app.py:invented"]
-    with pytest.raises(ValueError, match="symbol not present"):
-        validate_knowledge(raw, package)
-
-
-def test_combined_sections_cache_trace_and_invalidation(monkeypatch, package):
+def test_combined_cache_partial_refresh_and_invalidation(monkeypatch, fixture):
+    package, facts = fixture
     monkeypatch.setattr(
         "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: package
     )
-    monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
-    node = GraphNode(
-        version_id=package.version_id,
-        id="a",
-        kind="function",
-        label="load_order",
-        path="backend/app.py",
-        start_line=1,
-        end_line=2,
-        provenance="static",
+    monkeypatch.setattr(
+        "app.intelligence.project_knowledge.build_repository_facts", lambda *a, **k: facts
     )
-    db, g = MemoryDB([node]), Generator()
+    monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
+    db, g = MemoryDB(), Generator()
     project = understand_project(db, package.repository_id, package.version_id, generator=g)
     features = discover_features(db, package.repository_id, package.version_id, generator=g)
     architecture = explain_architecture(db, package.repository_id, package.version_id, generator=g)
     assert project["status"] == "generated" and features["status"] == "cached"
-    assert project["artifact"]["evidence"] == package.evidence_hash
-    assert project["artifact"]["prompt"] and project["artifact"]["schema"]
     assert architecture["usage"]["requests"] == 0 and g.calls == 1
     assert (
-        project["usage"]["finish_reason"] == "stop" and project["usage"]["reasoning_tokens"] == 10
+        project["usage"]["reasoning_tokens"] == 10 and project["usage"]["finish_reason"] == "stop"
     )
-    assert features["data"][0]["trace_target"] == "load_order"
-    assert features["data"][0]["trace_options"] == {"seed_path": "backend/app.py"}
-    stable = features["data"][0]["id"]
+    assert features["data"][0]["trace_target"] == "load" and features["data"][0][
+        "trace_options"
+    ] == {"seed_path": "api.py"}
     package.evidence_hash = "d" * 64
-    newer = discover_features(db, package.repository_id, package.version_id, generator=g)
-    assert g.calls == 2 and newer["data"][0]["id"] == stable
+    discover_features(db, package.repository_id, package.version_id, generator=g)
+    assert g.calls == 2
+    package.missing_evidence = ["Unresolved boundary"]
+    package.evidence_hash = "e" * 64
+    p = discover_features(db, package.repository_id, package.version_id, generator=g)
+    assert p["status"] == "partial"
+    p = discover_features(db, package.repository_id, package.version_id, generator=g)
+    assert p["status"] == "partial" and p["usage"]["requests"] == 0
+    discover_features(db, package.repository_id, package.version_id, generator=g, refresh=True)
+    assert g.calls == 4
 
 
-def test_failed_generation_remains_retryable(monkeypatch, package):
+def test_failed_generation_retryable(monkeypatch, fixture):
+    p, facts = fixture
     monkeypatch.setattr(
-        "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: package
+        "app.intelligence.project_knowledge.compile_project_context", lambda *a, **k: p
+    )
+    monkeypatch.setattr(
+        "app.intelligence.project_knowledge.build_repository_facts", lambda *a, **k: facts
     )
     monkeypatch.setattr("app.intelligence.project_knowledge._source_integrity", lambda *a: True)
-    db, g = MemoryDB([]), Generator()
+    db, g = MemoryDB(), Generator()
     g.bad = True
-    assert (
-        understand_project(db, package.repository_id, package.version_id, generator=g)["status"]
-        == "failed"
-    )
+    assert understand_project(db, p.repository_id, p.version_id, generator=g)["status"] == "failed"
     g.bad = False
-    assert (
-        understand_project(db, package.repository_id, package.version_id, generator=g)["data"]
-        is not None
-    )
+    assert understand_project(db, p.repository_id, p.version_id, generator=g)["data"] is not None
     assert g.calls == 2
