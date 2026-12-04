@@ -5,6 +5,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from collections.abc import Iterator
 from hashlib import sha256
 from io import BytesIO
@@ -25,7 +26,8 @@ SHA_PATTERN = re.compile(rb"[0-9a-f]{40}")
 
 def worktree_access_supported() -> bool:
     return (
-        os.name == "posix"
+        sys.platform == "linux"
+        and os.name == "posix"
         and hasattr(os, "O_NOFOLLOW")
         and hasattr(os, "O_DIRECTORY")
         and os.open in os.supports_dir_fd
