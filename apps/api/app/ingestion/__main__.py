@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from app.ingestion.github import load_github_snapshot
-from app.ingestion.local import load_local_snapshot
+from app.ingestion.local import load_local_snapshot, load_worktree_snapshot
 from app.ingestion.models import IngestionError
 
 
@@ -15,12 +15,20 @@ def main() -> None:
     github.add_argument("--branch")
     local = sources.add_parser("local")
     local.add_argument("directory", type=Path)
-    local.add_argument("--ref", default="HEAD")
+    selection = local.add_mutually_exclusive_group()
+    selection.add_argument("--ref", default="HEAD")
+    selection.add_argument(
+        "--working-tree", action="store_true", help="Inspect uncommitted source."
+    )
     args = cli.parse_args()
 
     try:
         snapshot = (
-            load_local_snapshot(args.directory, ref=args.ref)
+            (
+                load_worktree_snapshot(args.directory)
+                if args.working_tree
+                else load_local_snapshot(args.directory, ref=args.ref)
+            )
             if args.source == "local"
             else load_github_snapshot(args.url, branch=args.branch)
         )
@@ -32,7 +40,10 @@ def main() -> None:
                 "source_key": snapshot.source_key,
                 "name": snapshot.name,
                 "branch": snapshot.branch,
-                "commit_sha": snapshot.commit_sha,
+                "commit_sha": getattr(snapshot, "commit_sha", None),
+                "head_sha": getattr(snapshot, "head_sha", None),
+                "working_tree_snapshot": getattr(snapshot, "snapshot_hash", None),
+                "changes": getattr(snapshot, "changes", ()),
                 "files": [
                     {
                         "path": file.path,

@@ -1,4 +1,6 @@
+import json
 import subprocess
+import sys
 from pathlib import Path
 
 from app.ingestion.local import load_worktree_snapshot
@@ -34,6 +36,16 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     assert any(status == "MM" and path == "module.py" for status, path, _ in changed.changes)
     assert any(status == " D" and path == "delete.py" for status, path, _ in changed.changes)
     assert any(status == "??" and path == "new.py" for status, path, _ in changed.changes)
+    command = subprocess.run(
+        [sys.executable, "-m", "app.ingestion", "local", str(tmp_path), "--working-tree"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    output = json.loads(command.stdout)
+    assert output["head_sha"] == changed.head_sha
+    assert output["working_tree_snapshot"] == changed.snapshot_hash
+    assert output["commit_sha"] is None
 
 
 def test_worktree_rename_branch_and_symlink_exclusion(tmp_path):
