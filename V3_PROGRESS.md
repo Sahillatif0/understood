@@ -1,5 +1,10 @@
 ﻿# V3 progress
 
+## Deterministic intelligence correction in progress
+
+- Nested Python absolute imports now consider ancestor source roots and retain ambiguity as unresolved. Focused architecture tests passed (4 passed, 1 PostgreSQL test skipped). Rebuilding the existing indexed Understood snapshot in memory produced an inferred `import_repository → enqueue_import` edge to `apps/api/app/ingestion/jobs.py`. Existing stored graphs are unchanged and still require an appropriate reindex or compatible read-time resolution.
+- Remaining work includes repository-wide Fact Layer discovery, evidence expansion and queue relationships, HTTP test retrieval, independent Harness tools, diagnostics, and full deterministic verification. No model requests were used.
+
 ## Repository import investigation
 
 - Reference revision `9e14f968dea6824363089b79e31f11c096a3a5d6`, indexed version `c8b06e5d-97c4-4b02-b1e4-83ff2552600b`. Line ranges below refer to that indexed snapshot. Investigation followed the frontend POST, searched for each called symbol and database model, then followed the worker entry point and searched tests for queue and publication behavior. The queue connects separate processes through persisted job state. That connection is inferred from the producer and consumer code, not a direct call or a verified runtime trace.
