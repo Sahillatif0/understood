@@ -1,6 +1,8 @@
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 from collections.abc import Iterator
 from hashlib import sha256
@@ -8,9 +10,117 @@ from io import BytesIO
 from pathlib import Path
 
 from app.ingestion.discovery import candidate, discover, validate_path
-from app.ingestion.models import DEFAULT_LIMITS, Deadline, IngestionError, Limits, Snapshot
+from app.ingestion.models import (
+    DEFAULT_LIMITS,
+    Deadline,
+    IngestionError,
+    Limits,
+    Snapshot,
+    WorkingTreeSnapshot,
+)
 
 SHA_PATTERN = re.compile(rb"[0-9a-f]{40}")
+
+
+def load_worktree_snapshot(
+    repository: Path, *, limits: Limits = DEFAULT_LIMITS
+) -> WorkingTreeSnapshot:
+    """Capture eligible files from an explicitly selected Git worktree without executing it."""
+    deadline = Deadline(limits.timeout_seconds)
+    directory = repository.resolve(strict=True)
+    if not directory.is_dir():
+        raise IngestionError("The selected repository path is not a directory.")
+    root = _git(directory, deadline, "rev-parse", "--show-toplevel")
+    directory = Path(root.decode("utf-8").rstrip("\r\n")).resolve(strict=True)
+    head = _git(directory, deadline, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    if not SHA_PATTERN.fullmatch(head):
+        raise IngestionError("Local ingestion currently requires a SHA-1 Git repository.")
+    ref = _git(directory, deadline, "rev-parse", "--abbrev-ref", "HEAD").decode().strip()
+    branch = None if ref == "HEAD" else ref
+    listing = _git(
+        directory, deadline, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
+    )
+    if listing.count(b"\0") > limits.max_entries:
+        raise IngestionError("Repository exceeds the Git tree entry limit.")
+    entries = []
+    total = 0
+    for raw in sorted(set(listing.split(b"\0")[:-1])):
+        deadline.remaining()
+        try:
+            path = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        validate_path(path)
+        if not candidate(path, 0, limits):
+            continue
+        current = directory
+        try:
+            linked = False
+            for part in path.split("/"):
+                current = current / part
+                info = current.lstat()
+                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                    linked = True
+                    break
+            if linked:
+                continue
+            if not stat.S_ISREG(info.st_mode) or not candidate(path, info.st_size, limits):
+                continue
+            if not current.resolve(strict=True).is_relative_to(directory):
+                raise IngestionError("Repository source path escapes the selected worktree.")
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(current, flags)
+            with os.fdopen(fd, "rb") as stream:
+                data = stream.read(limits.max_file_bytes + 1)
+            if len(data) <= limits.max_file_bytes:
+                total += len(data)
+                if total > limits.max_source_bytes:
+                    raise IngestionError("Repository exceeds the source byte limit.")
+                entries.append((path, data))
+        except FileNotFoundError:
+            # Deleted tracked files have no working-tree content.
+            continue
+        except OSError as exc:
+            raise IngestionError("Could not safely read a local source file.") from exc
+    files = discover(entries, limits, deadline)
+    raw_status = _git(
+        directory, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    )
+    changes = []
+    parts = iter(raw_status.split(b"\0")[:-1])
+    for entry in parts:
+        try:
+            status = entry[:2].decode("ascii")
+            path = entry[3:].decode("utf-8")
+            old = next(parts).decode("utf-8") if "R" in status or "C" in status else None
+            validate_path(path)
+            if old:
+                validate_path(old)
+            if candidate(path, 0, limits) or (old and candidate(old, 0, limits)):
+                changes.append((status, path, old))
+        except (UnicodeDecodeError, StopIteration):
+            raise IngestionError("Git returned an invalid working-tree status.") from None
+    changes.sort()
+    source_key = sha256(os.path.normcase(str(directory)).encode("utf-8")).hexdigest()
+    identity = {
+        "head": head.decode("ascii"),
+        "branch": branch,
+        "files": [(f.path, f.content_hash) for f in files],
+        "changes": changes,
+    }
+    digest = sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return WorkingTreeSnapshot(
+        f"local:{source_key}",
+        directory.name,
+        str(directory),
+        branch,
+        head.decode("ascii"),
+        digest,
+        files,
+        tuple(changes),
+    )
 
 
 def load_local_snapshot(

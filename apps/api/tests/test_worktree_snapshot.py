@@ -1,0 +1,61 @@
+import subprocess
+from pathlib import Path
+
+from app.ingestion.local import load_worktree_snapshot
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "module.py").write_text("def value():\n    return 1\n")
+    (tmp_path / "delete.py").write_text("value = 1\n")
+    (tmp_path / ".gitignore").write_text("ignored.py\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "initial")
+    baseline = load_worktree_snapshot(tmp_path)
+    assert baseline == load_worktree_snapshot(tmp_path)
+    (tmp_path / "module.py").write_text("def value():\n    return 2\n")
+    git(tmp_path, "add", "module.py")
+    (tmp_path / "module.py").write_text("def value():\n    return 3\n")
+    (tmp_path / "delete.py").unlink()
+    (tmp_path / "new.py").write_text("value = 4\n")
+    (tmp_path / "ignored.py").write_text("value = 5\n")
+    (tmp_path / ".env").write_text("SECRET=example\n")
+    changed = load_worktree_snapshot(tmp_path)
+    assert changed.head_sha == baseline.head_sha
+    assert changed.snapshot_hash != baseline.snapshot_hash
+    assert changed == load_worktree_snapshot(tmp_path)
+    assert {f.path for f in changed.files} == {"module.py", "new.py"}
+    assert any(status == "MM" and path == "module.py" for status, path, _ in changed.changes)
+    assert any(status == " D" and path == "delete.py" for status, path, _ in changed.changes)
+    assert any(status == "??" and path == "new.py" for status, path, _ in changed.changes)
+
+
+def test_worktree_rename_branch_and_symlink_exclusion(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init")
+    git(root, "config", "user.email", "test@example.invalid")
+    git(root, "config", "user.name", "Test")
+    (root / "old.py").write_text("value = 1\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "initial")
+    baseline = load_worktree_snapshot(root)
+    git(root, "checkout", "-b", "other")
+    git(root, "mv", "old.py", "renamed.py")
+    outside = tmp_path / "outside.py"
+    outside.write_text("secret = 'outside'\n")
+    try:
+        (root / "linked.py").symlink_to(outside)
+    except OSError:
+        pass  # Windows may disallow creating symlinks for this user.
+    changed = load_worktree_snapshot(root)
+    assert changed.branch == "other" and changed.head_sha == baseline.head_sha
+    assert changed.snapshot_hash != baseline.snapshot_hash
+    assert any(path == "renamed.py" and old == "old.py" for _, path, old in changed.changes)
+    assert {f.path for f in changed.files} == {"renamed.py"}

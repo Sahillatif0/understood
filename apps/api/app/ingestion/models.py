@@ -62,6 +62,18 @@ class Snapshot:
     files: tuple[SourceFile, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class WorkingTreeSnapshot:
+    source_key: str
+    name: str
+    root: str
+    branch: str | None
+    head_sha: str
+    snapshot_hash: str
+    files: tuple[SourceFile, ...]
+    changes: tuple[tuple[str, str, str | None], ...]
+
+
 class Deadline:
     def __init__(self, seconds: float) -> None:
         self._ends_at = monotonic() + seconds
