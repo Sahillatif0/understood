@@ -14,8 +14,11 @@ from pydantic_ai.output import StructuredDict
 from pydantic_ai.usage import RunUsage
 from pydantic_ai_harness import ToolBudgets, ToolOutputLimits, WrapUpAtLimits
 from pydantic_ai_harness.tool_output_limits import Band, Truncate
+from sqlalchemy import or_, select
 
-from app.intelligence.context_compiler import behavioral_aspects, compile_context
+from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.context_compiler import _kind, behavioral_aspects, compile_context
+from app.intelligence.contracts import EvidenceItem
 from app.intelligence.generation import _source_integrity, trace_feature
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.project_knowledge import project_knowledge
@@ -25,6 +28,8 @@ from app.intelligence.providers import (
     provider_settings,
 )
 from app.intelligence.repository_facts import build_repository_facts
+from app.repositories.models import RepositoryVersion
+from app.investigation.tools import Query, Read, RepositoryTools
 
 
 class StructuredExecution:
@@ -113,7 +118,55 @@ def deep_walkthrough(
         "collect_feature_evidence",
         "inspect_related_tests",
         "expand_evidence",
+        "search_symbols",
+        "search_source",
+        "inspect_indexed_symbol",
+        "inspect_references",
+        "read_indexed_source",
     }
+    indexed_tools = RepositoryTools(db, version_id, None, 1600)
+
+    def indexed_result(name, arguments):
+        nonlocal remaining_chars
+        entries = json.loads(indexed_tools.execute(name, arguments))
+        result = []
+        for item in entries:
+            if "text" not in item:
+                result.append(item)
+                continue
+            content = item["text"]
+            digest = sha256(content.encode()).hexdigest()
+            key = (item["path"], item["start_line"], item["end_line"], digest)
+            if key in seen or len(content) > remaining_chars:
+                continue
+            entry = EvidenceItem(
+                id=f"E{len(collected) + 1:03}",
+                repository_id=repository_id,
+                version_id=version_id,
+                commit_sha=db.get(RepositoryVersion, version_id).commit_sha,
+                path=item["path"],
+                start_line=item["start_line"],
+                end_line=item["end_line"],
+                content=content,
+                content_hash=digest,
+                evidence_type=_kind(item["path"]),
+                retrieval_reason=f"Indexed {name} tool",
+                partial=True,
+            )
+            collected.append(entry)
+            seen.add(key)
+            remaining_chars -= len(content)
+            result.append(
+                {
+                    "id": entry.id,
+                    "path": entry.path,
+                    "line": entry.start_line,
+                    "source": entry.content,
+                }
+            )
+        history.append({"tool": name, "added": [e["id"] for e in result if "id" in e]})
+        return result
+
     agent = Agent(
         model,
         retries=1,
@@ -219,6 +272,80 @@ def deep_walkthrough(
             {"seed_path": evidence.path},
         )
         return collect("expand_evidence", evidence_id, package)
+
+    @agent.tool_plain
+    async def search_symbols(query: str) -> list[dict]:
+        """Find indexed symbols by name in the selected revision."""
+        query = Query(query=query).query
+        rows = db.scalars(
+            select(GraphNode)
+            .where(
+                GraphNode.version_id == version_id,
+                GraphNode.path.is_not(None),
+                GraphNode.label.icontains(query, autoescape=True),
+                GraphNode.kind.in_(("function", "method", "class")),
+            )
+            .order_by(GraphNode.path, GraphNode.start_line, GraphNode.id)
+            .limit(20)
+        )
+        return [
+            {"id": node.id, "name": node.label, "path": node.path, "line": node.start_line}
+            for node in rows
+        ]
+
+    @agent.tool_plain
+    async def search_source(query: str) -> list[dict]:
+        """Search indexed source text in the selected revision."""
+        return indexed_result("search_code", Query(query=query))
+
+    @agent.tool_plain
+    async def inspect_indexed_symbol(symbol_id: str) -> list[dict]:
+        """Inspect a symbol's indexed source, independent of capability discovery."""
+        node = db.get(GraphNode, (version_id, symbol_id))
+        if not node or not node.path or not node.start_line:
+            raise ModelRetry("Unknown indexed symbol.")
+        return indexed_result(
+            "read_file",
+            Read(
+                path=node.path,
+                start_line=node.start_line,
+                end_line=min(node.end_line or node.start_line, node.start_line + 99),
+            ),
+        )
+
+    @agent.tool_plain
+    async def inspect_references(symbol_id: str) -> list[dict]:
+        """Inspect incoming and outgoing indexed calls and imports."""
+        if db.get(GraphNode, (version_id, symbol_id)) is None:
+            raise ModelRetry("Unknown indexed symbol.")
+        rows = db.scalars(
+            select(GraphEdge)
+            .where(
+                GraphEdge.version_id == version_id,
+                GraphEdge.kind.in_(("calls", "imports")),
+                or_(GraphEdge.source == symbol_id, GraphEdge.target == symbol_id),
+            )
+            .order_by(GraphEdge.path, GraphEdge.start_line, GraphEdge.id)
+            .limit(20)
+        )
+        return [
+            {
+                "source": e.source,
+                "target": e.target,
+                "kind": e.kind,
+                "path": e.path,
+                "line": e.start_line,
+                "provenance": e.provenance,
+            }
+            for e in rows
+        ]
+
+    @agent.tool_plain
+    async def read_indexed_source(path: str, start_line: int, end_line: int) -> list[dict]:
+        """Inspect at most 100 indexed source lines from this revision."""
+        return indexed_result(
+            "read_file", Read(path=path, start_line=start_line, end_line=end_line)
+        )
 
     prompt = json.dumps(
         {
