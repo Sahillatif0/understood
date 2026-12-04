@@ -190,7 +190,17 @@ def _git(directory: Path, deadline: Deadline, *args: str, input_data: bytes | No
         raise IngestionError("Install Git and add it to PATH to read a local repository.")
     try:
         return subprocess.run(
-            [executable, "--no-replace-objects", "-C", str(directory), *args],
+            [
+                executable,
+                "--no-replace-objects",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-C",
+                str(directory),
+                *args,
+            ],
             capture_output=True,
             input=input_data,
             check=True,
