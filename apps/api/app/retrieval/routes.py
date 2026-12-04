@@ -80,7 +80,8 @@ def ask_source(
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
-    if request.context:
+    # Explicit search filters must continue to constrain every supplied excerpt.
+    if request.context and not request.path_prefix and not request.language:
         package = compile_context(
             db, repository_id, version_id, "repository_question", request.context
         )

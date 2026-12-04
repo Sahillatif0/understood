@@ -341,6 +341,13 @@ def test_contextual_questions_use_compiler_evidence(indexed, monkeypatch):
     assert seen["question"].startswith("About notes:")
     assert seen["results"] and seen["results"][0].symbol == "notes"
     assert seen["diagnostics"]["compiler"]["selected"]
+    routes.ask_source(
+        db,
+        package.repository_id,
+        package.version_id,
+        routes.QuestionRequest(question="How does it work?", context="notes", path_prefix="other"),
+    )
+    assert not seen["results"] and seen["diagnostics"]["compiler"] is None
 
 
 def test_harness_preserves_strict_provider_arguments():
