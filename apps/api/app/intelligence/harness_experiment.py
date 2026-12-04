@@ -28,8 +28,8 @@ from app.intelligence.providers import (
     provider_settings,
 )
 from app.intelligence.repository_facts import build_repository_facts
-from app.repositories.models import RepositoryVersion
 from app.investigation.tools import Query, Read, RepositoryTools
+from app.repositories.models import RepositoryVersion
 
 
 class StructuredExecution:
