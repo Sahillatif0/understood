@@ -2,6 +2,7 @@
 
 ## Deterministic intelligence correction in progress
 
+- The evaluated PostgreSQL graph was rebuilt from the stored immutable source at `9e14f968dea6824363089b79e31f11c096a3a5d6`. Existing nodes were retained to preserve learning references, newly rebuilt edges were inserted, and 299 uniquely superseded unresolved edges were removed in the same transaction. The stored `import_repository → enqueue_import` edge is now inferred. The existing compiler now returns the API endpoint, enqueue implementation, GitHub URL/branch validation and the enqueue helper. It still misses the worker, snapshot publication and relevant tests. No source revision or generated cache artifact was modified. Zero inference requests.
 - Nested Python absolute imports now consider ancestor source roots and retain ambiguity as unresolved. Focused architecture tests passed (4 passed, 1 PostgreSQL test skipped). Rebuilding the existing indexed Understood snapshot in memory produced an inferred `import_repository → enqueue_import` edge to `apps/api/app/ingestion/jobs.py`. Existing stored graphs are unchanged and still require an appropriate reindex or compatible read-time resolution.
 - Remaining work includes repository-wide Fact Layer discovery, evidence expansion and queue relationships, HTTP test retrieval, independent Harness tools, diagnostics, and full deterministic verification. No model requests were used.
 
