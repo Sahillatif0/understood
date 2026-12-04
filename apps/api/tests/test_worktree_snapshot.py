@@ -177,3 +177,25 @@ def test_unsupported_platform_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr("app.ingestion.local.worktree_access_supported", lambda: False)
     with pytest.raises(IngestionError, match="unavailable on this platform"):
         load_worktree_snapshot(tmp_path)
+
+
+def test_local_roots_require_exact_preconfigured_authorization(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.ingestion import local_authorization
+
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    child = approved / "child"
+    child.mkdir()
+    monkeypatch.setattr(local_authorization, "worktree_access_supported", lambda: True)
+    monkeypatch.setattr(
+        local_authorization,
+        "get_settings",
+        lambda: SimpleNamespace(local_repository_roots=(str(approved),)),
+    )
+    assert local_authorization.authorized_local_root(str(approved)) == approved.resolve()
+    with pytest.raises(IngestionError, match="not an authorized"):
+        local_authorization.authorized_local_root(str(child))
+    with pytest.raises(IngestionError, match="not an authorized"):
+        local_authorization.authorized_local_root("relative")

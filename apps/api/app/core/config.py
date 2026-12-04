@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         "postgresql+psycopg://understood:understood_local@127.0.0.1:5432/understood"
     )
     database_connect_timeout: int = Field(default=3, gt=0, le=30)
+    local_repository_roots: tuple[str, ...] = ()
 
 
 @cache
