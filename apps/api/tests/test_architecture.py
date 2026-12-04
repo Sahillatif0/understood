@@ -5,8 +5,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
+from app.architecture.analysis_cache import cached_analyses
 from app.architecture.indexing import analyze_snapshot, persist_projection, prepare_snapshot
-from app.architecture.models import GraphNode
+from app.architecture.models import FileAnalysisCache, GraphNode
 from app.architecture.query import read_graph
 from app.core.database import get_session_factory
 from app.ingestion.models import Language, Snapshot, SourceFile
@@ -44,6 +45,44 @@ def test_incremental_analysis_rebuilds_cross_file_relationships():
     assert not any(node.label == "run" and node.path == "worker.py" for node in graph.nodes)
     with pytest.raises(ValueError, match="does not match"):
         prepare_snapshot(second, analyses=previous)
+
+
+def test_persisted_analysis_reuse_is_revision_and_repository_scoped(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'cache.sqlite'}")
+    FileAnalysisCache.__table__.create(engine)
+    repo = uuid4()
+    first = Snapshot(
+        "local:x",
+        "example",
+        "main",
+        "a" * 40,
+        (
+            file("app.py", Language.PYTHON, "from worker import run\ndef main():\n    run()\n"),
+            file("worker.py", Language.PYTHON, "def run():\n    return 1\n"),
+        ),
+    )
+    with Session(engine) as db, db.begin():
+        _, reused = cached_analyses(db, repo, first)
+        assert reused == 0
+    second = Snapshot(
+        first.source_key,
+        first.name,
+        first.branch,
+        first.commit_sha,
+        (
+            first.files[0],
+            file("worker.py", Language.PYTHON, "def other():\n    return 2\n"),
+        ),
+    )
+    with Session(engine) as db, db.begin():
+        analyses, reused = cached_analyses(db, repo, second)
+        assert reused == 1
+        assert prepare_snapshot(second, analyses=analyses) == prepare_snapshot(second)
+        _, other_reused = cached_analyses(db, uuid4(), first)
+        assert other_reused == 0
 
 
 def test_python_graph_exposes_dependency_evidence_and_framework_provenance() -> None:
