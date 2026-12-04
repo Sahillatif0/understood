@@ -1,0 +1,81 @@
+from copy import deepcopy
+
+from app.intelligence.development import (
+    _groups,
+    _validate_schema,
+    _validated_annotations,
+    change_schema,
+)
+
+
+def test_change_groups_follow_capability_and_keep_tests_separate():
+    inventory = {
+        "files": {
+            "added": ["web/notes.ts", "notes_test.py"],
+            "modified": ["api.py", "store.py"],
+            "removed": [],
+            "renamed": [],
+        },
+        "routes": {"added": [["api.py", "POST", "/notes"]], "removed": [], "modified": []},
+        "symbols": {"modified": [["store.py", "write_note"]]},
+        "dependencies": {},
+        "potentially_affected": {
+            "before": {"capabilities": []},
+            "after": {
+                "capabilities": [
+                    {
+                        "id": "cap-notes",
+                        "responsibility": "Notes",
+                        "paths": ["api.py", "store.py", "web/notes.ts", "notes_test.py"],
+                    }
+                ],
+            },
+        },
+    }
+    from types import SimpleNamespace
+
+    files = {path: SimpleNamespace(content_hash=path) for path in inventory["files"]["added"]}
+    groups = {group["kind"]: group for group in _groups(inventory, {}, files)}
+    assert set(groups["new"]["paths"]) == {"api.py", "store.py", "web/notes.ts"}
+    assert set(groups["tests"]["paths"]) == {"notes_test.py"}
+    assert groups["new"]["capabilities"][0]["id"] == "cap-notes"
+    assert list(_groups(deepcopy(inventory), {}, files)) == list(_groups(inventory, {}, files))
+
+
+def test_annotations_validate_group_membership_sides_and_missing_evidence():
+    _validate_schema(change_schema())
+    payload = {
+        "groups": [
+            {"id": "C1", "evidence": [{"id": "A", "side": "before"}, {"id": "B", "side": "after"}]},
+            {"id": "C2", "evidence": [{"id": "X", "side": "after"}]},
+        ],
+    }
+    valid = {
+        "group_id": "C1",
+        "what_changed": "Handler changed.",
+        "before": "Returns an ID.",
+        "after": "Returns a record.",
+        "implementation": "Changes the return value.",
+        "significance": "Callers can read the body.",
+        "uncertainty": "",
+        "before_ids": ["A"],
+        "after_ids": ["B"],
+    }
+    omission = {
+        **valid,
+        "group_id": "C2",
+        "before": "",
+        "uncertainty": "Earlier code is missing.",
+        "before_ids": [],
+        "after_ids": ["X"],
+    }
+    assert _validated_annotations({"explanations": [valid, omission]}, payload) == (
+        {"C1": valid, "C2": omission},
+        False,
+    )
+    broken = {**valid, "before_ids": ["B"]}
+    assert _validated_annotations({"explanations": [broken, omission]}, payload) == (
+        {"C2": omission},
+        True,
+    )
+    assert _validated_annotations({"explanations": [valid, valid]}, payload) == ({}, True)

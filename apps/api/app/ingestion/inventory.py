@@ -1,7 +1,9 @@
 """Bounded, source-derived changes between immutable indexed revisions."""
 
+import ast
 import difflib
 from hashlib import sha256
+from textwrap import dedent
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,16 +21,20 @@ def snapshot_inventory(
     current: UUID,
     worktree_changes: tuple[tuple[str, str, str | None], ...] = (),
     git_patches: dict | None = None,
+    *,
+    include_capability_paths: bool = False,
 ) -> dict:
     def read(version):
         if version is None:
-            return {}, {}, set(), {}
+            return {}, {}, set(), {}, {}
         files = {
             f.path: f
             for f in db.scalars(select(SourceFile).where(SourceFile.version_id == version))
         }
         nodes = list(db.scalars(select(GraphNode).where(GraphNode.version_id == version)))
         symbols = {}
+        bodies = {}
+        lines_by_path = {}
         for node in nodes:
             if (
                 node.kind not in {"function", "method", "class"}
@@ -36,23 +42,35 @@ def snapshot_inventory(
                 or not node.start_line
             ):
                 continue
-            lines = files[node.path].text.splitlines()
+            if node.path not in lines_by_path:
+                lines_by_path[node.path] = files[node.path].text.splitlines()
+            lines = lines_by_path[node.path]
             body = "\n".join(lines[node.start_line - 1 : node.end_line])
             symbols[(node.path, node.label)] = sha256(body.encode()).hexdigest()
+            if include_capability_paths and node.path.endswith(".py"):
+                bodies[node.path, node.label] = body
         edges = {
             (e.kind, e.source, e.target, e.path, e.start_line, e.provenance)
             for e in db.scalars(select(GraphEdge).where(GraphEdge.version_id == version))
             if e.kind in {"calls", "imports", "reexports"}
         }
-        return files, symbols, edges, {node.id: (node.path, node.label) for node in nodes}
+        return files, symbols, edges, {node.id: (node.path, node.label) for node in nodes}, bodies
 
-    old, old_symbols, old_edges, old_nodes = read(previous)
-    new, new_symbols, new_edges, new_nodes = read(current)
+    old, old_symbols, old_edges, old_nodes, old_bodies = read(previous)
+    new, new_symbols, new_edges, new_nodes, new_bodies = read(current)
     modified_symbols = {
         key
         for key in new_symbols.keys() & old_symbols.keys()
         if new_symbols[key] != old_symbols[key]
     }
+    for key in sorted(modified_symbols & old_bodies.keys() & new_bodies.keys()):
+        try:
+            if ast.dump(ast.parse(dedent(old_bodies[key]))) == ast.dump(
+                ast.parse(dedent(new_bodies[key]))
+            ):
+                modified_symbols.remove(key)
+        except (SyntaxError, ValueError, RecursionError):
+            pass
     changed_symbols = modified_symbols | (new_symbols.keys() ^ old_symbols.keys())
     added = sorted(new.keys() - old.keys())
     removed = sorted(old.keys() - new.keys())
@@ -69,7 +87,7 @@ def snapshot_inventory(
         )
         diffs[path] = {"text": diff[:5000], "truncated": len(diff) > 5000}
 
-    def inspect(version, nodes, edges):
+    def inspect(version, nodes, edges, other_edges):
         if version is None:
             return {"components": [], "capabilities": []}, {}, set()
         revision = db.get(RepositoryVersion, version)
@@ -88,7 +106,56 @@ def snapshot_inventory(
         changed_nodes = {
             node for node, (path, label) in nodes.items() if (path, label) in changed_symbols
         }
-        changed_nodes.update(node for edge in edges for node in edge[1:3])
+        equivalent_edges = {edge[:4] + edge[5:] for edge in other_edges}
+        changed_nodes.update(
+            node
+            for edge in edges
+            for node in edge[1:3]
+            if not include_capability_paths or edge[:4] + edge[5:] not in equivalent_edges
+        )
+        changed_paths = set(changed)
+        facts_by_id = {fact.id: fact for fact in facts.facts}
+        matched_clients = {}
+        if include_capability_paths:
+            for relationship in facts.relationships:
+                if relationship.kind != "http_match" or relationship.status not in {
+                    "resolved",
+                    "inferred",
+                }:
+                    continue
+                request = facts_by_id.get(relationship.source_id)
+                route = facts_by_id.get(relationship.target_id)
+                if request and route and route.symbol_id and request.path in changed_paths:
+                    matched_clients.setdefault(route.symbol_id, set()).add(request.path)
+
+        def capability(item):
+            result = {"id": item.id, "responsibility": item.responsibility}
+            if include_capability_paths:
+                result["paths"] = sorted(
+                    {
+                        nodes[node][0]
+                        for node in changed_nodes.intersection(
+                            item.entry_point_symbol_ids + item.related_symbol_ids
+                        )
+                        if node in nodes and nodes[node][0] in changed_paths
+                    }
+                    | {
+                        path
+                        for symbol in item.entry_point_symbol_ids
+                        for path in matched_clients.get(symbol, ())
+                    }
+                )
+                implementations = set(item.entry_point_symbol_ids + item.related_symbol_ids)
+                result["symbols"] = [
+                    list(value) for key, value in sorted(nodes.items()) if key in implementations
+                ]
+                result["routes"] = [
+                    [fact.path, fact.method, fact.route]
+                    for fact in facts.facts
+                    if fact.kind == "route" and fact.symbol_id in item.entry_point_symbol_ids
+                ]
+            return result
+
         selected_routes = {nodes[node] for node in changed_nodes if node in nodes}
         return (
             {
@@ -97,19 +164,24 @@ def snapshot_inventory(
                     for item in affected_components
                 ],
                 "capabilities": [
-                    {"id": item.id, "responsibility": item.responsibility}
+                    capability(item)
                     for item in facts.capabilities
                     if changed_nodes.intersection(
                         item.entry_point_symbol_ids + item.related_symbol_ids
                     )
+                    or any(symbol in matched_clients for symbol in item.entry_point_symbol_ids)
                 ],
             },
             routes,
             selected_routes,
         )
 
-    before, old_routes, affected_before = inspect(previous, old_nodes, old_edges - new_edges)
-    after, new_routes, affected_after = inspect(current, new_nodes, new_edges - old_edges)
+    before, old_routes, affected_before = inspect(
+        previous, old_nodes, old_edges - new_edges, new_edges
+    )
+    after, new_routes, affected_after = inspect(
+        current, new_nodes, new_edges - old_edges, old_edges
+    )
 
     def serial(values):
         return [list(item) for item in sorted(values)]

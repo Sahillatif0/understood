@@ -72,6 +72,81 @@ def _expire(factory: sessionmaker, claim: Claim) -> None:
         )
 
 
+def test_development_generation_is_explicit_and_shared(factory, monkeypatch):
+    from copy import deepcopy
+
+    from app.intelligence import development
+
+    monkeypatch.setattr(development, "get_session_factory", lambda: factory)
+    with factory.begin() as db:
+        job = enqueue_import(db, URL)
+        version = models.RepositoryVersion(repository_id=job.repository_id, commit_sha="a" * 40)
+        db.add(version)
+        db.flush()
+
+    comparison = {
+        "baseline_id": "example",
+        "groups": [
+            {
+                "id": "change",
+                "title": "Returns records",
+                "kind": "modified",
+                "routes": {},
+                "symbols": {},
+                "limitations": [],
+                "evidence": [
+                    {"id": "before", "side": "before", "content": "return item.id"},
+                    {"id": "after", "side": "after", "content": "return item"},
+                ],
+            }
+        ],
+    }
+
+    class OfflineModel:
+        calls = 0
+
+        def generate_json_schema(self, *_args, **_kwargs):
+            self.calls += 1
+            return {
+                "explanations": [
+                    {
+                        "group_id": "change",
+                        "what_changed": "Return shape changed.",
+                        "before": "Returns the ID.",
+                        "after": "Returns the object.",
+                        "implementation": "The return expression now evaluates the object.",
+                        "significance": "Callers can receive more than the identifier.",
+                        "uncertainty": "",
+                        "before_ids": ["before"],
+                        "after_ids": ["after"],
+                    }
+                ]
+            }
+
+    model = OfflineModel()
+    with factory.begin() as db:
+        preview = development.explain_changes(db, version, deepcopy(comparison), generator=model)
+        assert preview["generation"]["usage"]["requests"] == model.calls == 0
+        generated = development.explain_changes(
+            db,
+            version,
+            deepcopy(comparison),
+            generate=True,
+            generator=model,
+        )
+        assert generated["generation"]["status"] == "generated"
+    with factory.begin() as db:
+        reopened = development.explain_changes(
+            db,
+            version,
+            deepcopy(comparison),
+            generate=True,
+            generator=model,
+        )
+        assert reopened["generation"]["status"] == "cached"
+        assert reopened["generation"]["usage"]["requests"] == 0 and model.calls == 1
+
+
 def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
     factory: sessionmaker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
 from app.experience.models import Briefing
+from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.providers import (
@@ -23,11 +24,46 @@ from app.intelligence.providers import (
     configured_generator,
     provider_settings,
 )
-from app.repositories.models import SourceFile
+from app.repositories.models import RepositoryVersion, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
 _generation_error: ContextVar[str | None] = ContextVar("generation_error", default=None)
+
+
+@router.get(VERSION_PATH + "/development")
+def development(
+    repository_id: UUID, version_id: UUID, db: Database, baseline: UUID | None = None
+) -> dict:
+    return _development(db, repository_id, version_id, baseline, generate=False)
+
+
+@router.post(VERSION_PATH + "/development")
+def generate_development(
+    repository_id: UUID, version_id: UUID, db: Database, baseline: UUID | None = None
+) -> dict:
+    return _development(db, repository_id, version_id, baseline, generate=True)
+
+
+def _development(db, repository_id, version_id, baseline, *, generate):
+    target = get_version(db, repository_id, version_id)
+    if baseline:
+        before = get_version(db, repository_id, baseline)
+    else:
+        previous = (target.change_inventory or {}).get("previous_version_id")
+        before = db.scalar(
+            select(RepositoryVersion)
+            .where(
+                RepositoryVersion.repository_id == repository_id,
+                RepositoryVersion.published_at.is_not(None),
+                RepositoryVersion.id == UUID(previous)
+                if previous
+                else RepositoryVersion.published_at < target.published_at,
+            )
+            .order_by(RepositoryVersion.published_at.desc(), RepositoryVersion.id.desc())
+            .limit(1)
+        )
+    return explain_changes(db, target, analyze_changes(db, before, target), generate=generate)
 
 
 @router.get("/experience/settings")
