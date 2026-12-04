@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.architecture.indexing import analyze_snapshot
+from app.ingestion.changes import compare_worktrees
 from app.ingestion.local import load_worktree_snapshot
 
 
@@ -36,6 +38,14 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     assert any(status == "MM" and path == "module.py" for status, path, _ in changed.changes)
     assert any(status == " D" and path == "delete.py" for status, path, _ in changed.changes)
     assert any(status == "??" and path == "new.py" for status, path, _ in changed.changes)
+    before_analysis, _ = analyze_snapshot(baseline)
+    after_analysis, reused = analyze_snapshot(changed, before_analysis)
+    delta = compare_worktrees(baseline, changed, before_analysis, after_analysis)
+    assert reused == 0
+    assert delta.added_files == ("new.py",)
+    assert delta.modified_files == ("module.py",)
+    assert delta.removed_files == ("delete.py",)
+    assert delta.modified_symbols == (("module.py", "value"),)
     command = subprocess.run(
         [sys.executable, "-m", "app.ingestion", "local", str(tmp_path), "--working-tree"],
         check=True,
