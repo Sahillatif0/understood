@@ -152,9 +152,10 @@ def compile_context(
     )
     file_by_path = {f.path: f for f in files}
     by_id = {n.id: n for n in nodes}
-    by_label = {
-        n.label.lower(): n for n in nodes if n.path and n.kind in ("method", "function", "class")
-    }
+    by_label: dict[str, list[GraphNode]] = {}
+    for node in nodes:
+        if node.path and node.kind in ("method", "function", "class"):
+            by_label.setdefault(node.label.lower(), []).append(node)
     target_lower = target.lower()
     seed_path = options.get("seed_path")
     if seed_path is not None and (not isinstance(seed_path, str) or seed_path not in file_by_path):
@@ -192,6 +193,8 @@ def compile_context(
     for edge in edges:
         if edge.kind in {"calls", "imports"}:
             outgoing.setdefault(edge.source, []).append(edge)
+    for values in outgoing.values():
+        values.sort(key=lambda e: (e.provenance == "unresolved", e.path, e.start_line, e.id))
     queue = deque((n, 0, "exact target" if exact else "lexical target") for n in seeds)
     visited: set[str] = set()
     ranked: list[tuple[int, GraphNode, str]] = []
@@ -223,12 +226,17 @@ def compile_context(
                 queue.append((neighbor, depth + 1, f"{edge.kind} relationship from {node.label}"))
             elif edge.provenance == "unresolved" and edge.kind == "calls":
                 called = neighbor.label.rsplit(".", 1)[-1].lower()
-                matches = [n for label, n in by_label.items() if label.endswith("." + called)]
+                matches = [
+                    n
+                    for label, values in by_label.items()
+                    if label == called or label.endswith("." + called)
+                    for n in values
+                ]
                 if neighbor.label.startswith("self."):
                     matches = [n for n in matches if n.parent_id == node.parent_id]
                 matches.sort(key=lambda n: (len(n.label), n.path or "", n.start_line or 0, n.id))
-                if matches:
-                    for match in matches[:1]:
+                if len(matches) == 1:
+                    for match in matches:
                         queue.append(
                             (
                                 match,
