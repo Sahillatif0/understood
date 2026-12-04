@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isfinite
 from time import monotonic
@@ -73,6 +73,7 @@ class WorkingTreeSnapshot:
     files: tuple[SourceFile, ...]
     changes: tuple[tuple[str, str, str | None], ...]
     index_hash: str = ""
+    git_patches: dict = field(default_factory=dict)
 
 
 class Deadline:

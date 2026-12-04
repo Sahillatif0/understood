@@ -313,7 +313,7 @@ def publish_snapshot(
 
             session.flush()
             version.change_inventory = snapshot_inventory(
-                session, previous_id, version.id, snapshot.changes
+                session, previous_id, version.id, snapshot.changes, snapshot.git_patches
             )
             version.indexing_metrics = indexing_metrics
     elif repair_projection is not None and version.index_revision < index_revision:

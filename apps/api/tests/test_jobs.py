@@ -94,6 +94,7 @@ def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
             digest * 64,
             (SourceFile("app.py", Language.PYTHON, text, sha256(text.encode()).hexdigest()),),
             ((" M", "app.py", None),),
+            git_patches={"staged": [], "unstaged": [{"path": "app.py", "text": text}]},
         )
 
     current = [snapshot("def value():\n    return 1\n", "b")]
@@ -153,6 +154,7 @@ with Session(engine) as db:
         assert current_version.change_inventory["symbols"]["added"] == [["app.py", "items"]]
         assert current_version.change_inventory["routes"]["added"] == [["app.py", "GET", "/items"]]
         assert "-    return 1" in current_version.change_inventory["source_diffs"]["app.py"]["text"]
+        assert current_version.change_inventory["git_patches"] == current[0].git_patches
         assert "after" in current_version.change_inventory["potentially_affected"]
         assert db.scalar(select(func.count()).select_from(models.SourceFile)) == 2
         assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 2

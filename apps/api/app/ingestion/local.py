@@ -165,6 +165,9 @@ def load_worktree_snapshot(
         if path in captured_paths and mode in {b"100644", b"100755"} and candidate(path, 0, limits):
             index_entries.append(entry)
     index_hash = sha256(b"\0".join(sorted(index_entries))).hexdigest()
+    from app.ingestion.patches import capture_git_patches
+
+    git_patches = capture_git_patches(directory, deadline, limits, head, staged, files, changes)
     source_key = sha256(os.path.normcase(str(directory)).encode("utf-8")).hexdigest()
     identity = {
         "head": head.decode("ascii"),
@@ -172,6 +175,8 @@ def load_worktree_snapshot(
         "files": [(f.path, f.content_hash) for f in files],
         "changes": changes,
         "index_hash": index_hash,
+        "inventory_version": 2,
+        "git_patches": git_patches,
     }
     digest = sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
@@ -186,6 +191,7 @@ def load_worktree_snapshot(
         files,
         tuple(changes),
         index_hash,
+        git_patches,
     )
 
 
@@ -235,7 +241,13 @@ def load_local_snapshot(
     return Snapshot(f"local:{source_key}", directory.name, branch, sha.decode("ascii"), files)
 
 
-def _git(directory: Path, deadline: Deadline, *args: str, input_data: bytes | None = None) -> bytes:
+def _git(
+    directory: Path,
+    deadline: Deadline,
+    *args: str,
+    input_data: bytes | None = None,
+    permitted_exit_codes: tuple[int, ...] = (0,),
+) -> bytes:
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(
         GIT_NO_LAZY_FETCH="1",
@@ -255,7 +267,7 @@ def _git(directory: Path, deadline: Deadline, *args: str, input_data: bytes | No
     if executable is None:
         raise IngestionError("Install Git and add it to PATH to read a local repository.")
     try:
-        return subprocess.run(
+        result = subprocess.run(
             [
                 executable,
                 "--no-replace-objects",
@@ -269,14 +281,16 @@ def _git(directory: Path, deadline: Deadline, *args: str, input_data: bytes | No
             ],
             capture_output=True,
             input=input_data,
-            check=True,
             env=env,
             timeout=deadline.remaining(),
             cwd=Path(__file__).resolve().parent,
-        ).stdout
+        )
+        if result.returncode not in permitted_exit_codes:
+            raise IngestionError("Could not read the selected local Git repository or ref.")
+        return result.stdout
     except subprocess.TimeoutExpired as exc:
         raise IngestionError("Local Git ingestion timed out.") from exc
-    except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise IngestionError("Could not read the selected local Git repository or ref.") from exc
 
 

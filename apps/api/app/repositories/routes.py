@@ -95,7 +95,9 @@ def _version_summary(version: RepositoryVersion) -> Version:
     result = Version.model_validate(version)
     if result.change_inventory:
         result.change_inventory = {
-            key: value for key, value in result.change_inventory.items() if key != "source_diffs"
+            key: value
+            for key, value in result.change_inventory.items()
+            if key not in {"source_diffs", "git_patches"}
         }
     return result
 

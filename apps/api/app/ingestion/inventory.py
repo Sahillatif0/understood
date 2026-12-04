@@ -1,7 +1,6 @@
 """Bounded, source-derived changes between immutable indexed revisions."""
 
 import difflib
-import re
 from hashlib import sha256
 from uuid import UUID
 
@@ -9,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.project_context import compile_project_context
+from app.intelligence.repository_facts import build_repository_facts
 from app.repositories.models import RepositoryVersion, SourceFile
-
-ROUTE = re.compile(r"@\w+\.(get|post|put|patch|delete)\(\s*['\"]([^'\"]+)", re.I)
 
 
 def snapshot_inventory(
@@ -19,10 +18,11 @@ def snapshot_inventory(
     previous: UUID | None,
     current: UUID,
     worktree_changes: tuple[tuple[str, str, str | None], ...] = (),
+    git_patches: dict | None = None,
 ) -> dict:
     def read(version):
         if version is None:
-            return {}, {}, set()
+            return {}, {}, set(), {}
         files = {
             f.path: f
             for f in db.scalars(select(SourceFile).where(SourceFile.version_id == version))
@@ -44,10 +44,16 @@ def snapshot_inventory(
             for e in db.scalars(select(GraphEdge).where(GraphEdge.version_id == version))
             if e.kind in {"calls", "imports", "reexports"}
         }
-        return files, symbols, edges
+        return files, symbols, edges, {node.id: (node.path, node.label) for node in nodes}
 
-    old, old_symbols, old_edges = read(previous)
-    new, new_symbols, new_edges = read(current)
+    old, old_symbols, old_edges, old_nodes = read(previous)
+    new, new_symbols, new_edges, new_nodes = read(current)
+    modified_symbols = {
+        key
+        for key in new_symbols.keys() & old_symbols.keys()
+        if new_symbols[key] != old_symbols[key]
+    }
+    changed_symbols = modified_symbols | (new_symbols.keys() ^ old_symbols.keys())
     added = sorted(new.keys() - old.keys())
     removed = sorted(old.keys() - new.keys())
     modified = sorted(
@@ -63,42 +69,47 @@ def snapshot_inventory(
         )
         diffs[path] = {"text": diff[:5000], "truncated": len(diff) > 5000}
 
-    def routes(files):
-        return {
-            (path, method.upper(), route)
-            for path in changed
-            if path in files
-            for method, route in ROUTE.findall(files[path].text)
-        }
-
-    old_routes, new_routes = routes(old), routes(new)
-
-    def affected(version):
+    def inspect(version, nodes, edges):
         if version is None:
-            return {"components": [], "capabilities": []}
-        from app.intelligence.project_context import compile_project_context
-        from app.intelligence.repository_facts import build_repository_facts
-
+            return {"components": [], "capabilities": []}, {}, set()
         revision = db.get(RepositoryVersion, version)
         package = compile_project_context(db, revision.repository_id, version)
         facts = build_repository_facts(db, package)
+        routes = {
+            (fact.path, fact.method, fact.route): nodes.get(fact.symbol_id)
+            for fact in facts.facts
+            if fact.kind == "route" and fact.method and fact.route is not None
+        }
         affected_components = [
             component
             for component in facts.components
             if set(component.member_files) & set(changed)
         ]
-        ids = {component.id for component in affected_components}
-        return {
-            "components": [
-                {"id": item.id, "responsibility": item.responsibility}
-                for item in affected_components
-            ],
-            "capabilities": [
-                {"id": item.id, "responsibility": item.responsibility}
-                for item in facts.capabilities
-                if set(item.component_ids) & ids
-            ],
+        changed_nodes = {
+            node for node, (path, label) in nodes.items() if (path, label) in changed_symbols
         }
+        changed_nodes.update(node for edge in edges for node in edge[1:3])
+        selected_routes = {nodes[node] for node in changed_nodes if node in nodes}
+        return (
+            {
+                "components": [
+                    {"id": item.id, "responsibility": item.responsibility}
+                    for item in affected_components
+                ],
+                "capabilities": [
+                    {"id": item.id, "responsibility": item.responsibility}
+                    for item in facts.capabilities
+                    if changed_nodes.intersection(
+                        item.entry_point_symbol_ids + item.related_symbol_ids
+                    )
+                ],
+            },
+            routes,
+            selected_routes,
+        )
+
+    before, old_routes, affected_before = inspect(previous, old_nodes, old_edges - new_edges)
+    after, new_routes, affected_after = inspect(current, new_nodes, new_edges - old_edges)
 
     def serial(values):
         return [list(item) for item in sorted(values)]
@@ -118,13 +129,7 @@ def snapshot_inventory(
         "symbols": {
             "added": serial(new_symbols.keys() - old_symbols.keys()),
             "removed": serial(old_symbols.keys() - new_symbols.keys()),
-            "modified": serial(
-                {
-                    key
-                    for key in new_symbols.keys() & old_symbols.keys()
-                    if new_symbols[key] != old_symbols[key]
-                }
-            ),
+            "modified": serial(modified_symbols),
         },
         "relationships": {
             "added": serial(new_edges - old_edges),
@@ -137,14 +142,22 @@ def snapshot_inventory(
             ),
         },
         "routes": {
-            "added": serial(new_routes - old_routes),
-            "removed": serial(old_routes - new_routes),
+            "added": serial(new_routes.keys() - old_routes.keys()),
+            "removed": serial(old_routes.keys() - new_routes.keys()),
+            "modified": serial(
+                route
+                for route in new_routes.keys() & old_routes.keys()
+                if new_routes[route] != old_routes[route]
+                or new_routes[route] in affected_after
+                or old_routes[route] in affected_before
+            ),
         },
         "source_diffs": diffs,
-        "potentially_affected": {"before": affected(previous), "after": affected(current)},
+        "git_patches": git_patches,
+        "potentially_affected": {"before": before, "after": after},
         "limitations": [
-            "Source diffs are bounded; staged and unstaged Git patches are not retained.",
+            "Patches are bounded and cover eligible text source only.",
             "Affected components and capabilities are approximate source-derived candidates.",
-            "Route detection covers literal Python-style HTTP decorators only.",
+            "Routes and handlers are limited to those recognized by the indexed Fact Layer.",
         ],
     }

@@ -341,6 +341,45 @@ def test_staged_index_identity_changes_even_when_working_file_does_not(tmp_path,
     second = load_worktree_snapshot(tmp_path)
     assert first.files == second.files and first.changes == second.changes
     assert first.index_hash != second.index_hash and first.snapshot_hash != second.snapshot_hash
+    assert "+value = 2" in first.git_patches["staged"][0]["text"]
+    assert "-value = 2" in first.git_patches["unstaged"][0]["text"]
+    assert "+value = 4" in second.git_patches["staged"][0]["text"]
+    assert "-value = 4" in second.git_patches["unstaged"][0]["text"]
+    assert load_worktree_snapshot(tmp_path) == second
+
+
+@pytest.mark.skipif(not worktree_access_supported(), reason="Requires safe Linux worktree access")
+def test_patches_cover_rename_deletion_and_additions_without_excluded_source(tmp_path):
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    (tmp_path / "old.py").write_text("x = 1\n")
+    (tmp_path / "deleted.py").write_text("y = 2\n")
+    (tmp_path / "secret.py").write_text("token = None\n")
+    (tmp_path / ".gitignore").write_text("ignored.py\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "initial")
+    git(tmp_path, "mv", "old.py", "new.py")
+    (tmp_path / "deleted.py").unlink()
+    (tmp_path / "new.py").write_text("x = 3\n")
+    (tmp_path / "untracked.py").write_text("z = 4")
+    (tmp_path / "added.py").write_text("a = 5\n")
+    (tmp_path / "ignored.py").write_text("ignored = 6\n")
+    (tmp_path / "secret.py").write_text("token = 'sk-" + "a" * 40 + "'\n")
+    git(tmp_path, "add", "added.py", "secret.py")
+    (tmp_path / "secret.py").write_text("token = None\n")
+    git(tmp_path, "add", "-f", "ignored.py")
+    patches = load_worktree_snapshot(tmp_path).git_patches
+    staged = {patch["path"]: patch for patch in patches["staged"]}
+    unstaged = {patch["path"]: patch for patch in patches["unstaged"]}
+    assert set(staged) == {"added.py", "new.py"}
+    assert set(unstaged) == {"deleted.py", "untracked.py", "new.py"}
+    assert staged["new.py"]["previous_path"] == "old.py"
+    assert "rename from old.py" in staged["new.py"]["text"]
+    assert "--- /dev/null" in staged["added.py"]["text"]
+    assert "+++ /dev/null" in unstaged["deleted.py"]["text"]
+    assert "+x = 3" in unstaged["new.py"]["text"]
+    assert "+z = 4\n\\ No newline" in unstaged["untracked.py"]["text"]
 
 
 def test_local_registration_requires_authorization_and_supported_platform(tmp_path, monkeypatch):
