@@ -17,6 +17,7 @@ export type Version = {
   id: string;
   commit_sha: string;
   branch: string | null;
+  published_at: string;
   snapshot_hash: string | null;
   worktree_changes: unknown[] | null;
   change_inventory: {

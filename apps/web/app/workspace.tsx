@@ -17,6 +17,7 @@ import {
   type Repository,
   type SourceFile,
   type SourceSlice,
+  type Version,
 } from "./api";
 import { ChangeFeed, useChanges } from "./changes";
 import { Knowledge, Reflection, useConcepts, useReviews } from "./knowledge";
@@ -51,6 +52,10 @@ export function Workspace() {
 function Explorer() {
   const client = useQueryClient();
   const [selectedId, selectRepository] = useState<string>();
+  const [selectedSnapshot, selectSnapshot] = useState<{
+    repositoryId: string;
+    versionId: string;
+  }>();
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = useQuery({
@@ -142,7 +147,19 @@ function Explorer() {
   const repository =
     repositories.data?.find((item) => item.id === selectedId) ??
     repositories.data?.[0];
-  const version = repository?.latest_version;
+  const latestVersion = repository?.latest_version;
+  const snapshots = useQuery({
+    queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
+    queryFn: () =>
+      api<Version[]>(`/repositories/${repository?.id}/versions?limit=200`),
+    enabled: repository?.source_kind === "local" && !!latestVersion,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === repository?.id ? previous : undefined,
+  });
+  const version =
+    (selectedSnapshot?.repositoryId === repository?.id
+      ? snapshots.data?.find((item) => item.id === selectedSnapshot?.versionId)
+      : undefined) ?? latestVersion;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -398,14 +415,53 @@ function Explorer() {
               <div className="border-b border-line px-6 py-3 text-sm text-muted space-y-2">
                 <p>Local repository · {repository.local_path}</p>
                 <p>
-                  Branch · {version?.branch ?? "detached"} · HEAD ·{" "}
-                  {version?.commit_sha.slice(0, 10) ?? "not indexed"}
+                  Branch · {latestVersion?.branch ?? "detached"} · HEAD ·{" "}
+                  {latestVersion?.commit_sha.slice(0, 10) ?? "not indexed"}
                 </p>
                 <p>
                   Indexed worktree ·{" "}
-                  {version?.snapshot_hash?.slice(0, 12) ?? "not indexed"} ·{" "}
-                  {version?.worktree_changes?.length ?? 0} recorded changes
+                  {latestVersion?.snapshot_hash?.slice(0, 12) ?? "not indexed"}{" "}
+                  · {latestVersion?.worktree_changes?.length ?? 0} recorded
+                  changes
                 </p>
+                {snapshots.data && snapshots.data.length > 1 && (
+                  <label className="flex flex-wrap items-center gap-2">
+                    View snapshot
+                    <select
+                      className="action"
+                      value={
+                        version?.id === latestVersion?.id ? "" : version?.id
+                      }
+                      onChange={(event) =>
+                        selectSnapshot(
+                          event.target.value
+                            ? {
+                                repositoryId: repository.id,
+                                versionId: event.target.value,
+                              }
+                            : undefined,
+                        )
+                      }
+                    >
+                      <option value="">Latest indexed snapshot</option>
+                      {snapshots.data
+                        .filter((item) => item.id !== latestVersion?.id)
+                        .sort((a, b) =>
+                          b.published_at.localeCompare(a.published_at),
+                        )
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.branch ?? "detached"} ·{" "}
+                            {(item.snapshot_hash ?? item.commit_sha).slice(
+                              0,
+                              12,
+                            )}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+                <Issue error={snapshots.error} />
                 {repository.latest_job?.indexing_metrics && (
                   <p>
                     {repository.latest_job.indexing_metrics.files} files ·{" "}
@@ -413,18 +469,20 @@ function Explorer() {
                     {repository.latest_job.indexing_metrics.reused} reused
                   </p>
                 )}
-                {version?.change_inventory && (
+                {latestVersion?.change_inventory && (
                   <p>
                     Since the prior snapshot ·{" "}
-                    {version.change_inventory.files.added.length} added ·{" "}
-                    {version.change_inventory.files.modified.length} modified ·{" "}
-                    {version.change_inventory.files.removed.length} removed
+                    {latestVersion.change_inventory.files.added.length} added ·{" "}
+                    {latestVersion.change_inventory.files.modified.length}{" "}
+                    modified ·{" "}
+                    {latestVersion.change_inventory.files.removed.length}{" "}
+                    removed
                   </p>
                 )}
-                {version?.change_inventory?.previous_version_id &&
-                  version.change_inventory.files.added.length +
-                    version.change_inventory.files.modified.length +
-                    version.change_inventory.files.removed.length >
+                {latestVersion?.change_inventory?.previous_version_id &&
+                  latestVersion.change_inventory.files.added.length +
+                    latestVersion.change_inventory.files.modified.length +
+                    latestVersion.change_inventory.files.removed.length >
                     0 && (
                     <p role="status">
                       Source changed since the previous snapshot. Earlier
@@ -466,7 +524,7 @@ function Explorer() {
               <ProjectExperience
                 key={version.id}
                 repository={repository}
-                versionId={version.id}
+                version={version}
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
@@ -484,17 +542,22 @@ const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
 
 function ProjectExperience({
   repository,
-  versionId,
+  version,
 }: {
   repository: Repository;
-  versionId: string;
+  version: Version;
 }) {
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
   const [feature, setFeature] = useState<string>();
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const base = `/repositories/${repository.id}/versions/${versionId}`;
+  const base = `/repositories/${repository.id}/versions/${version.id}`;
   const project = useProject(base, tab === "Today" || tab === "Changes");
-  const recent = useChanges(base, "", "", tab === "Today" && !!project.data);
+  const recent = useChanges(
+    base,
+    "",
+    "",
+    tab === "Today" && !!project.data && repository.source_kind !== "local",
+  );
   const concepts = useConcepts(base);
   const reviews = useReviews();
   const due = reviews.data?.items.filter(
@@ -538,7 +601,7 @@ function ProjectExperience({
       <article className="mx-auto max-w-4xl px-6 py-10 sm:px-10 sm:py-14">
         <p className="mb-2 font-mono text-xs text-muted">
           {repository.name} ·{" "}
-          {repository.latest_version?.commit_sha.slice(0, 10)}
+          {(version.snapshot_hash ?? version.commit_sha).slice(0, 12)}
         </p>
         <h1 className="mb-8 text-4xl font-semibold tracking-tight">{tab}</h1>
         {tab === "Knowledge" && (
@@ -685,7 +748,7 @@ function ProjectExperience({
         </summary>
         <AdvancedExplorer
           base={base}
-          versionId={versionId}
+          versionId={version.id}
           enabled={advancedOpen}
         />
       </details>
