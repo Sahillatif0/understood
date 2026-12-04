@@ -20,6 +20,7 @@ export type Version = {
   snapshot_hash: string | null;
   worktree_changes: unknown[] | null;
   change_inventory: {
+    previous_version_id: string | null;
     files: { added: string[]; modified: string[]; removed: string[] };
     limitations: string[];
   } | null;

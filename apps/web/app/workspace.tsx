@@ -421,6 +421,16 @@ function Explorer() {
                     {version.change_inventory.files.removed.length} removed
                   </p>
                 )}
+                {version?.change_inventory?.previous_version_id &&
+                  version.change_inventory.files.added.length +
+                    version.change_inventory.files.modified.length +
+                    version.change_inventory.files.removed.length >
+                    0 && (
+                    <p role="status">
+                      Source changed since the previous snapshot. Earlier explanations require
+                      matching evidence before reuse; otherwise generate them again.
+                    </p>
+                  )}
                 <p>
                   Source changes after the last refresh are not reflected until
                   indexing completes.
