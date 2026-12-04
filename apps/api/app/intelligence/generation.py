@@ -33,7 +33,11 @@ Give both simple and technical explanations. Each important aspect in the provid
 coverage entry and an explanatory step tagged with its aspect ID and corresponding evidence, or be
 marked uncertain or uncovered with a reason. Cite evidence for every claim. Connections marked as
 unresolved are inferred, not proven. State missing evidence. Return only structured JSON."""
-PROMPT_VERSION = "v3-walkthrough-coverage-2"
+PROMPT += (
+    " Keep steps concise and group related aspects. Avoid repeating step text in coverage, "
+    "paths or decisions; use empty arrays when nothing additional is established."
+)
+PROMPT_VERSION = "v3-walkthrough-coverage-3"
 SCHEMA_VERSION = "2"
 _generation_lock = threading.Lock()
 
@@ -504,6 +508,8 @@ def trace_feature(
                     "reasoning_tokens": details.get("reasoning_tokens"),
                     "finish_reason": getattr(generator, "last_finish_reason", None),
                     "runtime_model": getattr(generator, "last_model", None),
+                    "stream_diagnostics": getattr(generator, "last_diagnostics", None),
+                    "validation": "failed" if base["status"] == "failed" else "passed",
                     "latency_ms": round((monotonic() - start) * 1000),
                 }
             )

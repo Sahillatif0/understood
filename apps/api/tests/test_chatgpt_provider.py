@@ -97,6 +97,47 @@ def test_source_sharing_is_explicit_and_stream_is_bounded(monkeypatch):
         list(chatgpt._events(["data: {}"], monotonic() - 1))
 
 
+def test_stream_limits_report_distinct_safe_diagnostics():
+    diagnostics = {}
+    with pytest.raises(ProviderUnavailable) as expired:
+        list(chatgpt._events(["data: {}"], monotonic() - 1, diagnostics))
+    assert expired.value.code == "total_deadline"
+    with pytest.raises(ProviderUnavailable) as oversized:
+        list(chatgpt._events(["x" * 4_000_001], monotonic() + 10, {}))
+    assert oversized.value.code == "response_size_limit"
+    diagnostics = {}
+    assert list(
+        chatgpt._events(
+            ['data: {"type":"response.output_text.delta"}', ""], monotonic() + 10, diagnostics
+        )
+    )
+    assert diagnostics["event_count"] == 1 and diagnostics["response_bytes"] > 0
+    assert "first_event_ms" in diagnostics and "first_output_ms" in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("error_type", "code"),
+    [(httpx.ConnectTimeout, "connect_timeout"), (httpx.ReadTimeout, "stream_inactivity_timeout")],
+)
+def test_transport_timeouts_have_distinct_codes(monkeypatch, error_type, code):
+    def respond(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200, json={"models": [{"visibility": "list", "slug": "m", "display_name": "M"}]}
+            )
+        raise error_type("timeout", request=request)
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        chatgpt.httpx, "Client", lambda **_: client(transport=httpx.MockTransport(respond))
+    )
+    monkeypatch.setattr(chatgpt, "_access_token", lambda _: "test-token")
+    with pytest.raises(ProviderUnavailable) as captured:
+        chatgpt.ChatGPTResponses("m", source_authorized=True).generate_json_schema("", {}, {})
+    assert captured.value.code == code
+    assert captured.value.diagnostics["termination"] == code
+
+
 def test_refresh_rotates_protected_tokens_and_preserves_identity(tmp_path, monkeypatch):
     from time import time
 

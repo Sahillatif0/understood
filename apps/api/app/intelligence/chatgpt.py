@@ -323,17 +323,37 @@ def _models(client: httpx.Client, token: str) -> dict[str, str]:
     }
 
 
-def _events(lines, deadline: float):
+def _events(lines, deadline: float, diagnostics=None):
     data = []
     size = 0
+    diagnostics = diagnostics if diagnostics is not None else {}
+    started = monotonic()
     for line in lines:
-        size += len(line)
-        if size > 4_000_000 or monotonic() > deadline:
-            raise ProviderUnavailable("ChatGPT response exceeded its size or time limit.")
+        size += len(line.encode("utf-8"))
+        diagnostics["response_bytes"] = size
+        if size > 4_000_000:
+            diagnostics["termination"] = "response_size_limit"
+            raise ProviderUnavailable(
+                "ChatGPT response exceeded its size limit.",
+                code="response_size_limit",
+                diagnostics=diagnostics,
+            )
+        if monotonic() > deadline:
+            diagnostics["termination"] = "total_deadline"
+            raise ProviderUnavailable(
+                "ChatGPT response exceeded its total time limit.",
+                code="total_deadline",
+                diagnostics=diagnostics,
+            )
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
         elif not line and data:
-            yield json.loads("\n".join(data))
+            event = json.loads("\n".join(data))
+            diagnostics["event_count"] = diagnostics.get("event_count", 0) + 1
+            diagnostics.setdefault("first_event_ms", round((monotonic() - started) * 1000))
+            if event.get("type") == "response.output_text.delta":
+                diagnostics.setdefault("first_output_ms", round((monotonic() - started) * 1000))
+            yield event
             data.clear()
 
 
@@ -374,6 +394,12 @@ class ChatGPTResponses:
 
     def _generate(self, system: str, payload: dict, response_format: dict, reasoning: str):
         self.last_usage = self.last_model = self.last_finish_reason = None
+        self.last_diagnostics = {
+            "provider": "chatgpt_responses",
+            "model": self.model,
+            "event_count": 0,
+            "response_bytes": 0,
+        }
         if not self.source_authorized:
             raise ProviderUnavailable(
                 "Explicit authorization to share source with ChatGPT is required."
@@ -394,7 +420,9 @@ class ChatGPTResponses:
                     "reasoning": {"effort": reasoning},
                     "text": {"format": response_format},
                 }
-                deadline = monotonic() + 60
+                # The prior 60-second total deadline interrupted a real long
+                # response; stay below the existing 90-second web proxy limit.
+                deadline = monotonic() + 80
                 with client.stream(
                     "POST",
                     API + "/responses",
@@ -410,12 +438,13 @@ class ChatGPTResponses:
                         _check(httpx.Response(response.status_code, content=bytes(body)))
                     _check(response)
                     chunks = []
-                    for event in _events(response.iter_lines(), deadline):
+                    for event in _events(response.iter_lines(), deadline, self.last_diagnostics):
                         kind = event.get("type")
                         if kind == "response.output_text.delta":
                             chunks.append(event["delta"])
                         elif kind in {"response.failed", "response.incomplete", "error"}:
                             self.last_finish_reason = kind
+                            self.last_diagnostics["termination"] = kind
                             error = (
                                 event.get("response", {}).get("error")
                                 or event.get("error")
@@ -438,6 +467,7 @@ class ChatGPTResponses:
                                 raise ProviderUnavailable("ChatGPT response did not complete.")
                             self.last_model = final.get("model")
                             self.last_finish_reason = "completed"
+                            self.last_diagnostics["termination"] = "completed"
                             usage = final.get("usage") or {}
                             self.last_usage = {
                                 "prompt_tokens": usage.get("input_tokens"),
@@ -445,11 +475,38 @@ class ChatGPTResponses:
                                 "completion_tokens_details": usage.get("output_tokens_details"),
                                 "total_tokens": usage.get("total_tokens"),
                             }
-                            result = json.loads("".join(chunks))
+                            try:
+                                result = json.loads("".join(chunks))
+                            except ValueError as exc:
+                                self.last_diagnostics["termination"] = "invalid_json"
+                                raise ProviderUnavailable(
+                                    "ChatGPT response contained invalid JSON.",
+                                    code="invalid_json",
+                                    diagnostics=self.last_diagnostics,
+                                ) from exc
                             if not isinstance(result, dict):
                                 raise ProviderUnavailable("ChatGPT response is not a JSON object.")
                             return result
-                raise ProviderUnavailable("ChatGPT stream ended before successful completion.")
+                self.last_diagnostics["termination"] = "missing_terminal"
+                raise ProviderUnavailable(
+                    "ChatGPT stream ended before successful completion.",
+                    code="missing_terminal",
+                    diagnostics=self.last_diagnostics,
+                )
+        except httpx.ConnectTimeout as exc:
+            self.last_diagnostics["termination"] = "connect_timeout"
+            raise ProviderUnavailable(
+                "ChatGPT connection timed out.",
+                code="connect_timeout",
+                diagnostics=self.last_diagnostics,
+            ) from exc
+        except httpx.ReadTimeout as exc:
+            self.last_diagnostics["termination"] = "stream_inactivity_timeout"
+            raise ProviderUnavailable(
+                "ChatGPT stream was inactive for too long.",
+                code="stream_inactivity_timeout",
+                diagnostics=self.last_diagnostics,
+            ) from exc
         except (
             httpx.HTTPError,
             ValueError,
