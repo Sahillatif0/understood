@@ -15,6 +15,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
 from app.experience.models import Briefing
+from app.intelligence.generation import trace_feature
+from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.providers import ProviderUnavailable, configured_generator, provider_settings
 from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
@@ -633,4 +635,139 @@ def walkthrough(
         f"walkthrough:3:{_mode()}:{feature}",
         Walkthrough,
         lambda: _walkthrough(db, version_id, selected, _files(db, version_id)),
+    )
+
+
+@router.get(VERSION_PATH + "/intelligence/project")
+def intelligence_project(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    return _intelligence_project(repository_id, version_id, db)
+
+
+@router.post(VERSION_PATH + "/intelligence/project")
+def annotate_project(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    return _intelligence_project(repository_id, version_id, db, annotate=True)
+
+
+def _intelligence_project(
+    repository_id: UUID, version_id: UUID, db: Database, *, annotate: bool = False
+) -> dict:
+    get_version(db, repository_id, version_id)
+    result = project_knowledge(db, repository_id, version_id, annotate=annotate)
+    if result["data"] is not None:
+        for capability in result["data"]["features"]:
+            capability["trace_choices"] = _capability_methods(db, version_id, capability)
+        components = result["data"]["architecture"]["components"]
+        paths = {path for component in components for path in component["member_files"]}
+        languages = dict(
+            db.execute(
+                select(SourceFile.path, SourceFile.language).where(
+                    SourceFile.version_id == version_id, SourceFile.path.in_(paths)
+                )
+            ).all()
+        )
+        for component in components:
+            component["languages"] = sorted(
+                {languages[path] for path in component["member_files"] if path in languages}
+            )
+    if result["data"] is not None and result["data"]["project"]["purpose"] is None:
+        readme = db.scalar(
+            select(SourceFile)
+            .where(
+                SourceFile.version_id == version_id,
+                SourceFile.path.in_(("README.md", "README.rst", "readme.md", "readme.rst")),
+            )
+            .order_by(SourceFile.path)
+            .limit(1)
+        )
+        if readme:
+            purpose, excerpt = _intro({readme.path: File(readme.path, readme.text.splitlines())})
+            if excerpt:
+                result["data"]["project"]["purpose"] = {
+                    "text": purpose,
+                    "provenance": "repository_documentation",
+                    "evidence": excerpt.model_dump(),
+                }
+    return result
+
+
+def _capability_methods(db: Database, version_id: UUID, capability: dict) -> list[str]:
+    target = capability["trace_target"]
+    path = capability["trace_options"].get("seed_path")
+    if not target or not path:
+        return []
+    labels = db.scalars(
+        select(GraphNode.label)
+        .where(
+            GraphNode.version_id == version_id,
+            GraphNode.path == path,
+            GraphNode.kind == "method",
+            GraphNode.label.startswith(f"{target}.", autoescape=True),
+        )
+        .order_by(GraphNode.start_line, GraphNode.label)
+        .limit(40)
+    )
+    return list(
+        dict.fromkeys(label for label in labels if not label.rsplit(".", 1)[-1].startswith("_"))
+    )
+
+
+@router.get(VERSION_PATH + "/intelligence/features/{capability_id}")
+def intelligence_walkthrough(
+    repository_id: UUID,
+    version_id: UUID,
+    capability_id: str,
+    db: Database,
+    focus: Annotated[str | None, Query(max_length=200)] = None,
+) -> dict:
+    return _intelligence_walkthrough(
+        repository_id, version_id, capability_id, db, generate=False, focus=focus
+    )
+
+
+@router.post(VERSION_PATH + "/intelligence/features/{capability_id}")
+def generate_intelligence_walkthrough(
+    repository_id: UUID,
+    version_id: UUID,
+    capability_id: str,
+    db: Database,
+    refresh: bool = False,
+    focus: Annotated[str | None, Query(max_length=200)] = None,
+) -> dict:
+    return _intelligence_walkthrough(
+        repository_id, version_id, capability_id, db, generate=True, refresh=refresh, focus=focus
+    )
+
+
+def _intelligence_walkthrough(
+    repository_id: UUID,
+    version_id: UUID,
+    capability_id: str,
+    db: Database,
+    *,
+    generate: bool,
+    refresh: bool = False,
+    focus: str | None = None,
+) -> dict:
+    get_version(db, repository_id, version_id)
+    project = project_knowledge(db, repository_id, version_id)
+    capability = next(
+        (
+            item
+            for item in (project["data"] or {}).get("features", [])
+            if item["id"] == capability_id
+        ),
+        None,
+    )
+    if not capability or not capability["trace_target"]:
+        raise fail(404, "feature_not_found", "This capability has no indexed walkthrough target.")
+    if focus and focus not in _capability_methods(db, version_id, capability):
+        raise fail(404, "focus_not_found", "This method is outside the indexed capability.")
+    return trace_feature(
+        db,
+        repository_id,
+        version_id,
+        focus or capability["trace_target"],
+        options=capability["trace_options"],
+        generate=generate,
+        refresh=refresh,
     )

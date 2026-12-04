@@ -5,7 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.http import Database
 from app.ingestion.models import Language
-from app.intelligence.providers import configured_embedder, configured_generator
+from app.intelligence.providers import (
+    configured_embedder,
+    configured_generator,
+    configured_v3_generator,
+)
 from app.investigation.service import Investigation, investigate
 from app.repositories.routes import get_version
 from app.retrieval.answers import Answer, answer_question
@@ -31,6 +35,7 @@ class SearchRequest(Filters):
 
 class QuestionRequest(Filters):
     question: str = Field(min_length=1, max_length=800)
+    context: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class InvestigationRequest(BaseModel):
@@ -60,16 +65,19 @@ def ask_source(
     db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
 ) -> Answer:
     get_version(db, repository_id, version_id)
+    question = (
+        f"About {request.context}: {request.question}" if request.context else request.question
+    )
     evidence = search(
         db,
         version_id,
-        request.question,
+        question,
         language=request.language,
         path_prefix=request.path_prefix,
         mode="graph",
         embedder=configured_embedder(),
     )
-    return answer_question(request.question, evidence.results, configured_generator())
+    return answer_question(question, evidence.results, configured_v3_generator())
 
 
 @router.post("/investigations")

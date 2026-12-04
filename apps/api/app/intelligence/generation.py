@@ -306,6 +306,7 @@ def trace_feature(
     options: dict | None = None,
     *,
     compiled: EvidencePackage | None = None,
+    generate: bool = True,
 ) -> dict:
     start = monotonic()
     limits = limits or UsageLimits()
@@ -352,6 +353,8 @@ def trace_feature(
         "repository_id": str(repository_id),
         "version_id": str(version_id),
         "data": None,
+        "cache_hit": False,
+        "aspects": [aspect.model_dump(mode="json") for aspect in package.aspects],
         "evidence": [e.model_dump(mode="json") for e in package.evidence],
         "limitations": list(package.missing_evidence),
         "generated_at": None,
@@ -377,6 +380,8 @@ def trace_feature(
             pass
         else:
             out["data"] = checked.model_dump(mode="json")
+            out["cache_hit"] = True
+            out["aspects"] = base["aspects"]
             coverage_complete = all(item.status == "covered" for item in checked.coverage)
             out["status"] = (
                 "cached" if out["status"] == "generated" and coverage_complete else "partial"
@@ -389,6 +394,9 @@ def trace_feature(
                 "latency_ms": round((monotonic() - start) * 1000),
             }
             return out
+    if not generate:
+        base["status"] = "not_generated"
+        return base
     generator = generator or configured_v3_generator()
     if generator is None:
         base["limitations"].append("AI generation is not configured or source sharing is disabled.")

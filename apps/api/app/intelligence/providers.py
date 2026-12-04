@@ -328,9 +328,10 @@ def configured_v3_generator():
     if settings.v3_generation_provider == "chatgpt":
         from app.intelligence.chatgpt import ChatGPTResponses
 
+        if not (settings.allow_source_sharing and settings.allow_chatgpt_source_sharing):
+            return None
         return ChatGPTResponses(
             settings.chatgpt_model,
-            source_authorized=settings.allow_source_sharing
-            and settings.allow_chatgpt_source_sharing,
+            source_authorized=True,
         )
     return configured_generator()

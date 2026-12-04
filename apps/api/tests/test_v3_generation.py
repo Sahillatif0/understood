@@ -174,13 +174,20 @@ def test_cache_reuse_and_failed_retry(monkeypatch, package):
     monkeypatch.setattr("app.intelligence.generation.compile_context", lambda *a, **k: package)
     monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)
     db, generator = MemoryDB(), Generator()
+    evidence_only = trace_feature(
+        db, package.repository_id, package.version_id, "verify", generator, generate=False
+    )
+    assert evidence_only["status"] == "not_generated"
+    assert evidence_only["evidence"] and evidence_only["aspects"] and generator.calls == 0
     generator.bad = True
     fail = trace_feature(db, package.repository_id, package.version_id, "verify", generator)
     assert fail["status"] == "failed" and fail["usage"]["requests"] == 1
     generator.bad = False
     first = trace_feature(db, package.repository_id, package.version_id, "verify", generator)
     assert first["status"] == "generated" and first["usage"]["requests"] == 1
-    second = trace_feature(db, package.repository_id, package.version_id, "verify", generator)
+    second = trace_feature(
+        db, package.repository_id, package.version_id, "verify", generator, generate=False
+    )
     assert second["status"] == "cached" and second["usage"]["requests"] == 0
     assert generator.calls == 2
 
