@@ -240,3 +240,15 @@ def test_compiler_follows_persisted_work_with_http_evidence():
         link = next(r for r in package.relationships if r["kind"] == "persisted_work")
         assert link["provenance"] == "inferred" and len(link["evidence_ids"]) == 2
         assert package.diagnostics["selected"]
+        bounded = compile_context(
+            db,
+            repo,
+            version,
+            "feature_walkthrough",
+            "create",
+            {"seed_path": "app/api.py", "max_items": 1},
+        )
+        link = next(r for r in bounded.relationships if r["kind"] == "persisted_work")
+        assert link["provenance"] == "unresolved"
+        assert set(link["evidence_ids"]) <= {item.id for item in bounded.evidence}
+        assert any("Selection limit excluded" in item for item in bounded.diagnostics["omitted"])

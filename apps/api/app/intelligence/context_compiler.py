@@ -490,6 +490,7 @@ def compile_context(
     per_file: Counter = Counter()
     for _depth, node, reason in ranked:
         if len(evidence) >= max_items or per_file[node.path] >= 5:
+            missing.append(f"Selection limit excluded {node.label}.")
             continue
         file = file_by_path[node.path]
         lines = file.text.splitlines()
@@ -611,6 +612,7 @@ def compile_context(
             if len(supporting) != 2:
                 relationship["provenance"] = "unresolved"
                 missing.append("A persisted-work relationship lacks both source excerpts.")
+    diagnostic_omissions = sorted(set(missing))
     missing = sorted(set(missing), key=lambda item: ("not resolved" not in item, item))[:3]
     canonical = {
         "repository_id": str(repository_id),
@@ -683,6 +685,20 @@ def compile_context(
         canonical["missing"] = missing
         canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
         estimate = estimate_request()
+    # Trimming can remove one side of an inferred handoff. Never retain a
+    # citation to evidence that is no longer present in the final package.
+    valid_ids = {item.id for item in evidence}
+    for relationship in relationships:
+        if relationship["kind"] == "persisted_work":
+            relationship["evidence_ids"] = [
+                item for item in relationship["evidence_ids"] if item in valid_ids
+            ]
+            if len(relationship["evidence_ids"]) != 2:
+                relationship["provenance"] = "unresolved"
+                missing.append("A persisted-work relationship lacks both source excerpts.")
+    missing = sorted(set(missing))
+    canonical["missing"] = missing
+    canonical["relationships"] = relationships
     aspects = behavioral_aspects(evidence) if task_type == "feature_walkthrough" else []
     return EvidencePackage(
         task_type=task_type,
@@ -713,7 +729,7 @@ def compile_context(
                 }
                 for item in evidence
             ],
-            "omitted": missing,
+            "omitted": sorted(set([*diagnostic_omissions, *missing])),
             "relationship_statuses": [
                 {
                     "source": r.get("source"),
