@@ -95,6 +95,36 @@ def test_typescript_graph_resolves_exports_and_keeps_missing_targets_explicit() 
     assert expected <= found
 
 
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_nested_python_absolute_imports_remain_unresolved_when_ambiguous(ambiguous):
+    files = [
+        file(
+            "apps/api/app/routes.py",
+            Language.PYTHON,
+            "from app.jobs import enqueue\nfrom app.missing import absent\n"
+            "def handle():\n    enqueue()\n    absent()\n",
+        ),
+        file("apps/api/app/jobs.py", Language.PYTHON, "def enqueue():\n    pass\n"),
+    ]
+    if ambiguous:
+        files.append(file("app/jobs.py", Language.PYTHON, "def enqueue():\n    pass\n"))
+    graph = prepare_snapshot(Snapshot("local:x", "x", "main", "a" * 40, tuple(files)))
+    nodes = {node.id: node for node in graph.nodes}
+    calls = [
+        edge
+        for edge in graph.edges
+        if edge.kind == "calls" and nodes[edge.source].label == "handle"
+    ]
+    assert any(
+        nodes[edge.target].label == "absent" and edge.provenance == "unresolved" for edge in calls
+    )
+    assert any(
+        nodes[edge.target].label == "enqueue"
+        and edge.provenance == ("unresolved" if ambiguous else "inferred")
+        for edge in calls
+    )
+
+
 @pytest.mark.skipif(
     not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
 )

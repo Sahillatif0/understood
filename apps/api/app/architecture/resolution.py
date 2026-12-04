@@ -83,7 +83,17 @@ class DependencyResolver:
                 return ()
             roots = ("/".join(package_parts[: len(package_parts) - up]),)
         else:
-            roots = ("", "src")
+            # Consider repository ancestors of the importing module as possible
+            # source roots. Resolve only when the resulting module is unique.
+            roots = tuple(
+                dict.fromkeys(
+                    ["", "src"]
+                    + [
+                        "/".join(package_parts[:index])
+                        for index in range(1, len(package_parts) + 1)
+                    ]
+                )
+            )
         bases = tuple(posixpath.join(root, module) for root in roots)
         results = (
             [
