@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import re
@@ -22,10 +23,67 @@ from app.ingestion.models import (
 SHA_PATTERN = re.compile(rb"[0-9a-f]{40}")
 
 
+def worktree_access_supported() -> bool:
+    return (
+        os.name == "posix"
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+        and os.open in os.supports_dir_fd
+    )
+
+
+def _read_anchored(root_fd: int, path: str, limit: int) -> bytes | None:
+    """Open each component relative to the authorized root without following links."""
+    parts = path.split("/")
+    directory_fd = os.dup(root_fd)
+    try:
+        for part in parts[:-1]:
+            next_fd = os.open(
+                part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd
+            )
+            os.close(directory_fd)
+            directory_fd = next_fd
+        flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(parts[-1], flags, dir_fd=directory_fd)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                return None
+            with os.fdopen(fd, "rb") as stream:
+                fd = -1
+                data = stream.read(limit + 1)
+            return data if len(data) <= limit else None
+        finally:
+            if fd != -1:
+                os.close(fd)
+    except OSError as exc:
+        if exc.errno in {errno.ENOENT, errno.ELOOP, errno.ENOTDIR}:
+            return None
+        raise IngestionError("Could not safely read a local source file.") from exc
+    finally:
+        os.close(directory_fd)
+
+
+def _open_root(directory: Path) -> int:
+    """Anchor the canonical root without following substituted path components."""
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in directory.parts[1:]:
+            next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except OSError as exc:
+        os.close(fd)
+        raise IngestionError("Could not safely open the selected repository.") from exc
+
+
 def load_worktree_snapshot(
     repository: Path, *, limits: Limits = DEFAULT_LIMITS
 ) -> WorkingTreeSnapshot:
     """Capture eligible files from an explicitly selected Git worktree without executing it."""
+    if not worktree_access_supported():
+        raise IngestionError("Safe local worktree access is unavailable on this platform.")
     deadline = Deadline(limits.timeout_seconds)
     directory = repository.resolve(strict=True)
     if not directory.is_dir():
@@ -44,44 +102,26 @@ def load_worktree_snapshot(
         raise IngestionError("Repository exceeds the Git tree entry limit.")
     entries = []
     total = 0
-    for raw in sorted(set(listing.split(b"\0")[:-1])):
-        deadline.remaining()
-        try:
-            path = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        validate_path(path)
-        if not candidate(path, 0, limits):
-            continue
-        current = directory
-        try:
-            linked = False
-            for part in path.split("/"):
-                current = current / part
-                info = current.lstat()
-                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-                    linked = True
-                    break
-            if linked:
+    root_fd = _open_root(directory)
+    try:
+        for raw in sorted(set(listing.split(b"\0")[:-1])):
+            deadline.remaining()
+            try:
+                path = raw.decode("utf-8")
+            except UnicodeDecodeError:
                 continue
-            if not stat.S_ISREG(info.st_mode) or not candidate(path, info.st_size, limits):
+            validate_path(path)
+            if not candidate(path, 0, limits):
                 continue
-            if not current.resolve(strict=True).is_relative_to(directory):
-                raise IngestionError("Repository source path escapes the selected worktree.")
-            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(current, flags)
-            with os.fdopen(fd, "rb") as stream:
-                data = stream.read(limits.max_file_bytes + 1)
-            if len(data) <= limits.max_file_bytes:
-                total += len(data)
-                if total > limits.max_source_bytes:
-                    raise IngestionError("Repository exceeds the source byte limit.")
-                entries.append((path, data))
-        except FileNotFoundError:
-            # Deleted tracked files have no working-tree content.
-            continue
-        except OSError as exc:
-            raise IngestionError("Could not safely read a local source file.") from exc
+            data = _read_anchored(root_fd, path, limits.max_file_bytes)
+            if data is None:
+                continue
+            total += len(data)
+            if total > limits.max_source_bytes:
+                raise IngestionError("Repository exceeds the source byte limit.")
+            entries.append((path, data))
+    finally:
+        os.close(root_fd)
     files = discover(entries, limits, deadline)
     raw_status = _git(
         directory, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all"

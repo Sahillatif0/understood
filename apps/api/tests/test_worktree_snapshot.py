@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.architecture.indexing import analyze_snapshot
 from app.ingestion.changes import compare_worktrees
-from app.ingestion.local import load_worktree_snapshot
+from app.ingestion.local import load_worktree_snapshot, worktree_access_supported
+from app.ingestion.models import IngestionError
 from app.intelligence.providers import (
     configured_embedder,
     configured_generator,
@@ -53,6 +54,7 @@ def test_disabled_local_source_sharing_disables_all_remote_providers():
         remote_source_allowed.reset(token)
 
 
+@pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")
 def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     git(tmp_path, "init")
     git(tmp_path, "config", "user.email", "test@example.invalid")
@@ -99,6 +101,7 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     assert output["commit_sha"] is None
 
 
+@pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")
 def test_worktree_rename_branch_and_symlink_exclusion(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -122,3 +125,9 @@ def test_worktree_rename_branch_and_symlink_exclusion(tmp_path):
     assert changed.snapshot_hash != baseline.snapshot_hash
     assert any(path == "renamed.py" and old == "old.py" for _, path, old in changed.changes)
     assert {f.path for f in changed.files} == {"renamed.py"}
+
+
+def test_unsupported_platform_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.ingestion.local.worktree_access_supported", lambda: False)
+    with pytest.raises(IngestionError, match="unavailable on this platform"):
+        load_worktree_snapshot(tmp_path)
