@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from typing import Literal
@@ -89,11 +90,21 @@ def search(
         effective = "keyword"
 
     if mode == "graph" and selected and limit > 1:
-        expanded = _expand(db, base, version_id, selected[: min(3, limit - 1)])
-        existing = {row[0].id for row in selected}
-        neighbors = [row for row in expanded if row[0].id not in existing]
+        focused = [
+            row
+            for row in selected
+            if row[0].symbol and row[0].symbol.casefold() in query.casefold()
+        ]
+        seeds = focused[:1] if focused else selected[: min(3, limit - 1)]
+        expanded = _expand(db, base, version_id, seeds, symbols_only=bool(focused))
+        neighbors = [row for row in expanded if row[0].id != selected[0][0].id]
         if neighbors:
-            selected = selected[: max(1, limit - len(neighbors))] + neighbors
+            neighbor_ids = {row[0].id for row in neighbors}
+            selected = (
+                selected[:1]
+                + neighbors
+                + [row for row in selected[1:] if row[0].id not in neighbor_ids]
+            )[:limit]
             effective = "graph"
 
     seen = set()
@@ -136,7 +147,36 @@ def _keyword(db: Session, base, query: str) -> list[RankedChunk]:
         .order_by(score.desc(), SourceFile.path, CodeChunk.start_line)
         .limit(RESULT_POOL)
     )
-    return [(chunk, file, rank) for chunk, file, rank in db.execute(statement)]
+    rows = [(chunk, file, rank) for chunk, file, rank in db.execute(statement)]
+    identifiers = list(
+        dict.fromkeys(
+            word
+            for word in re.findall(r"\b[A-Za-z][\w]*(?:\.[A-Za-z_]\w*)?\b", query)
+            if "_" in word or "." in word
+        )
+    )[:8]
+    if identifiers:
+        exact = db.execute(
+            base.options(*EXCERPT_FIELDS)
+            .where(CodeChunk.symbol.in_(identifiers))
+            .order_by(SourceFile.path, CodeChunk.start_line)
+            .limit(8)
+        )
+        exact_rows = [(chunk, file, 1.0) for chunk, file in exact]
+        ids = {chunk.id for chunk, _, _ in exact_rows}
+        rows = exact_rows + [row for row in rows if row[0].id not in ids]
+    normalized = query.casefold()
+    rows.sort(
+        key=lambda row: (
+            not bool(
+                row[0].symbol and len(row[0].symbol) >= 4 and row[0].symbol.casefold() in normalized
+            ),
+            -row[2],
+            row[1].path,
+            row[0].start_line,
+        )
+    )
+    return rows
 
 
 def _semantic(
@@ -206,9 +246,12 @@ def _fuse(*streams: Sequence[RankedChunk]) -> list[RankedChunk]:
     return [(*rows[identifier], scores[identifier]) for identifier in ordering]
 
 
-def _expand(db: Session, base, version_id: UUID, seeds: list[RankedChunk]) -> list[RankedChunk]:
+def _expand(
+    db: Session, base, version_id: UUID, seeds: list[RankedChunk], *, symbols_only: bool = False
+) -> list[RankedChunk]:
     source, target = aliased(GraphNode), aliased(GraphNode)
     paths = {row[1].path for row in seeds}
+    seed_symbols = {row[0].symbol for row in seeds if row[0].symbol}
     candidates = db.execute(
         select(target.path, target.start_line)
         .select_from(GraphEdge)
@@ -220,6 +263,7 @@ def _expand(db: Session, base, version_id: UUID, seeds: list[RankedChunk]) -> li
             source.path.in_(paths),
             target.path.not_in(paths),
             target.path.is_not(None),
+            source.label.in_(seed_symbols) if symbols_only else source.path.in_(paths),
         )
         .order_by(target.path, target.start_line)
         .limit(8)

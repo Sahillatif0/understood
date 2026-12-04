@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -22,6 +23,34 @@ from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import CodeChunk
 from app.retrieval.search import Excerpt, search
+
+
+def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch):
+    import importlib
+
+    module = importlib.import_module("app.retrieval.search")
+
+    def row(symbol, path):
+        chunk = SimpleNamespace(
+            id=uuid4(), symbol=symbol, content_hash=path, start_line=1, end_line=1, text="x"
+        )
+        file = SimpleNamespace(id=uuid4(), path=path, language="python")
+        return chunk, file, 1.0
+
+    entry = row("import_repository", "routes.py")
+    unrelated = row(None, "other.py")
+    neighbor = row("enqueue", "jobs.py")
+    monkeypatch.setattr(module, "_keyword", lambda *args: [entry, unrelated])
+
+    def expand(db, base, version, seeds, *, symbols_only):
+        assert seeds == [entry] and symbols_only
+        return [neighbor]
+
+    monkeypatch.setattr(module, "_expand", expand)
+    db = SimpleNamespace(scalar=lambda *args: uuid4())
+    result = search(db, uuid4(), "Explain import_repository", mode="graph")
+    assert result.mode == "graph"
+    assert [e.path for e in result.results] == ["routes.py", "jobs.py", "other.py"]
 
 
 def test_chunk_boundaries_context_and_bounded_minified_line() -> None:
