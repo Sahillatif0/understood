@@ -2,14 +2,39 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.architecture.indexing import analyze_snapshot
 from app.ingestion.changes import compare_worktrees
 from app.ingestion.local import load_worktree_snapshot
+from app.repositories.models import RepositoryVersion
 
 
 def git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def test_worktree_revision_identity_is_distinct_from_head():
+    engine = create_engine("sqlite://")
+    RepositoryVersion.__table__.create(engine)
+    repo = uuid4()
+    with Session(engine) as db:
+        db.add_all(
+            [
+                RepositoryVersion(repository_id=repo, commit_sha="a" * 40),
+                RepositoryVersion(repository_id=repo, commit_sha="a" * 40, snapshot_hash="b" * 64),
+                RepositoryVersion(repository_id=repo, commit_sha="a" * 40, snapshot_hash="c" * 64),
+            ]
+        )
+        db.commit()
+        db.add(RepositoryVersion(repository_id=repo, commit_sha="a" * 40, snapshot_hash="b" * 64))
+        with pytest.raises(IntegrityError):
+            db.flush()
 
 
 def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
