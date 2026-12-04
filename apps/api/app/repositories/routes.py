@@ -6,8 +6,16 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.http import Database, fail
-from app.ingestion.jobs import IngestionConflict, enqueue_import, enqueue_reindex, scoped_job
+from app.ingestion.jobs import (
+    IngestionConflict,
+    enqueue_import,
+    enqueue_local_import,
+    enqueue_reindex,
+    scoped_job,
+)
+from app.ingestion.local import worktree_access_supported
 from app.ingestion.models import IngestionError
 from app.intelligence.providers import remote_source_allowed
 from app.mastery.scheduling import remove_repository_history
@@ -27,6 +35,18 @@ class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str = Field(max_length=256)
     branch: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class LocalImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=1024)
+    authorized: bool
+
+
+class LocalSharingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    authorized: bool
 
 
 class JobHandle(BaseModel):
@@ -49,6 +69,8 @@ class Version(BaseModel):
     commit_sha: str
     branch: str | None
     published_at: datetime
+    snapshot_hash: str | None = None
+    worktree_changes: list | None = None
 
 
 class RepositorySummary(BaseModel):
@@ -57,6 +79,9 @@ class RepositorySummary(BaseModel):
     source_key: str
     latest_version: Version | None
     latest_job: JobStatus | None
+    source_kind: str
+    local_path: str | None
+    allow_remote_source: bool
 
 
 class FileInfo(BaseModel):
@@ -124,6 +149,9 @@ def _summary(db: Database, repository: Repository) -> RepositorySummary:
         latest_job=JobStatus.model_validate(latest_job, from_attributes=True)
         if latest_job
         else None,
+        source_kind=repository.source_kind,
+        local_path=repository.local_path,
+        allow_remote_source=repository.allow_remote_source,
     )
 
 
@@ -136,6 +164,45 @@ def import_repository(body: ImportRequest, db: Database) -> JobHandle:
     except IngestionError as exc:
         raise fail(422, "invalid_repository", str(exc)) from exc
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
+
+
+@router.post("/repositories/local", status_code=202)
+def import_local_repository(body: LocalImportRequest, db: Database) -> JobHandle:
+    if not body.authorized:
+        raise fail(
+            403, "local_authorization_required", "Explicit local access authorization is required."
+        )
+    try:
+        job = enqueue_local_import(db, body.path)
+    except IngestionConflict as exc:
+        raise fail(409, "ingestion_in_progress", str(exc)) from exc
+    except IngestionError as exc:
+        raise fail(422, "invalid_repository", str(exc)) from exc
+    return JobHandle(repository_id=job.repository_id, job_id=job.id)
+
+
+@router.get("/local-repository-access")
+def local_repository_access() -> dict:
+    supported = worktree_access_supported()
+    return {
+        "supported": supported,
+        "approved_roots": list(get_settings().local_repository_roots) if supported else [],
+    }
+
+
+@router.put("/repositories/{repository_id}/source-sharing")
+def set_local_source_sharing(repository_id: UUID, body: LocalSharingRequest, db: Database) -> dict:
+    repository = get_repository(db, repository_id)
+    if repository.source_kind != "local":
+        raise fail(400, "invalid_repository", "This permission applies only to local repositories.")
+    if body.enabled and not body.authorized:
+        raise fail(
+            403,
+            "source_authorization_required",
+            "Explicit source-sharing authorization is required.",
+        )
+    repository.allow_remote_source = body.enabled
+    return {"allow_remote_source": repository.allow_remote_source}
 
 
 @router.get("/repositories")

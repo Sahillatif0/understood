@@ -1,5 +1,7 @@
 import os
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -7,19 +9,21 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from app.architecture.models import FileAnalysisCache
 from app.core.database import Base, get_engine
 from app.ingestion.jobs import (
     MAX_ATTEMPTS,
     Claim,
     claim_next,
     enqueue_import,
+    enqueue_local_import,
     enqueue_reindex,
     fail_job,
     publish_snapshot,
     scoped_job,
 )
-from app.ingestion.models import IngestionError, Language, Snapshot, SourceFile
-from app.ingestion.worker import run_once
+from app.ingestion.models import IngestionError, Language, Snapshot, SourceFile, WorkingTreeSnapshot
+from app.ingestion.worker import _prepare, run_once
 from app.repositories import models
 
 pytestmark = pytest.mark.skipif(
@@ -65,6 +69,56 @@ def _expire(factory: sessionmaker, claim: Claim) -> None:
             .where(models.IngestionJob.id == claim.id)
             .values(lease_expires_at=datetime.now(UTC) - timedelta(minutes=1))
         )
+
+
+def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
+    factory: sessionmaker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path.resolve()
+    monkeypatch.setattr("app.ingestion.jobs.authorized_local_root", lambda _: root)
+    monkeypatch.setattr("app.ingestion.worker.authorized_local_root", lambda _: root)
+    with factory.begin() as db:
+        first = enqueue_local_import(db, str(root))
+        assert enqueue_local_import(db, str(root)).id == first.id
+        repository = db.get(models.Repository, first.repository_id)
+        key = repository.source_key
+
+    def snapshot(text, digest):
+        return WorkingTreeSnapshot(
+            key,
+            root.name,
+            str(root),
+            "main",
+            "a" * 40,
+            digest * 64,
+            (SourceFile("app.py", Language.PYTHON, text, sha256(text.encode()).hexdigest()),),
+            ((" M", "app.py", None),),
+        )
+
+    current = [snapshot("def value():\n    return 1\n", "b")]
+    monkeypatch.setattr("app.ingestion.worker.load_worktree_snapshot", lambda *a, **kw: current[0])
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        first_version = scoped_job(db, first.id).version_id
+        second = enqueue_reindex(db, first.repository_id)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        assert scoped_job(db, second.id).version_id == first_version
+        assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 1
+        third = enqueue_reindex(db, first.repository_id)
+    current[0] = snapshot("def value():\n    return 2\n", "c")
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        third_version = scoped_job(db, third.id).version_id
+        assert third_version != first_version
+        assert db.get(models.RepositoryVersion, first_version).commit_sha == "a" * 40
+        assert db.get(models.RepositoryVersion, third_version).snapshot_hash == "c" * 64
+        assert db.scalar(select(func.count()).select_from(models.SourceFile)) == 2
+        assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 2
+        old_source = db.scalar(
+            select(models.SourceFile).where(models.SourceFile.version_id == first_version)
+        )
+        assert old_source.text == "def value():\n    return 1\n"
 
 
 def test_distinct_claims_skip_locked_jobs(factory: sessionmaker) -> None:

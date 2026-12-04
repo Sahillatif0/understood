@@ -79,17 +79,21 @@ def _open_root(directory: Path) -> int:
 
 
 def load_worktree_snapshot(
-    repository: Path, *, limits: Limits = DEFAULT_LIMITS
+    repository: Path, *, limits: Limits = DEFAULT_LIMITS, expected_root: Path | None = None
 ) -> WorkingTreeSnapshot:
     """Capture eligible files from an explicitly selected Git worktree without executing it."""
     if not worktree_access_supported():
         raise IngestionError("Safe local worktree access is unavailable on this platform.")
     deadline = Deadline(limits.timeout_seconds)
     directory = repository.resolve(strict=True)
+    if expected_root is not None and directory != expected_root:
+        raise IngestionError("The local repository no longer matches its authorized path.")
     if not directory.is_dir():
         raise IngestionError("The selected repository path is not a directory.")
     root = _git(directory, deadline, "rev-parse", "--show-toplevel")
     directory = Path(root.decode("utf-8").rstrip("\r\n")).resolve(strict=True)
+    if expected_root is not None and directory != expected_root:
+        raise IngestionError("The selected directory is not the authorized Git root.")
     head = _git(directory, deadline, "rev-parse", "--verify", "HEAD^{commit}").strip()
     if not SHA_PATTERN.fullmatch(head):
         raise IngestionError("Local ingestion currently requires a SHA-1 Git repository.")

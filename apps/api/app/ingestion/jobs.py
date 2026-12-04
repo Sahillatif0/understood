@@ -1,6 +1,8 @@
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select, update
@@ -8,7 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.ingestion.github import is_valid_branch, parse_github_url
-from app.ingestion.models import IngestionError, Snapshot
+from app.ingestion.local_authorization import authorized_local_root
+from app.ingestion.models import IngestionError, Snapshot, WorkingTreeSnapshot
 from app.repositories.models import (
     IngestionJob,
     Repository,
@@ -34,6 +37,7 @@ class Claim:
     repository_id: UUID
     source_key: str
     branch: str | None
+    local_path: str | None = None
 
     @property
     def url(self) -> str:
@@ -63,13 +67,33 @@ def enqueue_import(session: Session, url: str, branch: str | None = None) -> Ing
     return _enqueue(session, repository_id, branch)
 
 
+def enqueue_local_import(session: Session, path: str) -> IngestionJob:
+    root = authorized_local_root(path)
+    source_key = "local:" + sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()
+    session.execute(insert(Workspace).values(slug=LOCAL_WORKSPACE).on_conflict_do_nothing())
+    workspace_id = session.scalar(select(Workspace.id).where(Workspace.slug == LOCAL_WORKSPACE))
+    repository_id = session.execute(
+        insert(Repository)
+        .values(
+            workspace_id=workspace_id,
+            source_kind="local",
+            source_key=source_key,
+            local_path=str(root),
+            name=root.name,
+        )
+        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .returning(Repository.id)
+    ).scalar_one()
+    return _enqueue(session, repository_id, None)
+
+
 def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | None:
     repository = session.scalar(
         select(Repository)
         .join(Workspace, Repository.workspace_id == Workspace.id)
         .where(
             Repository.id == repository_id,
-            Repository.source_kind == "github",
+            Repository.source_kind.in_(("github", "local")),
             Workspace.slug == LOCAL_WORKSPACE,
         )
         .with_for_update(of=Repository)
@@ -137,12 +161,12 @@ def claim_next(session: Session) -> Claim | None:
         )
     )
     candidate = session.execute(
-        select(IngestionJob, Repository.source_key)
+        select(IngestionJob, Repository.source_key, Repository.local_path)
         .join(Repository, IngestionJob.repository_id == Repository.id)
         .join(Workspace, Repository.workspace_id == Workspace.id)
         .where(
             Workspace.slug == LOCAL_WORKSPACE,
-            Repository.source_kind == "github",
+            Repository.source_kind.in_(("github", "local")),
             or_(IngestionJob.status == "queued", expired),
             IngestionJob.attempt < MAX_ATTEMPTS,
         )
@@ -153,7 +177,7 @@ def claim_next(session: Session) -> Claim | None:
     if candidate is None:
         return None
 
-    job, source_key = candidate
+    job, source_key, local_path = candidate
     now = session.execute(select(func.clock_timestamp())).scalar_one()
     token = uuid4()
     job.status = "running"
@@ -162,7 +186,7 @@ def claim_next(session: Session) -> Claim | None:
     job.claim_token = token
     job.updated_at = now
     job.lease_expires_at = now + LEASE_DURATION
-    return Claim(job.id, token, job.repository_id, source_key, job.branch)
+    return Claim(job.id, token, job.repository_id, source_key, job.branch, local_path)
 
 
 def _owned_job(session: Session, claim: Claim) -> IngestionJob | None:
@@ -210,7 +234,7 @@ def fail_job(session: Session, claim: Claim, message: str) -> bool:
 def publish_snapshot(
     session: Session,
     claim: Claim,
-    snapshot: Snapshot,
+    snapshot: Snapshot | WorkingTreeSnapshot,
     persist_projection: Callable[[Session, UUID], None] | None = None,
     *,
     index_revision: int = 0,
@@ -228,15 +252,24 @@ def publish_snapshot(
     if repository.source_key != claim.source_key or snapshot.source_key != claim.source_key:
         raise IngestionError("The fetched snapshot did not match the requested repository.")
 
+    working = isinstance(snapshot, WorkingTreeSnapshot)
+    head = snapshot.head_sha if working else snapshot.commit_sha
     version = session.scalar(
         select(RepositoryVersion).where(
             RepositoryVersion.repository_id == repository.id,
-            RepositoryVersion.commit_sha == snapshot.commit_sha,
+            RepositoryVersion.snapshot_hash == snapshot.snapshot_hash
+            if working
+            else (RepositoryVersion.commit_sha == head)
+            & (RepositoryVersion.snapshot_hash.is_(None)),
         )
     )
     if version is None:
         version = RepositoryVersion(
-            repository_id=repository.id, commit_sha=snapshot.commit_sha, branch=snapshot.branch
+            repository_id=repository.id,
+            commit_sha=head,
+            branch=snapshot.branch,
+            snapshot_hash=snapshot.snapshot_hash if working else None,
+            worktree_changes=list(snapshot.changes) if working else None,
         )
         session.add(version)
         session.flush()

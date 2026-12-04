@@ -8,10 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.architecture.analysis_cache import cached_analyses
 from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
 from app.ingestion.github import load_github_snapshot
 from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
+from app.ingestion.local import load_worktree_snapshot
+from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Language, Snapshot
 from app.ingestion.models import SourceFile as SnapshotFile
 from app.learning.indexing import extract_concepts, persist_concepts
@@ -37,13 +40,34 @@ def run_once(
         return False
 
     try:
-        snapshot = load_github_snapshot(claim.url, branch=claim.branch)
+        if claim.local_path:
+            root = authorized_local_root(claim.local_path)
+            snapshot = load_worktree_snapshot(root, expected_root=root)
+            if snapshot.source_key != claim.source_key:
+                raise IngestionError("The local repository no longer matches its authorization.")
+        else:
+            snapshot = load_github_snapshot(claim.url, branch=claim.branch)
         writer = None
         if prepare_projection is not None:
             with factory.begin() as session:
                 if not advance_stage(session, claim, "parsing"):
                     return True
-            writer = prepare_projection(snapshot)
+            if claim.local_path:
+                with factory.begin() as session:
+                    analyses, reused = cached_analyses(session, claim.repository_id, snapshot)
+                projection = prepare_snapshot(snapshot, analyses=analyses)
+                evidence = extract_concepts(snapshot, projection)
+
+                def writer(session, version_id):
+                    persist_projection(session, version_id, projection)
+                    index_snapshot(session, version_id)
+                    persist_concepts(session, version_id, evidence)
+
+                logger.info(
+                    "Local analysis: %s parsed, %s reused", len(snapshot.files) - reused, reused
+                )
+            else:
+                writer = prepare_projection(snapshot)
         with factory.begin() as session:
             if not advance_stage(session, claim, "publishing"):
                 return True
