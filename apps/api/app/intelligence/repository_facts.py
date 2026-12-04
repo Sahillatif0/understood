@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
-from app.intelligence.contracts import EvidencePackage
+from app.intelligence.context_compiler import _digest, _kind
+from app.intelligence.contracts import EvidenceItem, EvidencePackage
+from app.repositories.models import SourceFile
 
 
 class RepositoryFact(BaseModel):
@@ -106,6 +108,86 @@ def route_matches(method: str, route: str, request_method: str, request: str) ->
 
 def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryUnderstandingInput:
     evidence = package.evidence
+    # Discover indexed entry points before choosing source excerpts. Evidence for
+    # selected entries is attached to the package, so citations and cache keys
+    # remain tied to the actual revision.
+    scope = package.repository_summary.get("scope", ".")
+    source_query = select(SourceFile).where(SourceFile.version_id == package.version_id)
+    if scope != ".":
+        source_query = source_query.where(
+            SourceFile.path.startswith(scope.rstrip("/") + "/", autoescape=True)
+        )
+    files = list(db.scalars(source_query.order_by(SourceFile.path).limit(5000)))
+    file_map = {f.path: f for f in files}
+    indexed = list(
+        db.scalars(
+            select(GraphNode)
+            .where(GraphNode.version_id == package.version_id, GraphNode.path.in_(file_map))
+            .order_by(GraphNode.path, GraphNode.start_line, GraphNode.id)
+            .limit(10000)
+        )
+    )
+    structural = []
+    for node in indexed:
+        if node.kind not in ("function", "method") or not node.start_line or not node.end_line:
+            continue
+        file = file_map[node.path]
+        if any(
+            part.lower() in {"benchmarks", "fixtures", "examples"} for part in file.path.split("/")
+        ):
+            continue
+        lines = file.text.splitlines()
+        preceding = "\n".join(lines[max(0, node.start_line - 5) : node.start_line])
+        body = "\n".join(lines[node.start_line - 1 : node.end_line])
+        if _kind(file.path) != "source":
+            continue
+        if re.search(r"@\w+\.(?:get|post|put|patch|delete)\(", preceding, re.I):
+            structural.append((0, node, max(1, node.start_line - 4)))
+        elif re.search(r"\b(?:while\s+True|skip_locked|with_for_update|sqlite3\.connect)\b", body):
+            structural.append((1, node, node.start_line))
+        elif file.path.endswith((".tsx", ".jsx")) and re.search(r"<\w+", body):
+            structural.append((2, node, node.start_line))
+    added = False
+    for _, node, start in sorted(structural, key=lambda x: (x[0], x[1].path, x[1].start_line))[:80]:
+        if any(
+            e.path == node.path
+            and e.start_line <= start <= e.end_line
+            and e.start_line <= node.start_line <= e.end_line
+            for e in evidence
+        ):
+            continue
+        lines = file_map[node.path].text.splitlines()
+        selected = []
+        for line in lines[start - 1 : node.end_line]:
+            if len("\n".join([*selected, line]).encode()) > 900:
+                break
+            selected.append(line)
+        if not selected:
+            continue
+        content = "\n".join(selected)
+        evidence.append(
+            EvidenceItem(
+                id=_id("E", package.version_id, node.id, start),
+                repository_id=package.repository_id,
+                version_id=package.version_id,
+                commit_sha=evidence[0].commit_sha if evidence else "",
+                path=node.path,
+                start_line=start,
+                end_line=start + len(selected) - 1,
+                content=content,
+                content_hash=sha256(content.encode()).hexdigest(),
+                symbol_name=node.label,
+                evidence_type="source",
+                retrieval_reason="Indexed structural entry point",
+                partial=True,
+            )
+        )
+        added = True
+    if added:
+        package.evidence_hash = _digest([e.model_dump(mode="json") for e in evidence])
+        package.missing_evidence.append(
+            "Structural entry-point excerpts are bounded and may be partial."
+        )
     sha = evidence[0].commit_sha if evidence else ""
     base = {
         "repository_id": package.repository_id,
@@ -391,7 +473,11 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
             e.path.endswith((".tsx", ".jsx")) and re.search(r"<\w+", e.content)
         ):
             groups["Web interface"].add(e.path)
+        elif re.search(r"\bwhile\s+True\s*:", e.content):
+            groups["Background processing"].add(e.path)
         elif any(f.path == e.path and f.kind == "persistence_boundary" for f in out.facts):
+            groups["Data access"].add(e.path)
+        elif re.search(r"\b(?:session|db)\.(?:add|execute|flush)\(", e.content):
             groups["Data access"].add(e.path)
         elif re.search(r"\b(?:class|def|function|export function)\b", e.content):
             groups["Core implementation"].add(e.path)
