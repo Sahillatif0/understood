@@ -14,6 +14,9 @@ from app.ingestion.changes import compare_worktrees
 from app.ingestion.local import load_worktree_snapshot, worktree_access_supported
 from app.ingestion.models import IngestionError
 from app.intelligence.providers import (
+    OpenAICompatible,
+    ProviderSettings,
+    ProviderUnavailable,
     configured_embedder,
     configured_generator,
     configured_v3_generator,
@@ -45,11 +48,54 @@ def test_worktree_revision_identity_is_distinct_from_head():
 
 
 def test_disabled_local_source_sharing_disables_all_remote_providers():
+    from app.intelligence.chatgpt import ChatGPTResponses
+
+    provider = OpenAICompatible(
+        ProviderSettings(
+            _env_file=None,
+            allow_source_sharing=True,
+            model_base_url="https://example.com/v1",
+            embedding_model="test",
+            chat_model="test",
+        )
+    )
+    chatgpt = ChatGPTResponses("test", source_authorized=True)
     token = remote_source_allowed.set(False)
     try:
         assert configured_embedder() is None
         assert configured_generator() is None
         assert configured_v3_generator() is None
+        with pytest.raises(ProviderUnavailable, match="disabled"):
+            provider.embed(["private source"])
+        with pytest.raises(ProviderUnavailable, match="disabled"):
+            provider.generate_structured("system", {"source": "private"})
+        with pytest.raises(ProviderUnavailable, match="authorization"):
+            chatgpt.generate_structured("system", {"source": "private"})
+    finally:
+        remote_source_allowed.reset(token)
+
+
+def test_repository_consent_is_replaced_for_each_selected_version(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.repositories import routes
+
+    repository = SimpleNamespace(source_kind="local", allow_remote_source=False)
+    monkeypatch.setattr(routes, "get_repository", lambda *_: repository)
+    db = SimpleNamespace(scalar=lambda *_: object())
+    token = remote_source_allowed.set(True)
+    try:
+        routes.get_version(db, uuid4(), uuid4())
+        assert not remote_source_allowed.get()
+        repository.allow_remote_source = True
+        routes.get_version(db, uuid4(), uuid4())
+        assert remote_source_allowed.get()
+        repository.allow_remote_source = False
+        routes.get_version(db, uuid4(), uuid4())
+        assert not remote_source_allowed.get()
+        repository.source_kind = "github"
+        routes.get_version(db, uuid4(), uuid4())
+        assert remote_source_allowed.get()
     finally:
         remote_source_allowed.reset(token)
 

@@ -136,6 +136,8 @@ class OpenAICompatible:
 
     def _post(self, path: str, payload: dict) -> dict:
         settings = self.settings
+        if not remote_source_allowed.get():
+            raise ProviderUnavailable("Remote source sharing is disabled for this repository.")
         if not settings.allow_source_sharing or settings.model_base_url is None:
             raise ProviderUnavailable("Model source sharing has not been configured.")
         headers = {"Accept-Encoding": "identity"}
