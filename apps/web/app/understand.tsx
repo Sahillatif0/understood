@@ -49,10 +49,11 @@ type Walkthrough = {
   summary: string;
 };
 
-export function useProject(base: string) {
+export function useProject(base: string, enabled = true) {
   return useQuery({
     queryKey: [base, "understand"],
     queryFn: () => api<Project>(`${base}/understand`),
+    enabled,
   });
 }
 

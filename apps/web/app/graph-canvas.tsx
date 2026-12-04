@@ -47,8 +47,15 @@ export function GraphCanvas({
       target: edge.target,
       markerEnd: { type: MarkerType.ArrowClosed, color: "#838d86" },
       style: {
-        stroke: "#838d86",
-        strokeDasharray: edge.provenance === "inferred" ? "5 4" : undefined,
+        stroke: ["unresolved", "unmatched"].includes(edge.provenance)
+          ? "#b8935a"
+          : "#838d86",
+        strokeDasharray:
+          edge.provenance === "inferred"
+            ? "5 4"
+            : ["unresolved", "unmatched"].includes(edge.provenance)
+              ? "2 4"
+              : undefined,
       },
     }));
     return { nodes, edges };

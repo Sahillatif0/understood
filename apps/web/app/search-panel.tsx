@@ -25,11 +25,13 @@ export function SearchPanel({
   open,
   suggested,
   path,
+  context,
 }: {
   base: string;
   open?: (path: string, line: number) => void;
   suggested?: string;
   path?: string;
+  context?: string;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
   const [question, setQuestion] = useState(!!suggested);
@@ -38,7 +40,9 @@ export function SearchPanel({
       const request = {
         method: "POST",
         body: JSON.stringify(
-          question ? { question: query, path_prefix: path } : { query },
+          question
+            ? { question: query, path_prefix: path, context }
+            : { query },
         ),
       };
       if (question) {

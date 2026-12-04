@@ -1,6 +1,7 @@
 /** @type {import("next").NextConfig} */
 const config = {
   turbopack: { root: import.meta.dirname },
+  experimental: { proxyTimeout: 90_000 },
   async rewrites() {
     return [
       {

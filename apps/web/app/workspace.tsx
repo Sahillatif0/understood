@@ -22,7 +22,8 @@ import { ChangeFeed, useChanges } from "./changes";
 import { Knowledge, Reflection, useConcepts, useReviews } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
-import { FeatureList, Understanding, useProject } from "./understand";
+import { FeatureList, useProject } from "./understand";
+import { V3Understanding } from "./v3-understand";
 
 const GraphCanvas = dynamic(
   () => import("./graph-canvas").then((module) => module.GraphCanvas),
@@ -312,7 +313,7 @@ function ProjectExperience({
   const [feature, setFeature] = useState<string>();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const base = `/repositories/${repository.id}/versions/${versionId}`;
-  const project = useProject(base);
+  const project = useProject(base, tab === "Today" || tab === "Changes");
   const recent = useChanges(base, "", "", tab === "Today" && !!project.data);
   const concepts = useConcepts(base);
   const reviews = useReviews();
@@ -381,7 +382,16 @@ function ProjectExperience({
             )}
           />
         )}
-        {(tab === "Today" || tab === "Understand") && (
+        {tab === "Understand" && (
+          <V3Understanding
+            base={base}
+            feature={feature}
+            select={open}
+            open={(path, line) => showAdvanced({ path, line })}
+            legacy={project.data}
+          />
+        )}
+        {tab === "Today" && (
           <>
             {project.isPending && (
               <p className="text-muted" role="status">
@@ -398,104 +408,90 @@ function ProjectExperience({
                 Retry briefing
               </button>
             )}
-            {project.data &&
-              (tab === "Today" ? (
-                <div className="space-y-8">
-                  <p className="max-w-prose text-lg leading-8">
-                    {project.data.overview}
-                  </p>
-                  <p className="text-xs text-muted">
-                    {project.data.mode === "generated"
-                      ? "AI-generated explanation"
-                      : "Source-based fallback"}
-                    {project.data.generation_error &&
-                      ` · ${project.data.generation_error}`}
-                  </p>
-                  {recent.data && (
-                    <section className="border-t border-line pt-5">
-                      <h2 className="mb-2 text-xl font-semibold">
-                        Recent development
-                      </h2>
-                      <p className="max-w-prose leading-7 text-muted">
-                        {recent.data.summary}
-                      </p>
-                      <p className="mt-2 text-xs text-muted">
-                        {recent.data.mode === "generated"
-                          ? "AI-generated briefing"
-                          : "Source-based fallback"}
-                        {recent.data.generation_error &&
-                          ` · ${recent.data.generation_error}`}
-                      </p>
-                      <button
-                        type="button"
-                        className="action mt-3"
-                        onClick={() => setTab("Changes")}
-                      >
-                        Read the change briefing
-                      </button>
-                    </section>
-                  )}
-                  <section>
-                    <h2 className="mb-3 text-xl font-semibold">
-                      Worth understanding
+            {project.data && (
+              <div className="space-y-8">
+                <p className="max-w-prose text-lg leading-8">
+                  {project.data.overview}
+                </p>
+                <p className="text-xs text-muted">
+                  {project.data.mode === "generated"
+                    ? "AI-generated explanation"
+                    : "Source-based fallback"}
+                  {project.data.generation_error &&
+                    ` · ${project.data.generation_error}`}
+                </p>
+                {recent.data && (
+                  <section className="border-t border-line pt-5">
+                    <h2 className="mb-2 text-xl font-semibold">
+                      Recent development
                     </h2>
-                    <FeatureList
-                      project={{
-                        ...project.data,
-                        features: [...project.data.features]
-                          .sort((left, right) => {
-                            return (
-                              Number(changed.includes(right.id)) -
-                              Number(changed.includes(left.id))
-                            );
-                          })
-                          .slice(0, 3),
-                      }}
-                      select={open}
-                    />
+                    <p className="max-w-prose leading-7 text-muted">
+                      {recent.data.summary}
+                    </p>
+                    <p className="mt-2 text-xs text-muted">
+                      {recent.data.mode === "generated"
+                        ? "AI-generated briefing"
+                        : "Source-based fallback"}
+                      {recent.data.generation_error &&
+                        ` · ${recent.data.generation_error}`}
+                    </p>
+                    <button
+                      type="button"
+                      className="action mt-3"
+                      onClick={() => setTab("Changes")}
+                    >
+                      Read the change briefing
+                    </button>
                   </section>
-                  {!!concepts.data?.concepts.length && (
-                    <section className="border-t border-line pt-5">
-                      <h2 className="font-semibold">
-                        Concepts in this project
-                      </h2>
-                      <p className="mt-2 text-sm text-muted">
-                        {concepts.data.concepts
-                          .slice(0, 5)
-                          .map((item) => item.name)
-                          .join(" · ")}
+                )}
+                <section>
+                  <h2 className="mb-3 text-xl font-semibold">
+                    Worth understanding
+                  </h2>
+                  <FeatureList
+                    project={{
+                      ...project.data,
+                      features: [...project.data.features]
+                        .sort((left, right) => {
+                          return (
+                            Number(changed.includes(right.id)) -
+                            Number(changed.includes(left.id))
+                          );
+                        })
+                        .slice(0, 3),
+                    }}
+                    select={open}
+                  />
+                </section>
+                {!!concepts.data?.concepts.length && (
+                  <section className="border-t border-line pt-5">
+                    <h2 className="font-semibold">Concepts in this project</h2>
+                    <p className="mt-2 text-sm text-muted">
+                      {concepts.data.concepts
+                        .slice(0, 5)
+                        .map((item) => item.name)
+                        .join(" · ")}
+                    </p>
+                    {!!due?.length && (
+                      <p className="mt-2 text-sm">
+                        Review suggested ·{" "}
+                        {due.map((item) => item.concept_name).join(", ")}
                       </p>
-                      {!!due?.length && (
-                        <p className="mt-2 text-sm">
-                          Review suggested ·{" "}
-                          {due.map((item) => item.concept_name).join(", ")}
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        className="action mt-3"
-                        onClick={() => setTab("Knowledge")}
-                      >
-                        Explore concepts
-                      </button>
-                    </section>
-                  )}
-                  <button
-                    type="button"
-                    className="action"
-                    onClick={() => open()}
-                  >
-                    Explore the project
-                  </button>
-                </div>
-              ) : (
-                <Understanding
-                  base={base}
-                  project={project.data}
-                  feature={feature}
-                  select={open}
-                />
-              ))}
+                    )}
+                    <button
+                      type="button"
+                      className="action mt-3"
+                      onClick={() => setTab("Knowledge")}
+                    >
+                      Explore concepts
+                    </button>
+                  </section>
+                )}
+                <button type="button" className="action" onClick={() => open()}>
+                  Explore the project
+                </button>
+              </div>
+            )}
           </>
         )}
       </article>

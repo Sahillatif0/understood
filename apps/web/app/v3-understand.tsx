@@ -1,0 +1,821 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { api, type Graph } from "./api";
+import { GraphCanvas } from "./graph-canvas";
+import { SearchPanel } from "./search-panel";
+import {
+  type Evidence,
+  Understanding as LegacyUnderstanding,
+  type Project,
+  SourceEvidence,
+} from "./understand";
+
+type Citation = {
+  id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  content: string;
+  symbol_name: string | null;
+};
+type Feature = {
+  id: string;
+  name: string;
+  description: string;
+  component_ids: string[];
+  evidence_ids: string[];
+  trace_target: string | null;
+  trace_choices: string[];
+  unresolved_boundaries: string[];
+  annotation: {
+    status: "annotated" | "insufficient_evidence";
+    technical_explanation: string;
+    limitations: string[];
+    evidence_ids: string[];
+  } | null;
+};
+type Component = {
+  id: string;
+  responsibility: string;
+  member_files: string[];
+  languages: string[];
+  evidence_ids: string[];
+};
+type Relationship = {
+  id: string;
+  source_id: string;
+  target_id: string | null;
+  status: string;
+  detail: string;
+  evidence_ids: string[];
+};
+type Artifact = {
+  generation_status: string;
+  status: string;
+  evidence: Citation[];
+  limitations: string[];
+  fact_layer: { facts: { id: string; path: string }[] };
+  data: {
+    project: {
+      purpose: { text: string; evidence: Evidence } | null;
+      repository_summary: {
+        file_count: number;
+        languages: Record<string, number>;
+        manifests: string[];
+        entry_points: string[];
+      };
+      limitations: string[];
+    };
+    features: Feature[];
+    architecture: { components: Component[]; relationships: Relationship[] };
+  } | null;
+};
+type Claim = { text: string; evidence_ids: string[]; support: string };
+type Walkthrough = {
+  status: string;
+  cache_hit: boolean;
+  evidence: Citation[];
+  limitations: string[];
+  aspects: { id: string; description: string }[];
+  data: {
+    title: string;
+    summary: Claim;
+    steps: {
+      id: string;
+      title: string;
+      simple_explanation: string;
+      technical_explanation: string;
+      why_it_matters: string;
+      evidence_ids: string[];
+      concepts: string[];
+      support: string;
+    }[];
+    success_paths: Claim[];
+    failure_paths: Claim[];
+    engineering_decisions: Claim[];
+    concepts: string[];
+    coverage: {
+      aspect_id: string;
+      status: string;
+      explanation: string;
+      evidence_ids: string[];
+    }[];
+    limitations: string[];
+  } | null;
+};
+type OpenSource = (path: string, line: number) => void;
+
+function EvidenceLinks({
+  evidence,
+  ids,
+  open,
+}: {
+  evidence: Citation[];
+  ids?: string[];
+  open: OpenSource;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+      {evidence
+        .filter((item) => !ids || ids.includes(item.id))
+        .map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            onClick={() => open(item.path, item.start_line)}
+            className="break-all text-left font-mono text-xs text-accent underline"
+          >
+            {item.path}:{item.start_line}–{item.end_line}
+            {item.symbol_name && ` · ${item.symbol_name}`}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+function Limitations({ items }: { items: string[] }) {
+  return (
+    items.length > 0 && (
+      <details className="rounded-lg border border-line p-3 text-sm text-muted">
+        <summary className="cursor-pointer">
+          Evidence limits ({new Set(items).size})
+        </summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {[...new Set(items)].map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </details>
+    )
+  );
+}
+
+export function V3Understanding({
+  base,
+  feature,
+  select,
+  open,
+  legacy,
+}: {
+  base: string;
+  feature?: string;
+  select: (id?: string) => void;
+  open: OpenSource;
+  legacy?: Project;
+}) {
+  const path = `${base}/intelligence/project`;
+  const queryKey = [path];
+  const client = useQueryClient();
+  const project = useQuery({
+    queryKey,
+    queryFn: () => api<Artifact>(path),
+    staleTime: Infinity,
+  });
+  const annotate = useMutation({
+    mutationFn: () => api<Artifact>(path, { method: "POST" }),
+    onSuccess: (result) => client.setQueryData(queryKey, result),
+  });
+  if (project.isPending)
+    return <p role="status">Reading indexed project evidence…</p>;
+  if (project.error)
+    return (
+      <p role="alert" className="text-warn">
+        {project.error.message}
+      </p>
+    );
+  const artifact = project.data;
+  if (!artifact?.data)
+    return (
+      <Limitations
+        items={
+          artifact?.limitations ?? ["No indexed project view is available."]
+        }
+      />
+    );
+  const { data, evidence } = artifact;
+  const selected = data.features.find((item) => item.id === feature);
+  if (selected)
+    return (
+      <FeatureDetail
+        key={selected.id}
+        base={base}
+        feature={selected}
+        evidence={evidence}
+        open={open}
+        back={() => select()}
+      />
+    );
+  if (feature && legacy?.features.some((item) => item.id === feature)) {
+    return (
+      <LegacyUnderstanding
+        base={base}
+        feature={feature}
+        project={legacy}
+        select={select}
+      />
+    );
+  }
+  const { purpose, repository_summary: inventory } = data.project;
+  return (
+    <div className="space-y-8">
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">Project overview</h2>
+        {purpose ? (
+          <>
+            <p className="max-w-prose leading-7">{purpose.text}</p>
+            <p className="text-xs text-muted">
+              Purpose described in the repository documentation
+            </p>
+            <SourceEvidence evidence={purpose.evidence} />
+            <button
+              className="action"
+              type="button"
+              onClick={() =>
+                open(purpose.evidence.path, purpose.evidence.start)
+              }
+            >
+              Open project documentation
+            </button>
+          </>
+        ) : (
+          <p className="text-muted">
+            The indexed evidence does not establish a project purpose. Explore
+            the capabilities below.
+          </p>
+        )}
+        <p className="text-sm text-muted">
+          {inventory.file_count} indexed files ·{" "}
+          {Object.keys(inventory.languages).join(", ") ||
+            "language unavailable"}
+        </p>
+        {inventory.entry_points.length > 0 && (
+          <details>
+            <summary className="cursor-pointer text-sm">
+              Indexed entry points
+            </summary>
+            <ul>
+              {inventory.entry_points.map((file) => (
+                <li key={file}>
+                  <button
+                    type="button"
+                    className="text-sm text-accent underline"
+                    onClick={() => open(file, 1)}
+                  >
+                    {file}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold">Capabilities</h2>
+          {data.features.length > 0 &&
+            ["not_requested", "failed", "unavailable"].includes(
+              artifact.generation_status,
+            ) && (
+              <button
+                type="button"
+                className="action"
+                disabled={annotate.isPending}
+                onClick={() => annotate.mutate()}
+              >
+                {annotate.isPending
+                  ? "Generating descriptions…"
+                  : "Generate descriptions"}
+              </button>
+            )}
+        </div>
+        {annotate.error && (
+          <p role="alert" className="text-warn">
+            {annotate.error.message}
+          </p>
+        )}
+        <p className="text-sm text-muted">
+          {artifact.generation_status === "not_requested"
+            ? "Source-derived capability inventory"
+            : `Capability descriptions · ${artifact.generation_status}`}
+        </p>
+        {data.features.length === 0 && (
+          <p className="text-muted">
+            No capability was established from the selected evidence.
+          </p>
+        )}
+        <ul className="divide-y divide-line border-y border-line">
+          {data.features.map((item) => (
+            <li key={item.id} className="py-3">
+              <button
+                type="button"
+                className="text-left font-semibold text-accent hover:underline"
+                onClick={() => select(item.id)}
+              >
+                {item.name}
+              </button>
+              {item.description !== item.name && (
+                <p className="mt-1 text-sm text-muted">{item.description}</p>
+              )}
+              {item.annotation && (
+                <p className="mt-1 text-xs text-muted">
+                  {item.annotation.status === "annotated"
+                    ? "Generated from cited source"
+                    : "Implementation evidence was insufficient for a description"}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <Architecture
+        artifact={artifact}
+        open={open}
+        select={select}
+        base={base}
+      />
+      <section>
+        <h2 className="text-xl font-semibold">Technology and source</h2>
+        <p className="mt-2 text-sm text-muted">
+          Indexed component responsibilities come from the implementation.
+          Dependency manifests show declared technology.
+        </p>
+        {inventory.manifests.length > 0 && (
+          <ul className="mt-2 space-y-1">
+            {inventory.manifests.map((path) => (
+              <li key={path}>
+                <button
+                  type="button"
+                  className="text-sm text-accent underline"
+                  onClick={() => open(path, 1)}
+                >
+                  {path}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm">
+            All project evidence
+          </summary>
+          <EvidenceLinks evidence={evidence} open={open} />
+        </details>
+      </section>
+      <Limitations
+        items={[...artifact.limitations, ...data.project.limitations]}
+      />
+      <details className="border-t border-line pt-3">
+        <summary className="cursor-pointer">Ask about the project</summary>
+        <SearchPanel
+          base={base}
+          suggested="How do the main components work together?"
+          open={open}
+        />
+      </details>
+    </div>
+  );
+}
+
+function Architecture({
+  artifact,
+  open,
+  select,
+  base,
+}: {
+  artifact: Artifact;
+  open: OpenSource;
+  select: (id: string) => void;
+  base: string;
+}) {
+  const [active, setActive] = useState<string>();
+  const graph = useMemo<Graph>(() => {
+    const components = artifact.data?.architecture.components ?? [];
+    const byFact = new Map(
+      artifact.fact_layer.facts.map((fact) => [fact.id, fact.path]),
+    );
+    // Overlapping memberships are ambiguous. Draw only edges whose component endpoints are unique.
+    const match = (id: string | null) => {
+      const path = id && byFact.get(id);
+      const owners = components.filter(
+        (c) => path && c.member_files.includes(path),
+      );
+      return owners.length === 1 ? owners[0].id : null;
+    };
+    return {
+      nodes: components.map((c) => ({
+        id: c.id,
+        label: c.responsibility,
+        kind: "component",
+        path: null,
+        start_line: null,
+        end_line: null,
+        provenance: "source",
+      })),
+      edges: (artifact.data?.architecture.relationships ?? []).flatMap((r) => {
+        const source = match(r.source_id),
+          target = match(r.target_id);
+        return source && target && source !== target
+          ? [
+              {
+                id: r.id,
+                source,
+                target,
+                kind: r.status,
+                provenance: r.status,
+                path: "",
+                start_line: 0,
+                end_line: 0,
+              },
+            ]
+          : [];
+      }),
+      truncated: false,
+    };
+  }, [artifact]);
+  if (!artifact.data) return null;
+  const { components, relationships } = artifact.data.architecture;
+  const chosen = components.find((c) => c.id === active);
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">Logical architecture</h2>
+      <p className="text-sm text-muted">
+        Solid edges are resolved in source. Dashed edges are inferred.
+        Unresolved and ambiguous endpoints are listed below.
+      </p>
+      {components.length ? (
+        <>
+          <div
+            className={
+              components.length === 1
+                ? "h-44 rounded-lg border border-line"
+                : "h-80 rounded-lg border border-line"
+            }
+          >
+            <GraphCanvas
+              graph={graph}
+              selected={active}
+              onNode={(node) => setActive(node.id)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {components.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                className="action"
+                aria-pressed={c.id === active}
+                onClick={() => setActive(c.id)}
+              >
+                {c.responsibility}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="text-muted">No logical components were established.</p>
+      )}
+      {chosen && (
+        <div className="space-y-2 rounded-lg border border-line p-4">
+          <h3 className="font-semibold">{chosen.responsibility}</h3>
+          {!!chosen.languages.length && (
+            <p className="text-xs text-muted">
+              Implementation languages · {chosen.languages.join(", ")}
+            </p>
+          )}
+          <ul className="space-y-1">
+            {chosen.member_files.map((file) => (
+              <li key={file}>
+                <button
+                  className="break-all text-left text-sm text-accent underline"
+                  type="button"
+                  onClick={() => open(file, 1)}
+                >
+                  {file}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {artifact.data.features
+            .filter((f) => f.component_ids.includes(chosen.id))
+            .map((f) => (
+              <button
+                key={f.id}
+                className="action mr-2"
+                type="button"
+                onClick={() => select(f.id)}
+              >
+                {f.name}
+              </button>
+            ))}
+          <EvidenceLinks
+            evidence={artifact.evidence}
+            ids={chosen.evidence_ids}
+            open={open}
+          />
+          <details>
+            <summary className="cursor-pointer">
+              Ask about this component
+            </summary>
+            <SearchPanel
+              key={chosen.id}
+              context={chosen.responsibility.slice(0, 160)}
+              base={base}
+              suggested="How does this component work?"
+              open={open}
+            />
+          </details>
+        </div>
+      )}
+      {relationships.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">
+            Source relationships ({relationships.length})
+          </summary>
+          <ul className="mt-2 space-y-3">
+            {relationships.map((r) => (
+              <li key={r.id} className="text-sm">
+                <strong className="capitalize">{r.status} </strong>
+                {r.detail}
+                <EvidenceLinks
+                  evidence={artifact.evidence}
+                  ids={r.evidence_ids}
+                  open={open}
+                />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function FeatureDetail({
+  base,
+  feature,
+  evidence,
+  open,
+  back,
+}: {
+  base: string;
+  feature: Feature;
+  evidence: Citation[];
+  open: OpenSource;
+  back: () => void;
+}) {
+  const [technical, setTechnical] = useState(false);
+  const [focus, setFocus] = useState("");
+  const client = useQueryClient();
+  const path = `${base}/intelligence/features/${encodeURIComponent(feature.id)}`;
+  const params = new URLSearchParams(focus ? { focus } : {});
+  const url = `${path}?${params}`;
+  const queryKey = [path, focus];
+  const walkthrough = useQuery({
+    queryKey,
+    queryFn: () => api<Walkthrough>(url),
+    enabled: !!feature.trace_target,
+    staleTime: Infinity,
+  });
+  const generate = useMutation({
+    mutationFn: ({ refresh, focus }: { refresh: boolean; focus: string }) =>
+      api<Walkthrough>(
+        `${path}?${new URLSearchParams({ ...(focus ? { focus } : {}), refresh: String(refresh) })}`,
+        { method: "POST" },
+      ),
+    onSuccess: (result, request) =>
+      client.setQueryData<Walkthrough>([path, request.focus], (previous) =>
+        result.data || !previous?.data ? result : previous,
+      ),
+  });
+  const result = walkthrough.data;
+  const detail = result?.data;
+  return (
+    <div className="space-y-5">
+      <button className="action" type="button" onClick={back}>
+        Back to capabilities
+      </button>
+      <h2 className="text-2xl font-semibold">{feature.name}</h2>
+      {feature.description !== feature.name && <p>{feature.description}</p>}
+      {feature.annotation && (
+        <p className="text-sm text-muted">
+          {feature.annotation.technical_explanation}
+        </p>
+      )}
+      <EvidenceLinks
+        evidence={evidence}
+        ids={feature.annotation?.evidence_ids ?? feature.evidence_ids}
+        open={open}
+      />
+      {feature.trace_choices.length > 0 && (
+        <label className="field max-w-sm">
+          Walkthrough focus
+          <select
+            value={focus}
+            onChange={(event) => setFocus(event.target.value)}
+            disabled={generate.isPending}
+          >
+            <option value="">Capability overview</option>
+            {feature.trace_choices.map((method) => (
+              <option key={method} value={method}>
+                {method}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {feature.trace_target && walkthrough.isPending && (
+        <p role="status">Checking indexed walkthrough evidence…</p>
+      )}
+      {walkthrough.error && (
+        <p role="alert" className="text-warn">
+          {walkthrough.error.message}
+        </p>
+      )}
+      {generate.error && (
+        <p role="alert" className="text-warn">
+          {generate.error.message}
+        </p>
+      )}
+      {detail && generate.data && !generate.data.data && (
+        <p role="status" className="text-sm text-warn">
+          {generate.data.limitations.at(-1) ?? "Regeneration did not complete."}{" "}
+          The saved walkthrough is still available.
+        </p>
+      )}
+      {!feature.trace_target && (
+        <p className="text-muted">
+          No indexed walkthrough target was established for this capability.
+        </p>
+      )}
+      {result && (
+        <section className="space-y-4">
+          <h3 className="text-xl font-semibold">Implementation walkthrough</h3>
+          <p className="text-sm text-muted">
+            {result.status === "not_generated"
+              ? "Indexed evidence ready"
+              : `Walkthrough · ${result.status}${result.cache_hit && result.status === "partial" ? " · saved result" : ""}`}
+          </p>
+          {(!detail || result.status === "partial") && (
+            <button
+              type="button"
+              className="action"
+              disabled={generate.isPending}
+              onClick={() => generate.mutate({ refresh: !!detail, focus })}
+            >
+              {generate.isPending
+                ? "Generating walkthrough…"
+                : detail
+                  ? "Regenerate walkthrough"
+                  : "Generate walkthrough"}
+            </button>
+          )}
+          {detail && (
+            <>
+              <p>{detail.summary.text}</p>
+              <EvidenceLinks
+                evidence={result.evidence}
+                ids={detail.summary.evidence_ids}
+                open={open}
+              />
+              <fieldset className="flex gap-2">
+                <legend className="sr-only">Explanation depth</legend>
+                <button
+                  className="action"
+                  type="button"
+                  aria-pressed={!technical}
+                  onClick={() => setTechnical(false)}
+                >
+                  Simple
+                </button>
+                <button
+                  className="action"
+                  type="button"
+                  aria-pressed={technical}
+                  onClick={() => setTechnical(true)}
+                >
+                  Technical
+                </button>
+              </fieldset>
+              <ol className="list-decimal space-y-4 pl-5">
+                {detail.steps.map((step) => (
+                  <li key={step.id}>
+                    <h4 className="font-semibold">{step.title}</h4>
+                    <p>
+                      {technical
+                        ? step.technical_explanation
+                        : step.simple_explanation}
+                    </p>
+                    {technical && (
+                      <p className="text-sm text-muted">
+                        {step.why_it_matters}
+                      </p>
+                    )}
+                    <p className="text-xs text-muted">
+                      {[step.support, ...step.concepts].join(" · ")}
+                    </p>
+                    <EvidenceLinks
+                      evidence={result.evidence}
+                      ids={step.evidence_ids}
+                      open={open}
+                    />
+                  </li>
+                ))}
+              </ol>
+              {(
+                [
+                  ["Success paths", detail.success_paths],
+                  ["Failure paths", detail.failure_paths],
+                  ["Engineering decisions", detail.engineering_decisions],
+                ] as const
+              ).map(
+                ([title, claims]) =>
+                  claims.length > 0 && (
+                    <section key={title}>
+                      <h4 className="font-semibold">{title}</h4>
+                      <ul className="space-y-2">
+                        {claims.map((claim) => (
+                          <li key={claim.text}>
+                            {claim.text}{" "}
+                            <span className="text-xs text-muted">
+                              ({claim.support})
+                            </span>
+                            <EvidenceLinks
+                              evidence={result.evidence}
+                              ids={claim.evidence_ids}
+                              open={open}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ),
+              )}
+              {detail.concepts.length > 0 && (
+                <p className="text-sm text-muted">
+                  Concepts · {detail.concepts.join(", ")}
+                </p>
+              )}
+              {detail.coverage.some((item) => item.status !== "covered") && (
+                <section>
+                  <h4 className="font-semibold">
+                    Uncovered or uncertain behavior
+                  </h4>
+                  <ul className="space-y-2">
+                    {detail.coverage
+                      .filter((item) => item.status !== "covered")
+                      .map((item) => (
+                        <li key={item.aspect_id}>
+                          <strong>
+                            {result.aspects.find(
+                              (aspect) => aspect.id === item.aspect_id,
+                            )?.description ?? item.aspect_id}
+                          </strong>
+                          <p>
+                            {item.status} · {item.explanation}
+                          </p>
+                          <EvidenceLinks
+                            evidence={result.evidence}
+                            ids={item.evidence_ids}
+                            open={open}
+                          />
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              )}
+            </>
+          )}
+          <details open={!detail}>
+            <summary className="cursor-pointer">
+              Related source files and symbols
+            </summary>
+            <EvidenceLinks evidence={result.evidence} open={open} />
+          </details>
+        </section>
+      )}
+      <Limitations
+        items={[
+          ...feature.unresolved_boundaries,
+          ...(feature.annotation?.limitations ?? []),
+          ...(result?.limitations ?? []),
+          ...(detail?.limitations ?? []),
+        ]}
+      />
+      <details className="border-t border-line pt-3">
+        <summary className="cursor-pointer">Ask about this capability</summary>
+        <SearchPanel
+          base={base}
+          key={focus}
+          context={(focus || feature.trace_target || feature.name).slice(
+            0,
+            160,
+          )}
+          suggested="What should I know before changing this feature?"
+          open={open}
+        />
+      </details>
+    </div>
+  );
+}
