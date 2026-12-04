@@ -14,6 +14,34 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.core.config import ROOT
 
 remote_source_allowed: ContextVar[bool] = ContextVar("remote_source_allowed", default=True)
+remote_source_repository: ContextVar[str | None] = ContextVar(
+    "remote_source_repository", default=None
+)
+
+
+def _repository_remote_permission(repository_id: str) -> bool:
+    from uuid import UUID
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core.database import get_session_factory
+    from app.repositories.models import Repository
+
+    try:
+        with get_session_factory()() as db:
+            repository = db.get(Repository, UUID(repository_id))
+            return bool(
+                repository and repository.source_kind == "local" and repository.allow_remote_source
+            )
+    except (SQLAlchemyError, ValueError, OSError):
+        return False
+
+
+def source_sharing_permitted() -> bool:
+    if not remote_source_allowed.get():
+        return False
+    repository_id = remote_source_repository.get()
+    return repository_id is None or _repository_remote_permission(repository_id)
 
 
 class ProviderSettings(BaseSettings):
@@ -136,7 +164,7 @@ class OpenAICompatible:
 
     def _post(self, path: str, payload: dict) -> dict:
         settings = self.settings
-        if not remote_source_allowed.get():
+        if not source_sharing_permitted():
             raise ProviderUnavailable("Remote source sharing is disabled for this repository.")
         if not settings.allow_source_sharing or settings.model_base_url is None:
             raise ProviderUnavailable("Model source sharing has not been configured.")

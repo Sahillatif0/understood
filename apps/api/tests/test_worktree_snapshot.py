@@ -21,6 +21,7 @@ from app.intelligence.providers import (
     configured_generator,
     configured_v3_generator,
     remote_source_allowed,
+    remote_source_repository,
 )
 from app.repositories.models import RepositoryVersion
 
@@ -106,6 +107,7 @@ def test_repository_consent_is_replaced_for_each_selected_version(monkeypatch):
     monkeypatch.setattr(routes, "get_repository", lambda *_: repository)
     db = SimpleNamespace(scalar=lambda *_: object())
     token = remote_source_allowed.set(True)
+    repo_token = remote_source_repository.set(None)
     try:
         routes.get_version(db, uuid4(), uuid4())
         assert not remote_source_allowed.get()
@@ -119,6 +121,29 @@ def test_repository_consent_is_replaced_for_each_selected_version(monkeypatch):
         routes.get_version(db, uuid4(), uuid4())
         assert remote_source_allowed.get()
     finally:
+        remote_source_repository.reset(repo_token)
+        remote_source_allowed.reset(token)
+
+
+def test_transport_rechecks_local_consent_before_each_request(monkeypatch):
+    from app.intelligence.providers import source_sharing_permitted
+
+    permissions = {"one": True, "two": False}
+    monkeypatch.setattr(
+        "app.intelligence.providers._repository_remote_permission", lambda key: permissions[key]
+    )
+    token = remote_source_allowed.set(True)
+    repo_token = remote_source_repository.set("one")
+    try:
+        assert source_sharing_permitted()
+        permissions["one"] = False
+        assert not source_sharing_permitted()
+        remote_source_repository.set("two")
+        assert not source_sharing_permitted()
+        permissions["two"] = True
+        assert source_sharing_permitted()
+    finally:
+        remote_source_repository.reset(repo_token)
         remote_source_allowed.reset(token)
 
 

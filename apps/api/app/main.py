@@ -14,7 +14,7 @@ from app.assessments.routes import router as assessments_router
 from app.core.database import get_engine
 from app.experience import changes as experience_changes  # noqa: F401
 from app.experience.routes import router as experience_router
-from app.intelligence.providers import remote_source_allowed
+from app.intelligence.providers import remote_source_allowed, remote_source_repository
 from app.learning.routes import router as learning_router
 from app.repositories.routes import router
 from app.retrieval.routes import router as retrieval_router
@@ -50,9 +50,11 @@ async def restrict_mutations(request: Request, call_next):
                 {"code": "invalid_origin", "message": "Use a local Understood client."}, 403
             )
     token = remote_source_allowed.set(True)
+    repo_token = remote_source_repository.set(None)
     try:
         return await call_next(request)
     finally:
+        remote_source_repository.reset(repo_token)
         remote_source_allowed.reset(token)
 
 

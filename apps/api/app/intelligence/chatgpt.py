@@ -19,7 +19,7 @@ import httpx
 import jwt
 from filelock import FileLock, Timeout
 
-from app.intelligence.providers import ProviderUnavailable, remote_source_allowed
+from app.intelligence.providers import ProviderUnavailable, source_sharing_permitted
 
 AUTH = "https://auth.openai.com"
 API = "https://api.openai.com/v1"
@@ -400,7 +400,7 @@ class ChatGPTResponses:
             "event_count": 0,
             "response_bytes": 0,
         }
-        if not self.source_authorized or not remote_source_allowed.get():
+        if not self.source_authorized or not source_sharing_permitted():
             raise ProviderUnavailable(
                 "Explicit authorization to share source with ChatGPT is required."
             )
