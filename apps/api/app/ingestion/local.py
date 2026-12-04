@@ -148,12 +148,28 @@ def load_worktree_snapshot(
         except (UnicodeDecodeError, StopIteration):
             raise IngestionError("Git returned an invalid working-tree status.") from None
     changes.sort()
+    staged = _git(directory, deadline, "ls-files", "--stage", "-z")
+    if staged.count(b"\0") > limits.max_entries:
+        raise IngestionError("Repository exceeds the Git index entry limit.")
+    index_entries = []
+    for entry in staged.split(b"\0")[:-1]:
+        try:
+            metadata, encoded_path = entry.split(b"\t", 1)
+            path = encoded_path.decode("utf-8")
+            mode = metadata.split(b" ", 1)[0]
+            validate_path(path)
+        except (ValueError, UnicodeDecodeError):
+            raise IngestionError("Git returned an invalid index entry.") from None
+        if path in captured_paths and mode in {b"100644", b"100755"} and candidate(path, 0, limits):
+            index_entries.append(entry)
+    index_hash = sha256(b"\0".join(sorted(index_entries))).hexdigest()
     source_key = sha256(os.path.normcase(str(directory)).encode("utf-8")).hexdigest()
     identity = {
         "head": head.decode("ascii"),
         "branch": branch,
         "files": [(f.path, f.content_hash) for f in files],
         "changes": changes,
+        "index_hash": index_hash,
     }
     digest = sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
@@ -167,6 +183,7 @@ def load_worktree_snapshot(
         digest,
         files,
         tuple(changes),
+        index_hash,
     )
 
 

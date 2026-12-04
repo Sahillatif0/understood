@@ -72,6 +72,7 @@ class WorkingTreeSnapshot:
     snapshot_hash: str
     files: tuple[SourceFile, ...]
     changes: tuple[tuple[str, str, str | None], ...]
+    index_hash: str = ""
 
 
 class Deadline:

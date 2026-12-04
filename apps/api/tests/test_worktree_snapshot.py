@@ -196,6 +196,13 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     assert changed.head_sha == baseline.head_sha
     assert changed.snapshot_hash != baseline.snapshot_hash
     assert changed == load_worktree_snapshot(tmp_path)
+    (tmp_path / "module.py").write_text("def value():\n    return 4\n")
+    git(tmp_path, "add", "module.py")
+    (tmp_path / "module.py").write_text("def value():\n    return 3\n")
+    restaged = load_worktree_snapshot(tmp_path)
+    assert restaged.files == changed.files and restaged.changes == changed.changes
+    assert restaged.index_hash != changed.index_hash
+    assert restaged.snapshot_hash != changed.snapshot_hash
     assert {f.path for f in changed.files} == {"module.py", "new.py"}
     assert any(status == "MM" and path == "module.py" for status, path, _ in changed.changes)
     assert any(status == " D" and path == "delete.py" for status, path, _ in changed.changes)
@@ -219,7 +226,7 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     )
     output = json.loads(command.stdout)
     assert output["head_sha"] == changed.head_sha
-    assert output["working_tree_snapshot"] == changed.snapshot_hash
+    assert output["working_tree_snapshot"] == restaged.snapshot_hash
     assert output["commit_sha"] is None
 
 
@@ -303,6 +310,37 @@ def test_local_roots_require_exact_preconfigured_authorization(tmp_path, monkeyp
         local_authorization.authorized_local_root(str(child))
     with pytest.raises(IngestionError, match="not an authorized"):
         local_authorization.authorized_local_root("relative")
+
+
+def test_staged_index_identity_changes_even_when_working_file_does_not(tmp_path, monkeypatch):
+    import os
+
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "user.name", "Test")
+    source = tmp_path / "a.py"
+    source.write_text("value = 1\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "initial")
+    # This isolates the identity algorithm; native unsupported platforms remain disabled.
+    monkeypatch.setattr("app.ingestion.local.worktree_access_supported", lambda: True)
+    monkeypatch.setattr(
+        "app.ingestion.local._open_root", lambda _: os.open(os.devnull, os.O_RDONLY)
+    )
+    monkeypatch.setattr(
+        "app.ingestion.local._read_anchored",
+        lambda _fd, path, limit: (tmp_path / path).read_bytes(),
+    )
+    source.write_text("value = 2\n")
+    git(tmp_path, "add", "a.py")
+    source.write_text("value = 3\n")
+    first = load_worktree_snapshot(tmp_path)
+    source.write_text("value = 4\n")
+    git(tmp_path, "add", "a.py")
+    source.write_text("value = 3\n")
+    second = load_worktree_snapshot(tmp_path)
+    assert first.files == second.files and first.changes == second.changes
+    assert first.index_hash != second.index_hash and first.snapshot_hash != second.snapshot_hash
 
 
 def test_local_registration_requires_authorization_and_supported_platform(tmp_path, monkeypatch):
