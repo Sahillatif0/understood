@@ -427,8 +427,9 @@ function Explorer() {
                     version.change_inventory.files.removed.length >
                     0 && (
                     <p role="status">
-                      Source changed since the previous snapshot. Earlier explanations require
-                      matching evidence before reuse; otherwise generate them again.
+                      Source changed since the previous snapshot. Earlier
+                      explanations require matching evidence before reuse;
+                      otherwise generate them again.
                     </p>
                   )}
                 <p>
