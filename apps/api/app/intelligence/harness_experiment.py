@@ -446,10 +446,20 @@ def deep_walkthrough(
             limitations.append(
                 f"Final prompt omitted {removed.id} to accommodate investigation evidence."
             )
+        valid_ids = {item.id for item in packed}
+        relationships = []
+        for relation in base.relationships:
+            item = dict(relation)
+            if "evidence_ids" in item:
+                item["evidence_ids"] = [key for key in item["evidence_ids"] if key in valid_ids]
+                if len(item["evidence_ids"]) < 2 and item.get("kind") == "persisted_work":
+                    item["provenance"] = "unresolved"
+            relationships.append(item)
         base = base.model_copy(
             update={
                 "evidence": packed,
                 "aspects": behavioral_aspects(packed),
+                "relationships": relationships,
                 "evidence_hash": sha256(
                     json.dumps(
                         [base.evidence_hash, [e.model_dump(mode="json") for e in packed]],
