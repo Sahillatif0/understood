@@ -1,5 +1,13 @@
 ﻿# V3 progress
 
+## Milestone 4B · Initial evidence gate
+
+- Evaluated the existing public Understood revision `9e14f968dea6824363089b79e31f11c096a3a5d6`, repository `ccba95ac-cfdf-4582-a83c-f40f003124fc`, version `c8b06e5d-97c4-4b02-b1e4-83ff2552600b`. The application imports public GitHub repositories through the web interface and API, queues an ingestion job, and the worker loads, indexes and publishes the snapshot to PostgreSQL.
+- Deterministic project compilation returned zero capabilities and one component, Web interface, containing only `apps/web/app/graph-canvas.tsx`. Its nine evidence excerpts missed the repository routes, ingestion worker and persistence implementation. The project compiler samples file beginnings under an 800-byte per-file limit, and the fact layer only uses symbols inside sampled evidence.
+- Compiling `import_repository` at `apps/api/app/repositories/routes.py` returned the endpoint and `JobHandle` only. It marked `enqueue_import` unresolved and found no test evidence. The required cross-layer evidence gate did not pass. No live model requests were made.
+- The contextual diagnostic used `About import_repository: How is a GitHub repository imported and saved?` with the configured indexed revision, local keyword search and graph mode without embeddings. Retrieval returned keyword mode and unrelated benchmark, assessment and learning excerpts, with ingestion worker and `publish_snapshot` lower in the list. Graph expansion did not change the effective mode. The previous question's exact retrieval candidates were not recorded, so its individual root cause remains unverified.
+- Milestone 4B remains incomplete. Cross-layer discovery, a complete evidence package, live browser walkthrough, contextual answer and cache verification remain to be implemented and evaluated.
+
 ## Milestone 4A · Product integration
 
 - Understand now renders the V3 source-derived project, accepted capability annotations, documentation with provenance, implementation languages, manifests, and the Fact Layer over the existing graph canvas. Component and relationship details link to the indexed source. The project, component and capability question panels use the existing repository question service and configured V3 provider.
