@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -22,14 +22,21 @@ def cached_analyses(
 ) -> tuple[dict[str, FileAnalysis], int]:
     """Reuse only same-repository, parser-version, path, language and content matches."""
     files = {item.path: item for item in snapshot.files}
-    rows = db.scalars(
-        select(FileAnalysisCache).where(
-            FileAnalysisCache.repository_id == repository_id,
-            FileAnalysisCache.analysis_version == ANALYSIS_VERSION,
-            FileAnalysisCache.path.in_(files),
+    keys = [(item.path, item.content_hash, item.language.value) for item in files.values()]
+    matches = {}
+    for start in range(0, len(keys), 200):
+        rows = db.scalars(
+            select(FileAnalysisCache).where(
+                FileAnalysisCache.repository_id == repository_id,
+                FileAnalysisCache.analysis_version == ANALYSIS_VERSION,
+                tuple_(
+                    FileAnalysisCache.path,
+                    FileAnalysisCache.content_hash,
+                    FileAnalysisCache.language,
+                ).in_(keys[start : start + 200]),
+            )
         )
-    )
-    matches = {(item.path, item.content_hash, item.language): item for item in rows}
+        matches.update({(item.path, item.content_hash, item.language): item for item in rows})
     result = {}
     writes = []
     reused = 0
@@ -63,5 +70,10 @@ def cached_analyses(
         if dialect not in {"postgresql", "sqlite"}:
             raise ValueError("Persistent analysis cache requires PostgreSQL or SQLite.")
         insert = pg_insert if dialect == "postgresql" else sqlite_insert
-        db.execute(insert(FileAnalysisCache).values(writes).on_conflict_do_nothing())
+        for start in range(0, len(writes), 200):
+            db.execute(
+                insert(FileAnalysisCache)
+                .values(writes[start : start + 200])
+                .on_conflict_do_nothing()
+            )
     return result, reused

@@ -11,6 +11,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.architecture.models import FileAnalysisCache
 from app.core.database import Base, get_engine
+from app.experience.models import Briefing  # noqa: F401
 from app.ingestion.jobs import (
     MAX_ATTEMPTS,
     Claim,
@@ -159,6 +160,110 @@ def test_concurrent_local_requests_share_one_active_job(factory, monkeypatch, tm
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = list(pool.map(lambda _: enqueue(), range(2)))
     assert jobs[0] == jobs[1]
+
+
+def test_unrelated_worktree_change_reuses_source_validated_walkthrough(
+    factory, monkeypatch, tmp_path
+):
+    from app.intelligence.generation import trace_feature
+
+    root = tmp_path.resolve()
+    monkeypatch.setattr("app.ingestion.jobs.authorized_local_root", lambda _: root)
+    monkeypatch.setattr("app.ingestion.worker.authorized_local_root", lambda _: root)
+    monkeypatch.setattr("app.intelligence.generation.get_session_factory", lambda: factory)
+    with factory.begin() as db:
+        job = enqueue_local_import(db, str(root))
+        key = db.get(models.Repository, job.repository_id).source_key
+
+    def src(path, text):
+        return SourceFile(path, Language.PYTHON, text, sha256(text.encode()).hexdigest())
+
+    def snapshot(value, digest, stable_value=1):
+        return WorkingTreeSnapshot(
+            key,
+            root.name,
+            str(root),
+            "main",
+            "a" * 40,
+            digest * 64,
+            (
+                src("stable.py", f"def stable():\n    return {stable_value}\n"),
+                src("other.py", f"def other():\n    return {value}\n"),
+            ),
+            (),
+        )
+
+    current = [snapshot(1, "b")]
+    monkeypatch.setattr("app.ingestion.worker.load_worktree_snapshot", lambda *a, **kw: current[0])
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        first_version = scoped_job(db, job.id).version_id
+        second = enqueue_reindex(db, job.repository_id)
+    current[0] = snapshot(2, "c")
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        second_version = scoped_job(db, second.id).version_id
+
+    class Generator:
+        calls = 0
+
+        def generate_json_schema(self, system, payload, schema, **kwargs):
+            self.calls += 1
+            evidence = payload["evidence"][0]["id"]
+            aspects = payload["aspects"]
+            return {
+                "title": "Stable",
+                "summary": {"text": "Returns 1.", "evidence_ids": [evidence], "support": "direct"},
+                "steps": [
+                    {
+                        "id": "s",
+                        "title": "Return",
+                        "simple_explanation": "Returns 1.",
+                        "technical_explanation": "Returns 1.",
+                        "why_it_matters": "The value is returned.",
+                        "evidence_ids": [evidence],
+                        "aspect_ids": [a["id"] for a in aspects],
+                        "concepts": [],
+                        "support": "direct",
+                    }
+                ],
+                "success_paths": [],
+                "failure_paths": [],
+                "engineering_decisions": [],
+                "concepts": [],
+                "coverage": [
+                    {
+                        "aspect_id": a["id"],
+                        "status": "covered",
+                        "evidence_ids": a["evidence_ids"],
+                        "explanation": "Returns 1.",
+                    }
+                    for a in aspects
+                ],
+                "limitations": [],
+            }
+
+    generator = Generator()
+    with factory.begin() as db:
+        first = trace_feature(db, job.repository_id, first_version, "stable", generator)
+        assert first["data"] and generator.calls == 1
+    with factory.begin() as db:
+        second_result = trace_feature(
+            db, job.repository_id, second_version, "stable", generator, generate=False
+        )
+        assert second_result["cache_hit"] and second_result["usage"]["requests"] == 0
+        assert second_result["evidence"][0]["version_id"] == str(second_version)
+        assert generator.calls == 1
+        third = enqueue_reindex(db, job.repository_id)
+    current[0] = snapshot(2, "d", stable_value=3)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        third_version = scoped_job(db, third.id).version_id
+        stale = trace_feature(
+            db, job.repository_id, third_version, "stable", generator, generate=False
+        )
+        assert stale["status"] == "not_generated" and not stale["cache_hit"]
+        assert generator.calls == 1
 
 
 def test_distinct_claims_skip_locked_jobs(factory: sessionmaker) -> None:
