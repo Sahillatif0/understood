@@ -19,7 +19,7 @@ from sqlalchemy import or_, select
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.context_compiler import _kind, behavioral_aspects, compile_context
 from app.intelligence.contracts import EvidenceItem
-from app.intelligence.generation import _source_integrity, trace_feature
+from app.intelligence.generation import PROMPT, _source_integrity, trace_feature, walkthrough_schema
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.providers import (
@@ -81,6 +81,7 @@ def deep_walkthrough(
     *,
     model,
     options=None,
+    goal=None,
     requests=3,
     tool_calls=5,
     timeout=25,
@@ -110,7 +111,7 @@ def deep_walkthrough(
     capabilities = {c.id: c for c in facts.capabilities if c.trace_target}
     collected = list(base.evidence)
     seen = {(e.path, e.start_line, e.end_line, e.content_hash) for e in collected}
-    remaining_chars = 1600
+    remaining_chars = 3200
     history = []
     names = {
         "inspect_repository",
@@ -164,7 +165,13 @@ def deep_walkthrough(
                     "source": entry.content,
                 }
             )
-        history.append({"tool": name, "added": [e["id"] for e in result if "id" in e]})
+        history.append(
+            {
+                "tool": name,
+                "arguments": arguments.model_dump(),
+                "added": [e["id"] for e in result if "id" in e],
+            }
+        )
         return result
 
     agent = Agent(
@@ -288,10 +295,12 @@ def deep_walkthrough(
             .order_by(GraphNode.path, GraphNode.start_line, GraphNode.id)
             .limit(20)
         )
-        return [
+        found = [
             {"id": node.id, "name": node.label, "path": node.path, "line": node.start_line}
             for node in rows
         ]
+        history.append({"tool": "search_symbols", "argument": query, "matches": len(found)})
+        return found
 
     @agent.tool_plain
     async def search_source(query: str) -> list[dict]:
@@ -328,7 +337,7 @@ def deep_walkthrough(
             .order_by(GraphEdge.path, GraphEdge.start_line, GraphEdge.id)
             .limit(20)
         )
-        return [
+        found = [
             {
                 "source": e.source,
                 "target": e.target,
@@ -339,6 +348,8 @@ def deep_walkthrough(
             }
             for e in rows
         ]
+        history.append({"tool": "inspect_references", "argument": symbol_id, "matches": len(found)})
+        return found
 
     @agent.tool_plain
     async def read_indexed_source(path: str, start_line: int, end_line: int) -> list[dict]:
@@ -350,6 +361,7 @@ def deep_walkthrough(
     prompt = json.dumps(
         {
             "target": target,
+            "investigation_goal": goal or target,
             "missing": base.missing_evidence,
             "evidence": [
                 {"id": e.id, "symbol": e.symbol_name, "source": e.content} for e in base.evidence
@@ -394,13 +406,53 @@ def deep_walkthrough(
     if len(collected) == len(base.evidence):
         limitations.append("Exploration added no independent source evidence.")
     else:
+        initial_count = len(base.evidence)
+        packed = list(collected)
+
+        # Reserve the existing generation budget for newly inspected evidence.
+        # Preserve original evidence outside the final compact prompt.
+        def estimate():
+            compact = {
+                "target": target,
+                "repository_summary": base.repository_summary,
+                "evidence": [
+                    {
+                        "id": e.id,
+                        "path": e.path,
+                        "start_line": e.start_line,
+                        "end_line": e.end_line,
+                        "symbol": e.symbol_name,
+                        "content": e.content,
+                        "reason": e.retrieval_reason,
+                        "partial": e.partial,
+                    }
+                    for e in packed
+                ],
+                "relationships": base.relationships,
+                "aspects": [a.model_dump() for a in behavioral_aspects(packed)],
+                "missing_evidence": base.missing_evidence,
+            }
+            return (
+                len(json.dumps(compact, ensure_ascii=False).encode())
+                + len(PROMPT.encode())
+                + len(json.dumps(walkthrough_schema()).encode())
+                + 2
+            ) // 3 + 1900
+
+        removable = list(reversed(collected[1:initial_count]))
+        while estimate() > 6500 and removable:
+            removed = removable.pop(0)
+            packed.remove(removed)
+            limitations.append(
+                f"Final prompt omitted {removed.id} to accommodate investigation evidence."
+            )
         base = base.model_copy(
             update={
-                "evidence": collected,
-                "aspects": behavioral_aspects(collected),
+                "evidence": packed,
+                "aspects": behavioral_aspects(packed),
                 "evidence_hash": sha256(
                     json.dumps(
-                        [base.evidence_hash, [e.model_dump(mode="json") for e in collected]],
+                        [base.evidence_hash, [e.model_dump(mode="json") for e in packed]],
                         sort_keys=True,
                     ).encode()
                 ).hexdigest(),
@@ -442,6 +494,7 @@ def deep_walkthrough(
         "latency_ms": round((monotonic() - start) * 1000),
         "evidence_count": len(collected),
         "limitations": limitations,
+        "collected_evidence": [e.model_dump(mode="json") for e in collected],
     }
     if limitations and final["status"] in {"generated", "cached"}:
         final["status"] = "partial"
