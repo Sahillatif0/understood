@@ -12,6 +12,12 @@ from sqlalchemy.orm import Session
 from app.architecture.indexing import analyze_snapshot
 from app.ingestion.changes import compare_worktrees
 from app.ingestion.local import load_worktree_snapshot
+from app.intelligence.providers import (
+    configured_embedder,
+    configured_generator,
+    configured_v3_generator,
+    remote_source_allowed,
+)
 from app.repositories.models import RepositoryVersion
 
 
@@ -35,6 +41,16 @@ def test_worktree_revision_identity_is_distinct_from_head():
         db.add(RepositoryVersion(repository_id=repo, commit_sha="a" * 40, snapshot_hash="b" * 64))
         with pytest.raises(IntegrityError):
             db.flush()
+
+
+def test_disabled_local_source_sharing_disables_all_remote_providers():
+    token = remote_source_allowed.set(False)
+    try:
+        assert configured_embedder() is None
+        assert configured_generator() is None
+        assert configured_v3_generator() is None
+    finally:
+        remote_source_allowed.reset(token)
 
 
 def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):

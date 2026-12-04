@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.http import Database, fail
 from app.ingestion.jobs import IngestionConflict, enqueue_import, enqueue_reindex, scoped_job
 from app.ingestion.models import IngestionError
+from app.intelligence.providers import remote_source_allowed
 from app.mastery.scheduling import remove_repository_history
 from app.repositories.models import (
     IngestionJob,
@@ -91,7 +92,8 @@ def _versions(repository_id: UUID):
 
 
 def get_version(db: Database, repository_id: UUID, version_id: UUID) -> RepositoryVersion:
-    get_repository(db, repository_id)
+    repository = get_repository(db, repository_id)
+    remote_source_allowed.set(repository.source_kind != "local" or repository.allow_remote_source)
     version = db.scalar(_versions(repository_id).where(RepositoryVersion.id == version_id))
     if version is None:
         raise fail(404, "version_not_found", "Published repository version was not found.")

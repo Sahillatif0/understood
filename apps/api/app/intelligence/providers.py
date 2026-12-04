@@ -1,6 +1,7 @@
 import json
 import math
 import re
+from contextvars import ContextVar
 from functools import cache
 from hashlib import sha256
 from time import monotonic
@@ -11,6 +12,8 @@ from pydantic import Field, HttpUrl, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.config import ROOT
+
+remote_source_allowed: ContextVar[bool] = ContextVar("remote_source_allowed", default=True)
 
 
 class ProviderSettings(BaseSettings):
@@ -293,6 +296,8 @@ def provider_settings() -> ProviderSettings:
 
 
 def configured_embedder() -> Embedder | None:
+    if not remote_source_allowed.get():
+        return None
     settings = provider_settings()
     if settings.allow_source_sharing and settings.model_base_url and settings.embedding_model:
         return OpenAICompatible(settings)
@@ -300,6 +305,8 @@ def configured_embedder() -> Embedder | None:
 
 
 def configured_generator() -> Generator | None:
+    if not remote_source_allowed.get():
+        return None
     settings = provider_settings()
     if settings.chat_base_url:
         settings = settings.model_copy(
@@ -324,6 +331,8 @@ def v3_provider_identity(settings: ProviderSettings) -> tuple[str, str, str]:
 
 
 def configured_v3_generator():
+    if not remote_source_allowed.get():
+        return None
     settings = provider_settings()
     if settings.v3_generation_provider == "chatgpt":
         from app.intelligence.chatgpt import ChatGPTResponses
