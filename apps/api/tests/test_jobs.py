@@ -99,6 +99,35 @@ def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
     current = [snapshot("def value():\n    return 1\n", "b")]
     monkeypatch.setattr("app.ingestion.worker.load_worktree_snapshot", lambda *a, **kw: current[0])
     assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    # A fresh interpreter verifies that reuse does not rely on process memory.
+    import subprocess
+    import sys
+
+    schema = factory.kw["bind"].get_execution_options()["schema_translate_map"][None]
+    script = """
+import sys
+from hashlib import sha256
+from uuid import UUID
+from sqlalchemy.orm import Session
+from app.architecture.analysis_cache import cached_analyses
+from app.core.database import get_engine
+from app.ingestion.models import Language, Snapshot, SourceFile
+engine = get_engine().execution_options(schema_translate_map={None: sys.argv[1]})
+text = 'def value():\\n    return 1\\n'
+source = SourceFile('app.py', Language.PYTHON, text, sha256(text.encode()).hexdigest())
+snapshot = Snapshot('local:test', 'test', 'main', 'a' * 40, (source,))
+with Session(engine) as db:
+    _, reused = cached_analyses(db, UUID(sys.argv[2]), snapshot)
+    print(reused)
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", script, schema, str(first.repository_id)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert process.stdout.strip() == "1"
     with factory.begin() as db:
         first_version = scoped_job(db, first.id).version_id
         second = enqueue_reindex(db, first.repository_id)
