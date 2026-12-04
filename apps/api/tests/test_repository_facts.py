@@ -245,6 +245,73 @@ def test_harness_experiment_tools(indexed, monkeypatch):
     assert info["executed"][0]["argument"] == symbol.symbol_id
 
 
+def test_harness_independent_index_tools(indexed, monkeypatch):
+    if indexed[0] != "positive":
+        return
+    pytest.importorskip("pydantic_ai_harness")
+    from types import SimpleNamespace
+
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+    from sqlalchemy import select
+
+    from app.intelligence import harness_experiment as experiment
+
+    _, db, package = indexed
+    symbol = db.scalar(
+        select(GraphNode).where(
+            GraphNode.version_id == package.version_id, GraphNode.label == "notes"
+        )
+    )
+    calls = []
+
+    def respond(messages, _info):
+        calls.append(messages)
+        if len(calls) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("search_symbols", {"query": "notes"}, "one"),
+                    ToolCallPart("search_source", {"query": "notes"}, "two"),
+                    ToolCallPart("inspect_indexed_symbol", {"symbol_id": symbol.id}, "three"),
+                    ToolCallPart("inspect_references", {"symbol_id": symbol.id}, "four"),
+                    ToolCallPart(
+                        "read_indexed_source",
+                        {
+                            "path": symbol.path,
+                            "start_line": symbol.start_line,
+                            "end_line": symbol.start_line,
+                        },
+                        "five",
+                    ),
+                ]
+            )
+        returned = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        assert len(returned) == 5
+        assert any(symbol.id in str(p.content) for p in returned)
+        assert all(len(str(p.content)) <= 1600 for p in returned)
+        return ModelResponse(parts=[TextPart("Done.")])
+
+    monkeypatch.setattr(
+        experiment,
+        "provider_settings",
+        lambda: SimpleNamespace(
+            allow_source_sharing=True,
+            v3_generation_provider="chatgpt",
+            allow_chatgpt_source_sharing=True,
+        ),
+    )
+    monkeypatch.setattr(experiment, "configured_v3_generator", object)
+    monkeypatch.setattr(
+        experiment,
+        "trace_feature",
+        lambda *a, **kw: {"status": "generated", "usage": {"requests": 1}},
+    )
+    result = experiment.deep_walkthrough(
+        db, package.repository_id, package.version_id, "login", model=FunctionModel(respond)
+    )
+    assert result["experiment"]["tool_calls"] == 5
+
+
 def test_harness_preserves_strict_provider_arguments():
     pytest.importorskip("pydantic_ai_harness")
     from app.intelligence.harness_experiment import StructuredExecution
