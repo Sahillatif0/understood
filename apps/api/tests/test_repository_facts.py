@@ -312,6 +312,37 @@ def test_harness_independent_index_tools(indexed, monkeypatch):
     assert result["experiment"]["tool_calls"] == 5
 
 
+def test_contextual_questions_use_compiler_evidence(indexed, monkeypatch):
+    if indexed[0] != "positive":
+        return
+    from app.retrieval import routes
+    from app.retrieval.search import SearchResult
+
+    _, db, package = indexed
+    monkeypatch.setattr(routes, "get_version", lambda *args: None)
+    monkeypatch.setattr(routes, "configured_embedder", lambda: None)
+    monkeypatch.setattr(routes, "configured_v3_generator", lambda: None)
+    monkeypatch.setattr(
+        routes, "search", lambda *args, **kwargs: SearchResult(mode="keyword", results=[])
+    )
+    seen = {}
+
+    def answer(question, results, generator, *, diagnostics):
+        seen.update(question=question, results=results, diagnostics=diagnostics)
+        return seen
+
+    monkeypatch.setattr(routes, "answer_question", answer)
+    routes.ask_source(
+        db,
+        package.repository_id,
+        package.version_id,
+        routes.QuestionRequest(question="How does it work?", context="notes"),
+    )
+    assert seen["question"].startswith("About notes:")
+    assert seen["results"] and seen["results"][0].symbol == "notes"
+    assert seen["diagnostics"]["compiler"]["selected"]
+
+
 def test_harness_preserves_strict_provider_arguments():
     pytest.importorskip("pydantic_ai_harness")
     from app.intelligence.harness_experiment import StructuredExecution

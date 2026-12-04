@@ -1,10 +1,11 @@
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.http import Database
 from app.ingestion.models import Language
+from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
     configured_embedder,
     configured_generator,
@@ -13,7 +14,7 @@ from app.intelligence.providers import (
 from app.investigation.service import Investigation, investigate
 from app.repositories.routes import get_version
 from app.retrieval.answers import Answer, answer_question
-from app.retrieval.search import SearchMode, SearchResult, search
+from app.retrieval.search import Excerpt, SearchMode, SearchResult, search
 
 router = APIRouter(
     prefix="/api/v1/repositories/{repository_id}/versions/{version_id}",
@@ -77,7 +78,42 @@ def ask_source(
         mode="graph",
         embedder=configured_embedder(),
     )
-    return answer_question(question, evidence.results, configured_v3_generator())
+    results = evidence.results
+    diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
+    if request.context:
+        package = compile_context(
+            db, repository_id, version_id, "repository_question", request.context
+        )
+        if (
+            package.evidence
+            and (package.evidence[0].symbol_name or "").casefold() == request.context.casefold()
+        ):
+            compiled = [
+                Excerpt(
+                    id=uuid5(
+                        version_id, item.path + ":" + str(item.start_line) + ":" + item.content_hash
+                    ),
+                    file_id=uuid5(version_id, item.path),
+                    path=item.path,
+                    language="unknown",
+                    start_line=item.start_line,
+                    end_line=item.end_line,
+                    symbol=item.symbol_name,
+                    text=item.content,
+                    score=1.0,
+                )
+                for item in package.evidence
+            ]
+            results = compiled + [
+                item
+                for item in results
+                if not any(
+                    item.path == found.path and item.start_line == found.start_line
+                    for found in compiled
+                )
+            ]
+            diagnostics["compiler"] = package.diagnostics
+    return answer_question(question, results, configured_v3_generator(), diagnostics=diagnostics)
 
 
 @router.post("/investigations")

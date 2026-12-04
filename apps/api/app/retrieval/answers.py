@@ -1,3 +1,4 @@
+from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
@@ -35,9 +36,17 @@ class Answer(BaseModel):
     citations: list[Excerpt]
     insufficient_evidence: bool = False
     generation_error: str | None = None
+    diagnostics: dict = Field(default_factory=dict)
 
 
-def answer_question(question: str, results: list[Excerpt], generator: Generator | None) -> Answer:
+def answer_question(
+    question: str,
+    results: list[Excerpt],
+    generator: Generator | None,
+    *,
+    diagnostics: dict | None = None,
+) -> Answer:
+    diagnostics = dict(diagnostics or {})
     if not results:
         return _missing()
     generation_error = None
@@ -58,13 +67,34 @@ def answer_question(question: str, results: list[Excerpt], generator: Generator 
                 evidence.append(payload)
                 chosen[result.id] = result
                 budget -= size
+        diagnostics.update(
+            {
+                "evidence": [
+                    {
+                        "id": str(result.id),
+                        "path": result.path,
+                        "start_line": result.start_line,
+                        "hash": sha256(result.text.encode()).hexdigest(),
+                        "score": result.score,
+                    }
+                    for result in chosen.values()
+                ],
+                "input_characters": CONTEXT_CHARACTERS - budget,
+                "instructions_hash": sha256(SYSTEM.encode()).hexdigest(),
+                "provider": type(generator).__name__,
+                "model": getattr(generator, "model", None),
+            }
+        )
         try:
             raw = generator.generate_structured(
                 SYSTEM, {"question": question, "evidence": evidence}
             )
             generated = GeneratedAnswer.model_validate(raw)
+            diagnostics["validation"] = "schema_valid"
+            diagnostics["usage"] = getattr(generator, "last_usage", None)
+            diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             if generated.insufficient_evidence:
-                return _missing(mode="generated")
+                return _missing(mode="generated").model_copy(update={"diagnostics": diagnostics})
             identifiers = list(
                 dict.fromkeys(key for item in generated.claims for key in item.citation_ids)
             )
@@ -78,12 +108,16 @@ def answer_question(question: str, results: list[Excerpt], generator: Generator 
                     mode="generated",
                     answer="\n\n".join(paragraphs),
                     citations=[chosen[key] for key in identifiers],
+                    diagnostics=diagnostics,
                 )
             generation_error = "Model response contained invalid or missing source citations."
         except ProviderUnavailable as exc:
             generation_error = str(exc)
+            diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
+            diagnostics["validation"] = "provider_failed"
         except ValidationError:
             generation_error = "Model response did not match the required answer format."
+            diagnostics["validation"] = "schema_invalid"
     else:
         generation_error = "AI generation is not configured or source sharing is disabled."
 
@@ -97,6 +131,7 @@ def answer_question(question: str, results: list[Excerpt], generator: Generator 
         answer="Relevant source excerpts:\n" + "\n".join(descriptions),
         citations=citations,
         generation_error=generation_error,
+        diagnostics=diagnostics,
     )
 
 
