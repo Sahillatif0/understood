@@ -143,6 +143,24 @@ def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
         assert db.scalar(select(func.count()).select_from(models.RepositoryVersion)) == 2
 
 
+def test_concurrent_local_requests_share_one_active_job(factory, monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    root = tmp_path.resolve()
+    monkeypatch.setattr("app.ingestion.jobs.authorized_local_root", lambda _: root)
+    barrier = Barrier(2)
+
+    def enqueue():
+        with factory.begin() as db:
+            barrier.wait(timeout=10)
+            return enqueue_local_import(db, str(root)).id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = list(pool.map(lambda _: enqueue(), range(2)))
+    assert jobs[0] == jobs[1]
+
+
 def test_distinct_claims_skip_locked_jobs(factory: sessionmaker) -> None:
     with factory.begin() as session:
         first = enqueue_import(session, URL)

@@ -127,6 +127,7 @@ def load_worktree_snapshot(
     finally:
         os.close(root_fd)
     files = discover(entries, limits, deadline)
+    captured_paths = {file.path for file in files}
     raw_status = _git(
         directory, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all"
     )
@@ -140,7 +141,9 @@ def load_worktree_snapshot(
             validate_path(path)
             if old:
                 validate_path(old)
-            if candidate(path, 0, limits) or (old and candidate(old, 0, limits)):
+            if (path in captured_paths or "D" in status) and (
+                candidate(path, 0, limits) or (old and candidate(old, 0, limits))
+            ):
                 changes.append((status, path, old))
         except (UnicodeDecodeError, StopIteration):
             raise IngestionError("Git returned an invalid working-tree status.") from None

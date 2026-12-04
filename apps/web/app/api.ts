@@ -5,7 +5,12 @@ export type Job = {
   status: "queued" | "running" | "succeeded" | "failed";
   stage: string;
   error_message: string | null;
-  indexing_metrics: { files: number; parsed: number; reused: number; prepare_ms: number } | null;
+  indexing_metrics: {
+    files: number;
+    parsed: number;
+    reused: number;
+    prepare_ms: number;
+  } | null;
 };
 export type Handle = { repository_id: string; job_id: string };
 export type Version = {
