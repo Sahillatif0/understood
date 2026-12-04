@@ -1,5 +1,11 @@
 ﻿# V3 progress
 
+## Pydantic AI Harness compatibility and validator replay
+
+- The exact GPT‑6.1 Terra response now retains both annotations on replay. The safeguard treats “A test calls authenticate with an empty string” as a reference to the source function. Affirmative credential claims still trigger the existing evidence check, including singular claims such as “verifies the password.” The earlier unsupported GPT‑OSS annotations remain quarantined. Focused tests passed (31) and Ruff passed.
+- The optional `harness` uv dependency group pins Pydantic AI Harness 0.78.0, which requires Pydantic AI Slim 2.78.0. Install with `uv sync --locked --group harness` from `apps/api`. The installed APIs expose `ToolBudgets` for per-tool, total, and duplicate-call limits, `ToolOutputLimits` for explicit truncation, and `WrapUpAtLimits` to reserve a final response. [Harness](https://pydantic.dev/docs/ai/harness/) · [Tool budgets](https://pydantic.dev/docs/ai/harness/tool-budgets/) · [Output limits](https://pydantic.dev/docs/ai/harness/tool-output-limits/) · [Wrap-up](https://pydantic.dev/docs/ai/harness/wrap-up-at-limits/)
+- An offline `FunctionModel` run mounted the three Harness capabilities, verified the strict output flag and parsed a typed response within one request. The built-in `TestModel` could not emulate native structured output in this setup. OpenBUA wraps Pi Agent Core with its own application tools and provider adapter. Understood's production path continues to use its existing provider and V3 workflow. No live inference was used. [OpenBUA](https://github.com/AliSharjeell/OpenBUA)
+
 ## ChatGPT live provider verification
 
 - Browser authorization succeeded. The authenticated catalog listed eight models, including `gpt-6.2-sol` and the configured `gpt-6.1-terra`. Verification used the configured Terra model, and the terminal response reported `gpt-6.1-terra`. Sol was catalog-verified only.

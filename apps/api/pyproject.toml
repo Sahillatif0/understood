@@ -21,6 +21,9 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+harness = [
+    "pydantic-ai-harness==0.78.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
