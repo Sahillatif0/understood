@@ -67,15 +67,18 @@ def run_once(
                     index_snapshot(session, version_id)
                     persist_concepts(session, version_id, evidence)
 
-                logger.info(
-                    "Local analysis: %s parsed, %s reused", len(snapshot.files) - reused, reused
-                )
                 indexing_metrics = {
                     "files": len(snapshot.files),
                     "parsed": len(snapshot.files) - reused,
                     "reused": reused,
                     "prepare_ms": round((monotonic() - started) * 1000),
                 }
+                logger.info(
+                    "Local analysis: %s parsed, %s reused, %s ms",
+                    indexing_metrics["parsed"],
+                    indexing_metrics["reused"],
+                    indexing_metrics["prepare_ms"],
+                )
             else:
                 writer = prepare_projection(snapshot)
         with factory.begin() as session:

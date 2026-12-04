@@ -17,7 +17,12 @@ from app.core.http import Database, fail
 from app.experience.models import Briefing
 from app.intelligence.generation import trace_feature
 from app.intelligence.project_knowledge import project_knowledge
-from app.intelligence.providers import ProviderUnavailable, configured_generator, provider_settings
+from app.intelligence.providers import (
+    ProviderUnavailable,
+    automatic_generation_allowed,
+    configured_generator,
+    provider_settings,
+)
 from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
@@ -393,6 +398,8 @@ class OverviewText(BaseModel):
 
 
 def _generate[T: BaseModel](model: type[T], instructions: str, evidence: dict) -> T | None:
+    if not automatic_generation_allowed.get():
+        return None
     generator = configured_generator()
     if generator:
         try:
@@ -459,6 +466,8 @@ def _project(db: Database, version_id: UUID) -> Project:
 
 
 def _mode() -> str:
+    if not automatic_generation_allowed.get():
+        return "source"
     generator = configured_generator()
     if generator is None:
         return "source"

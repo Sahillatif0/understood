@@ -17,6 +17,9 @@ remote_source_allowed: ContextVar[bool] = ContextVar("remote_source_allowed", de
 remote_source_repository: ContextVar[str | None] = ContextVar(
     "remote_source_repository", default=None
 )
+automatic_generation_allowed: ContextVar[bool] = ContextVar(
+    "automatic_generation_allowed", default=True
+)
 
 
 def _repository_remote_permission(repository_id: str) -> bool:

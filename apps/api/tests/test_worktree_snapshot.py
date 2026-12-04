@@ -17,6 +17,7 @@ from app.intelligence.providers import (
     OpenAICompatible,
     ProviderSettings,
     ProviderUnavailable,
+    automatic_generation_allowed,
     configured_embedder,
     configured_generator,
     configured_v3_generator,
@@ -108,6 +109,7 @@ def test_repository_consent_is_replaced_for_each_selected_version(monkeypatch):
     db = SimpleNamespace(scalar=lambda *_: object())
     token = remote_source_allowed.set(True)
     repo_token = remote_source_repository.set(None)
+    auto_token = automatic_generation_allowed.set(True)
     try:
         routes.get_version(db, uuid4(), uuid4())
         assert not remote_source_allowed.get()
@@ -121,6 +123,7 @@ def test_repository_consent_is_replaced_for_each_selected_version(monkeypatch):
         routes.get_version(db, uuid4(), uuid4())
         assert remote_source_allowed.get()
     finally:
+        automatic_generation_allowed.reset(auto_token)
         remote_source_repository.reset(repo_token)
         remote_source_allowed.reset(token)
 
@@ -145,6 +148,21 @@ def test_transport_rechecks_local_consent_before_each_request(monkeypatch):
     finally:
         remote_source_repository.reset(repo_token)
         remote_source_allowed.reset(token)
+
+
+def test_local_refresh_does_not_trigger_legacy_automatic_generation(monkeypatch):
+    from app.experience import routes
+
+    def forbidden():
+        pytest.fail("Automatic generation must not access a provider for local source.")
+
+    monkeypatch.setattr(routes, "configured_generator", forbidden)
+    token = automatic_generation_allowed.set(False)
+    try:
+        assert routes._mode() == "source"
+        assert routes._generate(routes.OverviewText, "instructions", {}) is None
+    finally:
+        automatic_generation_allowed.reset(token)
 
 
 @pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")

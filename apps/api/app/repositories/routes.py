@@ -17,7 +17,11 @@ from app.ingestion.jobs import (
 )
 from app.ingestion.local import worktree_access_supported
 from app.ingestion.models import IngestionError
-from app.intelligence.providers import remote_source_allowed, remote_source_repository
+from app.intelligence.providers import (
+    automatic_generation_allowed,
+    remote_source_allowed,
+    remote_source_repository,
+)
 from app.mastery.scheduling import remove_repository_history
 from app.repositories.models import (
     IngestionJob,
@@ -123,6 +127,7 @@ def get_version(db: Database, repository_id: UUID, version_id: UUID) -> Reposito
     repository = get_repository(db, repository_id)
     remote_source_allowed.set(repository.source_kind != "local" or repository.allow_remote_source)
     remote_source_repository.set(str(repository_id) if repository.source_kind == "local" else None)
+    automatic_generation_allowed.set(repository.source_kind != "local")
     version = db.scalar(_versions(repository_id).where(RepositoryVersion.id == version_id))
     if version is None:
         raise fail(404, "version_not_found", "Published repository version was not found.")
