@@ -192,6 +192,67 @@ def test_cache_reuse_and_failed_retry(monkeypatch, package):
     assert generator.calls == 2
 
 
+def test_cross_snapshot_cache_requires_identical_evidence_and_relationships(monkeypatch, package):
+    class DB(MemoryDB):
+        def scalars(self, stmt):
+            if "JOIN repository_versions" in str(stmt):
+                return list(self.entries.values())
+            return []
+
+    monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)
+    db, generator = DB(), Generator()
+    first = trace_feature(
+        db, package.repository_id, package.version_id, "verify", generator, compiled=package
+    )
+    assert first["status"] == "generated"
+    newer = package.model_copy(deep=True)
+    newer.version_id = uuid4()
+    newer.evidence[0].version_id = newer.version_id
+    newer.evidence_hash = "d" * 64
+    reused = trace_feature(
+        db,
+        newer.repository_id,
+        newer.version_id,
+        "verify",
+        generator,
+        compiled=newer,
+        generate=False,
+    )
+    assert reused["cache_hit"] and reused["usage"]["requests"] == 0 and generator.calls == 1
+    assert reused["evidence"][0]["version_id"] == str(newer.version_id)
+    shifted = newer.model_copy(deep=True)
+    shifted.version_id = uuid4()
+    shifted.evidence[0].version_id = shifted.version_id
+    shifted.evidence[0].start_line = 2
+    shifted.evidence[0].end_line = 2
+    shifted.evidence_hash = "e" * 64
+    stale = trace_feature(
+        db,
+        shifted.repository_id,
+        shifted.version_id,
+        "verify",
+        generator,
+        compiled=shifted,
+        generate=False,
+    )
+    assert stale["status"] == "not_generated" and not stale["cache_hit"]
+    changed_relation = newer.model_copy(deep=True)
+    changed_relation.version_id = uuid4()
+    changed_relation.evidence[0].version_id = changed_relation.version_id
+    changed_relation.evidence_hash = "f" * 64
+    changed_relation.relationships = [{"source": "a", "target": "b", "kind": "calls"}]
+    stale = trace_feature(
+        db,
+        changed_relation.repository_id,
+        changed_relation.version_id,
+        "verify",
+        generator,
+        compiled=changed_relation,
+        generate=False,
+    )
+    assert stale["status"] == "not_generated" and not stale["cache_hit"]
+
+
 def test_usage_limit_stops_generation(monkeypatch, package):
     monkeypatch.setattr("app.intelligence.generation.compile_context", lambda *a, **k: package)
     monkeypatch.setattr("app.intelligence.generation._source_integrity", lambda *a: True)
