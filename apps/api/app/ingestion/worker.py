@@ -1,7 +1,7 @@
 import argparse
 import logging
 from collections.abc import Callable
-from time import sleep
+from time import monotonic, sleep
 from uuid import UUID
 
 from sqlalchemy import select
@@ -39,6 +39,8 @@ def run_once(
     if claim is None:
         return False
 
+    started = monotonic()
+    indexing_metrics = None
     try:
         if claim.source_key.startswith("local:"):
             if not claim.local_path:
@@ -68,6 +70,12 @@ def run_once(
                 logger.info(
                     "Local analysis: %s parsed, %s reused", len(snapshot.files) - reused, reused
                 )
+                indexing_metrics = {
+                    "files": len(snapshot.files),
+                    "parsed": len(snapshot.files) - reused,
+                    "reused": reused,
+                    "prepare_ms": round((monotonic() - started) * 1000),
+                }
             else:
                 writer = prepare_projection(snapshot)
         with factory.begin() as session:
@@ -80,6 +88,7 @@ def run_once(
                 snapshot,
                 writer,
                 index_revision=index_revision,
+                indexing_metrics=indexing_metrics,
                 repair_projection=(
                     lambda db, version: _repair(db, version, snapshot, prepare_projection)
                 )

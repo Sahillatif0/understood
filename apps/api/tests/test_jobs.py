@@ -104,21 +104,43 @@ def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
     assert run_once(factory, prepare_projection=_prepare, index_revision=1)
     with factory.begin() as db:
         assert scoped_job(db, second.id).version_id == first_version
+        assert scoped_job(db, second.id).indexing_metrics["reused"] == 1
         assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 1
         third = enqueue_reindex(db, first.repository_id)
-    current[0] = snapshot("def value():\n    return 2\n", "c")
+    current[0] = snapshot(
+        "def value():\n    return 2\n\n@router.get('/items')\ndef items():\n    return []\n", "c"
+    )
     assert run_once(factory, prepare_projection=_prepare, index_revision=1)
     with factory.begin() as db:
         third_version = scoped_job(db, third.id).version_id
         assert third_version != first_version
         assert db.get(models.RepositoryVersion, first_version).commit_sha == "a" * 40
         assert db.get(models.RepositoryVersion, third_version).snapshot_hash == "c" * 64
+        current_version = db.get(models.RepositoryVersion, third_version)
+        assert current_version.indexing_metrics["parsed"] == 1
+        assert current_version.change_inventory["files"]["modified"] == ["app.py"]
+        assert current_version.change_inventory["symbols"]["modified"] == [["app.py", "value"]]
+        assert current_version.change_inventory["symbols"]["added"] == [["app.py", "items"]]
+        assert current_version.change_inventory["routes"]["added"] == [["app.py", "GET", "/items"]]
+        assert "-    return 1" in current_version.change_inventory["source_diffs"]["app.py"]["text"]
+        assert "after" in current_version.change_inventory["potentially_affected"]
         assert db.scalar(select(func.count()).select_from(models.SourceFile)) == 2
         assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 2
         old_source = db.scalar(
             select(models.SourceFile).where(models.SourceFile.version_id == first_version)
         )
         assert old_source.text == "def value():\n    return 1\n"
+        fourth = enqueue_reindex(db, first.repository_id)
+
+    def fail_fetch(*args, **kwargs):
+        raise IngestionError("Local snapshot is unavailable.")
+
+    monkeypatch.setattr("app.ingestion.worker.load_worktree_snapshot", fail_fetch)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        assert scoped_job(db, fourth.id).status == "failed"
+        assert db.get(models.RepositoryVersion, third_version).published_at is not None
+        assert db.scalar(select(func.count()).select_from(models.RepositoryVersion)) == 2
 
 
 def test_distinct_claims_skip_locked_jobs(factory: sessionmaker) -> None:

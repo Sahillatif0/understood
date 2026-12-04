@@ -199,3 +199,18 @@ def test_local_roots_require_exact_preconfigured_authorization(tmp_path, monkeyp
         local_authorization.authorized_local_root(str(child))
     with pytest.raises(IngestionError, match="not an authorized"):
         local_authorization.authorized_local_root("relative")
+
+
+def test_local_registration_requires_authorization_and_supported_platform(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.ingestion import local_authorization
+    from app.repositories.routes import LocalImportRequest, import_local_repository
+
+    with pytest.raises(HTTPException) as denied:
+        import_local_repository(LocalImportRequest(path=str(tmp_path), authorized=False), None)
+    assert denied.value.status_code == 403
+    monkeypatch.setattr(local_authorization, "worktree_access_supported", lambda: False)
+    with pytest.raises(HTTPException) as unsupported:
+        import_local_repository(LocalImportRequest(path=str(tmp_path), authorized=True), None)
+    assert unsupported.value.status_code == 422

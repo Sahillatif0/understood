@@ -239,6 +239,7 @@ def publish_snapshot(
     *,
     index_revision: int = 0,
     repair_projection: Callable[[Session, RepositoryVersion], None] | None = None,
+    indexing_metrics: dict | None = None,
 ) -> bool:
     # Acquire locks in the same order as cascading repository deletion.
     repository = session.scalar(
@@ -254,6 +255,20 @@ def publish_snapshot(
 
     working = isinstance(snapshot, WorkingTreeSnapshot)
     head = snapshot.head_sha if working else snapshot.commit_sha
+    previous_id = (
+        session.scalar(
+            select(IngestionJob.version_id)
+            .where(
+                IngestionJob.repository_id == repository.id,
+                IngestionJob.status == "succeeded",
+                IngestionJob.version_id.is_not(None),
+            )
+            .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
+            .limit(1)
+        )
+        if working
+        else None
+    )
     version = session.scalar(
         select(RepositoryVersion).where(
             RepositoryVersion.repository_id == repository.id,
@@ -293,10 +308,19 @@ def publish_snapshot(
             persist_projection(session, version.id)
             version.index_revision = index_revision
         version.published_at = func.clock_timestamp()
+        if working:
+            from app.ingestion.inventory import snapshot_inventory
+
+            session.flush()
+            version.change_inventory = snapshot_inventory(
+                session, previous_id, version.id, snapshot.changes
+            )
+            version.indexing_metrics = indexing_metrics
     elif repair_projection is not None and version.index_revision < index_revision:
         repair_projection(session, version)
         version.index_revision = index_revision
 
     job.version_id = version.id
+    job.indexing_metrics = indexing_metrics
     _finish(job, "succeeded", "complete")
     return True

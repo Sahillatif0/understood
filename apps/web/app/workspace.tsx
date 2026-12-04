@@ -406,9 +406,28 @@ function Explorer() {
                   {version?.snapshot_hash?.slice(0, 12) ?? "not indexed"} ·{" "}
                   {version?.worktree_changes?.length ?? 0} recorded changes
                 </p>
+                {repository.latest_job?.indexing_metrics && (
+                  <p>
+                    {repository.latest_job.indexing_metrics.files} files ·{" "}
+                    {repository.latest_job.indexing_metrics.parsed} parsed ·{" "}
+                    {repository.latest_job.indexing_metrics.reused} reused
+                  </p>
+                )}
+                {version?.change_inventory && (
+                  <p>
+                    Since the prior snapshot ·{" "}
+                    {version.change_inventory.files.added.length} added ·{" "}
+                    {version.change_inventory.files.modified.length} modified ·{" "}
+                    {version.change_inventory.files.removed.length} removed
+                  </p>
+                )}
                 <p>
                   Source changes after the last refresh are not reflected until
                   indexing completes.
+                </p>
+                <p>
+                  Generated explanations are scoped to their indexed snapshot;
+                  generate updated explanations when needed.
                 </p>
                 <button
                   type="button"

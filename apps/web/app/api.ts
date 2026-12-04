@@ -5,6 +5,7 @@ export type Job = {
   status: "queued" | "running" | "succeeded" | "failed";
   stage: string;
   error_message: string | null;
+  indexing_metrics: { files: number; parsed: number; reused: number; prepare_ms: number } | null;
 };
 export type Handle = { repository_id: string; job_id: string };
 export type Version = {
@@ -13,6 +14,16 @@ export type Version = {
   branch: string | null;
   snapshot_hash: string | null;
   worktree_changes: unknown[] | null;
+  change_inventory: {
+    files: { added: string[]; modified: string[]; removed: string[] };
+    limitations: string[];
+  } | null;
+  indexing_metrics: {
+    files: number;
+    parsed: number;
+    reused: number;
+    prepare_ms: number;
+  } | null;
 };
 export type Repository = {
   id: string;

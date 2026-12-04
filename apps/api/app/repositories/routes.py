@@ -61,6 +61,7 @@ class JobStatus(BaseModel):
     status: str
     stage: str
     error_message: str | None
+    indexing_metrics: dict | None = None
 
 
 class Version(BaseModel):
@@ -71,6 +72,8 @@ class Version(BaseModel):
     published_at: datetime
     snapshot_hash: str | None = None
     worktree_changes: list | None = None
+    change_inventory: dict | None = None
+    indexing_metrics: dict | None = None
 
 
 class RepositorySummary(BaseModel):
