@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.architecture.models import GraphEdge, GraphNode
 from app.architecture.resolution import JS_LANGUAGES, DependencyResolver
 from app.ingestion.models import Language, Snapshot, SourceFile
-from app.parsing.contracts import ImportKind, SourceSpan
+from app.parsing.contracts import FileAnalysis, ImportKind, SourceSpan
 from app.parsing.service import analyze_file
 
 FRAMEWORKS = {
@@ -102,8 +102,37 @@ class _ProjectionBuilder:
             self.edge(source, key, "implements", path, span, provenance="inferred")
 
 
-def prepare_snapshot(snapshot: Snapshot) -> Projection:
-    analyses = {file.path: analyze_file(file) for file in snapshot.files}
+def analyze_snapshot(
+    snapshot: Snapshot, previous: dict[str, FileAnalysis] | None = None
+) -> tuple[dict[str, FileAnalysis], int]:
+    """Reuse analysis only for the same path and content; callers own its lifetime."""
+    previous = previous or {}
+    analyses = {}
+    reused = 0
+    for file in snapshot.files:
+        cached = previous.get(file.path)
+        if (
+            cached is not None
+            and cached.path == file.path
+            and cached.content_hash == file.content_hash
+        ):
+            analyses[file.path] = cached
+            reused += 1
+        else:
+            analyses[file.path] = analyze_file(file)
+    return analyses, reused
+
+
+def prepare_snapshot(
+    snapshot: Snapshot, *, analyses: dict[str, FileAnalysis] | None = None
+) -> Projection:
+    if analyses is None:
+        analyses, _ = analyze_snapshot(snapshot)
+    elif any(
+        file.path not in analyses or analyses[file.path].content_hash != file.content_hash
+        for file in snapshot.files
+    ):
+        raise ValueError("Analysis does not match snapshot source.")
     resolver = DependencyResolver(snapshot.files, analyses)
     builder = _ProjectionBuilder()
 

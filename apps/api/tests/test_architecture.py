@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.architecture.indexing import persist_projection, prepare_snapshot
+from app.architecture.indexing import analyze_snapshot, persist_projection, prepare_snapshot
 from app.architecture.models import GraphNode
 from app.architecture.query import read_graph
 from app.core.database import get_session_factory
@@ -15,6 +15,35 @@ from app.repositories.models import Repository, RepositoryVersion, Workspace
 
 def file(path: str, language: Language, text: str) -> SourceFile:
     return SourceFile(path, language, text, sha256(text.encode()).hexdigest())
+
+
+def test_incremental_analysis_rebuilds_cross_file_relationships():
+    first = Snapshot(
+        "local:x",
+        "example",
+        "main",
+        "a" * 40,
+        (
+            file("app.py", Language.PYTHON, "from worker import run\ndef main():\n    run()\n"),
+            file("worker.py", Language.PYTHON, "def run():\n    return 1\n"),
+        ),
+    )
+    previous, reused = analyze_snapshot(first)
+    assert reused == 0
+    second = Snapshot(
+        first.source_key,
+        first.name,
+        first.branch,
+        first.commit_sha,
+        (first.files[0], file("worker.py", Language.PYTHON, "def other():\n    return 2\n")),
+    )
+    current, reused = analyze_snapshot(second, previous)
+    assert reused == 1 and current["app.py"] is previous["app.py"]
+    graph = prepare_snapshot(second, analyses=current)
+    assert graph == prepare_snapshot(second)
+    assert not any(node.label == "run" and node.path == "worker.py" for node in graph.nodes)
+    with pytest.raises(ValueError, match="does not match"):
+        prepare_snapshot(second, analyses=previous)
 
 
 def test_python_graph_exposes_dependency_evidence_and_framework_provenance() -> None:
