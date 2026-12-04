@@ -173,3 +173,5 @@ def test_recorded_annotation_replay(indexed):
     assert set(accepted) == set(expected) and not issues
     accepted, issues = validate_annotations(replay["incorrect"], package, facts, expected)
     assert not accepted and any("credential-verification" in issue for issue in issues)
+    accepted, issues = validate_annotations(replay["terra"], package, facts, expected)
+    assert set(accepted) == set(expected) and not issues

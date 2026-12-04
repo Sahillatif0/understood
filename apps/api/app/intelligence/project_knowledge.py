@@ -45,7 +45,7 @@ SCHEMA_VERSION = "3"
 SECURITY_CLAIM = re.compile(
     r"\b(?:authenticat(?:e|es|ed|ing|ion)|secure\s+(?:login|sign[ -]?in)|"
     r"credential[ -]+(?:verification|validation)|"
-    r"verif(?:y|ies|ied|ying)\s+(?:(?:the|user)\s+)*(?:credentials|passwords|tokens))\b",
+    r"verif(?:y|ies|ied|ying)\s+(?:(?:the|user)\s+)*(?:credentials?|passwords?|tokens?))\b",
     re.I,
 )
 
@@ -54,7 +54,9 @@ def _claims_security(description: str) -> bool:
     # Ignore code mentions and local negation before checking for affirmative claims.
     prose = re.sub(
         r"\x60(?:\w+\.)*authenticate(?:\([^()\n]*\))?\x60|"
-        r"\b(?:\w+\.)*authenticate\s*\([^()\n]*\)",
+        r"\b(?:\w+\.)*authenticate\s*\([^()\n]*\)|"
+        r"\b(?:calls?|invokes?)\s+(?:the\s+(?:function|method)\s+)?"
+        r"(?:\w+\.)*authenticate(?=\s+(?:with|using)\b|[.!?,;:]|$)",
         " ",
         description,
         flags=re.I,

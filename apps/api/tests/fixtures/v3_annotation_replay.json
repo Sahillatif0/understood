@@ -1,4 +1,33 @@
 {
+  "terra": {
+    "annotations": [
+      {
+        "candidate_id": "CAPe648649d648e0a",
+        "status": "annotated",
+        "name": "User input check",
+        "behavior": "The login handler passes a user string to a function that raises ValueError for a falsy value and otherwise returns the value unchanged.",
+        "technical_explanation": "The POST handler calls authenticate(user). The client function sends the supplied user as the request body. A test calls authenticate with an empty string and catches ValueError, but does not fail if no exception is raised.",
+        "limitations": [
+          "The implementation does not verify credentials.",
+          "Static analysis could not resolve ValueError; runtime execution is not established.",
+          "The supplied test does not establish that the exception is raised."
+        ],
+        "evidence_ids": ["E001", "E002", "E003", "E005"]
+      },
+      {
+        "candidate_id": "CAPde5189ae77c8d5",
+        "status": "annotated",
+        "name": "Owner-filtered note retrieval",
+        "behavior": "The notes handler passes a dependency-provided user value through to a query that selects note bodies whose owner matches that value and returns all fetched rows.",
+        "technical_explanation": "The dependency function rejects a falsy user and otherwise returns it unchanged. The retrieval function calls sqlite3.connect with notes.db, executes a parameterized SELECT with the user value, and calls fetchall. A client function issues a GET request to the notes endpoint.",
+        "limitations": [
+          "The user check does not verify credentials.",
+          "Static analysis could not resolve sqlite3.connect; runtime execution and a database connection are not established."
+        ],
+        "evidence_ids": ["E001", "E002", "E003", "E004"]
+      }
+    ]
+  },
   "correct": {
     "annotations": [
       {
