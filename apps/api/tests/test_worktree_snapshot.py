@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.architecture.indexing import analyze_snapshot
 from app.ingestion.changes import compare_worktrees
-from app.ingestion.local import load_worktree_snapshot, worktree_access_supported
+from app.ingestion.local import (
+    _open_root,
+    _read_anchored,
+    load_worktree_snapshot,
+    worktree_access_supported,
+)
 from app.ingestion.models import IngestionError
 from app.intelligence.providers import (
     OpenAICompatible,
@@ -184,6 +189,9 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     (tmp_path / "new.py").write_text("value = 4\n")
     (tmp_path / "ignored.py").write_text("value = 5\n")
     (tmp_path / ".env").write_text("SECRET=example\n")
+    (tmp_path / "sensitive.py").write_text("-----BEGIN PRIVATE KEY-----\n")
+    (tmp_path / "binary.py").write_bytes(b"x\0y")
+    (tmp_path / "large.py").write_bytes(b"x" * (512 * 1024 + 1))
     changed = load_worktree_snapshot(tmp_path)
     assert changed.head_sha == baseline.head_sha
     assert changed.snapshot_hash != baseline.snapshot_hash
@@ -192,6 +200,9 @@ def test_worktree_snapshot_tracks_changes_without_mutating_head(tmp_path):
     assert any(status == "MM" and path == "module.py" for status, path, _ in changed.changes)
     assert any(status == " D" and path == "delete.py" for status, path, _ in changed.changes)
     assert any(status == "??" and path == "new.py" for status, path, _ in changed.changes)
+    assert not (
+        {"sensitive.py", "binary.py", "large.py"} & {path for _, path, _ in changed.changes}
+    )
     before_analysis, _ = analyze_snapshot(baseline)
     after_analysis, reused = analyze_snapshot(changed, before_analysis)
     delta = compare_worktrees(baseline, changed, before_analysis, after_analysis)
@@ -244,6 +255,34 @@ def test_unsupported_platform_fails_closed(tmp_path, monkeypatch):
         load_worktree_snapshot(tmp_path)
 
 
+@pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")
+def test_anchored_reads_reject_links_substitution_special_files_and_oversize(tmp_path):
+    import os
+
+    root = tmp_path / "root"
+    root.mkdir()
+    inner = root / "inner"
+    inner.mkdir()
+    (inner / "source.py").write_text("inside")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "source.py").write_text("outside")
+    fd = _open_root(root)
+    try:
+        assert _read_anchored(fd, "inner/source.py", 100) == b"inside"
+        inner.rename(root / "old")
+        inner.symlink_to(outside, target_is_directory=True)
+        assert _read_anchored(fd, "inner/source.py", 100) is None
+        (root / "link.py").symlink_to(outside / "source.py")
+        assert _read_anchored(fd, "link.py", 100) is None
+        os.mkfifo(root / "pipe.py")
+        assert _read_anchored(fd, "pipe.py", 100) is None
+        (root / "large.py").write_bytes(b"x" * 101)
+        assert _read_anchored(fd, "large.py", 100) is None
+    finally:
+        os.close(fd)
+
+
 def test_local_roots_require_exact_preconfigured_authorization(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -279,3 +318,23 @@ def test_local_registration_requires_authorization_and_supported_platform(tmp_pa
     with pytest.raises(HTTPException) as unsupported:
         import_local_repository(LocalImportRequest(path=str(tmp_path), authorized=True), None)
     assert unsupported.value.status_code == 422
+
+
+def test_repository_summary_does_not_send_private_source_diffs():
+    from datetime import UTC, datetime
+
+    from app.repositories.routes import _version_summary
+
+    version = RepositoryVersion(
+        id=uuid4(),
+        repository_id=uuid4(),
+        commit_sha="a" * 40,
+        published_at=datetime.now(UTC),
+        change_inventory={
+            "files": {"added": [], "modified": [], "removed": []},
+            "source_diffs": {"private.py": {"text": "private source"}},
+        },
+    )
+    summary = _version_summary(version)
+    assert "source_diffs" not in summary.change_inventory
+    assert "source_diffs" in version.change_inventory

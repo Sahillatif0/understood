@@ -91,6 +91,15 @@ class RepositorySummary(BaseModel):
     allow_remote_source: bool
 
 
+def _version_summary(version: RepositoryVersion) -> Version:
+    result = Version.model_validate(version)
+    if result.change_inventory:
+        result.change_inventory = {
+            key: value for key, value in result.change_inventory.items() if key != "source_diffs"
+        }
+    return result
+
+
 class FileInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -154,7 +163,7 @@ def _summary(db: Database, repository: Repository) -> RepositorySummary:
         id=repository.id,
         name=repository.name,
         source_key=repository.source_key,
-        latest_version=Version.model_validate(latest) if latest else None,
+        latest_version=_version_summary(latest) if latest else None,
         latest_job=JobStatus.model_validate(latest_job, from_attributes=True)
         if latest_job
         else None,
@@ -261,7 +270,7 @@ def versions(
     query = _versions(repository_id).order_by(RepositoryVersion.id).limit(limit)
     if after is not None:
         query = query.where(RepositoryVersion.id > after)
-    return [Version.model_validate(version) for version in db.scalars(query)]
+    return [_version_summary(version) for version in db.scalars(query)]
 
 
 VERSION_PATH = "/repositories/{repository_id}/versions/{version_id}"
