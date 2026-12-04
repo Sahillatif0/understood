@@ -19,11 +19,10 @@ import {
   type SourceSlice,
   type Version,
 } from "./api";
-import { ChangeFeed, useChanges } from "./changes";
-import { Knowledge, Reflection, useConcepts, useReviews } from "./knowledge";
+import { DevelopmentBrief } from "./development";
+import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
-import { FeatureList, useProject } from "./understand";
 import { V3Understanding } from "./v3-understand";
 
 const GraphCanvas = dynamic(
@@ -55,6 +54,7 @@ function Explorer() {
   const [selectedSnapshot, selectSnapshot] = useState<{
     repositoryId: string;
     versionId: string;
+    capability?: string;
   }>();
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -152,7 +152,7 @@ function Explorer() {
     queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
     queryFn: () =>
       api<Version[]>(`/repositories/${repository?.id}/versions?limit=200`),
-    enabled: repository?.source_kind === "local" && !!latestVersion,
+    enabled: !!latestVersion,
     placeholderData: (previous, query) =>
       query?.queryKey[1] === repository?.id ? previous : undefined,
   });
@@ -525,6 +525,19 @@ function Explorer() {
                 key={version.id}
                 repository={repository}
                 version={version}
+                snapshots={snapshots.data ?? []}
+                initialCapability={
+                  selectedSnapshot?.versionId === version.id
+                    ? selectedSnapshot.capability
+                    : undefined
+                }
+                openSnapshotCapability={(versionId, capability) =>
+                  selectSnapshot({
+                    repositoryId: repository.id,
+                    versionId,
+                    capability,
+                  })
+                }
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
@@ -543,29 +556,35 @@ const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
 function ProjectExperience({
   repository,
   version,
+  snapshots,
+  initialCapability,
+  openSnapshotCapability,
 }: {
   repository: Repository;
   version: Version;
+  snapshots: Version[];
+  initialCapability?: string;
+  openSnapshotCapability: (version: string, capability: string) => void;
 }) {
-  const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
-  const [feature, setFeature] = useState<string>();
+  const [tab, setTab] = useState<(typeof navigation)[number]>(
+    initialCapability ? "Understand" : "Today",
+  );
+  const [feature, setFeature] = useState(initialCapability);
+  const [target, setTarget] = useState(version.id);
+  const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const base = `/repositories/${repository.id}/versions/${version.id}`;
-  const project = useProject(base, tab === "Today" || tab === "Changes");
-  const recent = useChanges(
-    base,
-    "",
-    "",
-    tab === "Today" && !!project.data && repository.source_kind !== "local",
-  );
-  const concepts = useConcepts(base);
-  const reviews = useReviews();
-  const due = reviews.data?.items.filter(
-    (item) =>
-      item.due &&
-      concepts.data?.concepts.some((concept) => concept.id === item.concept_id),
-  );
-  const changed = recent.data?.groups.flatMap((group) => group.features) ?? [];
+  const overview = useQuery({
+    queryKey: [
+      `/repositories/${repository.id}/versions/${target}/intelligence/project`,
+    ],
+    queryFn: () =>
+      api<{ data?: { project?: { purpose?: { text?: string } } } }>(
+        `/repositories/${repository.id}/versions/${target}/intelligence/project`,
+      ),
+    enabled: tab === "Today",
+    staleTime: Infinity,
+  });
   function showAdvanced(detail: { path: string; line: number } | "practice") {
     const panel = document.getElementById("advanced");
     panel?.setAttribute("open", "");
@@ -611,18 +630,35 @@ function ProjectExperience({
             practice={() => showAdvanced("practice")}
           />
         )}
-        {tab === "Changes" && (
-          <ChangeFeed
-            base={base}
-            project={project.data}
-            select={open}
-            reflect={(evidence, title) => (
-              <Reflection
-                title={title}
-                hint={`Read the indexed excerpt at ${evidence.path}:${evidence.start}.`}
-                explanation={`Compare your description with lines ${evidence.start}–${evidence.end} and the GitHub diff. The excerpt shows the updated implementation.`}
-              />
+        {tab === "Today" && (
+          <div className="mb-6 space-y-3">
+            {overview.data?.data?.project?.purpose?.text && (
+              <p className="max-w-prose leading-7">
+                {overview.data.data.project.purpose.text}
+              </p>
             )}
+            <Issue error={overview.error} />
+            <button type="button" className="action" onClick={() => open()}>
+              Explore the project
+            </button>
+          </div>
+        )}
+        {(tab === "Today" || tab === "Changes") && (
+          <DevelopmentBrief
+            repositoryId={repository.id}
+            current={version}
+            snapshots={snapshots}
+            detailed={tab === "Changes"}
+            target={target}
+            baseline={baseline}
+            chooseTarget={setTarget}
+            chooseBaseline={setBaseline}
+            showChanges={() => setTab("Changes")}
+            openCapability={(versionId, capability) => {
+              if (versionId === version.id) open(capability);
+              else openSnapshotCapability(versionId, capability);
+            }}
+            openKnowledge={() => setTab("Knowledge")}
           />
         )}
         {tab === "Understand" && (
@@ -631,111 +667,7 @@ function ProjectExperience({
             feature={feature}
             select={open}
             open={(path, line) => showAdvanced({ path, line })}
-            legacy={project.data}
           />
-        )}
-        {tab === "Today" && (
-          <>
-            {project.isPending && (
-              <p className="text-muted" role="status">
-                Preparing your project briefing…
-              </p>
-            )}
-            <Issue error={project.error} />
-            {project.error && (
-              <button
-                type="button"
-                className="action mt-3"
-                onClick={() => project.refetch()}
-              >
-                Retry briefing
-              </button>
-            )}
-            {project.data && (
-              <div className="space-y-8">
-                <p className="max-w-prose text-lg leading-8">
-                  {project.data.overview}
-                </p>
-                <p className="text-xs text-muted">
-                  {project.data.mode === "generated"
-                    ? "AI-generated explanation"
-                    : "Source-based fallback"}
-                  {project.data.generation_error &&
-                    ` · ${project.data.generation_error}`}
-                </p>
-                {recent.data && (
-                  <section className="border-t border-line pt-5">
-                    <h2 className="mb-2 text-xl font-semibold">
-                      Recent development
-                    </h2>
-                    <p className="max-w-prose leading-7 text-muted">
-                      {recent.data.summary}
-                    </p>
-                    <p className="mt-2 text-xs text-muted">
-                      {recent.data.mode === "generated"
-                        ? "AI-generated briefing"
-                        : "Source-based fallback"}
-                      {recent.data.generation_error &&
-                        ` · ${recent.data.generation_error}`}
-                    </p>
-                    <button
-                      type="button"
-                      className="action mt-3"
-                      onClick={() => setTab("Changes")}
-                    >
-                      Read the change briefing
-                    </button>
-                  </section>
-                )}
-                <section>
-                  <h2 className="mb-3 text-xl font-semibold">
-                    Worth understanding
-                  </h2>
-                  <FeatureList
-                    project={{
-                      ...project.data,
-                      features: [...project.data.features]
-                        .sort((left, right) => {
-                          return (
-                            Number(changed.includes(right.id)) -
-                            Number(changed.includes(left.id))
-                          );
-                        })
-                        .slice(0, 3),
-                    }}
-                    select={open}
-                  />
-                </section>
-                {!!concepts.data?.concepts.length && (
-                  <section className="border-t border-line pt-5">
-                    <h2 className="font-semibold">Concepts in this project</h2>
-                    <p className="mt-2 text-sm text-muted">
-                      {concepts.data.concepts
-                        .slice(0, 5)
-                        .map((item) => item.name)
-                        .join(" · ")}
-                    </p>
-                    {!!due?.length && (
-                      <p className="mt-2 text-sm">
-                        Review suggested ·{" "}
-                        {due.map((item) => item.concept_name).join(", ")}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      className="action mt-3"
-                      onClick={() => setTab("Knowledge")}
-                    >
-                      Explore concepts
-                    </button>
-                  </section>
-                )}
-                <button type="button" className="action" onClick={() => open()}>
-                  Explore the project
-                </button>
-              </div>
-            )}
-          </>
         )}
       </article>
       <details
