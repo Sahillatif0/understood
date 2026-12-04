@@ -47,7 +47,9 @@ def test_worktree_revision_identity_is_distinct_from_head():
             db.flush()
 
 
-def test_disabled_local_source_sharing_disables_all_remote_providers():
+def test_disabled_local_source_sharing_disables_all_remote_providers(monkeypatch):
+    import httpx
+
     from app.intelligence.chatgpt import ChatGPTResponses
 
     provider = OpenAICompatible(
@@ -60,6 +62,18 @@ def test_disabled_local_source_sharing_disables_all_remote_providers():
         )
     )
     chatgpt = ChatGPTResponses("test", source_authorized=True)
+    requests = []
+    client = httpx.Client
+
+    def respond(request):
+        requests.append(request)
+        body = json.dumps({"data": [{"index": 0, "embedding": [1.0]}]}).encode()
+        return httpx.Response(200, stream=httpx.ByteStream(body))
+
+    monkeypatch.setattr(
+        "app.intelligence.providers.httpx.Client",
+        lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
+    )
     token = remote_source_allowed.set(False)
     try:
         assert configured_embedder() is None
@@ -71,6 +85,14 @@ def test_disabled_local_source_sharing_disables_all_remote_providers():
             provider.generate_structured("system", {"source": "private"})
         with pytest.raises(ProviderUnavailable, match="authorization"):
             chatgpt.generate_structured("system", {"source": "private"})
+        assert requests == []
+        remote_source_allowed.set(True)
+        assert provider.embed(["permitted"]) == [[1.0]]
+        assert len(requests) == 1
+        remote_source_allowed.set(False)
+        with pytest.raises(ProviderUnavailable, match="disabled"):
+            provider.embed(["revoked"])
+        assert len(requests) == 1
     finally:
         remote_source_allowed.reset(token)
 
