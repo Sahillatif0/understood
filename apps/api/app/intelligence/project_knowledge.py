@@ -337,8 +337,16 @@ def project_knowledge(
             else:
                 saved["data"] = _materialize(facts, checked, issues, package.repository_summary)
                 saved.pop("_model_output", None)
+                saved["limitations"] = [*base["limitations"], *issues]
+                if len(selected) != len(facts.capabilities):
+                    saved["limitations"].append(
+                        "Only the first six candidates can be annotated in one request."
+                    )
                 saved["status"] = (
-                    "cached" if saved["status"] == "generated" and not issues else "partial"
+                    "cached"
+                    if not (saved["limitations"] or facts.limitations)
+                    and all(item.status == "annotated" for item in checked.values())
+                    else "partial"
                 )
                 saved["generation_status"] = "cached"
                 saved["usage"] = {

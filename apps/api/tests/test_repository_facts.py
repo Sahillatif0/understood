@@ -171,7 +171,143 @@ def test_recorded_annotation_replay(indexed):
     assert set(expected) == {a["candidate_id"] for a in replay["correct"]["annotations"]}
     accepted, issues = validate_annotations(replay["correct"], package, facts, expected)
     assert set(accepted) == set(expected) and not issues
+
     accepted, issues = validate_annotations(replay["incorrect"], package, facts, expected)
     assert not accepted and any("credential-verification" in issue for issue in issues)
     accepted, issues = validate_annotations(replay["terra"], package, facts, expected)
     assert set(accepted) == set(expected) and not issues
+
+
+def test_harness_experiment_tools(indexed, monkeypatch):
+    if indexed[0] != "positive":
+        return
+    pytest.importorskip("pydantic_ai_harness")
+    from types import SimpleNamespace
+
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from app.intelligence import harness_experiment as experiment
+
+    _, db, package = indexed
+    facts = build_repository_facts(db, package)
+    symbol = next(f for f in facts.facts if f.label == "notes" and f.symbol_id)
+    calls = []
+
+    def respond(messages, _info):
+        calls.append(messages)
+        if len(calls) == 1:
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("inspect_symbol", {"symbol_id": symbol.symbol_id}, "one"),
+                    ToolCallPart("inspect_symbol", {"symbol_id": symbol.symbol_id}, "two"),
+                    ToolCallPart("inspect_symbol", {"symbol_id": "../private"}, "three"),
+                    ToolCallPart("expand_evidence", {"evidence_id": 5}, "four"),
+                ]
+            )
+        returned = [
+            part for msg in messages for part in msg.parts if isinstance(part, ToolReturnPart)
+        ]
+        assert any(
+            "already ran with these exact arguments" in str(part.content) for part in returned
+        )
+        assert all(len(str(part.content)) <= 1600 for part in returned)
+        return ModelResponse(parts=[TextPart("Done.")])
+
+    monkeypatch.setattr(
+        experiment,
+        "provider_settings",
+        lambda: SimpleNamespace(
+            allow_source_sharing=True,
+            v3_generation_provider="chatgpt",
+            allow_chatgpt_source_sharing=True,
+        ),
+    )
+    monkeypatch.setattr(experiment, "configured_v3_generator", object)
+
+    def final(*args, compiled, **kwargs):
+        assert all(e.version_id == package.version_id for e in compiled.evidence)
+        assert all(e.repository_id == package.repository_id for e in compiled.evidence)
+        assert all(e.path != "../private" for e in compiled.evidence)
+        return {"status": "generated", "usage": {"requests": 1}}
+
+    monkeypatch.setattr(experiment, "trace_feature", final)
+    result = experiment.deep_walkthrough(
+        db,
+        package.repository_id,
+        package.version_id,
+        "login",
+        model=FunctionModel(respond),
+    )
+    info = result["experiment"]
+    assert info["requests"] == 2 and info["remaining_requests"] == 0
+    assert info["tool_calls"] <= 5 and len(info["executed"]) == 1
+    assert info["executed"][0]["argument"] == symbol.symbol_id
+
+
+def test_harness_preserves_strict_provider_arguments():
+    pytest.importorskip("pydantic_ai_harness")
+    from app.intelligence.harness_experiment import StructuredExecution
+
+    class Provider:
+        last_model = "test-model"
+
+        def generate_json_schema(self, instructions, payload, shape, **settings):
+            assert instructions == "Original prompt"
+            assert payload == {"evidence": ["E001"]}
+            assert shape == schema()
+            assert settings == {"reasoning_effort": "low", "max_completion_tokens": 1200}
+            return {"annotations": []}
+
+    run = StructuredExecution(Provider())
+    assert run.generate_json_schema(
+        "Original prompt",
+        {"evidence": ["E001"]},
+        schema(),
+        reasoning_effort="low",
+        max_completion_tokens=1200,
+    ) == {"annotations": []}
+    assert run.last_model == "test-model"
+
+
+def test_cached_terra_revalidates_without_inference(indexed, monkeypatch):
+    if indexed[0] != "positive":
+        return
+    from sqlalchemy import JSON, select
+
+    from app.experience.models import Briefing
+    from app.intelligence.project_knowledge import project_knowledge
+
+    _, db, package = indexed
+    monkeypatch.setattr(Briefing.__table__.c.document, "type", JSON())
+    Briefing.__table__.create(db.connection())
+    recorded = json.loads(
+        (ROOT / "apps/api/tests/fixtures/v3_annotation_replay.json").read_text(encoding="utf-8")
+    )["terra"]
+
+    class Replay:
+        def generate_json_schema(self, *args, **kwargs):
+            return recorded
+
+    fresh = project_knowledge(
+        db, package.repository_id, package.version_id, annotate=True, generator=Replay()
+    )
+    assert fresh["generation_status"] == "generated"
+    entry = db.scalar(select(Briefing).where(Briefing.key.like("v3p:%")))
+    entry.document = {
+        **entry.document,
+        "status": "partial",
+        "limitations": ["A security annotation lacked credential-verification evidence."],
+    }
+    db.flush()
+
+    class Offline:
+        def generate_json_schema(self, *args, **kwargs):
+            pytest.fail("Revalidation attempted a provider request.")
+
+    reopened = project_knowledge(
+        db, package.repository_id, package.version_id, annotate=True, generator=Offline()
+    )
+    assert reopened["generation_status"] == "cached" and reopened["usage"]["requests"] == 0
+    assert reopened["limitations"] == fresh["limitations"]
+    assert all(item["annotation_status"] == "annotated" for item in reopened["data"]["features"])

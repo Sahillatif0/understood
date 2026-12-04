@@ -304,10 +304,21 @@ def trace_feature(
     limits: UsageLimits | None = None,
     refresh: bool = False,
     options: dict | None = None,
+    *,
+    compiled: EvidencePackage | None = None,
 ) -> dict:
     start = monotonic()
     limits = limits or UsageLimits()
-    package = compile_context(db, repository_id, version_id, "feature_walkthrough", target, options)
+    package = compiled or compile_context(
+        db, repository_id, version_id, "feature_walkthrough", target, options
+    )
+    if (package.repository_id, package.version_id, package.task_type, package.target) != (
+        repository_id,
+        version_id,
+        "feature_walkthrough",
+        target.strip(),
+    ):
+        raise ValueError("Compiled evidence does not match the requested walkthrough.")
     schema = walkthrough_schema()
     _validate_schema(schema)
     settings = provider_settings()
@@ -476,11 +487,15 @@ def trace_feature(
             return base
         finally:
             usage = getattr(generator, "last_usage", None) or {}
+            details = usage.get("completion_tokens_details") or {}
             base["usage"].update(
                 {
                     "input_tokens": usage.get("prompt_tokens"),
                     "output_tokens": usage.get("completion_tokens"),
                     "total_tokens": usage.get("total_tokens"),
+                    "reasoning_tokens": details.get("reasoning_tokens"),
+                    "finish_reason": getattr(generator, "last_finish_reason", None),
+                    "runtime_model": getattr(generator, "last_model", None),
                     "latency_ms": round((monotonic() - start) * 1000),
                 }
             )
