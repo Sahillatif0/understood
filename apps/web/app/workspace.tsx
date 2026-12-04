@@ -65,6 +65,8 @@ function Explorer() {
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
+  const [localRoot, setLocalRoot] = useState("");
+  const [localAuthorized, setLocalAuthorized] = useState(false);
   const repositories = useQuery({
     queryKey: ["repositories"],
     queryFn: () => api<Repository[]>("/repositories?limit=200"),
@@ -93,6 +95,36 @@ function Explorer() {
       setBranch("");
       return client.invalidateQueries({ queryKey: ["repositories"] });
     },
+  });
+  const localAccess = useQuery({
+    queryKey: ["local-repository-access"],
+    queryFn: () =>
+      api<{ supported: boolean; approved_roots: string[] }>(
+        "/local-repository-access",
+      ),
+    enabled:
+      importOpen || (repositories.isSuccess && !repositories.data?.length),
+  });
+  const enqueueLocal = useMutation({
+    mutationFn: () =>
+      api<Handle>("/repositories/local", {
+        method: "POST",
+        body: JSON.stringify({ path: localRoot, authorized: localAuthorized }),
+      }),
+    onSuccess: (result) => {
+      selectRepository(result.repository_id);
+      setImportOpen(false);
+      setLocalAuthorized(false);
+      return client.invalidateQueries({ queryKey: ["repositories"] });
+    },
+  });
+  const sharing = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      api(`/repositories/${id}/source-sharing`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled, authorized: enabled }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["repositories"] }),
   });
   const refresh = useMutation({
     mutationFn: (id: string) =>
@@ -142,7 +174,9 @@ function Explorer() {
             >
               {repositories.data?.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.source_key.replace("github:", "")}
+                  {item.source_kind === "local"
+                    ? item.name
+                    : item.source_key.replace("github:", "")}
                 </option>
               ))}
             </select>
@@ -206,6 +240,34 @@ function Explorer() {
                     Delete project
                   </button>
                 </div>
+                {repository.source_kind === "local" && (
+                  <div className="space-y-2">
+                    <p>
+                      External source sharing ·{" "}
+                      {repository.allow_remote_source ? "Enabled" : "Off"}
+                    </p>
+                    <button
+                      type="button"
+                      className="action"
+                      disabled={sharing.isPending}
+                      onClick={() => {
+                        const enabled = !repository.allow_remote_source;
+                        if (
+                          !enabled ||
+                          window.confirm(
+                            "Allow this repository's source to be sent to configured external model and embedding providers?",
+                          )
+                        )
+                          sharing.mutate({ id: repository.id, enabled });
+                      }}
+                    >
+                      {repository.allow_remote_source
+                        ? "Disable source sharing"
+                        : "Allow source sharing"}
+                    </button>
+                    <Issue error={sharing.error} />
+                  </div>
+                )}
                 <Issue error={refresh.error ?? remove.error} />
               </div>
             </details>
@@ -267,10 +329,98 @@ function Explorer() {
               </button>
               <Issue error={enqueue.error} />
             </form>
+            <section className="mt-10 max-w-lg space-y-3 border-t border-line pt-6">
+              <h2 className="text-xl font-semibold">Local repository</h2>
+              {localAccess.data?.supported === false ? (
+                <p className="text-muted">
+                  Safe local repository access is unavailable on this platform.
+                </p>
+              ) : localAccess.data?.approved_roots.length ? (
+                <form
+                  className="grid gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    enqueueLocal.mutate();
+                  }}
+                >
+                  <label className="field">
+                    Approved repository
+                    <select
+                      required
+                      value={localRoot}
+                      onChange={(event) => setLocalRoot(event.target.value)}
+                    >
+                      <option value="">Select a repository</option>
+                      {localAccess.data.approved_roots.map((root) => (
+                        <option key={root} value={root}>
+                          {root}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={localAuthorized}
+                      onChange={(event) =>
+                        setLocalAuthorized(event.target.checked)
+                      }
+                    />
+                    I authorize Understood to read this repository. External
+                    source sharing is a separate setting.
+                  </label>
+                  <button
+                    type="submit"
+                    className="action primary justify-self-start"
+                    disabled={
+                      !localRoot || !localAuthorized || enqueueLocal.isPending
+                    }
+                  >
+                    {enqueueLocal.isPending
+                      ? "Registering…"
+                      : "Register local repository"}
+                  </button>
+                  <Issue error={enqueueLocal.error} />
+                </form>
+              ) : (
+                <p className="text-muted">
+                  Configure approved local repository roots before registering
+                  one.
+                </p>
+              )}
+              <Issue error={localAccess.error} />
+            </section>
           </section>
         )}
         {repository && !importOpen && (
           <div>
+            {repository.source_kind === "local" && (
+              <div className="border-b border-line px-6 py-3 text-sm text-muted space-y-2">
+                <p>Local repository · {repository.local_path}</p>
+                <p>
+                  Branch · {version?.branch ?? "detached"} · HEAD ·{" "}
+                  {version?.commit_sha.slice(0, 10) ?? "not indexed"}
+                </p>
+                <p>
+                  Indexed worktree ·{" "}
+                  {version?.snapshot_hash?.slice(0, 12) ?? "not indexed"} ·{" "}
+                  {version?.worktree_changes?.length ?? 0} recorded changes
+                </p>
+                <p>
+                  Source changes after the last refresh are not reflected until
+                  indexing completes.
+                </p>
+                <button
+                  type="button"
+                  className="action"
+                  disabled={refresh.isPending}
+                  onClick={() => refresh.mutate(repository.id)}
+                >
+                  Refresh worktree
+                </button>
+                <Issue error={refresh.error} />
+              </div>
+            )}
             {repository.latest_job &&
               repository.latest_job.status !== "succeeded" && (
                 <div

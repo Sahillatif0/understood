@@ -40,7 +40,9 @@ def run_once(
         return False
 
     try:
-        if claim.local_path:
+        if claim.source_key.startswith("local:"):
+            if not claim.local_path:
+                raise IngestionError("The local repository authorization is unavailable.")
             root = authorized_local_root(claim.local_path)
             snapshot = load_worktree_snapshot(root, expected_root=root)
             if snapshot.source_key != claim.source_key:
@@ -52,7 +54,7 @@ def run_once(
             with factory.begin() as session:
                 if not advance_stage(session, claim, "parsing"):
                     return True
-            if claim.local_path:
+            if claim.source_key.startswith("local:"):
                 with factory.begin() as session:
                     analyses, reused = cached_analyses(session, claim.repository_id, snapshot)
                 projection = prepare_snapshot(snapshot, analyses=analyses)

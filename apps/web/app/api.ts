@@ -7,11 +7,20 @@ export type Job = {
   error_message: string | null;
 };
 export type Handle = { repository_id: string; job_id: string };
-export type Version = { id: string; commit_sha: string; branch: string | null };
+export type Version = {
+  id: string;
+  commit_sha: string;
+  branch: string | null;
+  snapshot_hash: string | null;
+  worktree_changes: unknown[] | null;
+};
 export type Repository = {
   id: string;
   name: string;
   source_key: string;
+  source_kind: string;
+  local_path: string | null;
+  allow_remote_source: boolean;
   latest_version: Version | null;
   latest_job: Job | null;
 };
