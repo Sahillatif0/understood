@@ -39,6 +39,7 @@ class EvidencePackage(BaseModel):
     missing_evidence: list[str]
     estimated_input_tokens: int
     evidence_hash: str
+    diagnostics: dict = Field(default_factory=dict)
 
 
 class GroundedClaim(BaseModel):

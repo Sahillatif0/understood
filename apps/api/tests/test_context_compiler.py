@@ -159,3 +159,84 @@ def test_compiler_exact_symbol_cross_file_and_scope():
         assert any("not resolved" in m for m in p.missing_evidence)
         with pytest.raises(ValueError, match="revision not found"):
             compile_context(db, other, version, "feature_walkthrough", "Serializer.loads")
+
+
+def test_compiler_follows_persisted_work_with_http_evidence():
+    from dataclasses import asdict
+    from hashlib import sha256
+
+    from app.architecture.indexing import prepare_snapshot
+    from app.ingestion.models import Language, Snapshot
+    from app.ingestion.models import SourceFile as SnapshotFile
+    from app.intelligence.generation import _source_integrity
+
+    sources = {
+        "app/api.py": (
+            "from .jobs import enqueue\n"
+            '@router.post("/jobs")\n'
+            "def create():\n    return enqueue()\n"
+        ),
+        "app/jobs.py": (
+            "def enqueue():\n    job = Work()\n    session.add(job)\n    return job\n"
+            "def claim():\n"
+            '    candidate = select(Work).where(Work.status == "queued").with_for_update()\n'
+            '    job.status = "running"\n    return job\n'
+            "def publish():\n    db.execute(insert(Record))\n    version.published_at = now()\n"
+        ),
+        "app/worker.py": (
+            "from .jobs import claim, publish\ndef run():\n    claim()\n    publish()\n"
+        ),
+        "tests/test_api.py": (
+            "def test_create():\n"
+            '    result = client.post("/jobs")\n'
+            "    assert result.status_code == 202\n"
+        ),
+    }
+    engine = create_engine("sqlite://")
+    for table in (
+        RepositoryVersion.__table__,
+        SourceFile.__table__,
+        GraphNode.__table__,
+        GraphEdge.__table__,
+    ):
+        table.create(engine)
+    snapshot_files = tuple(
+        SnapshotFile(path, Language.PYTHON, source, sha256(source.encode()).hexdigest())
+        for path, source in sources.items()
+    )
+    projection = prepare_snapshot(Snapshot("local:x", "x", "main", "a" * 40, snapshot_files))
+    repo, version = uuid4(), uuid4()
+    with Session(engine) as db:
+        db.add(
+            RepositoryVersion(
+                id=version, repository_id=repo, commit_sha="a" * 40, published_at=datetime.now(UTC)
+            )
+        )
+        db.add_all(
+            [
+                SourceFile(
+                    id=uuid4(),
+                    version_id=version,
+                    path=f.path,
+                    language=f.language.value,
+                    content_hash=f.content_hash,
+                    text=f.text,
+                )
+                for f in snapshot_files
+            ]
+        )
+        db.add_all([GraphNode(version_id=version, **asdict(n)) for n in projection.nodes])
+        db.add_all([GraphEdge(version_id=version, **asdict(e)) for e in projection.edges])
+        db.flush()
+        package = compile_context(
+            db, repo, version, "feature_walkthrough", "create", {"seed_path": "app/api.py"}
+        )
+        assert package == compile_context(
+            db, repo, version, "feature_walkthrough", "create", {"seed_path": "app/api.py"}
+        )
+        assert _source_integrity(db, package)
+        names = {e.symbol_name for e in package.evidence}
+        assert {"create", "enqueue", "claim", "run", "test_create"} <= names
+        link = next(r for r in package.relationships if r["kind"] == "persisted_work")
+        assert link["provenance"] == "inferred" and len(link["evidence_ids"]) == 2
+        assert package.diagnostics["selected"]

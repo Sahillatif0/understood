@@ -195,6 +195,10 @@ def compile_context(
             outgoing.setdefault(edge.source, []).append(edge)
     for values in outgoing.values():
         values.sort(key=lambda e: (e.provenance == "unresolved", e.path, e.start_line, e.id))
+    incoming: dict[str, list[GraphEdge]] = {}
+    for edge in edges:
+        if edge.kind == "calls" and edge.provenance != "unresolved":
+            incoming.setdefault(edge.target, []).append(edge)
     queue = deque((n, 0, "exact target" if exact else "lexical target") for n in seeds)
     visited: set[str] = set()
     ranked: list[tuple[int, GraphNode, str]] = []
@@ -256,6 +260,122 @@ def compile_context(
                     )
                 else:
                     missing.append(f"Unresolved call {neighbor.label} in {node.label}.")
+
+    # A producer that adds a model instance and a consumer that selects the same
+    # model are evidence of a possible persisted-work boundary. This remains an
+    # inference: source alone does not establish which process runs at runtime.
+    def body(node: GraphNode) -> str:
+        lines = file_by_path[node.path].text.splitlines()
+        return "\n".join(lines[node.start_line - 1 : node.end_line])
+
+    queue_links = []
+    for _, producer, _ in ranked:
+        if not producer.start_line or not producer.end_line:
+            continue
+        text = body(producer)
+        assigned = re.findall(r"\b(\w+)\s*=\s*([A-Z]\w*)\(", text)
+        models = [
+            model
+            for variable, model in assigned
+            if re.search(r"\b(?:session|db)\.add\(\s*" + re.escape(variable) + r"\s*\)", text)
+        ]
+        for model in models:
+            for consumer in nodes:
+                if (
+                    not consumer.path
+                    or consumer.path not in file_by_path
+                    or consumer.kind not in ("function", "method")
+                    or not consumer.start_line
+                    or not consumer.end_line
+                    or consumer.id == producer.id
+                    or _kind(consumer.path) != "source"
+                ):
+                    continue
+                candidate = body(consumer)
+                if (
+                    re.search(r"\bselect\(\s*" + re.escape(model) + r"\b", candidate)
+                    and re.search(r"\b(?:with_for_update|skip_locked)\b", candidate)
+                    and re.search(r"\b" + re.escape(model) + r"\.status\b", candidate)
+                    and re.search(r"\.status\s*=\s*['\"]running['\"]", candidate)
+                ):
+                    queue_links.append((producer, consumer, model))
+    for producer, consumer, model in queue_links[:2]:
+        ranked = [
+            (1, node, f"persisted {model} producer")
+            if node.id == producer.id
+            else (depth, node, reason)
+            for depth, node, reason in ranked
+        ]
+        ranked.append((1, consumer, f"inferred persisted {model} consumer"))
+        relationships.insert(
+            0,
+            {
+                "source": producer.label,
+                "target": consumer.label,
+                "kind": "persisted_work",
+                "provenance": "inferred",
+                "path": producer.path,
+                "line": producer.start_line,
+                "source_path": producer.path,
+                "target_path": consumer.path,
+                "detail": f"Both use persisted {model}; runtime handoff is not verified.",
+            },
+        )
+        callers = [
+            by_id[e.source]
+            for e in incoming.get(consumer.id, [])
+            if e.source in by_id
+            and by_id[e.source].path
+            and _kind(by_id[e.source].path) == "source"
+        ]
+        for caller in callers[:2]:
+            ranked.append((1, caller, f"indexed caller of {consumer.label}"))
+            for calling_edge in incoming.get(caller.id, []):
+                entry = by_id.get(calling_edge.source)
+                if (
+                    not entry
+                    or not entry.path
+                    or entry.path != caller.path
+                    or not entry.start_line
+                    or not entry.end_line
+                ):
+                    continue
+                entry_body = body(entry)
+                callbacks = set(re.findall(r"\b\w+\s*=\s*([A-Za-z_]\w*)\b", entry_body))
+                for callback in sorted(callbacks):
+                    matches = [
+                        n
+                        for n in by_label.get(callback.lower(), [])
+                        if n.path == caller.path and n.id != caller.id
+                    ]
+                    if len(matches) == 1:
+                        ranked.append((2, matches[0], f"callback configured by {entry.label}"))
+                        for callback_edge in outgoing.get(matches[0].id, [])[:20]:
+                            implementation = by_id.get(callback_edge.target)
+                            if (
+                                callback_edge.kind == "calls"
+                                and callback_edge.provenance != "unresolved"
+                                and implementation
+                                and implementation.path
+                                and implementation.kind in ("function", "method")
+                            ):
+                                ranked.append(
+                                    (
+                                        3,
+                                        implementation,
+                                        f"callback implementation from {matches[0].label}",
+                                    )
+                                )
+            for edge in outgoing.get(caller.id, [])[:30]:
+                callee = by_id.get(edge.target)
+                if (
+                    callee
+                    and callee.path
+                    and callee.kind in ("function", "method")
+                    and edge.provenance != "unresolved"
+                    and callee.id != consumer.id
+                ):
+                    ranked.append((2, callee, f"worker call from {caller.label}"))
     if seeds:
         symbol = seeds[0].label.rsplit(".", 1)[-1]
         test_candidates = []
@@ -272,12 +392,88 @@ def compile_context(
             content = "\n".join(lines[node.start_line - 1 : node.end_line])
             if re.search(r"\b" + re.escape(symbol) + r"\s*\(", content):
                 test_candidates.append((0 if "raises(" in content else 1, node))
-        test_candidates.sort(key=lambda item: (item[0], item[1].path, item[1].start_line))
+        if not test_candidates and seeds[0].path and seeds[0].start_line:
+            lines = file_by_path[seeds[0].path].text.splitlines()
+            decorators = "\n".join(lines[max(0, seeds[0].start_line - 5) : seeds[0].start_line])
+            route = re.search(
+                r"@\w+\.(get|post|put|patch|delete)\(\s*['\"](/[^'\"]+)",
+                decorators,
+                re.I,
+            )
+            if route:
+                for node in nodes:
+                    if (
+                        not node.path
+                        or node.path not in file_by_path
+                        or _kind(node.path) != "test"
+                        or node.kind not in ("method", "function")
+                        or not node.start_line
+                        or not node.end_line
+                    ):
+                        continue
+                    test = body(node)
+                    if (
+                        re.search(r"\." + route.group(1) + r"\s*\(", test, re.I)
+                        and route.group(2) in test
+                    ):
+                        mentions_caller = any(
+                            re.search(r"\b" + re.escape(caller.label) + r"\s*\(", test)
+                            for _, consumer, _ in queue_links
+                            for edge in incoming.get(consumer.id, [])
+                            if (caller := by_id.get(edge.source)) is not None
+                        )
+                        test_candidates.append(
+                            (
+                                0
+                                if mentions_caller and re.search(r"\bassert\b", test)
+                                else 1
+                                if re.search(r"\bassert\b", test)
+                                else 2,
+                                node,
+                            )
+                        )
+        test_candidates.sort(
+            key=lambda item: (
+                item[0],
+                item[1].end_line - item[1].start_line,
+                item[1].path,
+                item[1].start_line,
+            )
+        )
         for _, node in test_candidates[:1]:
             ranked.append((2, node, f"test references {seeds[0].label}"))
     ranked.sort(
         key=lambda x: (
-            x[0],
+            (
+                0
+                if x[2] == "exact target"
+                else 1
+                if "persisted " in x[2] and "producer" in x[2]
+                else 2
+                if x[2].startswith("inferred persisted ")
+                else 3
+                if x[2].startswith("indexed caller")
+                else 4
+                if x[2].startswith("calls relationship from " + seeds[0].label)
+                and x[1].path != seeds[0].path
+                and re.search(r"\b(?:session|db)\.(?:execute|add|flush)\(", body(x[1]))
+                else 5
+                if x[2].startswith("test references ")
+                else 6
+                if x[2].startswith("callback configured by ")
+                else 7
+                if x[2].startswith("worker call")
+                and re.search(r"\.published_at\b|\b(?:insert|update)\(", body(x[1]))
+                else 8
+                if x[2].startswith("callback implementation")
+                else 9
+                if x[2].startswith("worker call") and re.search(r"\bhttpx\.Client\(", body(x[1]))
+                else 10
+                if x[2].startswith("worker call")
+                else 11
+            )
+            if queue_links and seeds
+            else x[0],
             0 if x[2] == "exact target" else 1,
             0 if "unresolved call candidate self." in x[2] else 1,
             0 if seeds and x[1].path != seeds[0].path else 1,
@@ -298,10 +494,67 @@ def compile_context(
         file = file_by_path[node.path]
         lines = file.text.splitlines()
         start, stop = node.start_line or 1, min(node.end_line or node.start_line or 1, len(lines))
+        if reason.startswith("worker call"):
+            publication = next(
+                (
+                    number
+                    for number in range(start, stop + 1)
+                    if re.search(r"\b(?:insert|update)\(", lines[number - 1])
+                ),
+                None,
+            )
+            if publication and any(
+                ".published_at" in line for line in lines[publication - 1 : stop]
+            ):
+                start = max(start, publication - 3)
+            elif re.search(r"\bhttpx\.Client\(", body(node)):
+                origin = next(
+                    (
+                        number
+                        for number in range(start, stop + 1)
+                        if "https://api." in lines[number - 1]
+                    ),
+                    None,
+                )
+                if origin:
+                    start = max(start, origin - 2)
+        if reason.startswith("inferred persisted"):
+            status_line = next(
+                (
+                    number
+                    for number in range(start, stop + 1)
+                    if re.search(r"\.status\s*=\s*['\"]running['\"]", lines[number - 1])
+                ),
+                None,
+            )
+            if status_line:
+                start = max(start, status_line - 14)
+        if reason.startswith("indexed caller"):
+            start = min(stop, start + 4)
         if start < 1 or start > stop:
             continue
         selected = []
-        available = min(2600, max_chars - used)
+        available = min(
+            (
+                900
+                if reason.startswith("indexed caller")
+                else 700
+                if reason.startswith("inferred persisted")
+                else 850
+                if reason.startswith("worker call")
+                and not re.search(r"\bhttpx\.Client\(", body(node))
+                else 300
+                if reason.startswith("callback implementation")
+                else 450
+                if reason.startswith("worker call")
+                else 400
+                if reason.startswith("test references")
+                else 700
+            )
+            if queue_links
+            else 2600,
+            max_chars - used,
+        )
         for line in lines[start - 1 : stop]:
             if len("\n".join([*selected, line])) > available:
                 break
@@ -342,7 +595,22 @@ def compile_context(
             "Some call targets are lexical candidates, not resolved runtime relationships."
         )
     summary = repository_map(files, nodes)
-    relationships = relationships[:8]
+    relationships = relationships[:4] if queue_links else relationships[:8]
+    for relationship in relationships:
+        if relationship["kind"] == "persisted_work":
+            supporting = [
+                item.id
+                for item in evidence
+                if (item.path, item.symbol_name)
+                in {
+                    (relationship["source_path"], relationship["source"]),
+                    (relationship["target_path"], relationship["target"]),
+                }
+            ]
+            relationship["evidence_ids"] = supporting
+            if len(supporting) != 2:
+                relationship["provenance"] = "unresolved"
+                missing.append("A persisted-work relationship lacks both source excerpts.")
     missing = sorted(set(missing), key=lambda item: ("not resolved" not in item, item))[:3]
     canonical = {
         "repository_id": str(repository_id),
@@ -354,18 +622,52 @@ def compile_context(
         "missing": missing,
     }
     canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
-    estimate = (len(json.dumps(canonical, ensure_ascii=False).encode()) + 2) // 3 + 3000
+
+    def estimate_request() -> int:
+        # Generation sends source and citation metadata once. Database identity
+        # and content hashes are used for integrity, not transmitted per excerpt.
+        from app.intelligence.generation import PROMPT, walkthrough_schema
+
+        compact = {
+            "target": target,
+            "repository_summary": summary,
+            "evidence": [
+                {
+                    "id": e.id,
+                    "path": e.path,
+                    "start_line": e.start_line,
+                    "end_line": e.end_line,
+                    "symbol": e.symbol_name,
+                    "content": e.content,
+                    "reason": e.retrieval_reason,
+                    "partial": e.partial,
+                }
+                for e in evidence
+            ],
+            "relationships": relationships,
+            "missing_evidence": missing,
+            "aspects": [a.model_dump() for a in behavioral_aspects(evidence)],
+        }
+        return (
+            len(json.dumps(compact, ensure_ascii=False).encode())
+            + len(PROMPT.encode())
+            + len(json.dumps(walkthrough_schema()).encode())
+            + 2
+        ) // 3 + 1900
+
+    estimate = estimate_request()
     while estimate > 6500 and len(evidence) > 1:
         helper = next(
             (
                 i
                 for i in range(len(evidence) - 1, 0, -1)
-                if evidence[i].retrieval_reason.startswith("calls relationship")
+                if not queue_links
+                and evidence[i].retrieval_reason.startswith("calls relationship")
                 and "." not in (evidence[i].symbol_name or "")
             ),
             None,
         )
-        if helper is None and any(e.evidence_type == "test" for e in evidence):
+        if not queue_links and helper is None and any(e.evidence_type == "test" for e in evidence):
             helper = next(
                 (
                     i
@@ -380,7 +682,7 @@ def compile_context(
         canonical["evidence"] = [e.model_dump(mode="json") for e in evidence]
         canonical["missing"] = missing
         canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
-        estimate = (len(json.dumps(canonical, ensure_ascii=False).encode()) + 2) // 3 + 3000
+        estimate = estimate_request()
     aspects = behavioral_aspects(evidence) if task_type == "feature_walkthrough" else []
     return EvidencePackage(
         task_type=task_type,
@@ -394,4 +696,32 @@ def compile_context(
         missing_evidence=missing,
         estimated_input_tokens=estimate,
         evidence_hash=_digest(canonical),
+        diagnostics={
+            "query": target,
+            "normalized_target": target_lower,
+            "candidates": [
+                {"symbol": node.label, "path": node.path, "depth": depth, "reason": reason}
+                for depth, node, reason in ranked[:40]
+            ],
+            "selected": [
+                {
+                    "id": item.id,
+                    "symbol": item.symbol_name,
+                    "path": item.path,
+                    "reason": item.retrieval_reason,
+                    "partial": item.partial,
+                }
+                for item in evidence
+            ],
+            "omitted": missing,
+            "relationship_statuses": [
+                {
+                    "source": r.get("source"),
+                    "target": r.get("target"),
+                    "kind": r.get("kind"),
+                    "provenance": r.get("provenance"),
+                }
+                for r in relationships
+            ],
+        },
     )
