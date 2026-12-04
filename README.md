@@ -33,6 +33,37 @@ npm ci
 npm run dev
 ```
 
+### Index a local Git working tree on Windows
+
+Run the API and ingestion worker inside a WSL2 Linux distribution. Keep the
+repository to be indexed on the Linux filesystem, for example
+`/home/you/projects/my-repository`. Native Windows local registration is
+disabled. GitHub imports remain available on Windows.
+
+1. In PowerShell, check `wsl --list --verbose`. Use a distribution listed as
+   version 2. In the Linux terminal, confirm that `git`, `uv`, and a Linux
+   Python 3.12–3.14 interpreter are available. If using Docker Desktop for
+   PostgreSQL, enable WSL integration for the distribution.
+2. In the Linux checkout of Understood, start PostgreSQL with
+   `docker compose up -d --wait db`. In its root `.env`, configure
+   `UNDERSTOOD_LOCAL_REPOSITORY_ROOTS=["/home/you/projects/my-repository"]`
+   with the exact canonical Git root (use `git rev-parse --show-toplevel`
+   from the target repository). The target needs an initial commit.
+3. From `apps/api` in WSL, run `uv sync --locked` and
+   `uv run --locked alembic upgrade head`. Start the API and worker using the
+   commands above in separate Linux terminals. If WSL picked up a Windows
+   interpreter or an existing Windows virtual environment, point
+   `UV_PROJECT_ENVIRONMENT` to a new Linux directory and run
+   `uv sync --locked --python /usr/bin/python3` with a supported interpreter.
+4. Start the web workspace and open `http://localhost:3000` in the Windows
+   browser. In **Local repository**, select the approved root, acknowledge
+   local access and index it. Use **Refresh worktree** to index later edits.
+   Use **View snapshot** to inspect earlier indexed source and explanations.
+   Repository source sharing is a separate control and defaults to disabled.
+
+Set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` for offline verification. Keep
+the same setting in both API and worker environments.
+
 Open `http://127.0.0.1:3000` and import a public GitHub repository. Today shows the project briefing and what to explore next. Understand explains the system and guides you through features with expandable source evidence. Changes compares Git revisions. Knowledge shows concepts, practice history, and suggested reviews. Open Advanced for files, the dependency graph, and direct search.
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
