@@ -345,7 +345,12 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
                     excerpts.append(excerpt)
                     for key, (item, name) in concepts[(file.version_id, path)].items():
                         if item.start_line <= end and item.end_line > start:
-                            suggested[key] = {"id": key, "name": name, "evidence_id": excerpt["id"]}
+                            suggested[key] = {
+                                "id": key,
+                                "name": name,
+                                "evidence_id": excerpt["id"],
+                                "line": item.start_line,
+                            }
         group["evidence"] = excerpts
         group["concepts"] = list(suggested.values())[:5]
     result.update(

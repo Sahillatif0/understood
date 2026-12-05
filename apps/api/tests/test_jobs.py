@@ -147,6 +147,139 @@ def test_development_generation_is_explicit_and_shared(factory, monkeypatch):
         assert reopened["generation"]["usage"]["requests"] == 0 and model.calls == 1
 
 
+def test_contextual_practice_persists_and_detects_changed_evidence(factory, monkeypatch):
+    from app.learning import contextual, grounded
+    from app.learning.models import LearningEvent
+    from app.learning.routes import ActivityAction, ReflectionAttempt, contextual_activity
+
+    class Model:
+        calls = 0
+
+        def generate_json_schema(self, _prompt, payload, _schema, **_kwargs):
+            self.calls += 1
+            citation = payload["evidence"][0]["id"]
+            if "answer" in payload:
+                return {
+                    "results": [
+                        {"id": key, "status": "met", "explanation": "Identifies the filter."}
+                        for key in payload["criteria"]
+                    ],
+                    "feedback": "Explains which elements are kept.",
+                    "next_step": "Compare the result without its filter.",
+                    "evidence_ids": [citation],
+                }
+            return {
+                "meaning": "A comprehension builds a collection from iteration.",
+                "why": "Express a filter without a separate accumulator.",
+                "tradeoffs": ["Complex expressions can be hard to read."],
+                "misconceptions": [],
+                "example": "Filtering [1, 2] for even numbers produces [2].",
+                "observations": [
+                    {"text": "The function filters its inputs.", "evidence_ids": [citation]}
+                ],
+                "exercise": "What does the filter keep and what changes if it is removed?",
+                "hint": "Inspect the condition after if.",
+                "criteria": [
+                    "Identify what the condition keeps.",
+                    "Explain removal of the filter.",
+                ],
+                "limitations": [],
+            }
+
+    model = Model()
+    monkeypatch.setattr(grounded, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(grounded, "configured_v3_generator", lambda: model)
+    with factory.begin() as db:
+        job = enqueue_import(db, URL)
+        repo_id = job.repository_id
+        versions = []
+        for index, op in enumerate((">", "<"), 1):
+            source = f"def keep(values):\n    return [n for n in values if n {op} 0]\n"
+            file = SourceFile(
+                "filter.py", Language.PYTHON, source, sha256(source.encode()).hexdigest()
+            )
+            version = models.RepositoryVersion(
+                repository_id=repo_id,
+                commit_sha=str(index) * 40,
+                published_at=datetime.now(UTC) - timedelta(minutes=10 - index),
+            )
+            db.add(version)
+            db.flush()
+            db.add(
+                models.SourceFile(
+                    version_id=version.id,
+                    path=file.path,
+                    language=file.language,
+                    content_hash=file.content_hash,
+                    text=file.text,
+                )
+            )
+            db.flush()
+            _prepare(
+                Snapshot(SNAPSHOT.source_key, SNAPSHOT.name, "main", version.commit_sha, (file,))
+            )(
+                db,
+                version.id,
+            )
+            versions.append(version)
+    old, new = versions
+    with factory.begin() as db:
+        lesson = contextual.lesson_view(db, old, "comprehensions", "filter.py", 2)
+        assert model.calls == 0 and lesson["evidence"][0]["version_id"] == str(old.id)
+        for _ in range(2):
+            state = contextual_activity(
+                repo_id, old.id, "comprehensions", ActivityAction(action="explored"), db
+            )
+        assert state["states"]["comprehensions"] == "explored"
+        assert len(list(db.scalars(select(LearningEvent)))) == 1
+        lesson = contextual.lesson_view(db, old, "comprehensions", "filter.py", 2, generate=True)
+        assert "criteria" not in lesson["generation"]["data"]
+    with factory.begin() as db:
+        lesson = contextual.lesson_view(db, old, "comprehensions")
+        assert lesson["generation"]["cached"] and model.calls == 1
+        attempt = ReflectionAttempt(
+            attempt_id=uuid4(),
+            exercise_id=lesson["exercise"]["id"],
+            answer="Keeps positive numbers. Without it all inputs are returned.",
+            evaluate=True,
+        )
+        result = contextual.submit_reflection(db, old, "comprehensions", attempt)
+        assert result["details"]["evaluation"]["data"]["outcome"] == "correct"
+    with factory.begin() as db:
+        repeated = contextual.submit_reflection(db, old, "comprehensions", attempt)
+        assert repeated["details"]["evaluation"]["usage"]["requests"] == 0 and model.calls == 2
+        state = contextual.knowledge_activity(db, new)
+        assert state["states"]["comprehensions"] == "demonstrated"
+        assert state["reviews"][0]["reason"] == "source_changed"
+        after = contextual_activity(
+            repo_id, new.id, "comprehensions", ActivityAction(action="postponed"), db
+        )
+        assert not after["reviews"]
+
+
+def test_contextual_review_does_not_treat_missing_details_as_misconceptions():
+    from app.learning.contextual import validate_feedback
+
+    criteria = {"1": "Describe iteration.", "2": "Describe the filter."}
+    evidence = [{"id": "E1"}]
+    raw = {
+        "feedback": "Describe what the source does.",
+        "next_step": "Read the return expression.",
+        "evidence_ids": ["E1"],
+        "results": [
+            {"id": key, "status": "missing", "explanation": "The answer does not address this."}
+            for key in criteria
+        ],
+    }
+    validated, _ = validate_feedback(raw, criteria, evidence)
+    assert validated["outcome"] == "insufficient_information"
+    raw["results"][0]["status"] = "contradicted"
+    assert validate_feedback(raw, criteria, evidence)[0]["outcome"] == "incorrect"
+    raw["evidence_ids"] = ["other-version"]
+    with pytest.raises(ValueError, match="criterion or citation"):
+        validate_feedback(raw, criteria, evidence)
+
+
 def test_local_worker_publishes_distinct_snapshots_and_reuses_unchanged(
     factory: sessionmaker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

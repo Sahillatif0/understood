@@ -2,20 +2,146 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import combinations
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.http import Database
-from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
+from app.core.http import Database, fail
+from app.learning.contextual import knowledge_activity, lesson_view, submit_reflection
+from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
+from app.learning.taxonomy import ALIASES
 from app.mastery.models import ConceptMastery
 from app.repositories.models import Repository
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["learning"])
+LESSON_PATH = VERSION_PATH + "/learning/{concept_id}"
+
+
+class LessonFocus(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    path: str | None = Field(default=None, max_length=1024)
+    line: int | None = Field(default=None, ge=1)
+
+
+class ReflectionAttempt(LessonFocus):
+    attempt_id: UUID
+    exercise_id: str = Field(min_length=64, max_length=64)
+    answer: str = Field(min_length=1, max_length=2200)
+    evaluate: bool = False
+
+
+class ActivityAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["explored", "reviewed", "postponed", "dismissed"]
+
+
+@router.get(VERSION_PATH + "/learning")
+def learning_activity(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    return knowledge_activity(db, get_version(db, repository_id, version_id))
+
+
+@router.get(LESSON_PATH)
+def contextual_lesson(
+    repository_id: UUID,
+    version_id: UUID,
+    concept_id: str,
+    db: Database,
+    path: Annotated[str | None, Query(max_length=1024)] = None,
+    line: Annotated[int | None, Query(ge=1)] = None,
+) -> dict:
+    return lesson_view(db, get_version(db, repository_id, version_id), concept_id, path, line)
+
+
+@router.post(LESSON_PATH + "/generate")
+def generate_contextual_lesson(
+    repository_id: UUID,
+    version_id: UUID,
+    concept_id: str,
+    body: LessonFocus,
+    db: Database,
+) -> dict:
+    return lesson_view(
+        db,
+        get_version(db, repository_id, version_id),
+        concept_id,
+        body.path,
+        body.line,
+        generate=True,
+    )
+
+
+@router.post(LESSON_PATH + "/reflections")
+def contextual_reflection(
+    repository_id: UUID,
+    version_id: UUID,
+    concept_id: str,
+    body: ReflectionAttempt,
+    db: Database,
+) -> dict:
+    return submit_reflection(db, get_version(db, repository_id, version_id), concept_id, body)
+
+
+@router.post(LESSON_PATH + "/activity")
+def contextual_activity(
+    repository_id: UUID,
+    version_id: UUID,
+    concept_id: str,
+    body: ActivityAction,
+    db: Database,
+) -> dict:
+    version = get_version(db, repository_id, version_id)
+    indexed = db.scalar(
+        select(ConceptEvidence.id)
+        .where(
+            ConceptEvidence.version_id == version_id,
+            ConceptEvidence.concept_id == concept_id,
+        )
+        .limit(1)
+    )
+    if indexed is None:
+        raise fail(
+            404, "concept_not_indexed", "This concept has no evidence in the selected snapshot."
+        )
+    if body.action == "explored":
+        db.execute(
+            insert(LearningEvent)
+            .values(
+                version_id=version_id,
+                concept_id=concept_id,
+                kind="explored",
+                details={},
+            )
+            .on_conflict_do_nothing()
+        )
+    else:
+        due = next(
+            (
+                item
+                for item in knowledge_activity(db, version)["reviews"]
+                if item["concept_id"] == concept_id
+            ),
+            None,
+        )
+        if due is None:
+            raise fail(
+                409, "review_not_due", "This concept has no due review in the selected snapshot."
+            )
+        db.add(
+            LearningEvent(
+                version_id=version_id,
+                concept_id=concept_id,
+                kind=body.action,
+                details={"review_key": due["review_key"]},
+            )
+        )
+    db.flush()
+    return knowledge_activity(db, version)
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +162,7 @@ class ConceptView:
     name: str
     description: str
     category: str
+    aliases: tuple[str, ...]
     prerequisites: tuple[str, ...]
     evidence: tuple[EvidenceView, ...]
 
@@ -138,6 +265,7 @@ def concepts(
                 topic.name,
                 topic.description,
                 topic.category,
+                tuple(topic.aliases or ALIASES.get(topic.id, ())),
                 tuple(parents[topic.id]),
                 tuple(evidence[topic.id]),
             )

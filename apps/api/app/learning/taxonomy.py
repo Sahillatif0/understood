@@ -10,6 +10,16 @@ class Topic:
     prerequisites: tuple[str, ...] = ()
 
 
+ALIASES = {
+    "modules": ("module boundaries", "imports"),
+    "comprehensions": ("collection comprehensions", "list comprehensions"),
+    "context-managers": ("with statements", "resource scopes"),
+    "http-routing": ("request routing", "endpoint routing"),
+    "async": ("async programming", "asynchronous execution"),
+    "dependency-injection": ("DI",),
+}
+
+
 TAXONOMY = (
     Topic("functions", "Functions", "Programming", "Group a callable unit of behavior."),
     Topic("modules", "Modules", "Architecture", "Organize definitions behind import boundaries."),

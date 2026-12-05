@@ -13,7 +13,7 @@ from tree_sitter import Parser
 from app.architecture.indexing import Projection
 from app.ingestion.models import Language, Snapshot
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
-from app.learning.taxonomy import TAXONOMY
+from app.learning.taxonomy import ALIASES, TAXONOMY
 from app.parsing.javascript import GRAMMARS
 
 MAX_EVIDENCE_PER_CONCEPT = 24
@@ -294,10 +294,18 @@ def persist_concepts(session: Session, version_id: UUID, evidence: tuple[Evidenc
             "name": topic.name,
             "category": topic.category,
             "description": topic.description,
+            "aliases": list(ALIASES.get(topic.id, ())),
         }
         for topic in TAXONOMY
     ]
-    session.execute(insert(Concept).values(values).on_conflict_do_nothing())
+    topics = insert(Concept).values(values)
+    session.execute(
+        topics.on_conflict_do_update(
+            index_elements=[Concept.id],
+            set_={"aliases": topics.excluded.aliases},
+            where=Concept.aliases.is_distinct_from(topics.excluded.aliases),
+        )
+    )
     prerequisites = [
         {"concept_id": topic.id, "prerequisite_id": parent}
         for topic in TAXONOMY
