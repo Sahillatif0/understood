@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type SourceFile, type SourceSlice, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
+import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
 
 type Citation = {
   id: string;
@@ -144,41 +145,135 @@ export function DevelopmentBrief({
     .flatMap((group) => group.capabilities)
     .find((item) => item.side === "after");
   const versionLabel = (version: Version) =>
-    `${version.branch ?? "detached"} · ${(version.snapshot_hash ?? version.commit_sha).slice(0, 12)}`;
+    `${(version.snapshot_hash ?? version.commit_sha).slice(0, 7)} · ${version.branch ?? "detached"}`;
+  const revision = (id: string | null | undefined) =>
+    options.find((item) => item.id === id);
+  const chosenTarget = revision(target);
+  const lead = groups[0];
+  const annotation = lead && model?.annotations[lead.id];
+  const symbol =
+    lead &&
+    Object.values(lead.symbols)
+      .flat()
+      .findLast(([, name]) => name.includes("."))?.[1]
+      .split(".")
+      .at(-1);
+  const subject = symbol?.replace(/^_+/, "").replaceAll("_", " ");
+  const headline =
+    annotation?.what_changed.replace(/\.$/, "") ??
+    (subject && lead?.title === "Other implementation changes" ? (
+      <>
+        Changes to <em>{subject[0].toUpperCase() + subject.slice(1)}</em>
+      </>
+    ) : (
+      lead?.title
+    )) ??
+    "Changes";
+  const indexedDay = chosenTarget
+    ? new Intl.DateTimeFormat("en-US", {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      }).format(new Date(chosenTarget.published_at))
+    : "";
+  function learn(item: Group["concepts"][number]) {
+    const evidence = data?.groups
+      .flatMap((group) => group.evidence)
+      .find((entry) => entry.id === item.evidence_id);
+    if (evidence)
+      studyConcept(evidence.version_id, {
+        id: item.id,
+        path: evidence.path,
+        line: item.line ?? evidence.start_line,
+      });
+  }
+  function metadata(group: Group) {
+    return (
+      Object.entries(group.symbols)
+        .flatMap(([kind, symbols]) =>
+          symbols.map(([, name]) => `${name} (${kind})`),
+        )
+        .slice(0, 5)
+        .join(", ") ||
+      Object.entries(group.paths)
+        .map(([path, status]) => `${path} (${status})`)
+        .slice(0, 4)
+        .join(", ")
+    );
+  }
 
+  const selectors = (
+    <div className="fg-snapshot-controls">
+      <span className="fg-compare-label">Compare</span>
+      <label className="field">
+        <span className="sr-only">Compare against</span>
+        <select
+          className="action"
+          aria-label="Compare against"
+          value={baseline}
+          onChange={(event) => chooseBaseline(event.target.value)}
+        >
+          <option value="">Previous indexed snapshot</option>
+          {options.map((item) => (
+            <option key={item.id} value={item.id}>
+              {versionLabel(item)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="fg-compare-arrow" aria-hidden="true">
+        →
+      </span>
+      <label className="field">
+        <span className="sr-only">Target snapshot</span>
+        <select
+          className="action"
+          aria-label="Target snapshot"
+          value={target}
+          onChange={(event) => chooseTarget(event.target.value)}
+        >
+          {options.map((item) => (
+            <option key={item.id} value={item.id}>
+              {versionLabel(item)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
   return (
-    <section className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="field">
-          Target snapshot
-          <select
-            className="action"
-            value={target}
-            onChange={(event) => chooseTarget(event.target.value)}
-          >
-            {options.map((item) => (
-              <option key={item.id} value={item.id}>
-                {versionLabel(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          Compare against
-          <select
-            className="action"
-            value={baseline}
-            onChange={(event) => chooseBaseline(event.target.value)}
-          >
-            <option value="">Previous indexed snapshot</option>
-            {options.map((item) => (
-              <option key={item.id} value={item.id}>
-                {versionLabel(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+    <section
+      className={
+        detailed ? "fg-development fg-comparison" : "fg-development fg-briefing"
+      }
+    >
+      {detailed ? (
+        <>
+          <div className="fg-change-intro">
+            <p className="fg-kicker">Changes</p>
+            <h1>{headline}</h1>
+            <p>
+              {annotation?.significance ||
+                (lead
+                  ? metadata(lead)
+                  : "Inspect implementation changes between indexed snapshots.")}
+            </p>
+          </div>
+          {selectors}
+        </>
+      ) : (
+        <details className="fg-brief-compare">
+          <summary>
+            <span aria-hidden="true" />
+            Indexed comparison{" "}
+            <code>
+              {revision(data?.baseline_id)?.commit_sha.slice(0, 7)}
+              {data?.baseline_id ? " → " : ""}
+              {chosenTarget?.commit_sha.slice(0, 7)}
+            </code>
+          </summary>
+          {selectors}
+        </details>
+      )}
       {comparison.isPending && (
         <p role="status">Comparing indexed snapshots…</p>
       )}
@@ -225,8 +320,8 @@ export function DevelopmentBrief({
       )}
       {data?.state === "changes" && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">
+          <div className="fg-generation-row">
+            <h2 className="sr-only">
               {detailed ? "Functional changes" : "Worth understanding today"}
             </h2>
             {detailed &&
@@ -247,7 +342,7 @@ export function DevelopmentBrief({
               )}
           </div>
           {model?.status === "unavailable" && (
-            <p className="text-sm text-muted">
+            <p className="fg-generation-state">
               AI explanations are unavailable. Showing indexed changes.
             </p>
           )}
@@ -277,52 +372,217 @@ export function DevelopmentBrief({
               {item}
             </p>
           ))}
-          {groups.map((group) => {
-            const annotation = model?.annotations[group.id];
-            return (
-              <section
-                className="space-y-3 border-t border-line pt-4"
-                key={group.id}
-              >
-                <p className="text-xs text-muted">{kinds[group.kind]}</p>
-                <h3 className="text-lg font-semibold">{group.title}</h3>
-                {annotation ? (
-                  <p>{annotation.what_changed}</p>
-                ) : (
-                  <p className="text-sm text-muted">
-                    {Object.entries(group.symbols)
-                      .flatMap(([kind, symbols]) =>
-                        symbols.map(([, name]) => `${name} (${kind})`),
-                      )
-                      .slice(0, 5)
-                      .join(", ") ||
-                      Object.entries(group.paths)
-                        .map(([path, status]) => `${path} (${status})`)
-                        .slice(0, 4)
-                        .join(", ")}
+          {detailed ? (
+            <div className="fg-change-layout">
+              <div className="fg-change-story">
+                {groups.map((group, index) => {
+                  const annotation = model?.annotations[group.id];
+                  return (
+                    <section className="fg-change-group" key={group.id}>
+                      {index === 0 && indexedDay && (
+                        <time className="fg-change-date">{indexedDay}</time>
+                      )}
+                      <p className="fg-kicker">{kinds[group.kind]}</p>
+                      {index > 0 && <h3>{group.title}</h3>}
+                      {index > 0 && (
+                        <p>{annotation?.what_changed ?? metadata(group)}</p>
+                      )}
+                      <GroupDetail
+                        group={group}
+                        annotation={annotation}
+                        illustration={index === 0}
+                        beforeRevision={revision(data.baseline_id)}
+                        afterRevision={chosenTarget}
+                        onCitation={setCitation}
+                        openCapability={(item) => {
+                          const version =
+                            item.side === "before"
+                              ? data.baseline_id
+                              : data.target_id;
+                          if (version) openCapability(version, item.id);
+                        }}
+                      />
+                    </section>
+                  );
+                })}
+                {options.filter((item) => item.id !== target).length > 0 && (
+                  <section className="fg-related">
+                    <h3>Related snapshots</h3>
+                    <div>
+                      {options
+                        .filter((item) => item.id !== target)
+                        .slice(0, 3)
+                        .map((item) => (
+                          <button
+                            type="button"
+                            className="action"
+                            key={item.id}
+                            onClick={() => chooseBaseline(item.id)}
+                          >
+                            {versionLabel(item)}
+                          </button>
+                        ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+              <aside className="fg-evidence" aria-label="Change evidence">
+                <section>
+                  <h2>
+                    <GuideIcon name="Understand" /> Affected components
+                  </h2>
+                  {lead?.capabilities.length ? (
+                    lead.capabilities.map((item) => (
+                      <button
+                        className="fg-rail-link"
+                        type="button"
+                        key={`${item.side}-${item.id}`}
+                        onClick={() => {
+                          const version =
+                            item.side === "before"
+                              ? data.baseline_id
+                              : data.target_id;
+                          if (version) openCapability(version, item.id);
+                        }}
+                      >
+                        {item.responsibility}
+                      </button>
+                    ))
+                  ) : (
+                    <p>No capability relationship was established.</p>
+                  )}
+                  {Object.entries(lead?.paths ?? {})
+                    .slice(0, 5)
+                    .map(([path, status]) => (
+                      <div className="fg-rail-file" key={path}>
+                        <code>{path}</code>
+                        <span>{status}</span>
+                      </div>
+                    ))}
+                </section>
+                <section>
+                  <h2>
+                    <GuideIcon name="Knowledge" /> Engineering concepts
+                  </h2>
+                  {concepts.length ? (
+                    <div className="fg-rail-concepts">
+                      {concepts.map((item) => (
+                        <button
+                          type="button"
+                          className="fg-rail-link"
+                          key={item.id}
+                          onClick={() => learn(item)}
+                        >
+                          Study {item.name} <span aria-hidden="true">↗</span>
+                        </button>
+                      ))}
+                      {/* biome-ignore lint/performance/noImgElement: local supplied illustration */}
+                      <img
+                        src={`${fieldGuideAssets}/illustrations/concept-cubes.svg`}
+                        alt=""
+                      />
+                    </div>
+                  ) : (
+                    <p>No connected concept in this comparison.</p>
+                  )}
+                </section>
+                <section>
+                  <h2>
+                    <GuideIcon name="Changes" /> Test evidence
+                  </h2>
+                  {groups
+                    .filter((item) => item.kind === "tests")
+                    .flatMap((item) => item.evidence)
+                    .slice(0, 4)
+                    .map((item) => (
+                      <button
+                        type="button"
+                        className="fg-rail-link"
+                        key={item.id}
+                        onClick={() => setCitation(item)}
+                      >
+                        {item.path}:{item.start_line}
+                      </button>
+                    ))}
+                  <p>
+                    Source evidence only. No test run is recorded for this
+                    comparison.
                   </p>
-                )}
-                {detailed && (
-                  <GroupDetail
-                    group={group}
-                    annotation={annotation}
-                    onCitation={setCitation}
-                    openCapability={(item) => {
-                      const version =
-                        item.side === "before"
-                          ? data.baseline_id
-                          : data.target_id;
-                      if (version) openCapability(version, item.id);
-                    }}
+                </section>
+              </aside>
+            </div>
+          ) : (
+            lead && (
+              <>
+                <section className="fg-today-feature">
+                  <div>
+                    <p className="fg-kicker">Worth understanding</p>
+                    <h2>{headline}</h2>
+                    <p>{annotation?.significance || metadata(lead)}</p>
+                    <button
+                      type="button"
+                      className="action fg-primary"
+                      onClick={showChanges}
+                    >
+                      Read the change <span aria-hidden="true">↗</span>
+                    </button>
+                    {lead.evidence[0] && (
+                      <button
+                        type="button"
+                        className="fg-source-link"
+                        onClick={() => setCitation(lead.evidence[0])}
+                      >
+                        {lead.evidence[0].path.split("/").at(-1)} ↗
+                      </button>
+                    )}
+                  </div>
+                  <FolderDiagram
+                    paths={Object.keys(lead.paths)}
+                    label="Source in this change"
+                    showPath
                   />
-                )}
-              </section>
-            );
-          })}
-          {!detailed && (
-            <button type="button" className="action" onClick={showChanges}>
-              Read the change briefing
-            </button>
+                </section>
+                <div className="fg-today-columns">
+                  <section>
+                    <h2>Development log</h2>
+                    <div className="fg-today-timeline">
+                    {[...groups, ...(data.groups.filter((item) => item.kind === "tests" && !groups.includes(item)))].slice(0, 3).map((item) => (
+                        <div key={item.id}>
+                          <span className="fg-timeline-dot" />
+                          <button type="button" onClick={showChanges}>
+                            {item.title}
+                          </button>
+                          <p>
+                            {model?.annotations[item.id]?.what_changed ||
+                              metadata(item)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                  <section>
+                    <h2>Learn from this change</h2>
+                    {concepts.map((item) => (
+                      <button
+                        type="button"
+                        className="fg-learn-row"
+                        key={item.id}
+                        onClick={() => learn(item)}
+                      >
+                        <GuideIcon name="Knowledge" />
+                        Study {item.name}
+                        <span aria-hidden="true">↗</span>
+                      </button>
+                    ))}
+                    {!concepts.length && (
+                      <p>
+                        No concept evidence was identified in this comparison.
+                      </p>
+                    )}
+                  </section>
+                </div>
+              </>
+            )
           )}
         </>
       )}
@@ -342,7 +602,7 @@ export function DevelopmentBrief({
           Explore {recommendation.responsibility}
         </button>
       )}
-      {concepts.length > 0 && (
+      {detailed && concepts.length > 0 && (
         <div className="space-y-2">
           <h3 className="font-semibold">
             Engineering concepts in these changes
@@ -402,7 +662,7 @@ export function DevelopmentBrief({
           )}
         </div>
       )}
-      {detailed && selectedCitation && (
+      {selectedCitation && (
         <SourcePreview
           root={root}
           citation={selectedCitation}
@@ -416,116 +676,201 @@ export function DevelopmentBrief({
 function GroupDetail({
   group,
   annotation,
+  illustration,
+  beforeRevision,
+  afterRevision,
   onCitation,
   openCapability,
 }: {
   group: Group;
   annotation?: Annotation;
+  illustration: boolean;
+  beforeRevision?: Version;
+  afterRevision?: Version;
   onCitation: (citation: Citation) => void;
   openCapability: (capability: Capability) => void;
 }) {
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(["before", "after"] as const).map((side) => {
-          const selected = annotation?.[`${side}_ids`];
-          const evidence = group.evidence.filter(
-            (item) =>
-              item.side === side && (!selected || selected.includes(item.id)),
-          );
-          return (
-            <section
-              key={side}
-              className="space-y-2 rounded-md border border-line p-3"
-            >
-              <h4 className="font-semibold">
-                {side === "before" ? "Before" : "After"}
-              </h4>
-              {annotation?.[side] && <p>{annotation[side]}</p>}
-              {!evidence.length && (
-                <p className="text-sm text-muted">
-                  No source excerpt in this snapshot for this group.
-                </p>
-              )}
-              {evidence.slice(0, selected ? 6 : 4).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="block break-all text-left text-sm text-accent"
-                  onClick={() => onCitation(item)}
-                >
-                  {item.path}:{item.start_line}
-                </button>
+      <div className={illustration ? "fg-change-composition" : ""}>
+        <div className="fg-diff-body">
+          <div className="fg-before-after">
+            {(["before", "after"] as const).map((side) => {
+              const selected = annotation?.[`${side}_ids`];
+              const evidence = group.evidence.filter(
+                (item) =>
+                  item.side === side &&
+                  (!selected || selected.includes(item.id)),
+              );
+              return (
+                <section key={side} className="fg-code-note" data-side={side}>
+                  <h4>
+                    {side === "before" ? "Before" : "After"}{" "}
+                    <code>
+                      {(side === "before"
+                        ? beforeRevision
+                        : afterRevision
+                      )?.commit_sha.slice(0, 7)}
+                    </code>
+                  </h4>
+                  {annotation?.[side] && <p>{annotation[side]}</p>}
+                  {!evidence.length && (
+                    <p className="text-sm text-muted">
+                      No source excerpt in this snapshot for this group.
+                    </p>
+                  )}
+                  {evidence[0] && (
+                    <CodeEvidence
+                      citation={evidence[0]}
+                      diff={group.diffs[evidence[0].path]?.text}
+                    />
+                  )}
+                  {evidence.slice(0, selected ? 6 : 4).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="fg-source-link"
+                      onClick={() => onCitation(item)}
+                    >
+                      {item.path}:{item.start_line}
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
+          </div>
+          {Object.keys(group.diffs).length > 0 && (
+            <details className="fg-full-diff">
+              <summary>
+                See full diff{" "}
+                <code>{Object.keys(group.diffs)[0]?.split("/").at(-1)}</code>
+              </summary>
+              {Object.entries(group.diffs).map(([path, diff]) => (
+                <div className="my-2" key={path}>
+                  <p className="text-sm">
+                    {path}
+                    {diff.truncated ? " · truncated" : ""}
+                  </p>
+                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff */}
+                  <pre tabIndex={0} className="max-h-80 overflow-auto text-xs">
+                    {diff.text}
+                  </pre>
+                </div>
               ))}
-            </section>
-          );
-        })}
-      </div>
-      {annotation && (
-        <div className="space-y-2">
-          <p>
-            <strong>Implementation</strong> {annotation.implementation}
-          </p>
-          {annotation.significance && (
-            <p>
-              <strong>Why it may matter</strong> {annotation.significance}
-            </p>
-          )}
-          {annotation.uncertainty && (
-            <p className="text-muted">
-              <strong>Unresolved</strong> {annotation.uncertainty}
-            </p>
+            </details>
           )}
         </div>
-      )}
-      {Object.entries(group.routes).flatMap(([kind, routes]) =>
-        routes.map(([path, method, route]) => (
-          <p
-            key={JSON.stringify([kind, path, method, route])}
-            className="text-sm text-muted"
-          >
-            {method} {route} · {kind}
-          </p>
-        )),
-      )}
-      {group.dependency_changes > 0 && (
-        <p className="text-sm text-muted">
-          {group.dependency_changes} indexed dependency changes
-        </p>
-      )}
-      {group.limitations.map((item) => (
-        <p key={item} className="text-sm text-muted">
-          {item}
-        </p>
-      ))}
-      {group.capabilities.map((item) => (
-        <button
-          key={`${item.side}-${item.id}`}
-          type="button"
-          className="action mr-2"
-          onClick={() => openCapability(item)}
-        >
-          {item.side === "before" ? "Earlier" : "Current"} ·{" "}
-          {item.responsibility}
-        </button>
-      ))}
-      {Object.keys(group.diffs).length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-accent">
-            Inspect implementation diffs
-          </summary>
-          {Object.entries(group.diffs).map(([path, diff]) => (
-            <div className="my-2" key={path}>
-              <p className="text-sm">
-                {path}
-                {diff.truncated ? " · truncated" : ""}
+        {illustration && (
+          <FolderDiagram
+            paths={Object.keys(group.paths)}
+            label="Changed source"
+          />
+        )}
+      </div>
+      <section className="fg-impact">
+        <h3>Impact</h3>
+        {annotation && (
+          <div className="space-y-2">
+            <p>
+              <strong>Implementation</strong> {annotation.implementation}
+            </p>
+            {annotation.significance && (
+              <p>
+                <strong>Why it may matter</strong> {annotation.significance}
               </p>
-              <pre className="max-h-80 overflow-auto text-xs">{diff.text}</pre>
-            </div>
-          ))}
-        </details>
-      )}
+            )}
+            {annotation.uncertainty && (
+              <p className="text-muted">
+                <strong>Unresolved</strong> {annotation.uncertainty}
+              </p>
+            )}
+          </div>
+        )}
+        {Object.entries(group.routes).flatMap(([kind, routes]) =>
+          routes.map(([path, method, route]) => (
+            <p
+              key={JSON.stringify([kind, path, method, route])}
+              className="text-sm text-muted"
+            >
+              {method} {route} · {kind}
+            </p>
+          )),
+        )}
+        {group.dependency_changes > 0 && (
+          <p className="text-sm text-muted">
+            {group.dependency_changes} indexed dependency changes
+          </p>
+        )}
+        {group.limitations.map((item) => (
+          <p key={item} className="text-sm text-muted">
+            {item}
+          </p>
+        ))}
+        {group.capabilities.map((item) => (
+          <button
+            key={`${item.side}-${item.id}`}
+            type="button"
+            className="action mr-2"
+            onClick={() => openCapability(item)}
+          >
+            {item.side === "before" ? "Earlier" : "Current"} ·{" "}
+            {item.responsibility}
+          </button>
+        ))}
+        {!annotation &&
+          !group.capabilities.length &&
+          !group.dependency_changes && (
+            <p>No further impact established in indexed evidence.</p>
+          )}
+      </section>
     </>
+  );
+}
+
+function CodeEvidence({
+  citation,
+  diff,
+}: {
+  citation: Citation;
+  diff?: string;
+}) {
+  const markers = new Set<number>();
+  let oldLine = 0;
+  let newLine = 0;
+  for (const line of diff?.split("\n") ?? []) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+    } else if (line.startsWith("+") && !line.startsWith("+++")) {
+      if (citation.side === "after") markers.add(newLine);
+      newLine++;
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      if (citation.side === "before") markers.add(oldLine);
+      oldLine++;
+    } else if (line.startsWith(" ")) {
+      oldLine++;
+      newLine++;
+    }
+  }
+  const rows = citation.content.trimEnd().split("\n");
+  const first = rows.findIndex((_, index) =>
+    markers.has(index + citation.start_line),
+  );
+  const start = Math.max(0, first - 1);
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt
+    <pre className="fg-excerpt" tabIndex={0}>
+      {rows.slice(start, start + 7).map((text, index) => {
+        const line = citation.start_line + start + index;
+        return (
+          <span key={line} data-changed={markers.has(line)}>
+            <span aria-hidden="true">{line}</span>
+            <code>{text || " "}</code>
+          </span>
+        );
+      })}
+    </pre>
   );
 }
 
@@ -538,6 +883,17 @@ function SourcePreview({
   citation: Citation;
   close: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const trigger = document.activeElement;
+    element?.showModal();
+    return () => {
+      element?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
+    };
+  }, []);
   const base = `${root}/${citation.version_id}`;
   const query = useQuery({
     queryKey: [base, "change-source", citation.path, citation.start_line],
@@ -552,7 +908,9 @@ function SourcePreview({
   });
   return (
     <dialog
-      open
+      ref={dialog}
+      onCancel={close}
+      aria-label="Historical source"
       className="fixed right-4 bottom-4 z-20 m-0 ml-auto w-[min(42rem,calc(100%-2rem))] rounded-lg border border-line bg-panel p-4 text-white shadow-xl"
     >
       <div className="mb-3 flex items-start justify-between gap-3">

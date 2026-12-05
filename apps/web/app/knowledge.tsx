@@ -10,6 +10,8 @@ import {
   LessonPanel,
   useLearningActivity,
 } from "./contextual-lesson";
+import { CacheExperiment, QueueExperiment } from "./field-experiments";
+import { GuideIcon } from "./field-guide";
 
 type Concept = {
   id: string;
@@ -95,16 +97,36 @@ export function Knowledge({
         </p>
       )}
       {focus ? (
-        <LessonPanel
-          key={JSON.stringify(focus)}
-          base={base}
-          focus={focus}
-          back={() => choose()}
-          open={open}
-          choose={choose}
-          openCapability={openCapability}
-          openChanges={openChanges}
-        />
+        <div className="fg-knowledge-layout">
+          <aside className="fg-atlas" aria-label="Concept atlas">
+            <h2>Concept atlas</h2>
+            <p>Explore concepts from this project.</p>
+            <ul>
+              {topics.map((concept) => (
+                <li key={concept.id}>
+                  <button
+                    type="button"
+                    aria-current={focus.id === concept.id ? "page" : undefined}
+                    onClick={() => choose({ id: concept.id })}
+                  >
+                    <GuideIcon name="Knowledge" />
+                    {concept.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+          <LessonPanel
+            key={JSON.stringify(focus)}
+            base={base}
+            focus={focus}
+            back={() => choose()}
+            open={open}
+            choose={choose}
+            openCapability={openCapability}
+            openChanges={openChanges}
+          />
+        </div>
       ) : (
         <section className="space-y-3">
           <h2 className="text-xl font-semibold">Concepts in this snapshot</h2>
@@ -167,6 +189,11 @@ export function Knowledge({
           <button type="button" className="action" onClick={practice}>
             Open quick practice
           </button>
+          <details className="fg-lesson-reading">
+            <summary>Illustrative practice examples</summary>
+            <QueueExperiment />
+            <CacheExperiment />
+          </details>
         </section>
       )}
       <LearningReviews base={base} activity={activity.data} choose={choose} />

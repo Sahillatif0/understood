@@ -21,6 +21,12 @@ import {
 } from "./api";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DevelopmentBrief } from "./development";
+import {
+  fieldGuideAssets,
+  GuideCommands,
+  GuideIcon,
+  GuideScenery,
+} from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
@@ -51,6 +57,8 @@ export function Workspace() {
 
 function Explorer() {
   const client = useQueryClient();
+  const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
+  const [dark, setDark] = useState(false);
   const [selectedId, selectRepository] = useState<string>();
   const [selectedSnapshot, selectSnapshot] = useState<{
     repositoryId: string;
@@ -167,39 +175,114 @@ function Explorer() {
     event.preventDefault();
     enqueue.mutate();
   }
+  useEffect(() => {
+    try {
+      setDark(localStorage.getItem("understood-field-theme") === "dark");
+    } catch {
+      // Some browser privacy modes disable local storage.
+    }
+  }, []);
+  useEffect(() => {
+    if (tab) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [tab]);
 
   return (
-    <div className="mx-auto min-h-dvh max-w-[1440px]">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-4 sm:px-9">
-        <div className="flex items-center gap-3 font-semibold">
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded bg-accent font-mono text-ink"
-          >
-            u.
-          </span>
-          Understood
+    <div
+      className="field-guide"
+      data-tab={tab.toLowerCase()}
+      data-theme={dark ? "dark" : "light"}
+    >
+      <GuideScenery />
+      <a className="fg-skip" href="#guide-main">
+        Skip to content
+      </a>
+      <header className="fg-header">
+        <div className="fg-brand">
+          {/* biome-ignore lint/performance/noImgElement: small decorative SVG served directly */}
+          <img src={`${fieldGuideAssets}/illustrations/leaf-mark.svg`} alt="" />
+          Understood.
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <p className="fg-breadcrumb">
+          Understood <span aria-hidden="true">/</span>{" "}
+          <strong>{importOpen || !version ? "Projects" : tab}</strong>
+        </p>
+        <div className="fg-header-tools">
           {repository && (
-            <select
-              aria-label="Project"
-              className="action"
-              value={repository.id}
-              onChange={(event) => {
-                selectRepository(event.target.value);
-                setImportOpen(false);
-              }}
-            >
-              {repositories.data?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.source_kind === "local"
-                    ? item.name
-                    : item.source_key.replace("github:", "")}
-                </option>
-              ))}
-            </select>
+            <label className="fg-project-picker">
+              <GuideIcon name="Understand" />
+              <select
+                aria-label="Project"
+                className="action"
+                value={repository.id}
+                onChange={(event) => {
+                  selectRepository(event.target.value);
+                  setImportOpen(false);
+                  setTab("Today");
+                }}
+              >
+                {repositories.data?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.source_kind === "local"
+                      ? item.name
+                      : item.source_key.replace("github:", "")}
+                  </option>
+                ))}
+              </select>
+              <span>Engineering workspace</span>
+            </label>
           )}
+          <GuideCommands
+            commands={[
+              ...(version
+                ? navigation.map((label) => ({
+                    label,
+                    action: () => {
+                      setImportOpen(false);
+                      setTab(label);
+                    },
+                  }))
+                : []),
+              ...(version
+                ? [
+                    {
+                      label: "Search indexed source",
+                      action: () => {
+                        setImportOpen(false);
+                        requestAnimationFrame(() => {
+                          const panel = document.getElementById("advanced");
+                          panel?.setAttribute("open", "");
+                          window.dispatchEvent(
+                            new CustomEvent("understood:source", {
+                              detail: "search",
+                            }),
+                          );
+                          panel?.scrollIntoView({ block: "start" });
+                        });
+                      },
+                    },
+                  ]
+                : []),
+              { label: "Import project", action: () => setImportOpen(true) },
+            ]}
+          />
+          <button
+            className="fg-theme"
+            type="button"
+            aria-label={dark ? "Use parchment theme" : "Use dark forest theme"}
+            onClick={() => {
+              try {
+                localStorage.setItem(
+                  "understood-field-theme",
+                  dark ? "light" : "dark",
+                );
+              } catch {
+                // Theme selection still works for this session.
+              }
+              setDark(!dark);
+            }}
+          >
+            <GuideIcon name="Moon" />
+          </button>
           {repository && (
             <button
               type="button"
@@ -293,7 +376,22 @@ function Explorer() {
           )}
         </div>
       </header>
-      <main>
+      <div className="fg-side-note">
+        <p>
+          You built it.
+          <br />
+          Now understand it.
+        </p>
+        {version && (
+          <small>
+            <span /> Indexed snapshot{" "}
+            <code>
+              {(version.snapshot_hash ?? version.commit_sha).slice(0, 7)}
+            </code>
+          </small>
+        )}
+      </div>
+      <main id="guide-main" tabIndex={-1}>
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
             Loading projects…
@@ -414,7 +512,13 @@ function Explorer() {
         {repository && !importOpen && (
           <div>
             {repository.source_kind === "local" && (
-              <div className="border-b border-line px-6 py-3 text-sm text-muted space-y-2">
+              <details className="fg-worktree text-sm text-muted space-y-2">
+                <summary>
+                  Worktree · {latestVersion?.branch ?? "detached"} ·{" "}
+                  {(
+                    latestVersion?.snapshot_hash ?? latestVersion?.commit_sha
+                  )?.slice(0, 7) ?? "not indexed"}
+                </summary>
                 <p>Local repository · {repository.local_path}</p>
                 <p>
                   Branch · {latestVersion?.branch ?? "detached"} · HEAD ·{" "}
@@ -509,12 +613,12 @@ function Explorer() {
                   Refresh worktree
                 </button>
                 <Issue error={refresh.error} />
-              </div>
+              </details>
             )}
             {repository.latest_job &&
               repository.latest_job.status !== "succeeded" && (
                 <div
-                  className="border-b border-line px-6 py-2 text-sm text-muted"
+                  className="fg-index-status text-sm text-muted"
                   role="status"
                 >
                   {repository.latest_job.error_message ??
@@ -528,6 +632,8 @@ function Explorer() {
                 repository={repository}
                 version={version}
                 snapshots={snapshots.data ?? []}
+                tab={tab}
+                setTab={setTab}
                 initialCapability={
                   selectedSnapshot?.versionId === version.id
                     ? selectedSnapshot.capability
@@ -538,20 +644,22 @@ function Explorer() {
                     ? selectedSnapshot.lesson
                     : undefined
                 }
-                openSnapshotLesson={(versionId, lesson) =>
+                openSnapshotLesson={(versionId, lesson) => {
+                  setTab("Knowledge");
                   selectSnapshot({
                     repositoryId: repository.id,
                     versionId,
                     lesson,
-                  })
-                }
-                openSnapshotCapability={(versionId, capability) =>
+                  });
+                }}
+                openSnapshotCapability={(versionId, capability) => {
+                  setTab("Understand");
                   selectSnapshot({
                     repositoryId: repository.id,
                     versionId,
                     capability,
-                  })
-                }
+                  });
+                }}
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
@@ -571,6 +679,8 @@ function ProjectExperience({
   repository,
   version,
   snapshots,
+  tab,
+  setTab,
   initialCapability,
   initialLesson,
   openSnapshotLesson,
@@ -579,19 +689,21 @@ function ProjectExperience({
   repository: Repository;
   version: Version;
   snapshots: Version[];
+  tab: (typeof navigation)[number];
+  setTab: (tab: (typeof navigation)[number]) => void;
   initialCapability?: string;
   initialLesson?: LessonFocus;
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability: string) => void;
 }) {
-  const [tab, setTab] = useState<(typeof navigation)[number]>(
-    initialLesson ? "Knowledge" : initialCapability ? "Understand" : "Today",
-  );
   const [feature, setFeature] = useState(initialCapability);
   const [lesson, setLesson] = useState(initialLesson);
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  useEffect(() => {
+    if (tab) document.getElementById("advanced")?.removeAttribute("open");
+  }, [tab]);
   const base = `/repositories/${repository.id}/versions/${version.id}`;
   const reviews = useLearningActivity(
     `/repositories/${repository.id}/versions/${target}`,
@@ -627,32 +739,40 @@ function ProjectExperience({
   };
   return (
     <>
-      <nav
-        aria-label="Project navigation"
-        className="flex flex-wrap gap-2 border-b border-line px-5 sm:px-9"
-      >
+      <nav aria-label="Project navigation" className="fg-navigation">
         {navigation.map((item) => (
           <button
             key={item}
             type="button"
             aria-current={tab === item ? "page" : undefined}
             onClick={() => setTab(item)}
-            className={
-              tab === item
-                ? "border-b-2 border-accent px-3 py-3 text-sm text-accent"
-                : "px-3 py-3 text-sm text-muted hover:text-white"
-            }
+            className="fg-nav-item"
           >
+            <GuideIcon name={item} />
             {item}
           </button>
         ))}
       </nav>
-      <article className="mx-auto max-w-4xl px-6 py-10 sm:px-10 sm:py-14">
-        <p className="mb-2 font-mono text-xs text-muted">
-          {repository.name} ·{" "}
-          {(version.snapshot_hash ?? version.commit_sha).slice(0, 12)}
-        </p>
-        <h1 className="mb-8 text-4xl font-semibold tracking-tight">{tab}</h1>
+      <article className={`fg-page fg-${tab.toLowerCase()}`} key={tab}>
+        {tab !== "Changes" && (
+          <div className="fg-page-heading">
+            <p className="fg-kicker">
+              {tab === "Knowledge"
+                ? "Engineering Field Guide"
+                : tab === "Today"
+                  ? "Today"
+                  : ""}
+            </p>
+            <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
+            <p>
+              {tab === "Today"
+                ? "Follow one change from implementation to understanding."
+                : tab === "Understand"
+                  ? "Follow a capability through the components and source that implement it."
+                  : "Make the concept click, then find it in your own code."}
+            </p>
+          </div>
+        )}
         {tab === "Knowledge" && (
           <Knowledge
             base={base}
@@ -666,7 +786,8 @@ function ProjectExperience({
           />
         )}
         {tab === "Today" && (
-          <div className="mb-6 space-y-3">
+          <details className="fg-project-notes">
+            <summary>Project and review notes</summary>
             {overview.data?.data?.project?.purpose?.text && (
               <p className="max-w-prose leading-7">
                 {overview.data.data.project.purpose.text}
@@ -693,7 +814,7 @@ function ProjectExperience({
                 ))}
               </section>
             )}
-          </div>
+          </details>
         )}
         {(tab === "Today" || tab === "Changes") && (
           <DevelopmentBrief
@@ -726,7 +847,7 @@ function ProjectExperience({
       </article>
       <details
         id="advanced"
-        className="border-y border-line"
+        className="fg-advanced border-y border-line"
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
         <summary className="cursor-pointer px-6 py-4 text-sm text-muted">
@@ -802,10 +923,16 @@ function AdvancedExplorer({
   useEffect(() => {
     function navigate(event: Event) {
       const detail = (
-        event as CustomEvent<{ path: string; line: number } | "practice">
+        event as CustomEvent<
+          { path: string; line: number } | "practice" | "search"
+        >
       ).detail;
       if (detail === "practice") {
         setView("learn");
+        return;
+      }
+      if (detail === "search") {
+        setView("search");
         return;
       }
       const { path, line } = detail;

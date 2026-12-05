@@ -4,6 +4,7 @@
       "**",
       "!!.next",
       "!!node_modules",
+      "!!public/field-guide",
       "!next-env.d.ts",
       "!package-lock.json"
     ]

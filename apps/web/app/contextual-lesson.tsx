@@ -3,6 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import {
+  MembershipExperiment,
+  MembershipPrediction,
+} from "./field-experiments";
 
 export type LessonFocus = { id: string; path?: string; line?: number };
 type Evidence = {
@@ -232,10 +236,7 @@ export function LessonPanel({
   }
   const error = query.error ?? generate.error ?? submit.error;
   return (
-    <div className="space-y-6">
-      <button type="button" className="action" onClick={back}>
-        All project concepts
-      </button>
+    <div className="fg-lesson space-y-4">
       {query.isPending && <p role="status">Loading indexed lesson…</p>}
       {error && (
         <p role="alert" className="text-warn">
@@ -244,8 +245,12 @@ export function LessonPanel({
       )}
       {lesson && (
         <>
-          <div className="space-y-2">
+          <div className="fg-lesson-hero space-y-2">
+            <p className="fg-kicker">Contextual lesson</p>
             <h2 className="text-2xl font-semibold">{lesson.concept.name}</h2>
+            <p className="fg-lesson-lede">
+              {detail?.meaning ?? lesson.concept.description}
+            </p>
             {lesson.concept.aliases.length > 0 && (
               <p className="text-sm text-muted">
                 Also called {lesson.concept.aliases.join(", ")}
@@ -279,32 +284,34 @@ export function LessonPanel({
               </button>
             )}
           </div>
-          <section className="space-y-3 border-t border-line pt-4">
-            <h3 className="font-semibold">The concept</h3>
-            <p>{detail?.meaning ?? lesson.concept.description}</p>
-            {detail && (
-              <>
-                <p>
-                  <strong>Why developers use it</strong> · {detail.why}
-                </p>
-                {detail.tradeoffs.length > 0 && (
+          {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
+          {detail && (
+            <details className="fg-lesson-reading">
+              <summary>The concept in depth</summary>
+              {detail && (
+                <>
                   <p>
-                    <strong>Trade-offs</strong> · {detail.tradeoffs.join(" ")}
+                    <strong>Why developers use it</strong> · {detail.why}
                   </p>
-                )}
-                {detail.misconceptions.length > 0 && (
+                  {detail.tradeoffs.length > 0 && (
+                    <p>
+                      <strong>Trade-offs</strong> · {detail.tradeoffs.join(" ")}
+                    </p>
+                  )}
+                  {detail.misconceptions.length > 0 && (
+                    <p>
+                      <strong>Common misconceptions</strong> ·{" "}
+                      {detail.misconceptions.join(" ")}
+                    </p>
+                  )}
                   <p>
-                    <strong>Common misconceptions</strong> ·{" "}
-                    {detail.misconceptions.join(" ")}
+                    <strong>Hypothetical example</strong> · {detail.example}
                   </p>
-                )}
-                <p>
-                  <strong>Hypothetical example</strong> · {detail.example}
-                </p>
-              </>
-            )}
-          </section>
-          <section className="space-y-3 border-t border-line pt-4">
+                </>
+              )}
+            </details>
+          )}
+          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">In this implementation</h3>
             {detail?.observations.map((item) => (
               <div key={item.text}>
@@ -350,8 +357,9 @@ export function LessonPanel({
               </button>
             )}
           </section>
-          <section className="space-y-3 border-t border-line pt-4">
-            <h3 className="font-semibold">Try a reflection</h3>
+          {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
+          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
+            <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>
             <button
               type="button"
@@ -399,7 +407,7 @@ export function LessonPanel({
               )}
               <button
                 type="submit"
-                className="action"
+                className="action fg-primary"
                 disabled={
                   !answer.trim() || submit.isPending || generate.isPending
                 }
@@ -413,6 +421,9 @@ export function LessonPanel({
             </form>
             {attempt && <ReflectionFeedback attempt={attempt} cite={cite} />}
           </section>
+          <button type="button" className="action" onClick={back}>
+            All project concepts
+          </button>
           {lesson.related.length > 0 && (
             <section className="space-y-2">
               <h3 className="font-semibold">Related concepts</h3>
