@@ -1,5 +1,9 @@
 ﻿# V3 progress
 
+## Milestone 7.5 · Roadmap and audit baseline
+
+- Added the [post-Milestone 7 roadmap](ROADMAP.md). Evaluation precedes integration, TypeScript aliases are the first semantic spike, and local embeddings, SCIP and coverage imports remain gated. The fixture reached the same rankings through effective keyword mode. The real import-flow comparison found stronger compiler coverage with fetch and index gaps still open. No production integration, model calls, or architectural changes.
+
 ## Milestone 7 · Contextual learning and retention
 
 - Knowledge uses canonical concept IDs, shared aliases, indexed evidence and supported prerequisite/related concepts. Lessons open from Today, Changes and Understand on the correct snapshot. The source-derived lesson and private reflection work with generation disabled. Optional structured lessons separate general meaning, trade-offs, misconceptions and a hypothetical example from cited repository observations. One explicit action generates a lesson. Opening or reviewing it reuses compatible stored artifacts. Migration `0014` persists exploration, reflection, exercise/rubric, feedback and review actions. The configured local and isolated Linux databases reported `0014 (head)`.
