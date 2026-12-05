@@ -6,7 +6,7 @@ Understood helps developers understand and learn from the software they build. T
 | --- | --- |
 | 7 · Contextual learning | Completed and verified. See [V3 progress](V3_PROGRESS.md). |
 | 7.5 · Intelligence quality and external reuse audit | Completed the bounded [UnderstoodBench evaluation](INTELLIGENCE_EVALUATION.md). Adopt the offline gate and preserve current production retrieval. |
-| 8 · Dedicated UI/UX redesign | Improve the Today, Understand, Changes, and Knowledge workflows using the existing artifacts, citations, and uncertainty states. |
+| 8 · Engineering Field Guide | Redesigned the production Today, Understand, Changes, and Knowledge workflows around the approved Field Guide references. See [browser verification and visual notes](V3_PROGRESS.md#milestone-8--engineering-field-guide). |
 | 9 · Evaluation, reliability, and launch | Expand held-out repository and browser coverage. Verify provider failures, privacy, indexing, cache integrity, and end-to-end educational usefulness before launch. |
 
 ## What the implementation already provides
@@ -29,7 +29,7 @@ Understood helps developers understand and learn from the software they build. T
 3. **Run bounded external comparisons.** Benchmark a thin TypeScript definition/reference adapter first. On the same frozen tasks, compare local embeddings and one external retrieval tool in separate experiments. Keep all adapters offline and opt-in. Stop a branch of investigation if it fails the quality, safety, or operational gate.
 4. **Promote at most the proven changes.** Require improvement in critical evidence or latency/cost at matched coverage, no new false resolutions on ambiguity negatives, stable historical citations, and bounded cold/warm overhead. Report per task and per repository, including regressions and provider/configuration changes. Keep other candidates on the roadmap and proceed to UI/UX work.
 
-The bounded run promotes zero production candidates. Rank overlap deduplication and paired change/reverse evidence first for targeted follow-up. Keep the TypeScript adapter experimental until a wider revision-scoped evaluation establishes precision and acceptable overhead. Keep local embeddings offline and optional pending grounding and abstention improvements. Milestone 8 remains the dedicated redesign.
+The bounded run promotes zero production candidates. Rank overlap deduplication and paired change/reverse evidence first for targeted follow-up. Keep the TypeScript adapter experimental until a wider revision-scoped evaluation establishes precision and acceptable overhead. Keep local embeddings offline and optional pending grounding and abstention improvements.
 
 | Task | First policy to benchmark |
 | --- | --- |
