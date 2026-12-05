@@ -251,20 +251,15 @@ export function LessonPanel({
             <p className="fg-lesson-lede">
               {detail?.meaning ?? lesson.concept.description}
             </p>
-            {lesson.concept.aliases.length > 0 && (
-              <p className="text-sm text-muted">
-                Also called {lesson.concept.aliases.join(", ")}
-              </p>
-            )}
-            <p className="text-sm text-muted" role="status">
+            <p className="fg-lesson-status" role="status">
               {lesson.generation.cached ? "Saved " : ""}
               {lesson.generation.status === "partial"
                 ? "partial lesson"
                 : detail
                   ? "contextual lesson"
                   : lesson.generation.status === "unavailable"
-                    ? "AI lesson unavailable · indexed source remains available"
-                    : "Source-derived lesson"}
+                    ? "AI lesson unavailable"
+                    : "From indexed source"}
             </p>
             {lesson.generation.message && (
               <p role="status" className="text-sm text-muted">
@@ -332,15 +327,27 @@ export function LessonPanel({
                 {cite(lesson.saved_walkthrough.evidence_id)}
               </div>
             )}
-            <details open={!detail}>
-              <summary className="cursor-pointer">Indexed source</summary>
-              {lesson.evidence.map((item) => (
-                <div key={item.id} className="mt-2">
-                  <p className="text-sm text-muted">{item.observation}</p>
-                  {cite(item.id)}
-                </div>
-              ))}
-            </details>
+            {!detail && lesson.evidence[0] && (
+              <div>
+                <p>{lesson.evidence[0].observation}</p>
+                {cite(lesson.evidence[0].id)}
+              </div>
+            )}
+            {lesson.evidence.length > (detail ? 0 : 1) && (
+              <details>
+                <summary className="cursor-pointer">
+                  {detail ? "All source excerpts" : "More source excerpts"}
+                </summary>
+                {(detail ? lesson.evidence : lesson.evidence.slice(1)).map(
+                  (item) => (
+                    <div key={item.id} className="mt-2">
+                      <p className="text-sm text-muted">{item.observation}</p>
+                      {cite(item.id)}
+                    </div>
+                  ),
+                )}
+              </details>
+            )}
             {lesson.capabilities.map((item) => (
               <button
                 type="button"
@@ -353,7 +360,7 @@ export function LessonPanel({
             ))}
             {lesson.changed_paths.length > 0 && (
               <button type="button" className="action" onClick={openChanges}>
-                Explore implementation changes
+                View related changes
               </button>
             )}
           </section>

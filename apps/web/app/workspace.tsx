@@ -766,10 +766,10 @@ function ProjectExperience({
             <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
             <p>
               {tab === "Today"
-                ? "Follow one change from implementation to understanding."
+                ? "Review your latest changes and the concepts behind them."
                 : tab === "Understand"
-                  ? "Follow a capability through the components and source that implement it."
-                  : "Make the concept click, then find it in your own code."}
+                  ? "Trace a capability through the code that implements it."
+                  : "Study engineering concepts in your project’s code."}
             </p>
           </div>
         )}
@@ -783,6 +783,25 @@ function ProjectExperience({
             openCapability={open}
             openChanges={() => setTab("Changes")}
             openHistoricalLesson={study}
+          />
+        )}
+        {(tab === "Today" || tab === "Changes") && (
+          <DevelopmentBrief
+            repositoryId={repository.id}
+            current={version}
+            snapshots={snapshots}
+            detailed={tab === "Changes"}
+            target={target}
+            baseline={baseline}
+            chooseTarget={setTarget}
+            chooseBaseline={setBaseline}
+            showChanges={() => setTab("Changes")}
+            openCapability={(versionId, capability) => {
+              if (versionId === version.id) open(capability);
+              else openSnapshotCapability(versionId, capability);
+            }}
+            openKnowledge={() => setTab("Knowledge")}
+            studyConcept={study}
           />
         )}
         {tab === "Today" && (
@@ -815,25 +834,6 @@ function ProjectExperience({
               </section>
             )}
           </details>
-        )}
-        {(tab === "Today" || tab === "Changes") && (
-          <DevelopmentBrief
-            repositoryId={repository.id}
-            current={version}
-            snapshots={snapshots}
-            detailed={tab === "Changes"}
-            target={target}
-            baseline={baseline}
-            chooseTarget={setTarget}
-            chooseBaseline={setBaseline}
-            showChanges={() => setTab("Changes")}
-            openCapability={(versionId, capability) => {
-              if (versionId === version.id) open(capability);
-              else openSnapshotCapability(versionId, capability);
-            }}
-            openKnowledge={() => setTab("Knowledge")}
-            studyConcept={study}
-          />
         )}
         {tab === "Understand" && (
           <V3Understanding

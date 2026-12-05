@@ -164,7 +164,7 @@ export function FieldTrace({
           <span>Resolved</span>
           <span>Inferred handoff</span>
           <span>Unresolved</span>
-          <small>Illustrative static trace · not measured runtime</small>
+          <small>Static trace of indexed source</small>
         </p>
         <div className="fg-player">
           {!reduced && (
@@ -233,7 +233,9 @@ export function FieldTrace({
             </button>
           </fieldset>
           <h3>{step.title}</h3>
-          <p>{technical ? step.technical : step.simple}</p>
+          {(technical ? step.technical : step.simple) && (
+            <p>{technical ? step.technical : step.simple}</p>
+          )}
           {step.support && <p className="text-xs text-muted">{step.support}</p>}
           <details className="fg-trace-details">
             <summary>Implementation details</summary>

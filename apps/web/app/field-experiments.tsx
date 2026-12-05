@@ -14,8 +14,7 @@ export function MembershipExperiment() {
         <GuideIcon name="Knowledge" /> Which paths survive the filter?
       </h3>
       <p className="text-sm">
-        Toggle paths in the example index. Each candidate passes when its exact
-        path is present.
+        Check a path to add it to the example index. Only exact matches pass.
       </p>
       <div className="fg-filter-machine">
         <div className="fg-filter-stack">

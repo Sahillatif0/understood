@@ -101,16 +101,18 @@ export function FolderDiagram({
       <div className="fg-folder-stack">
         {displayed.map((path, index) => (
           <div
-            key={`${path}:${index === displayed.length - 1 ? "file" : "folder"}`}
+            key={displayed.slice(0, index + 1).join("/")}
             className={index === displayed.length - 1 ? "fg-folder-active" : ""}
           >
             <span>{path}</span>
           </div>
         ))}
       </div>
-      {showPath && paths[0] && <div className="fg-folder-note">
-        <span>Indexed file</span><code>{paths[0]}</code>
-      </div>}
+      {showPath && paths[0] && (
+        <div className="fg-folder-note">
+          <code>{paths[0]}</code>
+        </div>
+      )}
     </figure>
   );
 }

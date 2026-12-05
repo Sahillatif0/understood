@@ -664,12 +664,14 @@ function FeatureDetail({
         return {
           id: aspect.id,
           title: excerpts[0]?.symbol_name ?? aspect.description,
-          simple: aspect.description,
+          simple: aspect.description.startsWith("Behavior implemented by ")
+            ? ""
+            : aspect.description,
           technical: excerpts[0]
             ? `${excerpts[0].path}:${excerpts[0].start_line}–${excerpts[0].end_line}`
             : aspect.description,
           evidence: excerpts,
-          support: "Indexed source evidence",
+          support: "From indexed source",
         };
       });
   function relationship(from: TraceStep, to: TraceStep) {
