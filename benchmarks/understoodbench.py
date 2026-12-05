@@ -44,7 +44,7 @@ TASKS = (
     "tests",
     "question",
 )
-MODES = ("keyword", "graph", "compiler", "reverse", "adaptive", "progressive")
+MODES = ("keyword", "graph", "compiler", "reverse", "adaptive", "progressive", "adaptive-budget")
 
 
 @dataclass(frozen=True)
@@ -357,6 +357,7 @@ def summaries(rows):
                 else None
                 for key in keys
             } | {
+                "mean_tokens": round(mean(r["tokens"] for r in values), 2),
                 "p50_ms": round(median(r["ms"] for r in values), 3),
                 "p95_ms": sorted(r["ms"] for r in values)[math.ceil(len(values) * 0.95) - 1],
                 "states_correct": sum(r["state_correct"] for r in values),
@@ -431,6 +432,11 @@ def main():
                     sources.update({("before", p): ls for p, ls in files[name, t["base"]].items()})
                 for mode in [*args.modes, *ranks.get("modes", [])]:
                     started = perf_counter()
+                    cap = (
+                        min(args.budget, 450)
+                        if mode == "adaptive-budget" and t["kind"] in {"exact", "question"}
+                        else args.budget
+                    )
                     if mode in ranks.get("modes", []):
                         entry = ranks["queries"][mode][t["id"]]
                         spans = [chunk_spans[i] for i in entry["rank"]]
@@ -444,14 +450,14 @@ def main():
                             v,
                             graph,
                             t,
-                            "adaptive" if mode == "dedup" else mode,
+                            "adaptive" if mode in {"dedup", "adaptive-budget"} else mode,
                             base,
-                            args.budget,
+                            cap,
                         )
                     packed, used = pack(
                         spans,
                         sources,
-                        args.budget,
+                        cap,
                         dedup=mode in {"dedup", "progressive"},
                         progressive=mode == "progressive",
                     )
@@ -473,6 +479,7 @@ def main():
                                 mode in {"graph", "compiler", "reverse"} and effective == "keyword"
                             ),
                             "tokens": used,
+                            "budget": cap,
                             "ms": elapsed,
                             "spans": [asdict(s) for s in packed],
                             "relationships": edges,
