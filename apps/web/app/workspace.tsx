@@ -19,6 +19,7 @@ import {
   type SourceSlice,
   type Version,
 } from "./api";
+import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DevelopmentBrief } from "./development";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
@@ -55,6 +56,7 @@ function Explorer() {
     repositoryId: string;
     versionId: string;
     capability?: string;
+    lesson?: LessonFocus;
   }>();
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -531,6 +533,18 @@ function Explorer() {
                     ? selectedSnapshot.capability
                     : undefined
                 }
+                initialLesson={
+                  selectedSnapshot?.versionId === version.id
+                    ? selectedSnapshot.lesson
+                    : undefined
+                }
+                openSnapshotLesson={(versionId, lesson) =>
+                  selectSnapshot({
+                    repositoryId: repository.id,
+                    versionId,
+                    lesson,
+                  })
+                }
                 openSnapshotCapability={(versionId, capability) =>
                   selectSnapshot({
                     repositoryId: repository.id,
@@ -558,22 +572,31 @@ function ProjectExperience({
   version,
   snapshots,
   initialCapability,
+  initialLesson,
+  openSnapshotLesson,
   openSnapshotCapability,
 }: {
   repository: Repository;
   version: Version;
   snapshots: Version[];
   initialCapability?: string;
+  initialLesson?: LessonFocus;
+  openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability: string) => void;
 }) {
   const [tab, setTab] = useState<(typeof navigation)[number]>(
-    initialCapability ? "Understand" : "Today",
+    initialLesson ? "Knowledge" : initialCapability ? "Understand" : "Today",
   );
   const [feature, setFeature] = useState(initialCapability);
+  const [lesson, setLesson] = useState(initialLesson);
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const base = `/repositories/${repository.id}/versions/${version.id}`;
+  const reviews = useLearningActivity(
+    `/repositories/${repository.id}/versions/${target}`,
+    tab === "Today",
+  );
   const overview = useQuery({
     queryKey: [
       `/repositories/${repository.id}/versions/${target}/intelligence/project`,
@@ -594,6 +617,13 @@ function ProjectExperience({
   const open = (id?: string) => {
     setFeature(id);
     setTab("Understand");
+  };
+  const study = (versionId: string, focus: LessonFocus) => {
+    if (versionId !== version.id) openSnapshotLesson(versionId, focus);
+    else {
+      setLesson(focus);
+      setTab("Knowledge");
+    }
   };
   return (
     <>
@@ -626,8 +656,13 @@ function ProjectExperience({
         {tab === "Knowledge" && (
           <Knowledge
             base={base}
+            focus={lesson}
+            choose={setLesson}
             open={(path, line) => showAdvanced({ path, line })}
             practice={() => showAdvanced("practice")}
+            openCapability={open}
+            openChanges={() => setTab("Changes")}
+            openHistoricalLesson={study}
           />
         )}
         {tab === "Today" && (
@@ -641,6 +676,23 @@ function ProjectExperience({
             <button type="button" className="action" onClick={() => open()}>
               Explore the project
             </button>
+            {!!reviews.data?.reviews.length && (
+              <section className="space-y-2">
+                <h2 className="font-semibold">Review suggestions</h2>
+                {reviews.data.reviews.slice(0, 3).map((item) => (
+                  <button
+                    type="button"
+                    className="action mr-2"
+                    key={item.concept_id}
+                    onClick={() =>
+                      study(target, { id: item.concept_id, ...item.focus })
+                    }
+                  >
+                    Review {item.name}
+                  </button>
+                ))}
+              </section>
+            )}
           </div>
         )}
         {(tab === "Today" || tab === "Changes") && (
@@ -659,6 +711,7 @@ function ProjectExperience({
               else openSnapshotCapability(versionId, capability);
             }}
             openKnowledge={() => setTab("Knowledge")}
+            studyConcept={study}
           />
         )}
         {tab === "Understand" && (
@@ -667,6 +720,7 @@ function ProjectExperience({
             feature={feature}
             select={open}
             open={(path, line) => showAdvanced({ path, line })}
+            studyConcept={(focus) => study(version.id, focus)}
           />
         )}
       </article>

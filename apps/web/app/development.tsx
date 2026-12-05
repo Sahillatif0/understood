@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type SourceFile, type SourceSlice, type Version } from "./api";
+import type { LessonFocus } from "./contextual-lesson";
 
 type Citation = {
   id: string;
@@ -39,7 +40,7 @@ type Group = {
   capability_changes?: string[];
   dependency_changes: number;
   capabilities: Capability[];
-  concepts: { id: string; name: string; evidence_id: string }[];
+  concepts: { id: string; name: string; evidence_id: string; line?: number }[];
   diffs: Record<string, { text: string; truncated: boolean }>;
   evidence: Citation[];
   limitations: string[];
@@ -83,6 +84,7 @@ export function DevelopmentBrief({
   showChanges,
   openCapability,
   openKnowledge,
+  studyConcept,
 }: {
   repositoryId: string;
   current: Version;
@@ -95,6 +97,7 @@ export function DevelopmentBrief({
   showChanges: () => void;
   openCapability: (version: string, id: string) => void;
   openKnowledge: () => void;
+  studyConcept: (version: string, focus: LessonFocus) => void;
 }) {
   const client = useQueryClient();
   const [citation, setCitation] = useState<Citation>();
@@ -132,13 +135,11 @@ export function DevelopmentBrief({
   const groups = detailed
     ? (data?.groups ?? [])
     : (highlights.length ? highlights : (data?.groups ?? [])).slice(0, 3);
-  const concepts = [
-    ...new Map(
-      (data?.groups ?? [])
-        .flatMap((group) => group.concepts)
-        .map((item) => [item.id, item]),
-    ).values(),
-  ].slice(0, 5);
+  const conceptById = new Map<string, Group["concepts"][number]>();
+  for (const item of (data?.groups ?? []).flatMap((group) => group.concepts)) {
+    if (!conceptById.has(item.id)) conceptById.set(item.id, item);
+  }
+  const concepts = [...conceptById.values()].slice(0, 5);
   const recommendation = highlights
     .flatMap((group) => group.capabilities)
     .find((item) => item.side === "after");
@@ -346,6 +347,31 @@ export function DevelopmentBrief({
           <h3 className="font-semibold">
             Engineering concepts in these changes
           </h3>
+          <div className="flex flex-wrap gap-2">
+            {concepts.map((item) => {
+              const evidence = data?.groups
+                .flatMap((group) => group.evidence)
+                .find((entry) => entry.id === item.evidence_id);
+              return (
+                evidence && (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="action"
+                    onClick={() =>
+                      studyConcept(evidence.version_id, {
+                        id: item.id,
+                        path: evidence.path,
+                        line: item.line ?? evidence.start_line,
+                      })
+                    }
+                  >
+                    Study {item.name}
+                  </button>
+                )
+              );
+            })}
+          </div>
           {detailed ? (
             <div className="flex flex-wrap gap-2">
               {concepts.map((item) => (

@@ -1,0 +1,565 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api";
+
+export type LessonFocus = { id: string; path?: string; line?: number };
+type Evidence = {
+  id: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  observation: string;
+};
+type Generation<T> = {
+  status: string;
+  cached: boolean;
+  message: string | null;
+  data: T | null;
+};
+type Feedback = {
+  outcome: string;
+  feedback: string;
+  next_step: string;
+  evidence_ids: string[];
+  results: { id: string; status: string; explanation: string }[];
+};
+type Attempt = {
+  id: string;
+  concept_id: string;
+  concept_name?: string;
+  version_id: string;
+  created_at: string;
+  details: {
+    answer: string;
+    exercise: { prompt: string };
+    criteria: Record<string, string>;
+    focus?: { path?: string; line?: number };
+    evaluation?: Generation<Feedback>;
+  };
+};
+type Review = {
+  concept_id: string;
+  name: string;
+  due_at: string;
+  reason: "source_changed" | "practice_interval";
+  focus?: { path?: string; line?: number } | null;
+};
+export type Activity = {
+  states: Record<string, string>;
+  reviews: Review[];
+  attempts: Attempt[];
+  recent: { id: string; name: string; first_seen: string }[];
+};
+type Lesson = {
+  concept: { id: string; name: string; description: string; aliases: string[] };
+  evidence: Evidence[];
+  generation: Generation<{
+    meaning: string;
+    why: string;
+    tradeoffs: string[];
+    misconceptions: string[];
+    example: string;
+    limitations: string[];
+    observations: { text: string; evidence_ids: string[] }[];
+  }>;
+  exercise: { id: string; prompt: string; hint: string };
+  capabilities: { id: string; name: string }[];
+  changed_paths: string[];
+  projects: { id: string; name: string }[];
+  related: {
+    id: string;
+    name: string;
+    prerequisite: boolean;
+    indexed: boolean;
+  }[];
+  saved_walkthrough: { text: string; evidence_id: string } | null;
+};
+
+export function useLearningActivity(base: string, enabled = true) {
+  return useQuery({
+    queryKey: [base, "learning-activity"],
+    queryFn: () => api<Activity>(`${base}/learning`),
+    enabled,
+  });
+}
+
+const labels: Record<string, string> = {
+  correct: "Demonstrated in this exercise",
+  partially_correct: "Partially correct",
+  incorrect: "Misconception to revisit",
+  insufficient_information: "Not enough information to assess",
+  met: "Understood",
+  partial: "Partly addressed",
+  missing: "Missing detail",
+  contradicted: "Misconception",
+};
+
+export function ReflectionFeedback({
+  attempt,
+  cite,
+}: {
+  attempt: Attempt;
+  cite?: (id: string) => React.ReactNode;
+}) {
+  const evaluation = attempt.details.evaluation;
+  const feedback = evaluation?.data;
+  if (!feedback) {
+    return (
+      <p role="status" className="text-sm text-muted">
+        Reflection saved.{" "}
+        {evaluation?.message ??
+          (evaluation?.status === "unavailable"
+            ? "AI feedback is unavailable for this repository."
+            : "No assessment was made.")}
+      </p>
+    );
+  }
+  return (
+    <section className="space-y-2" aria-label="Reflection feedback">
+      <h3 className="font-semibold">{labels[feedback.outcome]}</h3>
+      <p>{feedback.feedback}</p>
+      <ul className="space-y-2">
+        {feedback.results.map((result) => (
+          <li key={result.id} className="text-sm">
+            <strong>{labels[result.status]}</strong> ·{" "}
+            {attempt.details.criteria[result.id]}
+            <p className="text-muted">{result.explanation}</p>
+          </li>
+        ))}
+      </ul>
+      <p>
+        <strong>Next exploration</strong> · {feedback.next_step}
+      </p>
+      {cite && feedback.evidence_ids.map(cite)}
+    </section>
+  );
+}
+
+export function LessonPanel({
+  base,
+  focus,
+  back,
+  open,
+  choose,
+  openCapability,
+  openChanges,
+}: {
+  base: string;
+  focus: LessonFocus;
+  back: () => void;
+  open: (path: string, line: number) => void;
+  choose: (focus: LessonFocus) => void;
+  openCapability: (id: string) => void;
+  openChanges: () => void;
+}) {
+  const client = useQueryClient();
+  const root = `${base}/learning/${encodeURIComponent(focus.id)}`;
+  const params = new URLSearchParams();
+  if (focus.path) params.set("path", focus.path);
+  if (focus.line) params.set("line", String(focus.line));
+  const key = [root, params.toString()];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => api<Lesson>(`${root}?${params}`),
+    staleTime: Infinity,
+  });
+  const [answer, setAnswer] = useState("");
+  const [share, setShare] = useState(false);
+  const [hint, setHint] = useState(false);
+  const [attempt, setAttempt] = useState<Attempt>();
+  const marked = useRef(false);
+  const activity = useRef((path: string) =>
+    api<Activity>(`${path}/activity`, {
+      method: "POST",
+      body: '{"action":"explored"}',
+    }),
+  );
+  const opened = !!query.data;
+  useEffect(() => {
+    if (!opened || marked.current) return;
+    marked.current = true;
+    void activity.current(root).then(
+      (data) => client.setQueryData([base, "learning-activity"], data),
+      () => {
+        marked.current = false;
+      },
+    );
+  }, [base, client, opened, root]);
+  const generate = useMutation({
+    mutationFn: () =>
+      api<Lesson>(`${root}/generate`, {
+        method: "POST",
+        body: JSON.stringify({ path: focus.path, line: focus.line }),
+      }),
+    onSuccess: (data) => client.setQueryData(key, data),
+  });
+  const submit = useMutation({
+    mutationFn: (body: {
+      attempt_id: string;
+      exercise_id: string;
+      answer: string;
+      evaluate: boolean;
+    }) =>
+      api<Attempt>(`${root}/reflections`, {
+        method: "POST",
+        body: JSON.stringify({ ...body, path: focus.path, line: focus.line }),
+      }),
+    onSuccess: (data) => {
+      setAttempt(data);
+      setAnswer("");
+      setShare(false);
+      void client.invalidateQueries({ queryKey: [base, "learning-activity"] });
+    },
+  });
+  const lesson = query.data;
+  const detail = lesson?.generation.data;
+  function cite(id: string) {
+    const evidence = lesson?.evidence.find((item) => item.id === id);
+    return (
+      evidence && (
+        <button
+          key={id}
+          type="button"
+          className="mr-3 break-all text-left text-sm text-accent underline"
+          onClick={() => open(evidence.path, evidence.start_line)}
+        >
+          {evidence.path}:{evidence.start_line}
+        </button>
+      )
+    );
+  }
+  const error = query.error ?? generate.error ?? submit.error;
+  return (
+    <div className="space-y-6">
+      <button type="button" className="action" onClick={back}>
+        All project concepts
+      </button>
+      {query.isPending && <p role="status">Loading indexed lesson…</p>}
+      {error && (
+        <p role="alert" className="text-warn">
+          {error.message}
+        </p>
+      )}
+      {lesson && (
+        <>
+          <div className="space-y-2">
+            <h2 className="text-2xl font-semibold">{lesson.concept.name}</h2>
+            {lesson.concept.aliases.length > 0 && (
+              <p className="text-sm text-muted">
+                Also called {lesson.concept.aliases.join(", ")}
+              </p>
+            )}
+            <p className="text-sm text-muted" role="status">
+              {lesson.generation.cached ? "Saved " : ""}
+              {lesson.generation.status === "partial"
+                ? "partial lesson"
+                : detail
+                  ? "contextual lesson"
+                  : lesson.generation.status === "unavailable"
+                    ? "AI lesson unavailable · indexed source remains available"
+                    : "Source-derived lesson"}
+            </p>
+            {lesson.generation.message && (
+              <p role="status" className="text-sm text-muted">
+                {lesson.generation.message}
+              </p>
+            )}
+            {!detail && lesson.generation.status !== "unavailable" && (
+              <button
+                type="button"
+                className="action"
+                disabled={generate.isPending || submit.isPending}
+                onClick={() => generate.mutate()}
+              >
+                {generate.isPending
+                  ? "Generating…"
+                  : "Generate contextual lesson"}
+              </button>
+            )}
+          </div>
+          <section className="space-y-3 border-t border-line pt-4">
+            <h3 className="font-semibold">The concept</h3>
+            <p>{detail?.meaning ?? lesson.concept.description}</p>
+            {detail && (
+              <>
+                <p>
+                  <strong>Why developers use it</strong> · {detail.why}
+                </p>
+                {detail.tradeoffs.length > 0 && (
+                  <p>
+                    <strong>Trade-offs</strong> · {detail.tradeoffs.join(" ")}
+                  </p>
+                )}
+                {detail.misconceptions.length > 0 && (
+                  <p>
+                    <strong>Common misconceptions</strong> ·{" "}
+                    {detail.misconceptions.join(" ")}
+                  </p>
+                )}
+                <p>
+                  <strong>Hypothetical example</strong> · {detail.example}
+                </p>
+              </>
+            )}
+          </section>
+          <section className="space-y-3 border-t border-line pt-4">
+            <h3 className="font-semibold">In this implementation</h3>
+            {detail?.observations.map((item) => (
+              <div key={item.text}>
+                <p>{item.text}</p>
+                {item.evidence_ids.map(cite)}
+              </div>
+            ))}
+            {detail?.limitations.map((item) => (
+              <p className="text-sm text-muted" key={item}>
+                {item}
+              </p>
+            ))}
+            {lesson.saved_walkthrough && (
+              <div>
+                <p>
+                  From a saved walkthrough · {lesson.saved_walkthrough.text}
+                </p>
+                {cite(lesson.saved_walkthrough.evidence_id)}
+              </div>
+            )}
+            <details open={!detail}>
+              <summary className="cursor-pointer">Indexed source</summary>
+              {lesson.evidence.map((item) => (
+                <div key={item.id} className="mt-2">
+                  <p className="text-sm text-muted">{item.observation}</p>
+                  {cite(item.id)}
+                </div>
+              ))}
+            </details>
+            {lesson.capabilities.map((item) => (
+              <button
+                type="button"
+                className="action mr-2"
+                key={item.id}
+                onClick={() => openCapability(item.id)}
+              >
+                Explore {item.name}
+              </button>
+            ))}
+            {lesson.changed_paths.length > 0 && (
+              <button type="button" className="action" onClick={openChanges}>
+                Explore implementation changes
+              </button>
+            )}
+          </section>
+          <section className="space-y-3 border-t border-line pt-4">
+            <h3 className="font-semibold">Try a reflection</h3>
+            <p>{lesson.exercise.prompt}</p>
+            <button
+              type="button"
+              className="action"
+              aria-expanded={hint}
+              onClick={() => setHint(!hint)}
+            >
+              {hint ? "Hide hint" : "Show hint"}
+            </button>
+            {hint && (
+              <p className="text-sm text-muted">{lesson.exercise.hint}</p>
+            )}
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!answer.trim()) return;
+                submit.mutate({
+                  attempt_id: crypto.randomUUID(),
+                  exercise_id: lesson.exercise.id,
+                  answer: answer.trim(),
+                  evaluate: share,
+                });
+              }}
+            >
+              <label className="field">
+                Your explanation
+                <textarea
+                  rows={4}
+                  maxLength={2200}
+                  value={answer}
+                  onChange={(event) => setAnswer(event.target.value)}
+                />
+              </label>
+              {lesson.generation.status !== "unavailable" && (
+                <label className="flex gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={share}
+                    onChange={(event) => setShare(event.target.checked)}
+                  />
+                  Request AI feedback and send my response and the cited source
+                  to the configured provider.
+                </label>
+              )}
+              <button
+                type="submit"
+                className="action"
+                disabled={
+                  !answer.trim() || submit.isPending || generate.isPending
+                }
+              >
+                {submit.isPending
+                  ? "Saving…"
+                  : share
+                    ? "Submit for feedback"
+                    : "Save reflection"}
+              </button>
+            </form>
+            {attempt && <ReflectionFeedback attempt={attempt} cite={cite} />}
+          </section>
+          {lesson.related.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="font-semibold">Related concepts</h3>
+              <ul className="flex flex-wrap gap-2">
+                {lesson.related.map((item) => (
+                  <li key={item.id}>
+                    {item.indexed ? (
+                      <button
+                        type="button"
+                        className="action"
+                        onClick={() => choose({ id: item.id })}
+                      >
+                        {item.name}
+                      </button>
+                    ) : (
+                      <span className="text-sm text-muted">
+                        {item.name} · prerequisite
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {lesson.projects.length > 1 && (
+            <p className="text-sm text-muted">
+              Also encountered across{" "}
+              {lesson.projects.map((item) => item.name).join(", ")}.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function LearningHistory({
+  activity,
+  openAttempt,
+}: {
+  activity?: Activity;
+  openAttempt: (version: string, focus: LessonFocus) => void;
+}) {
+  if (!activity?.attempts.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">Recent practice</h2>
+      {activity.attempts.map((attempt) => (
+        <details
+          className="space-y-2 border-b border-line pb-3"
+          key={attempt.id}
+        >
+          <summary className="cursor-pointer">
+            {attempt.concept_name} ·{" "}
+            {new Date(attempt.created_at).toLocaleDateString()} ·{" "}
+            {labels[attempt.details.evaluation?.data?.outcome ?? ""] ??
+              "Saved reflection"}
+          </summary>
+          <p className="text-sm text-muted">
+            {attempt.details.exercise.prompt}
+          </p>
+          <p className="whitespace-pre-wrap">{attempt.details.answer}</p>
+          <ReflectionFeedback attempt={attempt} />
+          <button
+            type="button"
+            className="action"
+            onClick={() =>
+              openAttempt(attempt.version_id, {
+                id: attempt.concept_id,
+                ...attempt.details.focus,
+              })
+            }
+          >
+            Open original lesson
+          </button>
+        </details>
+      ))}
+    </section>
+  );
+}
+
+export function LearningReviews({
+  base,
+  activity,
+  choose,
+}: {
+  base: string;
+  activity?: Activity;
+  choose: (focus: LessonFocus) => void;
+}) {
+  const client = useQueryClient();
+  const update = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: string }) =>
+      api<Activity>(`${base}/learning/${encodeURIComponent(id)}/activity`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      }),
+    onSuccess: (data) => client.setQueryData([base, "learning-activity"], data),
+  });
+  if (!activity?.reviews.length) return null;
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">Review suggestions</h2>
+      {activity.reviews.map((item) => (
+        <div
+          className="space-y-2 border-b border-line pb-3"
+          key={item.concept_id}
+        >
+          <p>
+            <strong>{item.name}</strong> ·{" "}
+            {item.reason === "source_changed"
+              ? "The implementation evidence changed."
+              : "Time to revisit this reflection."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="action"
+              onClick={() => choose({ id: item.concept_id, ...item.focus })}
+            >
+              Review lesson
+            </button>
+            {(["reviewed", "postponed", "dismissed"] as const).map((action) => (
+              <button
+                type="button"
+                className="action"
+                key={action}
+                disabled={update.isPending}
+                onClick={() => update.mutate({ id: item.concept_id, action })}
+              >
+                {
+                  {
+                    reviewed: "Mark reviewed",
+                    postponed: "Postpone 3 days",
+                    dismissed: "Dismiss",
+                  }[action]
+                }
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {update.error && (
+        <p role="alert" className="text-warn">
+          {update.error.message}
+        </p>
+      )}
+    </section>
+  );
+}

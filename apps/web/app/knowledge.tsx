@@ -3,11 +3,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import {
+  LearningHistory,
+  LearningReviews,
+  type LessonFocus,
+  LessonPanel,
+  useLearningActivity,
+} from "./contextual-lesson";
 
 type Concept = {
   id: string;
   name: string;
   description: string;
+  aliases: string[];
   prerequisites: string[];
   evidence: {
     id: string;
@@ -23,17 +31,6 @@ type Review = {
   due_at: string;
   due: boolean;
 };
-type Map = {
-  nodes: { id: string; name: string; mastery: string; attempts: number }[];
-  related: { source: string; target: string }[];
-};
-type Activity = {
-  attempt_id: string;
-  prompt: string;
-  correct: boolean;
-  created_at: string;
-};
-
 export function useConcepts(base: string) {
   return useQuery({
     queryKey: [base, "concepts"],
@@ -49,119 +46,134 @@ export function useReviews() {
 }
 
 const statusLabels: Record<string, string> = {
-  unassessed: "Encountered",
-  learning: "Practiced",
-  practicing: "Practiced",
-  demonstrated: "Demonstrated",
-  retention_review_due: "Review suggested",
+  encountered: "Encountered",
+  explored: "Explored",
+  practiced: "Practiced",
+  demonstrated: "Demonstrated in an exercise",
 };
 
 export function Knowledge({
   base,
+  focus,
+  choose,
   open,
   practice,
+  openCapability,
+  openChanges,
+  openHistoricalLesson,
 }: {
   base: string;
+  focus?: LessonFocus;
+  choose: (focus?: LessonFocus) => void;
   open: (path: string, line: number) => void;
   practice: () => void;
+  openCapability: (id: string) => void;
+  openChanges: () => void;
+  openHistoricalLesson: (version: string, focus: LessonFocus) => void;
 }) {
   const concepts = useConcepts(base);
-  const reviews = useReviews();
-  const map = useQuery({
-    queryKey: ["practice", base, "map"],
-    queryFn: () => api<Map>(`${base}/knowledge-map`),
+  const activity = useLearningActivity(base);
+  const [search, setSearch] = useState("");
+  const filtered = concepts.data?.concepts.filter((concept) =>
+    [concept.name, ...(concept.aliases ?? [])].some((name) =>
+      name.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+  );
+  const topics = [...(filtered ?? [])].sort((a, b) => {
+    const states = activity.data?.states;
+    return (
+      Number(Boolean(states?.[b.id])) - Number(Boolean(states?.[a.id])) ||
+      a.name.localeCompare(b.name)
+    );
   });
-  const history = useQuery({
-    queryKey: ["practice", "progress"],
-    queryFn: () => api<{ items: Activity[] }>("/progress"),
-  });
-  const topics = map.data?.nodes ?? [];
-  const error = concepts.error ?? reviews.error ?? map.error ?? history.error;
+  const error = concepts.error ?? activity.error;
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {error && (
         <p role="alert" className="text-warn">
           {error.message}
         </p>
       )}
-      {concepts.isPending && (
-        <p role="status" className="text-muted">
-          Finding concepts in the project…
-        </p>
-      )}
-      {concepts.data?.concepts.length === 0 && (
-        <p className="text-muted">
-          No concepts have been identified in this revision.
-        </p>
-      )}
-      {concepts.data?.concepts.map((concept) => {
-        const topic = topics.find((item) => item.id === concept.id);
-        const review = reviews.data?.items.find(
-          (item) => item.concept_id === concept.id,
-        );
-        const related =
-          map.data?.related.flatMap((item) =>
-            item.source === concept.id
-              ? [item.target]
-              : item.target === concept.id
-                ? [item.source]
-                : [],
-          ) ?? [];
-        const names = [...new Set([...concept.prerequisites, ...related])].map(
-          (id) => topics.find((item) => item.id === id)?.name ?? id,
-        );
-        return (
-          <details key={concept.id} className="border-b border-line pb-4">
-            <summary className="cursor-pointer font-semibold">
-              {concept.name}{" "}
-              <span className="ml-2 text-xs font-normal text-muted">
-                {statusLabels[topic?.mastery ?? "unassessed"]}
-              </span>
-            </summary>
-            <p className="mt-3 text-sm leading-7">{concept.description}</p>
-            {concept.evidence.slice(0, 5).map((evidence) => (
-              <div key={evidence.id} className="mt-3">
-                <p className="text-sm text-muted">{evidence.explanation}</p>
-                <button
-                  type="button"
-                  className="font-mono text-xs text-accent hover:underline"
-                  onClick={() => open(evidence.path, evidence.start_line)}
-                >
-                  {evidence.path}:{evidence.start_line}
-                </button>
+      {focus ? (
+        <LessonPanel
+          key={JSON.stringify(focus)}
+          base={base}
+          focus={focus}
+          back={() => choose()}
+          open={open}
+          choose={choose}
+          openCapability={openCapability}
+          openChanges={openChanges}
+        />
+      ) : (
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold">Concepts in this snapshot</h2>
+          {!!activity.data?.recent.length && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">
+                Recently encountered in this project
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {activity.data.recent.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="action"
+                    onClick={() => choose({ id: item.id })}
+                  >
+                    Open {item.name}
+                  </button>
+                ))}
               </div>
-            ))}
-            {names.length > 0 && (
-              <p className="mt-3 text-sm text-muted">
-                Related concepts · {names.join(", ")}
-              </p>
-            )}
-            {!!topic?.attempts && (
-              <p className="mt-2 text-sm text-muted">
-                {topic.attempts} practice attempts
-                {review &&
-                  ` · Review ${review.due ? "suggested" : new Date(review.due_at).toLocaleDateString()}`}
-              </p>
-            )}
-          </details>
-        );
-      })}
-      {!!history.data?.items.length && (
-        <section>
-          <h2 className="mb-3 font-semibold">Recent practice</h2>
+            </div>
+          )}
+          {concepts.isPending && <p role="status">Reading indexed concepts…</p>}
+          {concepts.data?.concepts.length === 0 && (
+            <p>No concepts have been indexed in this snapshot.</p>
+          )}
+          {Boolean(concepts.data?.concepts.length) && (
+            <label className="field">
+              Find a concept
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+          )}
+          {search && topics.length === 0 && (
+            <p>No concept matches this search.</p>
+          )}
           <ul className="space-y-2">
-            {history.data.items.slice(0, 5).map((item) => (
-              <li key={item.attempt_id} className="text-sm text-muted">
-                {item.prompt} ·{" "}
-                {item.correct ? "Demonstrated" : "Worth revisiting"}
+            {topics.map((concept) => (
+              <li key={concept.id} className="border-b border-line pb-2">
+                <button
+                  className="text-left font-semibold text-accent"
+                  type="button"
+                  onClick={() => choose({ id: concept.id })}
+                >
+                  {concept.name}
+                </button>
+                <p className="text-sm text-muted">
+                  {
+                    statusLabels[
+                      activity.data?.states[concept.id] ?? "encountered"
+                    ]
+                  }{" "}
+                  · {concept.description}
+                </p>
               </li>
             ))}
           </ul>
+          <button type="button" className="action" onClick={practice}>
+            Open quick practice
+          </button>
         </section>
       )}
-      <button type="button" className="action" onClick={practice}>
-        Open optional practice
-      </button>
+      <LearningReviews base={base} activity={activity.data} choose={choose} />
+      <LearningHistory
+        activity={activity.data}
+        openAttempt={openHistoricalLesson}
+      />
     </div>
   );
 }
@@ -185,13 +197,6 @@ export function Reflection({
           In your own words, what responsibility does this step take on in{" "}
           {title}?
         </p>
-        <label className="field">
-          Your thoughts
-          <textarea
-            rows={3}
-            className="rounded border border-line bg-panel p-2 text-sm text-white"
-          />
-        </label>
         <div className="flex gap-2">
           <button
             type="button"

@@ -3,7 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, type Graph } from "./api";
+import type { LessonFocus } from "./contextual-lesson";
 import { GraphCanvas } from "./graph-canvas";
+import { useConcepts } from "./knowledge";
 import { SearchPanel } from "./search-panel";
 import {
   type Evidence,
@@ -158,12 +160,14 @@ export function V3Understanding({
   select,
   open,
   legacy,
+  studyConcept,
 }: {
   base: string;
   feature?: string;
   select: (id?: string) => void;
   open: OpenSource;
   legacy?: Project;
+  studyConcept: (focus: LessonFocus) => void;
 }) {
   const path = `${base}/intelligence/project`;
   const queryKey = [path];
@@ -205,6 +209,7 @@ export function V3Understanding({
         evidence={evidence}
         open={open}
         back={() => select()}
+        studyConcept={studyConcept}
       />
     );
   if (feature && legacy?.features.some((item) => item.id === feature)) {
@@ -558,16 +563,19 @@ function FeatureDetail({
   evidence,
   open,
   back,
+  studyConcept,
 }: {
   base: string;
   feature: Feature;
   evidence: Citation[];
   open: OpenSource;
   back: () => void;
+  studyConcept: (focus: LessonFocus) => void;
 }) {
   const [technical, setTechnical] = useState(false);
   const [focus, setFocus] = useState("");
   const client = useQueryClient();
+  const concepts = useConcepts(base);
   const path = `${base}/intelligence/features/${encodeURIComponent(feature.id)}`;
   const params = new URLSearchParams(focus ? { focus } : {});
   const url = `${path}?${params}`;
@@ -591,6 +599,22 @@ function FeatureDetail({
   });
   const result = walkthrough.data;
   const detail = result?.data;
+  const sourceRanges = result?.evidence?.length
+    ? result.evidence
+    : evidence.filter((item) => feature.evidence_ids.includes(item.id));
+  const relatedConcepts = (concepts.data?.concepts ?? [])
+    .flatMap((concept) => {
+      const found = concept.evidence.find((item) =>
+        sourceRanges.some(
+          (source) =>
+            source.path === item.path &&
+            source.start_line <= item.end_line &&
+            source.end_line >= item.start_line,
+        ),
+      );
+      return found ? [{ concept, found }] : [];
+    })
+    .slice(0, 4);
   return (
     <div className="space-y-5">
       <button className="action" type="button" onClick={back}>
@@ -608,6 +632,27 @@ function FeatureDetail({
         ids={feature.annotation?.evidence_ids ?? feature.evidence_ids}
         open={open}
       />
+      {relatedConcepts.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="font-semibold">Learn from this implementation</h3>
+          {relatedConcepts.map(({ concept, found }) => (
+            <button
+              key={concept.id}
+              type="button"
+              className="action mr-2"
+              onClick={() =>
+                studyConcept({
+                  id: concept.id,
+                  path: found.path,
+                  line: found.start_line,
+                })
+              }
+            >
+              Study {concept.name}
+            </button>
+          ))}
+        </section>
+      )}
       {feature.trace_choices.length > 0 && (
         <label className="field max-w-sm">
           Walkthrough focus
