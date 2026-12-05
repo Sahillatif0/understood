@@ -1,0 +1,178 @@
+# UnderstoodBench · Milestone 7.5
+
+The evaluation compares source retrieval offline. It made zero LLM and zero remote embedding requests. The [frozen labels](benchmarks/understoodbench.json) were reviewed against named declarations, implementation bodies, callers, and test assertions before scoring. One reviewer performed this source review independently of the ranker outputs. There was no second reviewer or generation evaluation.
+
+## Frozen inputs
+
+| Repository | Scope | Revision |
+| --- | --- | --- |
+| Understood | Python API, worker and TypeScript frontend | `4eca6ee111152e46537e521db8cd5038f18ac0a4` |
+| Understood before comparison | Python import-resolution change baseline | `c67898fac8b71566c78a586d0488821cffd98316` |
+| [ItsDangerous](https://github.com/pallets/itsdangerous/tree/096c8d42545d3b68ea21a4f890fb2b2d8979c0bd) | Python signing and serialization library | `096c8d42545d3b68ea21a4f890fb2b2d8979c0bd` |
+| [p-limit](https://github.com/sindresorhus/p-limit/tree/7d14b3f04aa990f621a853e24e2a4b796baf1ec9) | JavaScript concurrency utility | `7d14b3f04aa990f621a853e24e2a4b796baf1ec9` |
+| [idb](https://github.com/jakearchibald/idb/tree/77dd8bebf3669bbce9628e470a021ff63eb4acaf) | TypeScript IndexedDB wrapper | `77dd8bebf3669bbce9628e470a021ff63eb4acaf` |
+
+The manifest freezes 24 tasks, six per repository, with 12 tuning and 12 held-out tasks. It includes exact symbols, cross-file walkthroughs, architecture, change, impact, tests, and contextual questions, plus ambiguous symbols and four held-out insufficient-evidence cases. Gold labels include revision side, path, source range, symbol where applicable, annotated relationships with provenance, and expected uncertainty. Seeded modes receive the manifest's explicit UI-style anchor and optional selected path. The runner never passes gold source ranges or relationship labels to a ranker. Selected capability inputs and task type are legitimate additional context, so seeded and unseeded comparisons should be interpreted accordingly.
+
+## Reproduce
+
+From the project root, use the locked API environment, an already migrated local PostgreSQL database, and the locked web dependencies for the TypeScript probe. The commands use PowerShell on Windows. On Linux use the corresponding `apps/api/.venv/bin/python` and enable the equivalent source-sharing environment setting.
+
+```powershell
+$bench = 'test-results/understoodbench'
+New-Item -ItemType Directory -Force $bench | Out-Null
+git clone --no-checkout --depth 1 --branch 2.2.0 https://github.com/pallets/itsdangerous "$bench/itsdangerous"
+git clone --no-checkout --depth 1 --branch v6.2.0 https://github.com/sindresorhus/p-limit "$bench/p-limit"
+git clone --no-checkout --depth 1 --branch v8.0.3 https://github.com/jakearchibald/idb "$bench/idb"
+$api = 'apps/api/.venv/Scripts/python.exe'
+$env:UNDERSTOOD_ALLOW_SOURCE_SHARING = 'false'
+& $api benchmarks/understoodbench.py --repos $bench --output "$bench/base.json" --chunks-output "$bench/chunks.json"
+& $api benchmarks/understoodbench.py --repos $bench --budget 450 --output "$bench/compact.json"
+& $api benchmarks/understoodbench.py --repos $bench --modes adaptive-budget --output "$bench/adaptive-budget.json"
+& $api benchmarks/semantic_probe.py --repos $bench --output "$bench/semantic.json"
+& $api -m pytest -q benchmarks/test_understoodbench.py benchmarks/test_semantic_adapter.py
+```
+
+Git reads exact objects through `git archive` and the existing ingestion filters. The runner does not check out, build, import, install packages from, or run tests in evaluation repositories. PostgreSQL projection and chunk indexing run inside a transaction that is rolled back. Raw results and source chunks go to the ignored output directory. The JSON report includes per-task scores, selected ranges, missed ranges, effective policy, relationship provenance, and latency.
+
+## Scoring
+
+- All methods share a 900 estimated-token ceiling, plus a 450-token stress run. The estimator charges UTF-8 bytes rounded up per line at four bytes per token and includes range coordinates. It is independent of any model tokenizer.
+- File relevance is binary. MRR and nDCG use first occurrence per revision and path. Symbol recall credits labels or evidence at the annotated symbol anchor. Range precision and recall score unique source lines and preserve revision side. Essential evidence density is relevant lines per 1,000 estimated tokens.
+- Relationship metrics compare kind, endpoints, and provenance on tasks with annotated edges. The runner credits a graph edge only where the pack includes its source call/import site and the indexed target definition anchor. Edge labels are sparse and unjudged relationships appear as non-gold, so precision is conservative. These are static facts and inferences. They provide no execution guarantee.
+- Insufficient and ambiguous cases are reported separately from positive recall. Retrieving any text does not establish answerability. A returned pack on an insufficient case counts as a false supported state in this evaluation.
+- The current compiler path is compared with exact-only extraction, production keyword and graph search, incoming call priority, task-specific routes, overlap deduplication, and a first-pass/expansion policy. Change-aware selection uses the existing before/after comparison. One-sided policies have no way to retrieve the base revision, which is a measured workflow gap.
+
+## Deterministic retrieval results
+
+Held-out macro averages at the 900-token ceiling. Percentages exclude tasks without the corresponding gold labels. Latency includes selection and evidence packing, excludes indexing, and mixes first and later calls on one Windows development host.
+
+| Policy | File R | Symbol R | Line R / P | Edge R / P | MRR / nDCG | Essential lines / 1k | p50 / p95 ms | Line R at 450 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keyword | 70.8% | 25.0% | 32.9% / 8.0% | 50% / 100% | .542 / .570 | 7.97 | 88 / 333 | 11.6% |
+| Graph | 66.7% | 25.0% | 29.6% / 7.1% | 0% / 0% | .521 / .509 | 7.14 | 278 / 9,586 | 11.6% |
+| Context Compiler | 45.8% | 33.3% | 34.8% / 10.8% | 0% / 0% | .542 / .438 | 11.62 | 65 / 534 | 21.5% |
+| Exact only | 25.0% | 33.3% | 23.9% / 41.6% | 0% / — | .375 / .278 | 45.65 | <1 / 1 | 16.6% |
+| Reverse-first | 58.3% | 41.7% | 38.1% / 10.5% | 50% / 100% | .542 / .524 | 10.21 | 71 / 476 | 21.5% |
+| Task-adaptive | 62.5% | 41.7% | 42.3% / 12.3% | 50% / 100% | .542 / .557 | 12.16 | 77 / 1,803 | 23.4% |
+| Task-adaptive + dedup | 62.5% | 41.7% | 42.3% / 12.3% | 50% / 100% | .542 / .557 | 13.20 | 67 / 1,901 | 23.4% |
+| Progressive expansion | 62.5% | 41.7% | 32.2% / 10.0% | 0% / 0% | .542 / .557 | 10.35 | 121 / 1,789 | 22.7% |
+
+Tuning line recall in that order was **47.9%, 51.8%, 74.3%, 43.8%, 61.3%, 74.7%, 74.7%, and 64.0%**. The graph pass took effect on **14/24** tasks (6 tuning, 8 held out); the other 10 fell back to keyword. On U1, effective graph retrieved 28% of essential source lines versus 10% keyword and 69% compiler. This is a different frozen revision and budget from the initial eight-range audit. A useful graph result on U1 does not generalize to the held-out average. The compiler comparator used keyword when no inspection anchor was supplied (8/12 held out). The adaptive route used change comparison once, incoming references four times and keyword seven times on held-out tasks.
+
+All deterministic policies were correct on 8/12 held-out states. Exact-only returned insufficient for U4, I4, P4, and D5, which have no supplied anchor. Every other deterministic policy returned some evidence for all four unsupported queries (U6, I6, P6, D6). On ambiguous I3, the seeded policies identified ambiguity, while keyword and graph returned evidence without identifying it. This makes state accuracy visible separately from recall.
+
+Paired comparison helped U4 (42% to 76% from compiler to adaptive). Incoming priority helped U5 (62% to 88%) but lost evidence on other tasks such as U1 (69% to 59%). Deduplication reduced redundant cost without observed recall loss. Early expansion exchanged coverage depth for orientation, and dropped U5 from 88% to 0% and P3 from 100% to 0% at this ceiling. The 450-token stress run confirms that budget reductions are not quality-neutral. A more selective expansion or budget gate needs another evaluation before adoption.
+
+An adaptive budget capped exact and contextual questions at 450 estimated tokens and retained the 900-token ceiling elsewhere. Held-out mean cost fell from **862 to 636 tokens** (26%), while line recall fell from **42.3% to 36.7%** and file recall from **62.5% to 50.0%**. U3 dropped from 100% to 70% in tuning, and P4 dropped from 44% to 0% held out. The other per-task line scores were unchanged. The cheap route needs an evidence-sensitive escalation signal before promotion.
+
+The fresh application analysis and PostgreSQL indexing took approximately **10.3 s** for Understood (125 files, 1,130 chunks), **11.4 s** for its base (125 / 1,129), **1.1 s** for ItsDangerous (28 / 195), **0.4 s** for p-limit (8 / 51), and **1.8 s** for idb (24 / 233). These are fixture-local timings including database writes; they are not production import or refresh measurements.
+
+## TypeScript semantic enrichment
+
+The [adapter](benchmarks/semantic_adapter.cjs) ran TypeScript **5.9.3** through the installed Apache-2.0 package. The same snapshots were separately analyzed by Understood's current parser and graph. Seven controlled cases and one real pinned idb query passed. The JavaScript process spent approximately **1.9 s** across the eight independent language-service lifecycles in this probe. This is not a cold production indexing comparison.
+
+| Probe | Existing graph | Semantic result |
+| --- | --- | --- |
+| Relative import | Finds implementation via inferred call | Finds the same function definition |
+| Configured path alias | Unresolved | Resolves `src/store.ts:1` through supplied alias |
+| Re-export | Finds intermediary module | Finds implementation in `src/store.ts:1` |
+| Missing module | Unresolved | Keeps local import declaration separate; no implementation |
+| Ambiguous star exports | No resolved implementation | Ambiguous; suppresses target |
+| Type-only import | Static import edge | Resolves interface; tagged as a type |
+| Incoming references | Projected relationships are selectively modeled | Finds references from both supplied consumers |
+| Frozen idb `openDB` | Finds barrel import; call unresolved | Finds `src/entry.ts:65` and caller references |
+
+The host accepts only retained virtual source with validated relative paths and explicitly supplied aliases. It does not read target tsconfig files, ambient modules, libraries, packages or plugins. It has a bounded input and subprocess timeout. Reported definitions and references are static semantics, and type results are distinct from value declarations. The probe does not publish graph edges. Production enrichment would additionally need revision and range validation, cache identities, wider real-repository precision checks, and lifecycle measurements.
+
+## Local rankers
+
+Both models use [Model2Vec](https://pypi.org/project/model2vec/0.12.1/) and the supplied source chunks. [rank-bm25](https://pypi.org/project/rank-bm25/0.2.2/) is the external comparator. It was chosen over Semble for a direct same-chunk lexical baseline with fewer dependencies. No comparison against Semble's full hybrid retrieval stack was made. Model2Vec and the Potion Code weights are MIT-licensed; rank-bm25 is Apache-2.0. No dependency was added to the app.
+
+Install the comparison dependencies in an isolated directory and download only the three data assets at each pinned revision. The runner checks all six SHA-256 values in [local_rankers.py](benchmarks/local_rankers.py) before loading the weights. Package and asset downloads go to PyPI and Hugging Face, respectively. During the actual comparison, the model is loaded from disk with Hub offline mode. Repository source is not transmitted.
+
+```powershell
+uv pip install --python $api --only-binary :all: --target "$bench/ranker-deps" 'model2vec==0.12.1' 'model2vec-rs==0.6.0' 'rank-bm25==0.2.2' 'psutil==7.2.2' 'numpy==2.1.3' 'tokenizers==0.22.2' 'safetensors==0.6.2'
+$models = @{
+  'potion-code-16M' = '1b0ff71095656b23306542bbad34a09109673720'
+  'potion-code-16M-v2' = 'e9d2a44ca6a05ac6685f3b23709ea57eb7352d5b'
+}
+foreach ($name in $models.Keys) {
+  $revision = $models[$name]
+  $folder = "$bench/$name"
+  New-Item -ItemType Directory -Force $folder | Out-Null
+  Set-Content -Path "$folder/revision.txt" -Value $revision -Encoding ascii
+  foreach ($file in 'config.json', 'tokenizer.json', 'model.safetensors') {
+    Invoke-WebRequest "https://huggingface.co/minishlab/$name/resolve/$revision/$file" -OutFile "$folder/$file"
+  }
+}
+& $api benchmarks/local_rankers.py --assets $bench --deps "$bench/ranker-deps" --chunks "$bench/chunks.json" --output "$bench/local.json"
+& $api benchmarks/understoodbench.py --repos $bench --external "$bench/local.json" --output "$bench/combined.json"
+```
+
+The recorded run used CPython 3.13.5, the pinned packages above, and local model/extension wheels verified against PyPI's SHA-256 values in a benchmark-only directory. It used an already available Hugging Face Hub 0.33.1 client for local-only operation. The supported dependency install above resolves the model package's declared Hub dependency (at least 1.0). Hub transport was not exercised. One BLAS thread was used. The ranker uses dot product on normalized Model2Vec embeddings and Okapi BM25 over case-folded word tokens on identical chunks. Re-scoring verifies ordered chunk content hashes before applying the same source budget. Every local ranker sees only target-side chunks.
+
+The database held **26 cached document vectors** matching corpus chunk hashes (one provider-key namespace). [The current semantic search](apps/api/app/retrieval/search.py) caches document vectors and calls its embedder for the query. No cached query vectors were available for this suite, so a remote ranking comparison was unavailable. No remote requests were made.
+
+| Ranker | Held file R | Symbol R | Line R / P | MRR / nDCG | Essential lines / 1k | p50 / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Potion Code 16M | 85.4% | 41.7% | 38.2% / 7.8% | .667 / .644 | 8.63 | 0.79 / 1.97 |
+| Potion Code 16M v2 | 81.3% | 50.0% | 42.8% / 9.0% | .625 / .648 | 10.11 | 0.78 / 1.88 |
+| Okapi BM25 | 50.0% | 8.3% | 21.5% / 4.2% | .292 / .362 | 4.74 | 1.65 / 14.83 |
+
+Tuning line recall was **49.7%, 49.7%, and 33.1%**. All three failed the four held-out abstention cases and the tuning ambiguity case. On held-out annotated relationships, each had zero recall and no qualifying predicted edges; precision was undefined. V2 helped paraphrase and impact tasks (I4, D4, D5) but retrieved none of U1's gold source and only 2% of D1's. The adaptive deterministic path covered 69% and 98% on those tasks. Local ranks may be useful as a bounded fallback, but the suite does not establish when to trust them.
+
+| Understood-only CPU measurements | Assets | Process RSS after index | Cold load¹ | Index | First query | Median warm query | Simulated refresh |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Potion Code 16M | 62.3 MiB | 161.9 MiB | 2,608 ms | 444 ms | 148 ms | 0.49 ms | 1.03 ms |
+| Potion Code 16M v2 | 32.0 MiB | 192.6 MiB | 2,915 ms | 895 ms | 21 ms | 0.50 ms | 0.90 ms |
+| Okapi BM25 | — | 41.9 MiB | 18 ms | 206 ms | 1.66 ms | 3.73 ms | — |
+
+¹ Model load includes checksum verification. Each ranker ran in a fresh process, whose initial RSS was about 36 MiB after importing NumPy and psutil. These are one-host observations with no filesystem cache flush and no peak-RSS sampling. Each dense float32 matrix for Understood held 1,130 × 256 values (1.10 MiB). Each dense run encoded 1,119 unique hashes and, in an in-process refresh simulation, reused all 1,119 plus encoded one new chunk. This measures targeted encoding with an in-memory lookup. It does not establish production persistence, incremental wall-clock refresh, or replacement economics against Gemini. Local query timing excludes database retrieval, unlike the production keyword/graph timings. Full metrics for all four repos are in the emitted ranker JSON.
+
+## Per-task source coverage
+
+Percentage of required source lines retrieved at 900 estimated tokens. The manifest maps IDs to queries and exact revision-scoped ranges. A dash indicates an uncertainty case without positive line labels. Rank, precision, provenance, state, misses, timings, exact-only, reverse-first, and dedup results are available per task in the JSON outputs.
+
+| Task | Split | Keyword | Graph | Compiler | Adaptive | Progressive | Potion 16M | Potion v2 | BM25 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| U1 | Tune | 10 | 28 | 69 | 69 | 59 | 0 | 0 | 10 |
+| U2 | Tune | 0 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
+| U3 | Tune | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 0 |
+| U4 | Held | 42 | 39 | 42 | 76 | 76 | 39 | 0 | 0 |
+| U5 | Held | 85 | 62 | 62 | 88 | 0 | 32 | 32 | 0 |
+| U6 | Held | — | — | — | — | — | — | — | — |
+| I1 | Tune | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 0 |
+| I2 | Tune | 27 | 27 | 51 | 51 | 51 | 24 | 24 | 24 |
+| I3 | Tune | — | — | — | — | — | — | — | — |
+| I4 | Held | 0 | 0 | 0 | 0 | 0 | 94 | 44 | 0 |
+| I5 | Held | 70 | 70 | 70 | 70 | 70 | 0 | 70 | 70 |
+| I6 | Held | — | — | — | — | — | — | — | — |
+| P1 | Tune | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
+| P2 | Tune | 20 | 20 | 100 | 100 | 100 | 20 | 20 | 20 |
+| P3 | Tune | 100 | 100 | 100 | 100 | 0 | 100 | 100 | 100 |
+| P4 | Held | 44 | 44 | 44 | 44 | 52 | 19 | 19 | 44 |
+| P5 | Held | 21 | 21 | 60 | 60 | 60 | 43 | 62 | 21 |
+| P6 | Held | — | — | — | — | — | — | — | — |
+| D1 | Tune | 24 | 45 | 98 | 98 | 74 | 2 | 2 | 24 |
+| D2 | Tune | 0 | 4 | 0 | 4 | 4 | 0 | 0 | 4 |
+| D3 | Tune | 45 | 45 | 100 | 100 | 100 | 100 | 100 | 82 |
+| D4 | Held | 0 | 0 | 0 | 0 | 0 | 36 | 73 | 36 |
+| D5 | Held | 0 | 0 | 0 | 0 | 0 | 42 | 42 | 0 |
+| D6 | Held | — | — | — | — | — | — | — | — |
+
+The first and combined 900-token runs matched on selected spans, token estimates, states, and relationships for all 192 deterministic task/policy pairs. Understood's U2 test-discovery query remains a strong example of poor end-to-end coverage despite source being present. D2 still needs callers or test relevance information beyond small lexical or graph gains.
+
+## Adoption and limits
+
+1. **Adopt the offline evaluation gate.** The biggest measured product-quality gap is detecting when snippets fail to establish an answer. Keep factual generation review separate. Twenty-four cases, four related language ecosystems, one tuning ambiguity case, and one reviewer are a bounded baseline. Broader repositories and alternative gold evidence are needed before making general quality claims.
+2. **Rank overlap deduplication and targeted context selection highest for production follow-up.** Deduplication improved evidence density, while paired change and reverse-first retrieval helped concrete cases. Across tasks, adaptive selection trades file recall for line recall and leaves the abstention issue unresolved. The progressive variant introduced severe individual regressions. None of the evaluated policies replaces the production retrieval defaults in this milestone.
+3. **Retain TypeScript enrichment as an offline experiment.** Alias and barrel improvements are real on the cases tested. Exact source mapping, false-resolution rates and indexing overhead still need wider evaluation before a new semantic emitter affects the graph. Keep SCIP, Pyright, SolidLSP, Coverage.py and testmon deferred.
+4. **Keep local embeddings optional for evaluation.** Potion v2 retrieved relevant source missed by the deterministic policies, but underperformed on the cross-component test cases and could not signal missing evidence. Avoid a second production index. Keep existing embeddings, providers, and Pydantic AI's experimental status.
+
+Verification with the migrated PostgreSQL test enabled passed **28 focused tests**, including benchmark score provenance, TypeScript path rejection, production graph expansion, architecture, compiler, project context, and change comparison. Ruff and `git diff --check` passed. No application source, snapshot/cache formats, provider configuration, or frontend was changed.
+
+```powershell
+$env:UNDERSTOOD_TEST_DATABASE = '1'
+& $api -m pytest -q benchmarks/test_understoodbench.py benchmarks/test_semantic_adapter.py apps/api/tests/test_architecture.py apps/api/tests/test_retrieval.py apps/api/tests/test_context_compiler.py apps/api/tests/test_project_context.py apps/api/tests/test_development.py
+```

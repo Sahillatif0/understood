@@ -1,5 +1,12 @@
 ﻿# V3 progress
 
+## Milestone 7.5 · Bounded intelligence evaluation
+
+- [UnderstoodBench](INTELLIGENCE_EVALUATION.md) freezes 24 source-reviewed tasks on Understood, ItsDangerous, p-limit, and idb. It reports separate tuning and held-out scores, matched evidence budgets, revision-scoped citations, typed relationships, effective retrieval modes, and insufficient or ambiguous cases. The runner uses the existing parser, graph, and PostgreSQL chunk index in a rollback-only transaction. No target repository code was executed.
+- Effective graph expansion ran on 14/24 cases. It improved the import task above keyword, while matched-budget compiler output had the strongest coverage for that task. Held-out line recall was 32.9% for keyword, 29.6% for graph, 34.8% for the compiler comparator, and 42.3% for task-adaptive selection. Adaptation lost held-out file recall versus keyword, and all broad deterministic policies surfaced source on the four unsupported held-out questions. Overlap deduplication improved density without a recall change. Progressive expansion sacrificed essential ranges in several cases.
+- Isolated TypeScript 5.9.3 passed eight cases, including the pinned idb re-export chain and configured aliases. Results distinguish type and value declarations, unresolved targets, and ambiguous definitions, and carry no runtime-call claim. Two local Model2Vec models and Okapi BM25 were evaluated on the existing chunks. Gemini document cache matches existed for 26 hashes; query vectors were unavailable. No remote embedding or LLM calls were made.
+- Promoted zero production intelligence changes. Keep Pydantic AI experimental and proceed to Milestone 8 separately. Focused benchmark, architecture, retrieval, compiler, project-context and change tests passed, including the PostgreSQL graph test (**28 passed**). Implementation checkpoints were `13224d7`, `0a10d60`, `5cee7b4`, and `f4aa64c`. The report records reproducible commands, per-task results, model artifacts, measured costs, and remaining quality limits.
+
 ## Milestone 7.5 · Roadmap and audit baseline
 
 - Added the [post-Milestone 7 roadmap](ROADMAP.md). Evaluation precedes integration, TypeScript aliases are the first semantic spike, and local embeddings, SCIP and coverage imports remain gated. The fixture reached the same rankings through effective keyword mode. The real import-flow comparison found stronger compiler coverage with fetch and index gaps still open. No production integration, model calls, or architectural changes.
