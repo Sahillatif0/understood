@@ -101,9 +101,26 @@ def _windows(before, after):
     """Select aligned before/after context around changed lines."""
     old, new = [item.text.splitlines() if item else [] for item in (before, after)]
     if len(old) + len(new) > 12000:
-        return [(0, min(12, len(old)), 0, min(12, len(new)))]
+        return [(0, min(12, len(old)), 0, min(12, len(new)), ())]
     hunks = difflib.SequenceMatcher(None, old, new).get_grouped_opcodes(4)
-    return [(group[0][1], group[-1][2], group[0][3], group[-1][4]) for group in list(hunks)[:2]]
+    return [
+        (
+            group[0][1],
+            group[-1][2],
+            group[0][3],
+            group[-1][4],
+            tuple(item for item in group if item[0] != "equal"),
+        )
+        for group in list(hunks)[:2]
+    ]
+
+
+def _concept_rank(side, first, last, edits):
+    left, right = (1, 2) if side == "before" else (3, 4)
+    touches_edit = any(
+        item[left] < item[right] and first <= item[right] and item[left] < last for item in edits
+    )
+    return (not touches_edit, side != "after", first)
 
 
 def _stale_walkthroughs(db, baseline, target, groups):
@@ -289,7 +306,7 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
     )
     old = {item.path: item for item in files if item.version_id == base.id}
     new = {item.path: item for item in files if item.version_id == target.id}
-    concepts = defaultdict(dict)
+    concepts = defaultdict(list)
     for item, name in db.execute(
         select(ConceptEvidence, Concept.name)
         .join(Concept, Concept.id == ConceptEvidence.concept_id)
@@ -299,7 +316,7 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
         .order_by(ConceptEvidence.path, ConceptEvidence.start_line, ConceptEvidence.concept_id)
         .limit(500)
     ):
-        concepts[(item.version_id, item.path)][item.concept_id] = (item, name)
+        concepts[(item.version_id, item.path)].append((item, name))
     groups = sorted(
         _groups(inventory, old, new),
         key=lambda group: (
@@ -322,7 +339,7 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
         for path in ranked_paths[:8]:
             if path in inventory["source_diffs"]:
                 group["diffs"][path] = inventory["source_diffs"][path]
-            for a, b, c, d in _windows(old.get(path), new.get(path)):
+            for a, b, c, d, edits in _windows(old.get(path), new.get(path)):
                 for side, file, start, end in (
                     ("before", old.get(path), a, b),
                     ("after", new.get(path), c, d),
@@ -343,16 +360,22 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
                         "partial": len(source) > 1600,
                     }
                     excerpts.append(excerpt)
-                    for key, (item, name) in concepts[(file.version_id, path)].items():
+                    for item, name in concepts[(file.version_id, path)]:
                         if item.start_line <= end and item.end_line > start:
-                            suggested[key] = {
-                                "id": key,
-                                "name": name,
-                                "evidence_id": excerpt["id"],
-                                "line": item.start_line,
-                            }
+                            key = item.concept_id
+                            rank = _concept_rank(side, item.start_line, item.end_line, edits)
+                            if key not in suggested or rank < suggested[key][0]:
+                                suggested[key] = (
+                                    rank,
+                                    {
+                                        "id": key,
+                                        "name": name,
+                                        "evidence_id": excerpt["id"],
+                                        "line": item.start_line,
+                                    },
+                                )
         group["evidence"] = excerpts
-        group["concepts"] = list(suggested.values())[:5]
+        group["concepts"] = [item for _, item in sorted(suggested.values(), key=lambda x: x[0])][:5]
     result.update(
         state="changes",
         groups=groups,

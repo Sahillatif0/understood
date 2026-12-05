@@ -1,11 +1,20 @@
 from copy import deepcopy
 
 from app.intelligence.development import (
+    _concept_rank,
     _groups,
     _validate_schema,
     _validated_annotations,
     change_schema,
 )
+
+
+def test_concept_links_prefer_the_construct_on_changed_lines():
+    edits = (("replace", 85, 86, 85, 96),)
+    added_comprehension = _concept_rank("after", 91, 95, edits)
+    adjacent_comprehension = _concept_rank("after", 97, 100, edits)
+    assert added_comprehension < adjacent_comprehension
+    assert _concept_rank("after", 91, 95, edits) < _concept_rank("before", 86, 86, edits)
 
 
 def test_change_groups_follow_capability_and_keep_tests_separate():
