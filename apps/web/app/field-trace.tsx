@@ -22,6 +22,49 @@ export type TraceStep = {
 };
 type LinkStatus = "resolved" | "inferred" | "unresolved";
 
+function ComponentObject({ role }: { role?: string }) {
+  const glyph = /database|persist|storage/i.test(role ?? "")
+    ? "M8 7q8-6 16 0v16q-8 7-16 0ZM8 7q8 6 16 0M8 15q8 6 16 0"
+    : /http|route|api|interface/i.test(role ?? "")
+      ? "M6 7h20v17H6ZM6 12h20m-15 5h7m-7 3h11"
+      : "m15 7-10 9 10 8m3-17 9 9-9 8";
+  return (
+    <>
+      <svg
+        viewBox="0 0 150 110"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        className="fg-component-plate"
+      >
+        <path
+          className="fg-plate-shadow"
+          d="m9 24 13-12 116-1 10 10-1 75-9 10-123 1-9-10Z"
+        />
+        <path
+          className="fg-plate-top"
+          d="m6 18 14-11 114-2 12 9-12 10-122 1Z"
+        />
+        <path className="fg-plate-side" d="m135 21 11-7v77l-12 12-2-8Z" />
+        <path
+          className="fg-plate-face"
+          d="m4 19 7-3 117-1 8 7-2 72-6 8-115-1-9-8Z"
+        />
+        <path
+          className="fg-plate-ink"
+          d="M10 26l3-5 112-1 6 4-1 69-4 4-111-1-6-6Zm126-2 7-6m-7 16 8-7m-8 16 8-7m-8 16 8-7m-8 16 8-7m-8 16 8-7m-8 16 8-7m-8 16 8-7m-8 16 8-7M23 9l-7 6M30 9l-7 6m12-4h33m36-2h23m4 4 4-4M17 92h15m5-1h6m65 1h16"
+        />
+      </svg>
+      <svg
+        viewBox="0 0 32 32"
+        aria-hidden="true"
+        className="fg-component-glyph"
+      >
+        <path d={glyph} />
+      </svg>
+    </>
+  );
+}
+
 export function FieldTrace({
   title,
   steps,
@@ -30,6 +73,7 @@ export function FieldTrace({
   open,
   revision,
   relationship,
+  componentRole,
 }: {
   title: string;
   steps: TraceStep[];
@@ -38,6 +82,7 @@ export function FieldTrace({
   open: (path: string, line: number) => void;
   revision?: string;
   relationship: (from: TraceStep, to: TraceStep) => LinkStatus;
+  componentRole: (step: TraceStep) => string | undefined;
 }) {
   const [active, setActive] = useState(0);
   const [running, setRunning] = useState(false);
@@ -130,12 +175,19 @@ export function FieldTrace({
               const state = relationship(from, to);
               const x = (1000 / visible.length) * (position + 0.5);
               const next = x + 1000 / visible.length;
-              const path = `M${x},50 H${next}`;
+              const distance = next - x;
+              const path = `M${x},50 C${x + distance * 0.33},34 ${next - distance * 0.33},66 ${next},50`;
               const moving =
                 running && !reduced && index === windowStart + position;
               return (
                 <g key={to.id} data-relation={state}>
                   <path d={path} vectorEffect="non-scaling-stroke" />
+                  <circle
+                    className="fg-edge-joint"
+                    cx={(x + next) / 2}
+                    cy="50"
+                    r="3.5"
+                  />
                   {moving && (
                     <circle r="8" className="fg-trace-marker">
                       <animateMotion dur="1.75s" path={path} repeatCount="1" />
@@ -154,8 +206,12 @@ export function FieldTrace({
                 aria-pressed={windowStart + position === index}
                 onClick={() => seek(windowStart + position)}
               >
-                <span>{windowStart + position + 1}</span>
+                <ComponentObject role={componentRole(item)} />
                 <strong>{label(position)?.replaceAll("_", " ")}</strong>
+                <small>
+                  {componentRole(item) ??
+                    item.evidence[0]?.path.split("/").at(-1)}
+                </small>
               </button>
             ))}
           </fieldset>
@@ -297,7 +353,7 @@ export function FieldTrace({
           {current ? (
             <>
               <p className="fg-inspector-path">{current.path}</p>
-              <div className="fg-inspector-code">
+              <div className="fg-inspector-code" key={current.id}>
                 <header>
                   <code>{current.path.split("/").at(-1)}</code>
                   <code>{(current.commit_sha ?? revision)?.slice(0, 7)}</code>
@@ -310,6 +366,7 @@ export function FieldTrace({
                     .map((line, offset) => (
                       <span
                         className="fg-inspector-line"
+                        data-range-start={offset === 0}
                         // biome-ignore lint/suspicious/noArrayIndexKey: immutable source line number
                         key={current.start_line + offset}
                       >

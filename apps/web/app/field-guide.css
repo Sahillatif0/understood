@@ -170,7 +170,7 @@
   inset: 99dvh 0 0 calc(var(--fg-nav) - 15px);
   background-color: var(--fg-paper);
   background-image:
-    linear-gradient(#fff4e059, #fff4e059),
+    linear-gradient(#f9ecd838, #f9ecd838),
     url("/field-guide/textures/parchment-tile.webp");
 }
 .fg-paper {
@@ -179,9 +179,9 @@
   inset: 0 0 auto calc(var(--fg-nav) - 12px);
   height: 101dvh;
   background:
-    linear-gradient(#fff4e059, #fff4e059),
+    linear-gradient(#f9ecd838, #f9ecd838),
     var(--fg-paper) url("/field-guide/textures/parchment-tile.webp") repeat;
-  mask: url("/field-guide/masks/paper-workspace.svg") 0 0 / 100% 145% no-repeat;
+  mask: url("/field-guide/masks/paper-workspace.svg") 0 0 / 100% 153% no-repeat;
 }
 .field-guide[data-theme="dark"] :is(.fg-paper, .fg-scene::after) {
   background-image:
@@ -191,19 +191,13 @@
 .fg-mountain {
   position: absolute;
   right: -8px;
-  top: -6px;
-  width: 57%;
-  height: clamp(245px, 33dvh, 375px);
+  top: -13px;
+  width: 61%;
+  height: clamp(250px, 32dvh, 360px);
   background:
-    url("/field-guide/environment/forest-valley.webp") 99% 15% / 122% auto
+    url("/field-guide/environment/forest-valley.webp") 95% 12% / 104% auto
     no-repeat;
   transform: translate(var(--scene-x, 0), var(--scene-y, 0));
-}
-.fg-mountain::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background: linear-gradient(180deg, #101e17 0, transparent 33%);
 }
 .fg-left-forest {
   position: fixed;
@@ -223,16 +217,13 @@
 .fg-canopy {
   position: absolute;
   z-index: 2;
-  top: 0;
-  left: 35%;
-  width: 35%;
-  height: 75px;
-  background: url("/field-guide/environment/canopy.webp") 31% 10% / 142% auto;
-  mask-image: radial-gradient(
-    ellipse 63% 95% at 50% 0%,
-    black 18%,
-    transparent 90%
-  );
+  top: -5px;
+  left: 36%;
+  width: 28%;
+  height: 63px;
+  background: url("/field-guide/environment/canopy.webp") 42% 3% / 111% auto;
+  mask:
+    url("/field-guide/masks/canopy-fringe.svg") center / 100% 100% no-repeat;
   transform: translate(var(--scene-x, 0), var(--scene-y, 0));
 }
 .fg-fox {
@@ -252,18 +243,26 @@
 }
 .fg-foliage {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   right: 0;
-  top: 76dvh;
-  height: 24dvh;
-  width: min(18vw, 315px);
+  top: 80dvh;
+  height: 20dvh;
+  width: min(18vw, 290px);
   background:
     url("/field-guide/environment/bottom-foliage.webp") 70% bottom / cover;
-  mask-image: radial-gradient(
-    ellipse 85% 85% at 100% 100%,
-    black 22%,
-    transparent 81%
-  );
+  mask: url("/field-guide/masks/forest-bank.svg") center / 100% 100%;
+}
+.fg-ledge {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 88dvh;
+  width: calc(var(--fg-nav) + 45px);
+  height: 12dvh;
+  background:
+    url("/field-guide/environment/bottom-foliage.webp") 35% bottom / cover;
+  mask: url("/field-guide/masks/forest-bank.svg") center / 100% 100%;
+  transform: scaleX(-1);
 }
 .fg-header {
   height: var(--fg-top);
@@ -426,8 +425,19 @@
   color: #fff7df;
 }
 .fg-nav-item[aria-current="page"]::before {
+  animation: fg-brush var(--fg-normal) var(--fg-ease) both;
   opacity: 1;
   transform: translateX(0);
+}
+@keyframes fg-brush {
+  from {
+    opacity: 0.25;
+    transform: translateX(-7px) scaleX(0.91);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+  }
 }
 .fg-side-note {
   position: fixed;
@@ -602,9 +612,9 @@
   position: absolute;
   inset: 10% 0 0;
   background:
-    url("/field-guide/illustrations/mountain-ink.svg") center bottom / 100% auto
-    no-repeat;
-  opacity: 0.42;
+    url("/field-guide/illustrations/engraved-valley.svg") center bottom / 100%
+    auto no-repeat;
+  opacity: 0.69;
   pointer-events: none;
 }
 .fg-folder-diagram figcaption {
@@ -626,7 +636,7 @@
   place-items: center;
   width: min(100%, 220px);
   min-height: 60px;
-  padding: 13px 30px 15px 35px;
+  padding: 15px 20% 11px 23%;
   margin-top: -4px;
   background:
     url("/field-guide/illustrations/folder-block.svg") center / 100% 100%
@@ -642,7 +652,7 @@
   background-image: url("/field-guide/illustrations/folder-block-active.svg");
 }
 .fg-folder-stack span {
-  font-size: 11px;
+  font-size: clamp(10px, 0.96vw, 14px);
   font-family: var(--fg-mono);
   font-weight: 650;
   overflow-wrap: anywhere;
@@ -743,7 +753,7 @@
 .fg-change-composition {
   display: grid;
   grid-template-columns: minmax(0, 2.3fr) minmax(125px, 0.85fr);
-  align-items: center;
+  align-items: start;
   gap: 10px;
 }
 .fg-diff-body {
@@ -841,6 +851,18 @@
   margin-left: 5px;
   font-weight: 400;
 }
+.fg-full-diff[open] pre,
+.fg-code-note[data-side="after"] {
+  animation: fg-ink-in var(--fg-normal) var(--fg-ease) both;
+}
+@keyframes fg-ink-in {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
 .fg-impact {
   margin-top: 14px;
   border-top: 1px solid var(--fg-rule);
@@ -872,18 +894,18 @@
   margin-right: -28px;
   padding: 16px 22px 30px 25px;
   color: #fff2d9;
-  min-height: min(60dvh, 560px);
+  min-height: min(76dvh, 820px);
   font-size: 13px;
 }
 .fg-evidence::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -11px 0 -25px -11px;
+  inset: -43px -7px -29px -17px;
   background:
-    linear-gradient(110deg, #0d2018f7, #10241ce8),
-    url("/field-guide/environment/right-foliage.webp") center bottom / auto 100%;
-  mask: url("/field-guide/masks/paper-edge-left.svg") center / 100% 100%;
+    linear-gradient(180deg, #10241cf1 38%, #10241cda 77%, #10241c90),
+    url("/field-guide/environment/right-foliage.webp") center bottom / cover;
+  mask: url("/field-guide/masks/evidence-bank.svg") center / 100% 100%;
 }
 .fg-evidence section {
   padding: 9px 0 12px;
@@ -1044,30 +1066,92 @@
   position: relative;
   align-self: center;
   padding: 13px 12px;
-  border: 1px solid var(--fg-rule);
-  box-shadow: 0 3px 6px #48341b19;
-  background: var(--fg-light);
+  background: url("/field-guide/textures/parchment-tile.webp") center / 140px;
+  color: #4e432d;
+  border: 1px dashed #917654;
+  border-radius: 2px 9px 4px 7px;
   transform: rotate(-4deg);
   font: italic 550 16px / 1.2 var(--fg-serif);
 }
-.fg-folder-note::before {
-  content: "⟶";
+.fg-folder-note .fg-ink-arrow {
   position: absolute;
-  left: -22px;
-  top: 38%;
+  width: 46px;
+  height: 30px;
+  left: -43px;
+  top: 29%;
   color: var(--fg-rust);
+}
+.fg-change-composition .fg-folder-note {
+  width: max-content;
+  max-width: 99%;
+  margin: 3px auto 0;
+  padding-block: 5px;
+}
+.fg-change-composition .fg-folder-note .fg-ink-arrow {
+  transform: rotate(36deg);
+}
+.fg-ink-arrow {
+  display: block;
+  width: 100%;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.fg-ink-arrow path:first-child {
+  animation: fg-ink var(--fg-normal) var(--fg-ease) both;
+}
+.fg-ink-arrow path:last-child {
+  opacity: 0.31;
+}
+@keyframes fg-ink {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
 }
 .fg-folder-note code {
   display: block;
-  color: var(--fg-ink);
+  color: #17271f;
   font: 11px / 1.4 var(--fg-mono);
   overflow-wrap: anywhere;
+}
+.fg-folder-path {
+  margin-top: 4px;
+  padding-left: 7px;
+  border-left: 1px solid #a78e68;
+}
+.fg-folder-path li {
+  padding: 2px 5px;
+}
+.fg-folder-path li:not(:first-child) {
+  margin-left: 5px;
+}
+.fg-folder-path li:last-child {
+  background: #f0c27b9c;
+  width: fit-content;
 }
 .fg-today-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
   gap: clamp(16px, 2.7vw, 38px);
   margin-top: 16px;
+}
+.fg-today-columns::after {
+  content: "";
+  grid-column: 1 / -1;
+  min-height: 110px;
+  background:
+    url("/field-guide/illustrations/engraved-valley.svg") left bottom /
+    min(70%, 850px) auto no-repeat;
+  opacity: 0.85;
+  margin-top: -13px;
+  pointer-events: none;
 }
 .fg-today-columns > section + section {
   border-left: 1px solid var(--fg-rule);
@@ -1088,6 +1172,16 @@
   position: relative;
   padding: 6px 9px 10px 15px;
   border-bottom: 1px solid var(--fg-rule);
+}
+.fg-today-timeline > div:first-child {
+  background: #d6a2571a;
+  box-shadow: inset 2px 0 #a25b27;
+}
+.fg-today-timeline time {
+  display: block;
+  color: var(--fg-muted);
+  font: 500 10px var(--fg-mono);
+  margin-bottom: 2px;
 }
 .fg-today-timeline button {
   font-weight: 650;
@@ -1182,9 +1276,9 @@
   inset: 0;
   z-index: -1;
   background:
-    url("/field-guide/illustrations/mountain-ink.svg") center / 100% 76%
+    url("/field-guide/illustrations/engraved-valley.svg") center / 100% 100%
     no-repeat;
-  opacity: 0.56;
+  opacity: 0.8;
 }
 .fg-trace-nodes {
   display: grid;
@@ -1194,32 +1288,70 @@
   align-items: center;
 }
 .fg-trace-nodes button {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 10px 11px;
-  gap: 3px;
-  min-height: 101px;
+  padding: 8px 15% 11px 10%;
+  gap: 2px;
+  min-height: 108px;
   color: #17271f;
-  background:
-    #f4e7cb url("/field-guide/textures/parchment-tile.webp") center / 150px;
-  border: 1px solid #7f6948;
-  border-radius: 5px 9px 6px 5px;
-  box-shadow:
-    2px 4px 0 #83664445,
-    inset 0 0 0 3px #fff1d480;
   text-align: left;
   overflow-wrap: anywhere;
 }
-.fg-trace-nodes button[aria-pressed="true"] {
-  border-color: #a64718;
-  box-shadow:
-    2px 4px 0 #83664445,
-    inset 0 0 0 3px #f5c382;
+.fg-component-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
 }
-.fg-trace-nodes button span {
-  color: #794613;
-  font: 650 11px var(--fg-mono);
+.fg-component-plate path {
+  stroke: #6e5b40;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.fg-component-plate .fg-plate-shadow {
+  fill: #4b3e2a;
+  stroke: none;
+  opacity: 0.2;
+}
+.fg-plate-top {
+  fill: #fff3d6;
+}
+.fg-plate-side {
+  fill: #bcaa82;
+}
+.fg-plate-face {
+  fill: #f4e6c9;
+}
+.fg-component-plate .fg-plate-ink {
+  fill: none;
+  opacity: 0.39;
+  stroke-width: 0.8;
+}
+.fg-trace-nodes
+  [aria-pressed="true"]
+  :is(.fg-plate-top, .fg-plate-face, .fg-plate-side) {
+  stroke: #9d4c1f;
+}
+.fg-trace-nodes [aria-pressed="true"] .fg-plate-face {
+  fill: #f2cc94;
+}
+.fg-trace-nodes [aria-pressed="true"] .fg-plate-side {
+  fill: #cd9356;
+}
+.fg-component-glyph {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #7b4b29;
+  stroke-width: 1.6;
+}
+.fg-trace-nodes button small {
+  font-size: clamp(9px, 0.75vw, 11px);
+  line-height: 1.12;
 }
 .fg-trace-nodes button strong {
   font-size: clamp(10px, 1.03vw, 14px);
@@ -1237,6 +1369,15 @@
   fill: none;
   stroke: #5d7433;
   stroke-width: 2;
+}
+.fg-edge-joint {
+  fill: #5d7433;
+}
+.fg-trace-edges [data-relation="inferred"] .fg-edge-joint {
+  fill: #477287;
+}
+.fg-trace-edges [data-relation="unresolved"] .fg-edge-joint {
+  fill: #aa521d;
 }
 .fg-trace-edges [data-relation="inferred"] path {
   stroke: #477287;
@@ -1334,6 +1475,7 @@
   padding: 15px 11px;
   border-left: 1px solid var(--fg-rule);
   background: color-mix(in srgb, var(--fg-light) 75%, transparent);
+  animation: fg-enter var(--fg-normal) var(--fg-ease) both;
 }
 .fg-inspector-top {
   display: flex;
@@ -1365,6 +1507,7 @@
   border: 1px solid var(--fg-rule);
   border-radius: 5px;
   overflow: hidden;
+  animation: fg-enter var(--fg-fast) var(--fg-ease) both;
 }
 .fg-inspector-code header {
   display: flex;
@@ -1389,6 +1532,9 @@
 }
 .fg-inspector-line > span {
   color: var(--fg-muted);
+}
+.fg-inspector-line[data-range-start="true"] {
+  background: color-mix(in srgb, var(--fg-amber) 22%, var(--fg-light));
 }
 .fg-knowledge-layout {
   display: grid;
@@ -1418,8 +1564,8 @@
   height: 64px;
   z-index: -1;
   background:
-    url("/field-guide/illustrations/mountain-ink.svg") center bottom / 100% auto
-    no-repeat;
+    url("/field-guide/illustrations/engraved-valley.svg") center bottom / 100%
+    auto no-repeat;
   opacity: 0.66;
 }
 .fg-atlas h2 {
@@ -1455,8 +1601,17 @@
   flex: none;
 }
 .fg-atlas li button[aria-current="page"] {
-  background: color-mix(in srgb, var(--fg-amber) 28%, var(--fg-light));
+  position: relative;
+  isolation: isolate;
   color: var(--fg-ink);
+}
+.fg-atlas li button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+  z-index: -1;
+  background: color-mix(in srgb, var(--fg-amber) 28%, var(--fg-light));
+  mask: url("/field-guide/masks/brush-selection.svg") center / 100% 100%;
 }
 .fg-lesson {
   min-width: 0;
@@ -1546,14 +1701,26 @@
   margin: 5px 0;
 }
 .fg-filter-machine {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) auto minmax(0, 1.1fr) auto minmax(
       0,
       0.85fr
     );
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  padding: 8px 0;
+  padding: 11px 4px 9px;
+}
+.fg-filter-machine::before {
+  content: "";
+  position: absolute;
+  inset: 26% 0 0;
+  z-index: -1;
+  background:
+    url("/field-guide/illustrations/engraved-valley.svg") center bottom / 100%
+    auto no-repeat;
+  opacity: 0.48;
 }
 .fg-filter-stack,
 .fg-filter-output {
@@ -1563,8 +1730,8 @@
 }
 .fg-filter-stack label,
 .fg-filter-output span {
-  min-height: 38px;
-  padding: 8px 8px 8px 12px;
+  min-height: 43px;
+  padding: 9px 23% 7px 15%;
   display: flex;
   gap: 5px;
   align-items: center;
@@ -1579,25 +1746,77 @@
   accent-color: #9b3c15;
 }
 .fg-filter-output span {
-  background-image: url("/field-guide/illustrations/folder-block-active.svg");
+  background-image: url("/field-guide/illustrations/folder-block-retained.svg");
   animation: fg-enter var(--fg-normal) var(--fg-ease);
 }
 .fg-filter-arrow {
-  font-size: 21px;
+  width: clamp(15px, 3.2vw, 55px);
   color: var(--fg-rust);
 }
+.fg-filter-flight {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  inset: 38% 0 auto;
+  animation: fg-filter-pass 480ms var(--fg-ease) both;
+}
+.fg-filter-flight[data-kept="false"] {
+  animation-name: fg-filter-reject;
+}
+.fg-filter-flight code {
+  color: #2c3b25;
+  display: inline-block;
+  background: #efdfb7;
+  border: 1px solid #947d56;
+  border-radius: 3px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+@keyframes fg-filter-pass {
+  0% {
+    opacity: 0;
+    transform: translateX(12%);
+  }
+  21% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(79%);
+  }
+}
+@keyframes fg-filter-reject {
+  0% {
+    opacity: 0;
+    transform: translateX(12%);
+  }
+  24% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(48%, 22px) rotate(-5deg);
+  }
+}
 .fg-filter-rule {
-  background: color-mix(in srgb, var(--fg-amber) 11%, var(--fg-light));
-  outline: 1px solid var(--fg-rule);
-  padding: 8px;
-  color: var(--fg-ink);
+  background:
+    #f4e5c6 url("/field-guide/textures/parchment-tile.webp") center / 130px;
+  border: 1px dashed #987954;
+  border-radius: 7px 3px 5px 4px;
+  padding: 11px 8px;
+  text-align: center;
+  color: #263123;
   transform: rotate(-3deg);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
 .fg-filter-rule small {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
+  font: italic 550 14px / 1.13 var(--fg-serif);
 }
 .fg-prediction {
   border-top: 1px solid var(--fg-rule);
@@ -1675,6 +1894,10 @@
     padding: 7px 4px;
     min-height: 66px;
   }
+  .fg-component-glyph {
+    width: 17px;
+    height: 17px;
+  }
   .fg-trace-nodes button strong {
     font-size: 9px;
   }
@@ -1698,8 +1921,11 @@
     font-size: 9px;
     padding: 5px;
   }
-  .fg-filter-arrow {
-    font-size: 15px;
+  .fg-filter-rule small {
+    font-size: 11px;
+  }
+  .fg-today-columns::after {
+    display: none;
   }
 }
 @media (max-width: 1150px) {
@@ -1778,8 +2004,18 @@
   }
   .fg-page,
   .fg-filter-output span,
+  .fg-filter-flight,
+  .fg-ink-arrow path:first-child,
+  .fg-nav-item[aria-current="page"]::before,
+  .fg-inspector-code,
+  .fg-source-inspector,
+  .fg-full-diff[open] pre,
+  .fg-code-note[data-side="after"],
   .fg-command-dialog[open] {
     animation: none;
+  }
+  .fg-filter-flight {
+    display: none;
   }
   .fg-mountain,
   .fg-canopy {
@@ -1809,6 +2045,7 @@
   .fg-left-forest,
   .fg-canopy,
   .fg-fox,
+  .fg-ledge,
   .fg-foliage {
     display: none;
   }

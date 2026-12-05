@@ -31,6 +31,20 @@ export function GuideIcon({ name }: { name: keyof typeof shapes }) {
   );
 }
 
+export function InkArrow() {
+  return (
+    <svg
+      className="fg-ink-arrow"
+      aria-hidden="true"
+      viewBox="0 0 100 30"
+      preserveAspectRatio="none"
+    >
+      <path pathLength="1" d="M2 23C29 20 52 7 92 12m-10-7 12 7-13 7" />
+      <path d="M5 25C32 22 48 11 69 12" />
+    </svg>
+  );
+}
+
 export function GuideScenery() {
   const scene = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -73,6 +87,7 @@ export function GuideScenery() {
       <div className="fg-canopy" />
       <div className="fg-fox" />
       <div className="fg-foliage" />
+      <div className="fg-ledge" />
     </div>
   );
 }
@@ -108,9 +123,21 @@ export function FolderDiagram({
           </div>
         ))}
       </div>
-      {showPath && paths[0] && (
+      {paths[0] && (
         <div className="fg-folder-note">
-          <code>{paths[0]}</code>
+          <InkArrow />
+          <span>{showPath ? "File path" : "Changed file"}</span>
+          {showPath ? (
+            <ol className="fg-folder-path" aria-label={paths[0]}>
+              {displayed.map((part, index) => (
+                <li key={displayed.slice(0, index + 1).join("/")}>
+                  <code>{part}</code>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <code>{parts.at(-1)}</code>
+          )}
         </div>
       )}
     </figure>

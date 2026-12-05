@@ -560,6 +560,11 @@ export function DevelopmentBrief({
                         .map((item) => (
                           <div key={item.id}>
                             <span className="fg-timeline-dot" />
+                            {item === lead && chosenTarget && (
+                              <time dateTime={chosenTarget.published_at}>
+                                {indexedDay}
+                              </time>
+                            )}
                             <button type="button" onClick={showChanges}>
                               {changeTitle(item)}
                             </button>

@@ -674,18 +674,19 @@ function FeatureDetail({
           support: "From indexed source",
         };
       });
+  function componentFor(step: TraceStep) {
+    const matches = architecture.components.filter((component) =>
+      step.evidence.some((item) => component.member_files.includes(item.path)),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   function relationship(from: TraceStep, to: TraceStep) {
-    const left = architecture.components.filter((component) =>
-      from.evidence.some((item) => component.member_files.includes(item.path)),
-    );
-    const right = architecture.components.filter((component) =>
-      to.evidence.some((item) => component.member_files.includes(item.path)),
-    );
-    if (left.length !== 1 || right.length !== 1 || left[0].id === right[0].id)
-      return "unresolved";
+    const left = componentFor(from);
+    const right = componentFor(to);
+    if (!left || !right || left.id === right.id) return "unresolved";
     const matches = architecture.relationships.filter(
       (relation) =>
-        relation.source_id === left[0].id && relation.target_id === right[0].id,
+        relation.source_id === left.id && relation.target_id === right.id,
     );
     if (matches.length !== 1) return "unresolved";
     const status = matches[0].status;
@@ -720,6 +721,7 @@ function FeatureDetail({
           setTechnical={setTechnical}
           open={open}
           relationship={relationship}
+          componentRole={(step) => componentFor(step)?.responsibility}
         />
       )}
       <div className="fg-feature-material space-y-4">

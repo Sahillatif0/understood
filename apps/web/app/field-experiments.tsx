@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { GuideIcon } from "./field-guide";
+import { GuideIcon, InkArrow } from "./field-guide";
 
 const candidates = ["app.js", "app.ts", "app.tsx"];
 
 export function MembershipExperiment() {
   const [available, setAvailable] = useState<string[]>(["app.ts"]);
+  const [motion, setMotion] = useState<{
+    path: string;
+    kept: boolean;
+    turn: number;
+  }>();
   const retained = candidates.filter((path) => available.includes(path));
   return (
     <section className="fg-experiment" aria-labelledby="filter-heading">
@@ -17,33 +22,49 @@ export function MembershipExperiment() {
         Check a path to add it to the example index. Only exact matches pass.
       </p>
       <div className="fg-filter-machine">
+        {motion && (
+          <div
+            key={motion.turn}
+            className="fg-filter-flight"
+            data-kept={motion.kept}
+            aria-hidden="true"
+          >
+            <code>{motion.path}</code>
+          </div>
+        )}
         <div className="fg-filter-stack">
           {candidates.map((path) => (
             <label key={path}>
               <input
                 type="checkbox"
                 checked={available.includes(path)}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const kept = event.target.checked;
                   setAvailable(
-                    event.target.checked
+                    kept
                       ? [...available, path]
                       : available.filter((item) => item !== path),
-                  )
-                }
+                  );
+                  setMotion((previous) => ({
+                    path,
+                    kept,
+                    turn: (previous?.turn ?? 0) + 1,
+                  }));
+                }}
               />
               <code>{path}</code>
             </label>
           ))}
         </div>
         <span className="fg-filter-arrow" aria-hidden="true">
-          ⟶
+          <InkArrow />
         </span>
         <div className="fg-filter-rule">
           <code>path in indexed_paths</code>
-          <small>Membership test</small>
+          <small>Keep exact matches</small>
         </div>
         <span className="fg-filter-arrow" aria-hidden="true">
-          ⟶
+          <InkArrow />
         </span>
         <div className="fg-filter-output" aria-live="polite">
           {retained.length ? (
@@ -62,6 +83,7 @@ export function MembershipExperiment() {
         className="fg-source-link"
         onClick={() => {
           setAvailable(["app.ts"]);
+          setMotion(undefined);
         }}
       >
         Reset example
