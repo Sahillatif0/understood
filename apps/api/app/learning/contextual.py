@@ -202,12 +202,16 @@ def _evidence(db, version, concept_id, path, line):
         trace = [item for item in package.evidence if item.path == seed.path][:2]
     evidence = []
     locations = set()
-    for row in rows:
-        source = db.scalar(
-            select(SourceFile.text).where(
-                SourceFile.version_id == version.id, SourceFile.path == row.path
+    source_by_path = dict(
+        db.execute(
+            select(SourceFile.path, SourceFile.text).where(
+                SourceFile.version_id == version.id,
+                SourceFile.path.in_({row.path for row in rows}),
             )
-        )
+        ).all()
+    )
+    for row in rows:
+        source = source_by_path.get(row.path)
         if source is None:
             continue
         lines = source.splitlines()
@@ -240,8 +244,10 @@ def _evidence(db, version, concept_id, path, line):
                 "observation": row.explanation,
             }
         )
-    if not evidence or evidence[0]["path"] != seed.path or not (
-        evidence[0]["start_line"] <= seed.start_line <= evidence[0]["end_line"]
+    if (
+        not evidence
+        or evidence[0]["path"] != seed.path
+        or not (evidence[0]["start_line"] <= seed.start_line <= evidence[0]["end_line"])
     ):
         raise fail(
             404, "concept_evidence_missing", "Indexed source for this concept is unavailable."
@@ -449,7 +455,17 @@ def _saved_walkthrough(db, version_id, concept, evidence):
                         if current["path"] == previous["path"]
                         and current["start_line"] <= previous["start_line"]
                         and current["end_line"] >= previous["end_line"]
-                        and previous["content"] in current["content"]
+                        and not previous.get("partial")
+                        and previous["content"]
+                        == "\n".join(
+                            current["content"].splitlines()[
+                                previous["start_line"] - current["start_line"] : previous[
+                                    "end_line"
+                                ]
+                                - current["start_line"]
+                                + 1
+                            ]
+                        )
                     ),
                     None,
                 )
