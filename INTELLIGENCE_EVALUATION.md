@@ -4,6 +4,8 @@ The evaluation compares source retrieval offline. It made zero LLM and zero remo
 
 ## Milestone 9.1 · Offline production endpoint replay
 
+The authorized live pilot attempted on 2026-12-07 stopped before preflight because the configured PostgreSQL connection timed out. Docker Desktop reported itself running while its Linux distribution was stopped. Zero inference and zero embedding requests were sent. The existing offline results remain the latest measurements; live cases and their semantic acceptance gates are unverified.
+
 The `--endpoints` runner drives the FastAPI routes with their real host, repository and published-version checks against the same rollback-only index. It uses the public capability or method focus when available for walkthroughs, the project endpoint for architecture, the paired development endpoint for change, and the question endpoint for the remaining tasks. P2 and D1 lacked a matching public walkthrough entry point and remain zero-coverage cases. The question endpoint is called once with generation disabled to capture user-visible status and once with a recording stub to capture actual evidence sent to a generator. The stub deliberately returns no answer. Its output does not score model semantics. The exact frozen source is checked for each recorded range, including the before/after revision IDs where present, and the question pack uses the route's version scope.
 
 Use the locked API Python, migrated local PostgreSQL and the pinned Git objects described below. From the root in PowerShell:
