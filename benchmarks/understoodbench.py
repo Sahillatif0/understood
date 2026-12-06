@@ -22,11 +22,13 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/api"))
 
+import httpx
 from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
 from app.core.http import session
 from app.ingestion.discovery import candidate, discover, validate_path
 from app.ingestion.models import DEFAULT_LIMITS, Deadline, Snapshot
+from app.intelligence import chatgpt
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.development import analyze_changes
 from app.intelligence.project_context import compile_project_context
@@ -58,6 +60,7 @@ MODES = (
     "adaptive",
     "progressive",
     "adaptive-budget",
+    "hybrid",
 )
 
 
@@ -259,6 +262,12 @@ def graph_edges(projection, packed):
 
 
 def select_spans(db, v, graph, task, mode, baseline, budget):
+    if mode == "hybrid":
+        adaptive, state, _ = select_spans(db, v, graph, task, "adaptive", baseline, budget)
+        if state == "ambiguous" or task["kind"] == "change":
+            return adaptive, state, mode
+        keyword, _, _ = select_spans(db, v, graph, task, "keyword", baseline, budget)
+        return hybrid_spans(keyword, adaptive), "supported", mode
     anchors = [
         node
         for node in graph.nodes
@@ -336,11 +345,24 @@ def select_spans(db, v, graph, task, mode, baseline, budget):
     return spans, "supported" if spans else "insufficient", found.mode
 
 
+def hybrid_spans(keyword, adaptive):
+    """Give lexical files a short anchor while preserving adaptive ordering."""
+    heads = {}
+    for span in keyword:
+        heads.setdefault((span.side, span.path), span)
+    seeds = [
+        Span(s.side, s.path, s.first, min(s.last, s.first + 7), s.symbol)
+        for s in list(heads.values())[:4]
+    ]
+    return seeds + adaptive + keyword
+
+
 def endpoint_row(db, version, task, before, sources):
     """Exercise HTTP routes on the same rollback-only index, with providers disabled."""
     base = f"/api/v1/repositories/{version.repository_id}/versions/{version.id}"
     started = perf_counter()
     request_pack = None
+    wire = {}
     app.dependency_overrides[session] = lambda: db
     try:
         with (
@@ -384,16 +406,50 @@ def endpoint_row(db, version, task, before, sources):
                 lane = "question"
                 elapsed = _ms(started)
 
-                class Capture:
-                    def generate_structured(self, _instructions, payload):
-                        nonlocal request_pack
-                        request_pack = payload["evidence"]
-                        return {"insufficient_evidence": True, "claims": []}
+                def capture(request):
+                    nonlocal request_pack
+                    assert (
+                        request.method == "POST" and str(request.url) == chatgpt.API + "/responses"
+                    )
+                    posted = json.loads(request.content)
+                    request_pack = json.loads(posted["input"][0]["content"])["evidence"]
+                    wire["request_bytes"] = len(request.content)
+                    wire["instructions_bytes"] = len(posted["instructions"].encode("utf-8"))
+                    wire["input_bytes"] = len(
+                        json.dumps(
+                            {name: posted[name] for name in ("instructions", "input")},
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                    )
+                    events = [
+                        {
+                            "type": "response.output_text.delta",
+                            "delta": json.dumps({"insufficient_evidence": True, "claims": []}),
+                        },
+                        {
+                            "type": "response.completed",
+                            "response": {"status": "completed"},
+                        },
+                    ]
+                    return httpx.Response(
+                        200,
+                        text="".join(f"data: {json.dumps(event)}\n\n" for event in events),
+                    )
 
-                with patch.object(
-                    question_routes, "configured_v3_generator", return_value=Capture()
+                adapter = chatgpt.ChatGPTResponses("offline-model", source_authorized=True)
+                offline = httpx.Client(transport=httpx.MockTransport(capture), trust_env=False)
+                with (
+                    patch.object(question_routes, "configured_v3_generator", return_value=adapter),
+                    patch.object(chatgpt, "_access_token", return_value="offline"),
+                    patch.object(chatgpt, "_models", return_value={adapter.model: adapter.model}),
+                    patch.object(chatgpt, "source_sharing_permitted", return_value=True),
+                    patch.object(chatgpt.httpx, "Client", return_value=offline),
                 ):
-                    client.post(f"{base}/questions", json=body).raise_for_status()
+                    mocked = client.post(f"{base}/questions", json=body)
+                    mocked.raise_for_status()
+                    wire["mock_evidence_status"] = mocked.json().get("evidence_status")
+                offline.close()
     finally:
         app.dependency_overrides.pop(session)
     if lane != "question":
@@ -450,6 +506,7 @@ def endpoint_row(db, version, task, before, sources):
         "budget_limit": CONTEXT_CHARACTERS if request_characters is not None else None,
         "answerability": state if lane == "question" else None,
         "evidence_status": data.get("evidence_status"),
+        **wire,
         "spans": [asdict(span) for span in spans],
         **score(task, spans, [], cost, state),
     }
@@ -606,7 +663,7 @@ def main():
                         spans,
                         sources,
                         cap,
-                        dedup=mode in {"dedup", "progressive"},
+                        dedup=mode in {"dedup", "progressive", "hybrid"},
                         progressive=mode == "progressive",
                     )
                     if state == "supported" and not packed:

@@ -1,7 +1,7 @@
 import json
 from collections import Counter
 
-from understoodbench import LABELS, Span, pack, score
+from understoodbench import LABELS, Span, hybrid_spans, pack, score
 
 
 def test_frozen_labels_have_disjoint_splits_and_negative_cases():
@@ -40,3 +40,15 @@ def test_revision_and_provenance_are_part_of_the_score():
     )
     assert result["line_recall"] == result["symbol_recall"] == 0
     assert result["relationship_precision"] == result["relationship_recall"] == 0
+
+
+def test_hybrid_reserves_one_short_window_per_lexical_file():
+    keyword = [Span("after", "a.py", 10, 40), Span("after", "a.py", 50, 60)]
+    keyword += [Span("after", f"{name}.py", 1, 10) for name in "bcd"]
+    adaptive = [Span("after", "e.py", 20, 30)]
+    ranked = hybrid_spans(keyword, adaptive)
+    assert ranked[:4] == [
+        Span("after", "a.py", 10, 17),
+        *(Span("after", f"{name}.py", 1, 8) for name in "bcd"),
+    ]
+    assert ranked[4:] == adaptive + keyword
