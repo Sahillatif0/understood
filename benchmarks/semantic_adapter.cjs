@@ -71,6 +71,7 @@ function analyze({ files, queries, aliases = {} }) {
       const candidates = service.getDefinitionAtPosition(source.fileName, position) ?? [];
       const declarations = [];
       const definitions = [];
+      const implementations = new Map();
       for (const value of candidates) {
         const target = program.getSourceFile(value.fileName);
         if (!target || !content.has(value.fileName)) continue;
@@ -91,6 +92,20 @@ function analyze({ files, queries, aliases = {} }) {
               ts.isImportEqualsDeclaration(node)) alias = true;
         }
         (alias ? declarations : definitions).push(record);
+        if (!alias) {
+          const symbol = program.getTypeChecker().getSymbolAtLocation(at);
+          for (const declaration of symbol?.declarations ?? []) {
+            if (!(ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration)) ||
+                !declaration.body || !declaration.name) continue;
+            const file = declaration.getSourceFile();
+            if (!content.has(file.fileName)) continue;
+            const start = file.getLineAndCharacterOfPosition(declaration.name.getStart(file));
+            const end = file.getLineAndCharacterOfPosition(declaration.body.getEnd() - 1);
+            implementations.set(file.fileName + ":" + start.line, {
+              path: file.fileName.slice(ROOT.length), line: start.line + 1, endLine: end.line + 1,
+            });
+          }
+        }
       }
       const ambiguous = conflicts.some((message) => message.includes("'" + word + "'")) ||
         new Set(definitions.map((d) => d.path)).size > 1;
@@ -103,6 +118,7 @@ function analyze({ files, queries, aliases = {} }) {
       return {
         status: ambiguous ? "ambiguous" : definitions.length ? "static_definition" : "unresolved",
         definitions: ambiguous ? [] : definitions, declarations, references,
+        implementations: ambiguous ? [] : [...implementations.values()],
         provenance: "typescript_static_semantics",
       };
     });

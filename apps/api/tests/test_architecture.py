@@ -169,8 +169,8 @@ def test_nested_python_absolute_imports_remain_unresolved_when_ambiguous(ambiguo
         file(
             "apps/api/app/routes.py",
             Language.PYTHON,
-            "from app.jobs import enqueue\nfrom app.missing import absent\n"
-            "def handle():\n    enqueue()\n    absent()\n",
+            "from app.jobs import enqueue as submit\nfrom app.missing import absent\n"
+            "def handle():\n    submit()\n    absent()\n",
         ),
         file("apps/api/app/jobs.py", Language.PYTHON, "def enqueue():\n    pass\n"),
     ]
@@ -187,7 +187,7 @@ def test_nested_python_absolute_imports_remain_unresolved_when_ambiguous(ambiguo
         nodes[edge.target].label == "absent" and edge.provenance == "unresolved" for edge in calls
     )
     assert any(
-        nodes[edge.target].label == "enqueue"
+        nodes[edge.target].label == ("submit" if ambiguous else "enqueue")
         and edge.provenance == ("unresolved" if ambiguous else "inferred")
         for edge in calls
     )
