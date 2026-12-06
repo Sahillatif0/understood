@@ -10,6 +10,7 @@ from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.assessments.models import Assessment, AssessmentAttempt
 from app.core.database import get_session_factory
 from app.ingestion.models import Language, Snapshot, SourceFile
+from app.learning.contextual import validate_lesson
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.routes import concepts, knowledge_map
 from app.mastery.models import ConceptMastery
@@ -19,6 +20,26 @@ from app.repositories.models import Repository, RepositoryVersion, Workspace
 
 def source(path: str, language: Language, text: str) -> SourceFile:
     return SourceFile(path, language, text, sha256(text.encode()).hexdigest())
+
+
+def test_lesson_must_cite_the_selected_occurrence():
+    evidence = [{"id": "selected"}, {"id": "neighbor"}]
+    lesson = {
+        "meaning": "A predicate selects items.",
+        "why": "It preserves only matching items.",
+        "tradeoffs": [],
+        "misconceptions": [],
+        "example": "Imagine filtering a list of prices.",
+        "observations": [{"text": "The predicate checks a bound.", "evidence_ids": ["neighbor"]}],
+        "exercise": "Predict which items pass the selected predicate.",
+        "hint": "",
+        "criteria": ["Identify the predicate", "Explain the boundary case"],
+        "limitations": [],
+    }
+    with pytest.raises(ValueError, match="selected occurrence"):
+        validate_lesson(lesson, evidence)
+    lesson["observations"][0]["evidence_ids"].append("selected")
+    assert not validate_lesson(lesson, evidence)[1]
 
 
 def fixture() -> Snapshot:
