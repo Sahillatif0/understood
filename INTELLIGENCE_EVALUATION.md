@@ -50,6 +50,43 @@ Adaptive gained 7.5 points of held-out line recall over the compiler comparator 
 
 The local replay JSON contains individual task outcomes and exact ranges. The development and held-out labels remain unchanged. Forty-one focused tests passed with PostgreSQL, including endpoint version and repository constraints, source-sharing restrictions, range overlap and exact citations, bounded context packing, and supported, partial and unsupported question cases. No live inference or remote embedding requests were used.
 
+### Provider bytes and controlled comparison
+
+The runner now sends the question route through the real ChatGPT Responses request builder and captures the HTTP body with `httpx.MockTransport`. OAuth, catalog and consent are stubbed only in this offline measurement. The mock emits a completed stream with an abstaining response. It never opens a provider socket. Captured counts exclude HTTP headers. The test suite exercises real permission checks separately. Reproduce with the PowerShell commands above, using the updated runner in both checkouts, `--modes exact` for the baseline and `--modes keyword graph compiler adaptive hybrid` for the current checkout. Use distinct output names such as `m9-wire-before.json` and `m9-wire-after.json`.
+
+The baseline wire capture completed for all cases. Six matched development questions also completed through the post-dedup endpoint with the prior instructions and the wire mock. PostgreSQL subsequently stopped accepting connections. A direct `SELECT 1` timed out, and Docker Desktop's Linux engine returned HTTP 500 to a container-list request. To complete the byte comparison independently of the database, the final-prompt replay serialized the previously verified production evidence packs from `m9-after.json` through the actual adapter. It reconstructed exact excerpt text from the frozen files and used UUIDs of the same serialized length. Reconstructing the inputs from the earlier prompt and packs reproduced every captured baseline and development body byte count. This replay does not supply fresh held-out HTTP latency, retrieval rankings, or model outcomes.
+
+| Matched question slice | Full JSON request bytes, production before → after | Full JSON bytes, same current instructions in both arms | Estimated evidence tokens | Duplicate lines | Essential lines / 1,000 estimated tokens | Context budget used |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development (6) | 59,749 → 61,819 | 62,953 → 61,819 | 11,835 → 11,635 | 18 → 0 | 7.21 → 7.37 | 83.72% → 82.00% |
+| Held-out (11) | 104,675 → 108,393 | 110,549 → 108,393 | 20,953 → 20,575 | 48 → 0 | 6.19 → 6.51 | 79.95% → 78.25% |
+| All overlap cases (5) | 52,332 → 51,712 | 55,002 → 51,712 | 10,438 → 9,860 | 66 → 0 | 14.93 → 15.83 | 88.04% → 82.23% |
+
+The revised question instructions add 534 serialized bytes per request. Holding the instructions fixed isolates deduplication and meets the 5% serialized-byte gate on the overlap slice (**5.98% smaller**, with every unique line preserved). The original versus current production bodies are **1.18% smaller** on that slice. They grow across all matched questions because the revised instructions apply to questions without overlap. The density improvement is 6.0%, below its separate 8% target. The comparison does not expand the context budget or remove unique evidence to reach either threshold.
+
+The archived matched-question HTTP p50/p95 before and after were 407/11,238 → 601/12,035 ms in development and 246/10,248 → 329/10,336 ms held-out. The five-case subset's maximum shifted from 9,659 to 12,035 ms, a 24.6% apparent p95 increase. Both maxima came from U3. In the fresh development capture U3 took 10,426 ms, an 8.0% increase over the wire baseline. The timing lane is provider-disabled and excludes question wire construction. Other large moves, including U5, occurred across both revisions in separate runs. These small mixed-load samples establish unstable tail timings. They leave the latency gate open pending healthy paired runs.
+
+### Relevance diagnosis and hybrid decision
+
+Among the held-out positive endpoint tasks, 764 unique lines fell outside the labeled files, 580 came from labeled files but outside essential ranges, and 139 were essential. These counts use the manually labeled gold boundary. Unlabeled source can still be useful context. The development comparator explains the failure modes. Keyword contributed 718 off-file lines and 247 same-file off-range lines. The compiler brought off-file lines down to 289 while same-file off-range lines rose to 315. A file can rank correctly while broad symbol or chunk boundaries spend budget on neighboring code. In the existing held-out comparison, graph expansion reduced both file and line recall relative to keyword. The combined evidence implicates candidate file ranking, graph expansion, range selection and budget allocation. It does not quantify each factor's independent causal effect.
+
+The hybrid starts with up to four distinct keyword files, clips each first hit to eight lines, then packs adaptive ranges and lexical fallback with overlap removed. Changes keep their existing paired-revision policy. The candidate was fixed before examining held-out outcomes. All policies use the same 900 estimated-token ceiling.
+
+| Policy | Development file / line recall | Development precision / density / p95 ms | Held-out file / line recall | Held-out precision / density / p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Keyword | 66.7% / 47.9% | 9.6% / 9.83 / 561 | 70.8% / 32.9% | 8.0% / 7.97 / 532 |
+| Compiler | 77.3% / 74.3% | 38.3% / 38.54 / 718 | 45.8% / 34.8% | 10.8% / 11.62 / 702 |
+| Adaptive | 82.7% / 74.7% | 48.5% / 48.47 / 734 | 62.5% / 42.3% | 12.3% / 12.16 / 2,549 |
+| Hybrid | 84.6% / 71.3% | 20.6% / 21.94 / 1,232 | 75.0% / 43.6% | 11.4% / 12.27 / unavailable |
+
+The held-out hybrid row is an archival re-pack of the already packed keyword and adaptive rankings with frozen source and the identical budget. It excludes candidates truncated in the original packs and cannot establish fresh retrieval latency or candidate parity. It lost essential lines on U5 and P4 and gained them on P5. The full development run recovered more files while losing 3.4 points of line recall and 27.9 points of precision relative to adaptive. Together with critical-step and latency uncertainty, this blocks promotion. Keep existing production ranking.
+
+### Answerability boundary and next verification
+
+The production validator now labels model abstention explicitly, rejects a response that both abstains and asserts claims, and returns insufficient evidence if every claim admits it is unresolved. Focused model doubles exercise supported, partial, unsupported, mistaken abstention, missing citations, foreign IDs and valid but semantically unsupported citations. The last case deliberately demonstrates that a valid ID carrying a false statement can pass structural validation. A supported pack can still receive an incorrect abstention. The backend has no independent entailment oracle. The earlier unsupported held-out snippets establish that the questions can retrieve text, while the mock tests establish the handling of an insufficient decision with the provider path active.
+
+The [bounded evaluation protocol](MILESTONE_9.md#bounded-model-evaluation-protocol--prepared-pending-authorization) reserves at most 10 later inference requests. It has not been executed. Live unsupported-answer and false-abstention rates, independent critical-relationship judgments, full held-out hybrid replay and the broader negative cohort remain open.
+
 ## Frozen inputs
 
 | Repository | Scope | Revision |
