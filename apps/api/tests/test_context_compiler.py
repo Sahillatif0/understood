@@ -236,6 +236,18 @@ def test_compiler_exact_symbol_cross_file_and_scope():
         assert any("not resolved" in m for m in p.missing_evidence)
         with pytest.raises(ValueError, match="revision not found"):
             compile_context(db, other, version, "feature_walkthrough", "Serializer.loads")
+        edge = db.get(GraphEdge, (version, "e1"))
+        edge.target = "b"
+        edge.provenance = "inferred"
+        db.flush()
+        linked = compile_context(db, repo, version, "feature_walkthrough", "Serializer.loads")
+        call = next(item for item in linked.relationships if item["target"] == "Signer.unsign")
+        assert call["evidence_coverage"] == "both_endpoints"
+        assert call["provenance"] == "inferred"
+        assert {item.path for item in linked.evidence if item.id in call["evidence_ids"]} == {
+            "serializer.py",
+            "signer.py",
+        }
 
 
 def test_compiler_follows_persisted_work_with_http_evidence():

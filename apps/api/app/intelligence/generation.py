@@ -31,13 +31,16 @@ failure paths. Avoid naming methods without describing their logic. Identify obs
 from engineering interpretation and documented intent; never invent motivations or rationales.
 Give both simple and technical explanations. Each important aspect in the provided list must have a
 coverage entry and an explanatory step tagged with its aspect ID and corresponding evidence, or be
-marked uncertain or uncovered with a reason. Cite evidence for every claim. Connections marked as
-unresolved are inferred, not proven. State missing evidence. Return only structured JSON."""
+marked uncertain or uncovered with a reason. Cite evidence for every claim. Explain indexed call
+sites as source observations. Describe inferred connections as possibilities and leave unresolved
+connections open. If a relationship lacks endpoint evidence, identify the gap. Do not flatten
+conditional paths or asynchronous boundaries into a single runtime trace. State missing evidence.
+Return only structured JSON."""
 PROMPT += (
     " Keep steps concise and group related aspects. Avoid repeating step text in coverage, "
     "paths or decisions; use empty arrays when nothing additional is established."
 )
-PROMPT_VERSION = "v3-walkthrough-coverage-3"
+PROMPT_VERSION = "v3-walkthrough-coverage-4"
 SCHEMA_VERSION = "2"
 _generation_lock = threading.Lock()
 

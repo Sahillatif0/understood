@@ -327,7 +327,8 @@ def test_contextual_questions_use_compiler_evidence(indexed, monkeypatch):
     )
     seen = {}
 
-    def answer(question, results, generator, *, diagnostics):
+    def answer(question, results, generator, *, diagnostics, version_id):
+        assert version_id == package.version_id
         seen.update(question=question, results=results, diagnostics=diagnostics)
         return seen
 

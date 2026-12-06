@@ -248,6 +248,11 @@ def compile_context(
                         "provenance": edge.provenance,
                         "path": edge.path,
                         "line": edge.start_line,
+                        **(
+                            {"target_path": neighbor.path, "target_line": neighbor.start_line}
+                            if task_type == "feature_walkthrough"
+                            else {}
+                        ),
                     }
                 )
                 queue.append((neighbor, depth + 1, f"{edge.kind} relationship from {node.label}"))
@@ -667,11 +672,37 @@ def compile_context(
     }
     canonical["aspects"] = [a.model_dump() for a in behavioral_aspects(evidence)]
 
+    def cite_call_endpoints() -> None:
+        for relationship in relationships:
+            if "target_line" not in relationship:
+                continue
+            anchors = (
+                (relationship["path"], relationship["line"]),
+                (relationship["target_path"], relationship["target_line"]),
+            )
+            matched = [
+                next(
+                    (
+                        item.id
+                        for item in evidence
+                        if not item.partial
+                        and item.path == path
+                        and line is not None
+                        and item.start_line <= line <= item.end_line
+                    ),
+                    None,
+                )
+                for path, line in anchors
+            ]
+            relationship["evidence_ids"] = list(dict.fromkeys(item for item in matched if item))
+            relationship["evidence_coverage"] = "both_endpoints" if all(matched) else "incomplete"
+
     def estimate_request() -> int:
         # Generation sends source and citation metadata once. Database identity
         # and content hashes are used for integrity, not transmitted per excerpt.
         from app.intelligence.generation import PROMPT, walkthrough_schema
 
+        cite_call_endpoints()
         compact = {
             "target": target,
             "repository_summary": summary,
