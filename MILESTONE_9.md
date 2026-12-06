@@ -34,7 +34,9 @@ Authorization was granted for this protocol. The 2026-12-07 attempt stopped befo
 
 PostgreSQL was subsequently recovered and the pilot was attempted. It stopped after three physical requests when the provider reported an incomplete or failed response. See `INTELLIGENCE_EVALUATION.md` for the actual answers and remaining gates.
 
-Provider diagnostics were improved in `4f90328`. The original P6 cause remains unknown. Seven requests remain under the original cap, covering D6, P4, D5, U1, U1 partial, U4 base and U4 target. Follow the resume instructions in `INTELLIGENCE_EVALUATION.md` after separate authorization. Do not rerun P6 or the existing pilot script unchanged.
+Provider diagnostics were improved in `4f90328`. The original P6 cause remains unknown. Do not rerun P6 or the existing pilot script unchanged.
+
+The authorized resumption sent D6 as physical request four. Its provider stream returned an error and the stop rule halted execution. Six planned requests remain unexecuted. D6 and P6 remain infrastructure failures. See the evaluation report for the verified pre-inference pack assessments and gate status.
 
 Use the pinned sources and original case labels in [UnderstoodBench](benchmarks/understoodbench.json). Run the existing question endpoint against a disposable workspace with both pinned Understood revisions indexed as distinct snapshots. Verify the repository, snapshot ID and Git revision for every request before enabling repository-level source sharing. Use the already configured ChatGPT Responses adapter, record its actual catalog model and existing low reasoning setting, and disable remote embeddings for the test. First rehearse with the [offline capture](INTELLIGENCE_EVALUATION.md#milestone-91--offline-production-endpoint-replay). For protocol variants below, capture their actual packs offline before authorization and freeze the coverage expectation from those packs. If required lines are missing, record a retrieval miss and grade the answer only on what the model received. Never insert gold ranges into the request.
 
