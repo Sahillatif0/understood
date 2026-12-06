@@ -2,6 +2,13 @@
 
 ## Milestone 8 · Engineering Field Guide
 
+### Work conditional-pass follow-up
+
+- `f09e8d0` keeps the existing Field Guide. The concept atlas wraps long labels and keeps focus rings within its vertical scroll area. Before and After retain the complete changed predicate with source wrapping on by default. **Wrap source lines** switches both excerpts in a comparison group between wrapped and independently scrollable unwrapped views.
+- The [offline review runbook](apps/web/tests/FIELD_GUIDE_REVIEW.md) records startup commands, fixture revisions, exact UI steps and the one-job worker helper. The production preview remains available at `http://127.0.0.1:13018` with the isolated API at `http://127.0.0.1:18005`. Both provider gates are off. The fixture was restored to worktree `5b5f7ae1c1`. No live inference or remote embedding requests were made.
+- Chromium passed desktop layout and visible Tab/Shift+Tab traversal at 1440 and 1280 px, including a 190-character unbroken atlas label, default wrapping of both real predicates, and keyboard toggling to horizontal scrolling on the unwrapped excerpt. The offline worker showed queued and fetching states, unchanged publication, controlled read failure with the prior snapshot retained, successful probe publication, and restoration. Chromium also verified graph zoom, fit, pan, selection and source navigation, plus playback and source synchronization under normal and reduced motion.
+- The production webpack build, TypeScript, scoped Biome and Ruff, two revision and evidence regressions, and the focused Playwright layout test passed. Screenshots are in `test-results/field-guide/scoped/`. This follow-up is ready for Work re-verification.
+
 ### Final UI and functional acceptance
 
 - Work reviewed `eb735c9`. Its writable preview patch was unavailable in this checkout, so `07a2dd9` implements the requested equivalents on the existing Field Guide. The UI identifies worktrees by snapshot hash and committed revisions by commit hash. Comparison selectors, the briefing, sidebar, source inspector and source dialogs share that identity. Dialogs distinguish Earlier, Current and Historical target source, and Escape restores the initiating control.
