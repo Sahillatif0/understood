@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, median
 from time import perf_counter
+from unittest.mock import patch
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,15 +24,20 @@ sys.path.insert(0, str(ROOT / "apps/api"))
 
 from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
+from app.core.http import session
 from app.ingestion.discovery import candidate, discover, validate_path
 from app.ingestion.models import DEFAULT_LIMITS, Deadline, Snapshot
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.development import analyze_changes
 from app.intelligence.project_context import compile_project_context
+from app.main import app
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
+from app.retrieval import routes as question_routes
+from app.retrieval.answers import CONTEXT_CHARACTERS
 from app.retrieval.index import index_snapshot
 from app.retrieval.models import ChunkEmbedding, CodeChunk
 from app.retrieval.search import search
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 LABELS = Path(__file__).with_name("understoodbench.json")
@@ -44,7 +50,15 @@ TASKS = (
     "tests",
     "question",
 )
-MODES = ("keyword", "graph", "compiler", "reverse", "adaptive", "progressive", "adaptive-budget")
+MODES = (
+    "keyword",
+    "graph",
+    "compiler",
+    "reverse",
+    "adaptive",
+    "progressive",
+    "adaptive-budget",
+)
 
 
 @dataclass(frozen=True)
@@ -107,7 +121,10 @@ def index(db, repo, snapshot):
             .join(SourceFile)
             .where(SourceFile.version_id == version.id)
             .order_by(
-                SourceFile.path, CodeChunk.start_line, CodeChunk.end_line, CodeChunk.content_hash
+                SourceFile.path,
+                CodeChunk.start_line,
+                CodeChunk.end_line,
+                CodeChunk.content_hash,
             )
         )
     )
@@ -319,6 +336,125 @@ def select_spans(db, v, graph, task, mode, baseline, budget):
     return spans, "supported" if spans else "insufficient", found.mode
 
 
+def endpoint_row(db, version, task, before, sources):
+    """Exercise HTTP routes on the same rollback-only index, with providers disabled."""
+    base = f"/api/v1/repositories/{version.repository_id}/versions/{version.id}"
+    started = perf_counter()
+    request_pack = None
+    app.dependency_overrides[session] = lambda: db
+    try:
+        with (
+            patch.object(question_routes, "configured_embedder", return_value=None),
+            patch.object(question_routes, "configured_v3_generator", return_value=None),
+            TestClient(app, base_url="http://localhost") as client,
+        ):
+            if task["kind"] == "change":
+                result = client.get(f"{base}/development", params={"baseline": str(before.id)})
+                lane = "development"
+            elif task["kind"] == "architecture":
+                result = client.get(f"{base}/intelligence/project")
+                lane = "project"
+            elif task["kind"] == "walkthrough":
+                project_response = client.get(f"{base}/intelligence/project")
+                project_response.raise_for_status()
+                project = project_response.json()
+                candidates = (project.get("data") or {}).get("features", [])
+                match = next(
+                    (c for c in candidates if c["trace_target"] == task.get("anchor")),
+                    None,
+                )
+                owner = task.get("anchor", "").partition(".")[0]
+                parent = next((c for c in candidates if c["trace_target"] == owner), None)
+                result = (
+                    client.get(f"{base}/intelligence/features/{match['id']}")
+                    if match
+                    else client.get(
+                        f"{base}/intelligence/features/{parent['id']}",
+                        params={"focus": task["anchor"]},
+                    )
+                    if parent
+                    else None
+                )
+                lane = "walkthrough"
+            else:
+                body = {"question": task["query"]}
+                if task.get("anchor"):
+                    body["context"] = task["anchor"]
+                result = client.post(f"{base}/questions", json=body)
+                lane = "question"
+                elapsed = _ms(started)
+
+                class Capture:
+                    def generate_structured(self, _instructions, payload):
+                        nonlocal request_pack
+                        request_pack = payload["evidence"]
+                        return {"insufficient_evidence": True, "claims": []}
+
+                with patch.object(
+                    question_routes, "configured_v3_generator", return_value=Capture()
+                ):
+                    client.post(f"{base}/questions", json=body).raise_for_status()
+    finally:
+        app.dependency_overrides.pop(session)
+    if lane != "question":
+        elapsed = _ms(started)
+    data = result.json() if result is not None else {}
+    if result is not None and not result.is_success and result.status_code != 404:
+        result.raise_for_status()
+    records = data.get("evidence", [])
+    if lane == "development":
+        records = [item for group in data.get("groups", []) for item in group["evidence"]]
+    if lane == "question":
+        records = request_pack or data["citations"]
+    spans, cost, citation_errors = [], 0, []
+    for item in records:
+        side = item.get("side", "after")
+        expected_id = str(before.id if side == "before" else version.id)
+        path, first, last = item["path"], item["start_line"], item["end_line"]
+        content = item.get("content", item.get("text"))
+        original = sources.get((side, path), [])[first - 1 : last]
+        if (
+            item.get("version_id", expected_id) != expected_id
+            or first < 1
+            or len(original) != last - first + 1
+            or content != "\n".join(original)
+        ):
+            citation_errors.append([side, path, first, last])
+        spans.append(Span(side, path, first, last, item.get("symbol_name", item.get("symbol"))))
+        cost += tokens(f"{side}:{path}:{first}") + sum(
+            tokens(line + "\n") for line in (content or "").splitlines()
+        )
+    state = (
+        "ambiguous"
+        if data.get("diagnostics", {}).get("answerability") == "ambiguous_symbol"
+        else "insufficient"
+        if data.get("insufficient_evidence") or not spans
+        else "supported"
+    )
+    request_characters = (
+        sum(len(item["text"]) + len(item["path"]) + 100 for item in request_pack)
+        if request_pack is not None
+        else None
+    )
+    return {
+        "id": task["id"],
+        "split": task["split"],
+        "lane": lane,
+        "status": data.get("status", data.get("mode", "unavailable")),
+        "effective_mode": data.get("diagnostics", {}).get("retrieval_mode"),
+        "ms": elapsed,
+        "tokens": cost,
+        "duplicate_lines": sum(span.last - span.first + 1 for span in spans) - len(_points(spans)),
+        "citation_errors": citation_errors,
+        "budget_used": request_characters,
+        "budget_limit": CONTEXT_CHARACTERS if request_characters is not None else None,
+        "answerability": state if lane == "question" else None,
+        "evidence_status": data.get("evidence_status"),
+        "spans": [asdict(span) for span in spans],
+        **score(task, spans, [], cost, state),
+    }
+
+
 def validate_tasks(config, sources):
     for task in config["tasks"]:
         for row in task["ranges"]:
@@ -383,6 +519,9 @@ def main():
     )
     parser.add_argument("--chunks-output", type=Path)
     parser.add_argument("--external", type=Path, help="Offline ranks produced by embedding probe.")
+    parser.add_argument(
+        "--endpoints", action="store_true", help="Also capture offline HTTP routes."
+    )
     args = parser.parse_args()
     if not 128 <= args.budget <= 1500:
         parser.error("Budget must be between 128 and 1500 estimated tokens.")
@@ -390,16 +529,23 @@ def main():
     tasks = [t for t in config["tasks"] if args.split in ("all", t["split"])]
     ranks = json.loads(args.external.read_text(encoding="utf-8")) if args.external else {}
     rows, overhead, files, all_chunks = [], {}, {}, {}
+    endpoint_rows = []
     with get_session_factory()() as db:
-        workspace = Workspace(slug=f"understoodbench-{uuid4()}")
-        db.add(workspace)
-        db.flush()
+        workspace = (
+            db.scalar(select(Workspace).where(Workspace.slug == "local"))
+            if args.endpoints
+            else None
+        )
+        if workspace is None:
+            workspace = Workspace(slug="local" if args.endpoints else f"understoodbench-{uuid4()}")
+            db.add(workspace)
+            db.flush()
         for name, conf in config["repos"].items():
             repo = Repository(
                 workspace_id=workspace.id,
                 name=name,
                 source_kind="local",
-                source_key=f"bench:{name}",
+                source_key=f"bench:{name}:{uuid4()}" if args.endpoints else f"bench:{name}",
             )
             db.add(repo)
             db.flush()
@@ -430,6 +576,8 @@ def main():
                 base = states[t["base"]][0] if t.get("base") else None
                 if base:
                     sources.update({("before", p): ls for p, ls in files[name, t["base"]].items()})
+                if args.endpoints:
+                    endpoint_rows.append(endpoint_row(db, v, t, base, sources))
                 for mode in [*args.modes, *ranks.get("modes", [])]:
                     started = perf_counter()
                     cap = (
@@ -502,6 +650,8 @@ def main():
         "macro": summaries(rows),
         "rows": rows,
     }
+    if args.endpoints:
+        report["endpoints"] = endpoint_rows
     args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
     if args.chunks_output:
         args.chunks_output.write_text(
