@@ -22,6 +22,8 @@ The [Milestone 7.5 report](INTELLIGENCE_EVALUATION.md) covers 24 tasks on four p
 
 ## Delivery sequence and acceptance gates
 
+Production checkpoints through the independently verifiable scope add request-local source reuse, cited walkthrough call endpoints, explicit package-export capabilities, and selected-occurrence lesson grounding. The TypeScript implementation-body signal remains a shadow result. The frozen 24-task replay preserved development and held-out line recall with zero citation revision errors. See the [offline results and separate live-validation plans](INTELLIGENCE_EVALUATION.md#milestone-9--production-implementation-and-release-evidence). Numerical gates below continue to govern adoption and release. Six requests remain reserved for the original pilot.
+
 The numerical thresholds below are proposed acceptance gates. Record baselines before tuning. A failed gate leaves the current policy in place for that task family.
 
 ### First implementation checkpoint
