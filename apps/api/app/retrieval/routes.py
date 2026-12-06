@@ -2,7 +2,9 @@ from uuid import UUID, uuid5
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, or_, select
 
+from app.architecture.models import GraphNode
 from app.core.http import Database
 from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
@@ -66,6 +68,34 @@ def ask_source(
     db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
 ) -> Answer:
     get_version(db, repository_id, version_id)
+    if request.context and not request.path_prefix and not request.language:
+        name = request.context.casefold()
+        label = func.lower(GraphNode.label)
+        matching = list(
+            db.scalars(
+                select(GraphNode.label)
+                .where(
+                    GraphNode.version_id == version_id,
+                    GraphNode.kind.in_(("function", "method", "class")),
+                    or_(label == name, label.endswith(f".{name}", autoescape=True)),
+                )
+                .order_by((label == name).desc(), GraphNode.id)
+                .limit(2)
+            )
+        )
+        if len(matching) == 2 and (
+            matching[0].casefold() != name or matching[1].casefold() == name
+        ):
+            return Answer(
+                mode="extractive",
+                answer=(
+                    "More than one indexed symbol matches this context. Specify its class or file."
+                ),
+                citations=[],
+                insufficient_evidence=True,
+                evidence_status="insufficient",
+                diagnostics={"answerability": "ambiguous_symbol"},
+            )
     question = (
         f"About {request.context}: {request.question}" if request.context else request.question
     )
@@ -114,7 +144,9 @@ def ask_source(
                 )
             ]
             diagnostics["compiler"] = package.diagnostics
-    return answer_question(question, results, configured_v3_generator(), diagnostics=diagnostics)
+    return answer_question(
+        question, results, configured_v3_generator(), diagnostics=diagnostics, version_id=version_id
+    )
 
 
 @router.post("/investigations")

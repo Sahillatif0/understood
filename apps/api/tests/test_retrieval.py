@@ -107,6 +107,40 @@ def test_answer_checks_citations_and_returns_extractive_fallback() -> None:
     assert answer_question("Explain this line", [], None).insufficient_evidence
 
 
+def test_question_overlap_keeps_exact_lines_and_revision_scoped_citations():
+    def excerpt(first, last, source):
+        return Excerpt(
+            id=uuid4(),
+            file_id=uuid4(),
+            path="worker.py",
+            language="python",
+            start_line=first,
+            end_line=last,
+            text=source,
+            score=1.0,
+            symbol=None,
+        )
+
+    sources = [excerpt(1, 2, "a\nb"), excerpt(2, 4, "b\nc\nd")]
+
+    class Generator:
+        def generate_structured(self, _system, payload):
+            start, tail = payload["evidence"]
+            assert (start["start_line"], start["end_line"], start["text"]) == (1, 2, "a\nb")
+            assert (tail["start_line"], tail["end_line"], tail["text"]) == (3, 4, "c\nd")
+            return {
+                "insufficient_evidence": False,
+                "claims": [
+                    {"text": "A supported observation.", "citation_ids": [tail["id"]]},
+                ],
+            }
+
+    before = answer_question("What is retained?", sources, Generator(), version_id=uuid4())
+    after = answer_question("What is retained?", sources, Generator(), version_id=uuid4())
+    assert before.citations[0].id != after.citations[0].id
+    assert before.citations[0].text == after.citations[0].text == "c\nd"
+
+
 def test_generation_timeout_reports_safe_fallback():
     class Timeout:
         def generate_structured(self, system, payload):
@@ -126,6 +160,60 @@ def test_generation_timeout_reports_safe_fallback():
     answer = answer_question("What is value?", [evidence], Timeout())
     assert answer.mode == "extractive"
     assert answer.generation_error == "Model request timed out. Try again."
+    assert answer.insufficient_evidence
+    assert answer.evidence_status == "unverified"
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "has_citations"),
+    [
+        ("supported", "sufficient", True),
+        ("partial", "partial", True),
+        ("unsupported", "insufficient", False),
+        ("offline", "unverified", True),
+        ("over_budget", "insufficient", False),
+    ],
+)
+def test_question_answerability_keeps_candidate_source_separate(kind, status, has_citations):
+    evidence = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="worker.py",
+        language="python",
+        start_line=8,
+        end_line=8,
+        symbol=None,
+        text="return jobs.pop(0)" if kind != "over_budget" else "x" * 10001,
+        score=1.0,
+    )
+
+    class MockGenerator:
+        def generate_structured(self, _system, payload):
+            assert kind != "over_budget"
+            if kind == "unsupported":
+                return {"insufficient_evidence": True, "claims": []}
+            return {
+                "insufficient_evidence": False,
+                "claims": [
+                    {
+                        "text": "Removes the first entry.",
+                        "citation_ids": [
+                            payload["evidence"][0]["id"],
+                        ],
+                    }
+                ],
+                **(
+                    {"limitation": "Process scheduling is unobserved."} if kind == "partial" else {}
+                ),
+            }
+
+    result = answer_question(
+        "What can we establish?", [evidence], None if kind == "offline" else MockGenerator()
+    )
+    assert result.evidence_status == status
+    assert bool(result.citations) == has_citations
+    assert result.insufficient_evidence == (status in {"unverified", "insufficient"})
+    assert ("Process scheduling is unobserved." in result.answer) == (kind == "partial")
 
 
 def test_provider_error_details_are_sanitized(monkeypatch):

@@ -6,8 +6,85 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
-from app.intelligence.context_compiler import compile_context
+from app.intelligence.context_compiler import compile_context, uncovered_ranges
 from app.repositories.models import RepositoryVersion, SourceFile
+
+
+def test_overlap_subtraction_keeps_order_and_exact_inclusive_boundaries():
+    assert uncovered_ranges(2, 12, [(8, 9), (3, 5), (4, 6)]) == [(2, 2), (7, 7), (10, 12)]
+    assert uncovered_ranges(4, 6, [(3, 7)]) == []
+    assert uncovered_ranges(4, 6, [(1, 3), (7, 9)]) == [(4, 6)]
+
+
+def test_nested_compiler_ranges_are_reused_only_inside_the_selected_revision():
+    from hashlib import sha256
+
+    from app.intelligence.generation import _source_integrity
+
+    engine = create_engine("sqlite://")
+    for table in (
+        RepositoryVersion.__table__,
+        SourceFile.__table__,
+        GraphNode.__table__,
+        GraphEdge.__table__,
+    ):
+        table.create(engine)
+    repo = uuid4()
+    versions = [uuid4(), uuid4()]
+    with Session(engine) as db:
+        for value, version in enumerate(versions, 1):
+            source = f"def outer():\n    def inner():\n        return {value}\n    return inner()"
+            db.add(
+                RepositoryVersion(
+                    id=version,
+                    repository_id=repo,
+                    commit_sha=str(value) * 40,
+                    published_at=datetime.now(UTC),
+                )
+            )
+            db.add(
+                SourceFile(
+                    id=uuid4(),
+                    version_id=version,
+                    path="nested.py",
+                    language="python",
+                    text=source,
+                    content_hash=sha256(source.encode()).hexdigest(),
+                )
+            )
+            for symbol, first, last in (("outer", 1, 4), ("inner", 2, 3)):
+                db.add(
+                    GraphNode(
+                        version_id=version,
+                        id=symbol,
+                        kind="function",
+                        label=symbol,
+                        path="nested.py",
+                        start_line=first,
+                        end_line=last,
+                        provenance="static",
+                    )
+                )
+            db.add(
+                GraphEdge(
+                    version_id=version,
+                    id="call",
+                    source="outer",
+                    target="inner",
+                    kind="calls",
+                    path="nested.py",
+                    start_line=4,
+                    end_line=4,
+                    provenance="static",
+                )
+            )
+            db.flush()
+            package = compile_context(db, repo, version, "feature_walkthrough", "outer")
+            assert [(e.start_line, e.end_line, e.content) for e in package.evidence] == [
+                (1, 4, source)
+            ]
+            assert package.estimated_input_tokens <= 6500
+            assert _source_integrity(db, package)
 
 
 def test_compiler_exact_symbol_cross_file_and_scope():

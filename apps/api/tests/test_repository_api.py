@@ -35,6 +35,8 @@ def test_local_api_rejects_untrusted_host_and_origin() -> None:
     not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
 )
 def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNDERSTOOD_ALLOW_SOURCE_SHARING", "false")
+    monkeypatch.setenv("UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING", "false")
     engine = get_engine()
     schema = f"api_test_{uuid4().hex}"
     isolated = engine.execution_options(schema_translate_map={None: schema})
@@ -94,6 +96,39 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 search = await client.post(base + "/search", json={"query": "hello"})
                 assert search.status_code == 200, search.text
                 assert search.json()["results"][0]["path"] == "lib.py"
+                question = {"question": "What does hello return?", "context": "hello"}
+                offline = await client.post(base + "/questions", json=question)
+                assert offline.status_code == 200
+                assert offline.json()["evidence_status"] == "unverified"
+                assert offline.json()["insufficient_evidence"]
+                assert offline.json()["citations"][0]["path"] == "lib.py"
+
+                class Grounded:
+                    def generate_structured(self, _system, payload):
+                        item = payload["evidence"][0]
+                        assert item["text"].endswith("return 1")
+                        return {
+                            "insufficient_evidence": False,
+                            "claims": [
+                                {
+                                    "text": "hello returns 1.",
+                                    "citation_ids": [item["id"]],
+                                    "support": "direct",
+                                }
+                            ],
+                        }
+
+                monkeypatch.setattr(
+                    "app.retrieval.routes.configured_v3_generator", lambda: Grounded()
+                )
+                supported = await client.post(base + "/questions", json=question)
+                assert supported.status_code == 200
+                assert supported.json()["evidence_status"] == "sufficient"
+                assert not supported.json()["insufficient_evidence"]
+                wrong_version = base.rsplit("/", 1)[0] + f"/{uuid4()}"
+                assert (
+                    await client.post(wrong_version + "/questions", json=question)
+                ).status_code == 404
             finally:
                 assert (await client.delete(PREFIX + repository)).status_code == 204
             deleted = await client.get(PREFIX + f"/ingestion-jobs/{job['job_id']}")

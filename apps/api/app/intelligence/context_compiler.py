@@ -103,6 +103,28 @@ def behavioral_aspects(evidence: list[EvidenceItem]) -> list[EvidenceAspect]:
     return aspects
 
 
+def uncovered_ranges(
+    start: int,
+    stop: int,
+    covered: list[tuple[int, int]],
+) -> list[tuple[int, int]]:
+    """Subtract inclusive ranges from one revision and path, retaining source order."""
+    remaining = []
+    for first, last in sorted(covered):
+        if last < start:
+            continue
+        if first > stop:
+            break
+        if first > start:
+            remaining.append((start, first - 1))
+        start = max(start, last + 1)
+        if start > stop:
+            break
+    if start <= stop:
+        remaining.append((start, stop))
+    return remaining
+
+
 def compile_context(
     db: Session,
     repository_id: UUID,
@@ -485,7 +507,8 @@ def compile_context(
     max_chars = max(1200, min(int(options.get("evidence_characters", 6000)), 7500))
     max_items = max(1, min(int(options.get("max_items", 16)), 24))
     evidence: list[EvidenceItem] = []
-    seen: set[tuple] = set()
+    covered: dict[tuple[UUID, str], list[tuple[int, int]]] = {}
+    protected = {endpoint.id for first, second, _ in queue_links for endpoint in (first, second)}
     used = 0
     per_file: Counter = Counter()
     for _depth, node, reason in ranked:
@@ -534,7 +557,6 @@ def compile_context(
             start = min(stop, start + 4)
         if start < 1 or start > stop:
             continue
-        selected = []
         available = min(
             (
                 900
@@ -556,37 +578,52 @@ def compile_context(
             else 2600,
             max_chars - used,
         )
-        for line in lines[start - 1 : stop]:
-            if len("\n".join([*selected, line])) > available:
-                break
-            selected.append(line)
-        if not selected:
-            missing.append(f"Budget excluded {node.label}.")
-            continue
-        content = "\n".join(selected)
-        key = (node.path, start, start + len(selected) - 1, sha256(content.encode()).hexdigest())
-        if key in seen:
-            continue
-        seen.add(key)
-        used += len(content)
-        per_file[node.path] += 1
-        evidence.append(
-            EvidenceItem(
-                id=f"E{len(evidence) + 1:03}",
-                repository_id=repository_id,
-                version_id=version_id,
-                commit_sha=version.commit_sha,
-                path=node.path,
-                start_line=start,
-                end_line=start + len(selected) - 1,
-                content=content,
-                content_hash=key[3],
-                symbol_name=node.label,
-                evidence_type=_kind(node.path),
-                retrieval_reason=reason,
-                partial=start + len(selected) - 1 < stop,
-            )
+        path_coverage = covered.setdefault((version_id, node.path), [])
+        ranges = (
+            [(start, stop)]
+            if node.id in protected
+            else uncovered_ranges(start, stop, path_coverage)
         )
+        for first, last in ranges:
+            if len(evidence) >= max_items or per_file[node.path] >= 5:
+                missing.append(f"Selection limit excluded {node.label}.")
+                break
+            selected = []
+            length = 0
+            for line in lines[first - 1 : last]:
+                size = len(line) + bool(selected)
+                if length + size > available:
+                    break
+                selected.append(line)
+                length += size
+            if not selected:
+                missing.append(f"Budget excluded {node.label}.")
+                break
+            content = "\n".join(selected)
+            end = first + len(selected) - 1
+            path_coverage.append((first, end))
+            used += length
+            available -= length
+            per_file[node.path] += 1
+            evidence.append(
+                EvidenceItem(
+                    id=f"E{len(evidence) + 1:03}",
+                    repository_id=repository_id,
+                    version_id=version_id,
+                    commit_sha=version.commit_sha,
+                    path=node.path,
+                    start_line=first,
+                    end_line=end,
+                    content=content,
+                    content_hash=sha256(content.encode()).hexdigest(),
+                    symbol_name=node.label,
+                    evidence_type=_kind(node.path),
+                    retrieval_reason=reason,
+                    partial=first > start or end < stop,
+                )
+            )
+            if end < last:
+                break
     if not seeds:
         missing.append("No matching indexed symbol was found.")
     if not any(e.evidence_type == "test" for e in evidence):
