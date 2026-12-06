@@ -216,6 +216,67 @@ def test_question_answerability_keeps_candidate_source_separate(kind, status, ha
     assert ("Process scheduling is unobserved." in result.answer) == (kind == "partial")
 
 
+@pytest.mark.parametrize(
+    ("kind", "expected", "diagnostic"),
+    [
+        ("unsupported", "insufficient", "model_abstained"),
+        ("wrong_abstention", "insufficient", "model_abstained"),
+        ("unresolved", "insufficient", "unresolved_only"),
+        ("contradictory", "unverified", "contradictory_answer"),
+        ("missing", "unverified", "schema_invalid"),
+        ("foreign", "unverified", "citation_invalid"),
+        ("grounded", "sufficient", "schema_valid"),
+        ("partial", "partial", "schema_valid"),
+        ("wrong_with_valid_id", "sufficient", "schema_valid"),
+    ],
+)
+def test_question_model_boundary(kind, expected, diagnostic):
+    source = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="worker.py",
+        language="python",
+        start_line=8,
+        end_line=8,
+        symbol=None,
+        text="return jobs.pop(0)",
+        score=1.0,
+    )
+
+    class Model:
+        def generate_structured(self, _instructions, payload):
+            assert payload["evidence"][0]["text"] == source.text
+            if kind in {"unsupported", "wrong_abstention"}:
+                return {"insufficient_evidence": True, "claims": []}
+            claim = {
+                "text": "Starts a scheduler."
+                if kind in {"wrong_with_valid_id", "contradictory", "unresolved"}
+                else "Removes and returns the first job.",
+                "citation_ids": (
+                    []
+                    if kind == "missing"
+                    else [str(uuid4()) if kind == "foreign" else payload["evidence"][0]["id"]]
+                ),
+                "support": "unresolved" if kind == "unresolved" else "direct",
+            }
+            return {
+                "insufficient_evidence": kind == "contradictory",
+                "claims": [claim],
+                **({"limitation": "Scheduling is not established."} if kind == "partial" else {}),
+            }
+
+    question = (
+        "How does this start a scheduler?"
+        if kind in {"unsupported", "unresolved", "contradictory", "wrong_with_valid_id"}
+        else "What does this return?"
+    )
+    answer = answer_question(question, [source], Model(), version_id=uuid4())
+    assert answer.evidence_status == expected
+    assert answer.diagnostics.get("answerability", answer.diagnostics["validation"]) == diagnostic
+    # Membership is structural validation; a correct ID can still accompany a false claim.
+    assert ("Starts a scheduler." in answer.answer) == (kind == "wrong_with_valid_id")
+
+
 def test_provider_error_details_are_sanitized(monkeypatch):
     def respond(request):
         body = json.dumps(

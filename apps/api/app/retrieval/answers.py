@@ -22,9 +22,10 @@ SYSTEM = (
     "Return JSON with a boolean insufficient_evidence and a claims array. "
     "Each claim must contain text, citation_ids listing provided evidence ids, "
     "and support with one of direct, inferred, or unresolved. "
+    "A citation must support the specific claim, not merely mention a related subject. "
     "If evidence cannot answer the question, return insufficient_evidence true and no claims. "
-    "If only part is supported, return the supported claims and a limitation stating what "
-    "the evidence does not establish."
+    "If only part is supported, return insufficient_evidence false with the supported claims "
+    "and a limitation stating what the evidence does not establish."
 )
 
 
@@ -165,12 +166,22 @@ def answer_question(
             diagnostics["validation"] = "schema_valid"
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
-            if generated.insufficient_evidence:
+            if generated.insufficient_evidence and not generated.claims:
+                diagnostics["answerability"] = "model_abstained"
                 return _missing(mode="generated").model_copy(update={"diagnostics": diagnostics})
             identifiers = list(
                 dict.fromkeys(key for item in generated.claims for key in item.citation_ids)
             )
-            if identifiers and all(key in chosen for key in identifiers):
+            if generated.insufficient_evidence:
+                generation_error = "Model response combined abstention with answer claims."
+                diagnostics["validation"] = "contradictory_answer"
+            elif not identifiers or not all(key in chosen for key in identifiers):
+                generation_error = "Model response contained invalid or missing source citations."
+                diagnostics["validation"] = "citation_invalid"
+            elif all(claim.support == "unresolved" for claim in generated.claims):
+                diagnostics["answerability"] = "unresolved_only"
+                return _missing(mode="generated").model_copy(update={"diagnostics": diagnostics})
+            else:
                 markers = {key: number for number, key in enumerate(identifiers, 1)}
                 labels = {"inferred": "Static inference: ", "unresolved": "Unresolved: "}
                 paragraphs = [
@@ -194,7 +205,6 @@ def answer_question(
                     else "sufficient",
                     diagnostics=diagnostics,
                 )
-            generation_error = "Model response contained invalid or missing source citations."
         except ProviderUnavailable as exc:
             generation_error = str(exc)
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
