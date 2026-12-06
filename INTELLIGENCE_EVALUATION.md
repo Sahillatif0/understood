@@ -4,6 +4,26 @@ The evaluation compares source retrieval offline. It made zero LLM and zero remo
 
 ## Milestone 9.1 · Offline production endpoint replay
 
+### Phase 1 evidence checkpoint
+
+Two offline pairs ran in baseline, current, current, baseline order against the same migrated PostgreSQL database and pinned sources. Each arm indexed the fixtures in a rollback-only transaction. The HTTP timing lane excludes the recording request and provider work. Use the reproduction commands below with `--endpoints --modes exact`, save the arms as `m9-paired-before1.json`, `m9-paired-after1.json`, `m9-paired-after2.json` and `m9-paired-before2.json`, then compare them:
+
+```powershell
+& $python benchmarks/phase1_compare.py --repos $repos --before "$repos/m9-paired-before1.json" "$repos/m9-paired-before2.json" --after "$repos/m9-paired-after1.json" "$repos/m9-paired-after2.json"
+```
+
+| Endpoint slice | Baseline p50/p95, ms | Current p50/p95, ms |
+| --- | --- | --- |
+| Development | 142/5,583 and 165/6,394 | 137/4,273 and 139/4,395 |
+| Held-out | 194/4,454 and 164/4,518 | 167/4,294 and 165/8,402 |
+| Five overlap cases | 302/4,362 and 281/4,274 | 196/4,159 and 209/8,402 |
+
+All four arms had zero source or revision errors. Each overlap pack retained its complete unique source line set and all 15 indexed call/import/re-export edges with both endpoints present. U5's labeled relationship was present in all runs. I5's labeled relationship was absent in all runs, so this verifies preservation of baseline endpoints without establishing full relationship recall. The persisted-work compiler fixture independently checks the two cited endpoints and downgrades provenance when packing omits one.
+
+The holdout p95 passed the 15% regression check in the first pair and exceeded it by 86% in the second. U5 caused the second tail at 8,402 ms versus 4,139 ms in the first current run. The delay occurred in the provider-disabled HTTP lane before wire capture. These runs cannot assign it to endpoint packing, graph lookup or database contention. Stable tail-latency acceptance remains open. The held-out hybrid's 32.9% essential-line recall versus adaptive's 42.3% rejects production adoption. The deduplication, answerability and diagnostic paths remain active. D6 and P6 stay failed, and the six unexecuted cases retain their budget.
+
+A mock reproduced D6's recorded shape with HTTP 200 and one top-level SSE `error` event. The transport parsed and classified that event as a provider rejection, and the offline test confirmed that an unknown code and sensitive message do not escape the diagnostic boundary. The saved D6 telemetry does not establish whether an underlying code was absent or filtered. It contains no evidence of a client parse failure, connection timeout or malformed protocol sequence. The underlying provider cause is unknown, and the offline investigation is closed.
+
 ### Authorized live pilot, interrupted
 
 **Resumption attempt.** The user authorized the seven remaining physical requests. Before inference, all five saved snapshots were verified as published, revision-scoped and explicitly authorized for remote sharing. The seven saved packs were checked against their indexed source and their SHA-256-bound preflight was preserved in `test-results/understoodbench/m9-resume-assessment.json`. Independent source review found D6 appropriate for a qualified unknown, P4 supported by README evidence with the `clearQueue` implementation truncated, D5 missing both required implementation files, U1 and its partial variant missing fetch and failure details, and both U4 versions sufficient for their respective resolver roots. There was one reviewer.
@@ -184,6 +204,29 @@ An adaptive budget capped exact and contextual questions at 450 estimated tokens
 The fresh application analysis and PostgreSQL indexing took approximately **10.3 s** for Understood (125 files, 1,130 chunks), **11.4 s** for its base (125 / 1,129), **1.1 s** for ItsDangerous (28 / 195), **0.4 s** for p-limit (8 / 51), and **1.8 s** for idb (24 / 233). These are fixture-local timings including database writes; they are not production import or refresh measurements.
 
 ## TypeScript semantic enrichment
+
+### Phase 2 shadow evaluation
+
+Run the existing locked TypeScript 5.9.3 adapter against the pinned idb and Understood sources and controlled fixtures:
+
+```powershell
+& $python benchmarks/semantic_probe.py --repos $repos --output "$repos/m9-semantic-shadow.json"
+```
+
+The runner builds the production parser and graph baseline before invoking TypeScript. Four additional source-defined probes cover idb's `wrap` call at `src/entry.ts:71`, Understood's imported `api` function, a call through an interface, and a route registration argument. An explicit line anchor prevents choosing the last substring of a repeated identifier. The first idb attempt without a line selected the barrel export occurrence and missed its call target.
+
+| Probe | Production graph | TypeScript shadow result |
+| --- | --- | --- |
+| idb `wrap` call | Inferred target at the implementation, line 186 | Correct file, overload declaration at line 178. The implementation range remained missing from the semantic result. |
+| Understood `api` call | Inferred target at `api.ts:50` | Same exact declaration line |
+| Interface dispatch | Static import of the interface file, no call target | Interface method declaration. Multiple concrete implementations exist, and the probe establishes no runtime receiver. |
+| Route registration | Static import of handler module, no related call target | Handler declaration from passed symbol. HTTP method, path and framework behavior remain outside this result. |
+
+Across all 12 probes, TypeScript matched expected definition paths and states, including the original alias, re-export, ambiguous and missing-module cases. This is 10/10 positive file targets and two correct abstentions. All emitted definitions passed snapshot path, line and source-text checks. On the four added declaration anchors, the graph's call edges covered 2/4 exact lines and 2/4 target files, while the shadow covered 3/4 exact lines and 4/4 files. This compares small declaration selections, with different provenance for graph calls and TS definitions. It is not a downstream retrieval or runtime relationship score. There is no independently labeled end-to-end execution trace, route-discovery, capability recall or relationship-precision cohort yet.
+
+The semantic batch used 2,268 ms and peaked at 125,012 KiB process RSS, including Node and the existing TypeScript package. The idb call probe took 658 ms versus 431 ms for native full analysis and projection; Understood took 427 ms versus 127 ms. The native single-edit runs took 75 ms with 11/12 analyses reused and 36 ms with 10/11 reused, respectively. Each semantic probe rebuilt its service. Semantic incremental performance and integrated indexing p95 are therefore unverified. No dependency was added. The shadow host reads only retained virtual source and explicitly supplied alias mappings. It does not read repository configuration or execute project code.
+
+Keep semantic enrichment experimental. A correct declaration can miss the implementation range or say nothing about the runtime receiver. The small probe does not establish ≥98% precision on admitted targets, the held-out trace and capability requirements, or ≤15% integrated p95 overhead. No graph emitter or production retrieval change was adopted.
 
 The [adapter](benchmarks/semantic_adapter.cjs) ran TypeScript **5.9.3** through the installed Apache-2.0 package. The same snapshots were separately analyzed by Understood's current parser and graph. Seven controlled cases and one real pinned idb query passed. The JavaScript process spent approximately **1.9 s** across the eight independent language-service lifecycles in this probe. This is not a cold production indexing comparison.
 

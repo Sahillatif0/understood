@@ -53,10 +53,20 @@ function analyze({ files, queries, aliases = {} }) {
     const program = service.getProgram();
     const conflicts = program.getSemanticDiagnostics().filter((d) => d.code === 2308)
       .map((d) => ts.flattenDiagnosticMessageText(d.messageText, " "));
-    return queries.map(({ path, word, access }) => {
+    return queries.map(({ path, word, access, line }) => {
       const source = program.getSourceFile(ROOT + path);
       if (!source || !/^[$\w]+$/.test(word)) throw new Error("Invalid query.");
-      const position = source.text.lastIndexOf(word);
+      let position = source.text.lastIndexOf(word);
+      if (line !== undefined) {
+        const starts = source.getLineStarts();
+        if (!Number.isInteger(line) || line < 1 || line > starts.length) {
+          throw new Error("Invalid anchor line.");
+        }
+        const start = starts[line - 1];
+        const text = source.text.slice(start, starts[line] ?? source.text.length);
+        const match = [...text.matchAll(/[$\w]+/g)].find((token) => token[0] === word);
+        position = match ? start + match.index : -1;
+      }
       if (position < 0) throw new Error("Query anchor is absent.");
       const candidates = service.getDefinitionAtPosition(source.fileName, position) ?? [];
       const declarations = [];
@@ -111,9 +121,16 @@ if (require.main === module) {
   process.stdin.on("end", () => {
     const request = JSON.parse(input);
     const start = performance.now();
-    const results = request.map(analyze);
+    const caseMilliseconds = [];
+    const results = request.map((sample) => {
+      const caseStart = performance.now();
+      const result = analyze(sample);
+      caseMilliseconds.push(performance.now() - caseStart);
+      return result;
+    });
     process.stdout.write(JSON.stringify({
-      version: ts.version, ms: performance.now() - start, results,
+      version: ts.version, ms: performance.now() - start,
+      caseMilliseconds, maxRssKiB: process.resourceUsage().maxRSS, results,
     }));
   });
 }

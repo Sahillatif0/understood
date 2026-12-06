@@ -116,7 +116,8 @@ def test_stream_limits_report_distinct_safe_diagnostics():
 
 
 @pytest.mark.parametrize(
-    "case", ["success", "http", "rate", "capacity", "incomplete", "missing", "invalid"]
+    "case",
+    ["success", "http", "rate", "capacity", "incomplete", "missing", "invalid", "stream_error"],
 )
 def test_stream_diagnostics_are_safe_and_survive_failures(monkeypatch, case):
     import json
@@ -134,6 +135,13 @@ def test_stream_diagnostics_are_safe_and_survive_failures(monkeypatch, case):
                 status,
                 headers={"x-request-id": "req_12345678"},
                 json={"error": {"message": secret, "code": secret}},
+            )
+        if case == "stream_error":
+            event = {"type": "error", "code": "unknown_example", "message": secret}
+            return httpx.Response(
+                200,
+                headers={"x-request-id": "req_12345678"},
+                text=f"data: {json.dumps(event)}\n\n",
             )
         events = []
         if case not in {"incomplete", "missing"}:
@@ -178,6 +186,11 @@ def test_stream_diagnostics_are_safe_and_survive_failures(monkeypatch, case):
             "capacity": 503,
         }.get(case, 200)
         assert secret not in json.dumps(caught.value.diagnostics)
+        if case == "stream_error":
+            assert caught.value.diagnostics["termination"] == "error"
+            assert caught.value.diagnostics["category"] == "provider_rejection"
+            assert caught.value.diagnostics["event_count"] == 1
+            assert "provider_code" not in caught.value.diagnostics
     assert gen.last_diagnostics["request_id"] == "req_12345678"
     assert gen.last_diagnostics["duration_ms"] >= 0
     assert gen.last_diagnostics["retry_count"] == gen.last_diagnostics["fallback_count"] == 0

@@ -26,6 +26,8 @@ The numerical thresholds below are proposed acceptance gates. Record baselines b
 
 ### First implementation checkpoint
 
+The offline evidence checkpoint preserves all indexed relationship endpoints present in the five overlap baseline packs. I5's labeled relationship was missing in both arms. Two paired timing runs disagreed on held-out p95, so that gate remains open. The fresh held-out recall regression rules out production adoption of the current hybrid. The bounded Phase 2 TypeScript shadow found additional declaration targets but missed an implementation range and lacks integrated indexing, trace and capability evidence. It remains experimental. Phase 1 and Phase 2 remain open. The six unused pilot requests are preserved. See the [evaluation results](INTELLIGENCE_EVALUATION.md).
+
 The production endpoint replay and bounded overlap and answerability changes are implemented. See the [endpoint evaluation](INTELLIGENCE_EVALUATION.md#milestone-91--offline-production-endpoint-replay) for measurements and gate decisions. Holding the instructions fixed, overlap deduplication preserved the unique lines and reduced serialized request bytes by 5.98%. Density improved by 6.0%. Independent relationship endpoint review and healthy paired tail-latency runs remain outstanding. The hybrid remains experimental after the development regressions and an archival held-out comparison. The original tuning and held-out sets remain frozen. Repository-disjoint corpus expansion and independent judgment of generative sufficiency remain open. No semantic enrichment, new embeddings, provider or UI changes were included.
 
 ### Bounded model evaluation protocol · prepared, pending authorization
