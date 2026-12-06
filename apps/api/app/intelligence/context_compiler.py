@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter, deque
+from functools import cache
 from hashlib import sha256
 from uuid import UUID
 
@@ -286,8 +287,12 @@ def compile_context(
     # A producer that adds a model instance and a consumer that selects the same
     # model are evidence of a possible persisted-work boundary. This remains an
     # inference: source alone does not establish which process runs at runtime.
+    @cache
+    def source_lines(path: str) -> list[str]:
+        return file_by_path[path].text.splitlines()
+
     def body(node: GraphNode) -> str:
-        lines = file_by_path[node.path].text.splitlines()
+        lines = source_lines(node.path)
         return "\n".join(lines[node.start_line - 1 : node.end_line])
 
     queue_links = []
@@ -410,12 +415,12 @@ def compile_context(
                 or not node.end_line
             ):
                 continue
-            lines = file_by_path[node.path].text.splitlines()
+            lines = source_lines(node.path)
             content = "\n".join(lines[node.start_line - 1 : node.end_line])
             if re.search(r"\b" + re.escape(symbol) + r"\s*\(", content):
                 test_candidates.append((0 if "raises(" in content else 1, node))
         if not test_candidates and seeds[0].path and seeds[0].start_line:
-            lines = file_by_path[seeds[0].path].text.splitlines()
+            lines = source_lines(seeds[0].path)
             decorators = "\n".join(lines[max(0, seeds[0].start_line - 5) : seeds[0].start_line])
             route = re.search(
                 r"@\w+\.(get|post|put|patch|delete)\(\s*['\"](/[^'\"]+)",
@@ -516,7 +521,7 @@ def compile_context(
             missing.append(f"Selection limit excluded {node.label}.")
             continue
         file = file_by_path[node.path]
-        lines = file.text.splitlines()
+        lines = source_lines(file.path)
         start, stop = node.start_line or 1, min(node.end_line or node.start_line or 1, len(lines))
         if reason.startswith("worker call"):
             publication = next(
