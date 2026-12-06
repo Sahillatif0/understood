@@ -42,6 +42,14 @@ export type Repository = {
   latest_version: Version | null;
   latest_job: Job | null;
 };
+export function revisionLabel(version: Version, includeBranch = false) {
+  const identity = version.snapshot_hash
+    ? `Worktree ${version.snapshot_hash.slice(0, 10)}`
+    : `Commit ${version.commit_sha.slice(0, 10)}`;
+  return includeBranch
+    ? `${identity} · ${version.branch ?? "Detached HEAD"}`
+    : identity;
+}
 export type SourceFile = { id: string; path: string; language: string };
 export type SourceSlice = SourceFile & {
   text: string;

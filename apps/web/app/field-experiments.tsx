@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { GuideIcon, InkArrow } from "./field-guide";
+import type { collectionFilter } from "./source-behavior";
 
 const candidates = ["app.js", "app.ts", "app.tsx"];
 
@@ -16,7 +17,7 @@ export function MembershipExperiment() {
   return (
     <section className="fg-experiment" aria-labelledby="filter-heading">
       <h3 id="filter-heading">
-        <GuideIcon name="Knowledge" /> Which paths survive the filter?
+        <GuideIcon name="Knowledge" /> General example: path membership
       </h3>
       <p className="text-sm">
         Check a path to add it to the example index. Only exact matches pass.
@@ -88,6 +89,47 @@ export function MembershipExperiment() {
       >
         Reset example
       </button>
+    </section>
+  );
+}
+
+export function IndexedFilterExercise({
+  predicate,
+}: {
+  predicate: NonNullable<ReturnType<typeof collectionFilter>>;
+}) {
+  const [prediction, predict] = useState<boolean>();
+  return (
+    <section className="fg-experiment fg-prediction">
+      <h3>
+        <GuideIcon name="Knowledge" /> Try the indexed filter
+      </h3>
+      <p>Sample entries for the cited collection. Which entry would pass?</p>
+      <code>
+        {predicate.negated ? "not " : ""}entry["{predicate.field}"]
+      </code>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {[true, false].map((value) => (
+          <button
+            className="action"
+            type="button"
+            key={String(value)}
+            aria-pressed={prediction === value}
+            onClick={() => predict(value)}
+          >
+            {predicate.field} = {value ? "True" : "False"}
+          </button>
+        ))}
+      </div>
+      {prediction !== undefined && (
+        <p className="fg-prediction-feedback" role="status">
+          {prediction !== predicate.negated
+            ? "This entry passes."
+            : "This entry is filtered out."}{" "}
+          The predicate keeps entries with a{" "}
+          {predicate.negated ? "falsy" : "truthy"} {predicate.field} value.
+        </p>
+      )}
     </section>
   );
 }

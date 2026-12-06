@@ -2,9 +2,16 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api, type SourceFile, type SourceSlice, type Version } from "./api";
+import {
+  api,
+  revisionLabel,
+  type SourceFile,
+  type SourceSlice,
+  type Version,
+} from "./api";
 import type { LessonFocus } from "./contextual-lesson";
 import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
+import { filterChange } from "./source-behavior";
 
 type Citation = {
   id: string;
@@ -74,6 +81,8 @@ const kinds: Record<string, string> = {
 };
 
 function changeTitle(group: Group) {
+  const behavior = changeBehavior(group);
+  if (behavior) return behavior.title;
   if (group.title !== "Other implementation changes") return group.title;
   const files = Object.keys(group.paths);
   return files.length === 1
@@ -81,9 +90,17 @@ function changeTitle(group: Group) {
     : "Source changes";
 }
 
+function changeBehavior(group: Group) {
+  for (const [path, diff] of Object.entries(group.diffs)) {
+    if (diff.truncated || !path.endsWith(".py")) continue;
+    const behavior = filterChange(diff.text);
+    if (behavior) return { ...behavior, path };
+  }
+}
 export function DevelopmentBrief({
   repositoryId,
   current,
+  latestPublishedId,
   snapshots,
   detailed,
   target,
@@ -97,6 +114,7 @@ export function DevelopmentBrief({
 }: {
   repositoryId: string;
   current: Version;
+  latestPublishedId?: string;
   snapshots: Version[];
   detailed: boolean;
   target: string;
@@ -145,23 +163,44 @@ export function DevelopmentBrief({
     ? (data?.groups ?? [])
     : (highlights.length ? highlights : (data?.groups ?? [])).slice(0, 3);
   const conceptById = new Map<string, Group["concepts"][number]>();
+  const currentEvidence = new Set(
+    data?.groups.flatMap((group) =>
+      group.evidence
+        .filter((item) => item.side === "after")
+        .map((item) => item.id),
+    ),
+  );
   for (const item of (data?.groups ?? []).flatMap((group) => group.concepts)) {
-    if (!conceptById.has(item.id)) conceptById.set(item.id, item);
+    const previous = conceptById.get(item.id);
+    if (
+      !previous ||
+      (currentEvidence.has(item.evidence_id) &&
+        !currentEvidence.has(previous.evidence_id))
+    ) {
+      conceptById.set(item.id, item);
+    }
   }
   const concepts = [...conceptById.values()].slice(0, 5);
   const recommendation = highlights
     .flatMap((group) => group.capabilities)
     .find((item) => item.side === "after");
-  const versionLabel = (version: Version) =>
-    `${(version.snapshot_hash ?? version.commit_sha).slice(0, 7)} · ${version.branch ?? "detached"}`;
   const revision = (id: string | null | undefined) =>
     options.find((item) => item.id === id);
   const chosenTarget = revision(target);
+  const chosenBaseline = revision(data?.baseline_id);
   const lead = groups[0];
   const annotation = lead && model?.annotations[lead.id];
+  const leadBehavior = lead && changeBehavior(lead);
+  const leadCitation =
+    lead?.evidence.find(
+      (item) =>
+        item.side === "after" &&
+        (!leadBehavior || item.path === leadBehavior.path),
+    ) ?? lead?.evidence[0];
   const leadFiles = lead ? Object.keys(lead.paths) : [];
   const headline =
     annotation?.what_changed.replace(/\.$/, "") ??
+    leadBehavior?.title ??
     (lead?.title === "Other implementation changes" &&
     leadFiles.length === 1 ? (
       <>
@@ -212,13 +251,22 @@ export function DevelopmentBrief({
           value={baseline}
           onChange={(event) => chooseBaseline(event.target.value)}
         >
-          <option value="">Previous indexed snapshot</option>
+          <option value="">
+            {chosenBaseline && !baseline
+              ? revisionLabel(chosenBaseline, true)
+              : "Previous indexed snapshot"}
+          </option>
           {options.map((item) => (
             <option key={item.id} value={item.id}>
-              {versionLabel(item)}
+              {revisionLabel(item, true)}
             </option>
           ))}
         </select>
+        {chosenBaseline && (
+          <small className="fg-selected-branch">
+            {chosenBaseline.branch ?? "Detached HEAD"}
+          </small>
+        )}
       </label>
       <span className="fg-compare-arrow" aria-hidden="true">
         →
@@ -233,10 +281,15 @@ export function DevelopmentBrief({
         >
           {options.map((item) => (
             <option key={item.id} value={item.id}>
-              {versionLabel(item)}
+              {revisionLabel(item, true)}
             </option>
           ))}
         </select>
+        {chosenTarget && (
+          <small className="fg-selected-branch">
+            {chosenTarget.branch ?? "Detached HEAD"}
+          </small>
+        )}
       </label>
     </div>
   );
@@ -253,6 +306,7 @@ export function DevelopmentBrief({
             <h1>{headline}</h1>
             <p>
               {annotation?.significance ||
+                leadBehavior?.after ||
                 (lead
                   ? metadata(lead)
                   : "Inspect implementation changes between indexed snapshots.")}
@@ -266,9 +320,9 @@ export function DevelopmentBrief({
             <span aria-hidden="true" />
             Snapshots{" "}
             <code>
-              {revision(data?.baseline_id)?.commit_sha.slice(0, 7)}
+              {chosenBaseline && revisionLabel(chosenBaseline)}
               {data?.baseline_id ? " → " : ""}
-              {chosenTarget?.commit_sha.slice(0, 7)}
+              {chosenTarget && revisionLabel(chosenTarget)}
             </code>
           </summary>
           {selectors}
@@ -419,7 +473,7 @@ export function DevelopmentBrief({
                             key={item.id}
                             onClick={() => chooseBaseline(item.id)}
                           >
-                            {versionLabel(item)}
+                            {revisionLabel(item, true)}
                           </button>
                         ))}
                     </div>
@@ -521,7 +575,11 @@ export function DevelopmentBrief({
                   <div>
                     <p className="fg-kicker">{kinds[lead.kind]}</p>
                     <h2>{headline}</h2>
-                    <p>{annotation?.significance || metadata(lead)}</p>
+                    <p>
+                      {annotation?.significance ||
+                        leadBehavior?.after ||
+                        metadata(lead)}
+                    </p>
                     <button
                       type="button"
                       className="action fg-primary"
@@ -529,18 +587,22 @@ export function DevelopmentBrief({
                     >
                       Read the change <span aria-hidden="true">↗</span>
                     </button>
-                    {lead.evidence[0] && (
+                    {leadCitation && (
                       <button
                         type="button"
                         className="fg-source-link"
-                        onClick={() => setCitation(lead.evidence[0])}
+                        onClick={() => setCitation(leadCitation)}
                       >
-                        {lead.evidence[0].path.split("/").at(-1)} ↗
+                        View change evidence ↗
                       </button>
                     )}
                   </div>
                   <FolderDiagram
-                    paths={Object.keys(lead.paths)}
+                    paths={
+                      leadBehavior
+                        ? [leadBehavior.path]
+                        : Object.keys(lead.paths)
+                    }
                     label="Source in this change"
                     showPath
                   />
@@ -680,6 +742,8 @@ export function DevelopmentBrief({
         <SourcePreview
           root={root}
           citation={selectedCitation}
+          latestPublishedId={latestPublishedId}
+          version={revision(selectedCitation.version_id)}
           close={() => setCitation(undefined)}
         />
       )}
@@ -704,6 +768,7 @@ function GroupDetail({
   onCitation: (citation: Citation) => void;
   openCapability: (capability: Capability) => void;
 }) {
+  const behavior = changeBehavior(group);
   return (
     <>
       <div className={illustration ? "fg-change-composition" : ""}>
@@ -711,32 +776,34 @@ function GroupDetail({
           <div className="fg-before-after">
             {(["before", "after"] as const).map((side) => {
               const selected = annotation?.[`${side}_ids`];
+              const version =
+                side === "before" ? beforeRevision : afterRevision;
               const evidence = group.evidence.filter(
                 (item) =>
                   item.side === side &&
                   (!selected || selected.includes(item.id)),
               );
+              const excerpt =
+                evidence.find((item) => item.path === behavior?.path) ??
+                evidence[0];
               return (
                 <section key={side} className="fg-code-note" data-side={side}>
                   <h4>
                     {side === "before" ? "Before" : "After"}{" "}
-                    <code>
-                      {(side === "before"
-                        ? beforeRevision
-                        : afterRevision
-                      )?.commit_sha.slice(0, 7)}
-                    </code>
+                    <code>{version && revisionLabel(version)}</code>
                   </h4>
-                  {annotation?.[side] && <p>{annotation[side]}</p>}
+                  {(annotation?.[side] || behavior?.[side]) && (
+                    <p>{annotation?.[side] || behavior?.[side]}</p>
+                  )}
                   {!evidence.length && (
                     <p className="text-sm text-muted">
                       No source excerpt in this snapshot for this group.
                     </p>
                   )}
-                  {evidence[0] && (
+                  {excerpt && (
                     <CodeEvidence
-                      citation={evidence[0]}
-                      diff={group.diffs[evidence[0].path]?.text}
+                      citation={excerpt}
+                      diff={group.diffs[excerpt.path]?.text}
                     />
                   )}
                   {evidence.slice(0, selected ? 6 : 4).map((item) => (
@@ -891,10 +958,14 @@ function CodeEvidence({
 function SourcePreview({
   root,
   citation,
+  version,
+  latestPublishedId,
   close,
 }: {
   root: string;
   citation: Citation;
+  version?: Version;
+  latestPublishedId?: string;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -909,6 +980,12 @@ function SourcePreview({
     };
   }, []);
   const base = `${root}/${citation.version_id}`;
+  const sourceTitle =
+    citation.side === "before"
+      ? "Earlier source"
+      : citation.version_id === latestPublishedId
+        ? "Current source"
+        : "Historical target source";
   const query = useQuery({
     queryKey: [base, "change-source", citation.path, citation.start_line],
     queryFn: async () => {
@@ -923,14 +1000,19 @@ function SourcePreview({
   return (
     <dialog
       ref={dialog}
-      onCancel={close}
-      aria-label="Historical source"
-      className="fixed right-4 bottom-4 z-20 m-0 ml-auto w-[min(42rem,calc(100%-2rem))] rounded-lg border border-line bg-panel p-4 text-white shadow-xl"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      aria-label={sourceTitle}
+      className="fg-source-dialog fixed right-4 bottom-4 z-20 m-0 ml-auto w-[min(42rem,calc(100%-2rem))] rounded-lg border border-line bg-panel p-4 text-white shadow-xl"
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <h3 className="break-all text-sm font-semibold">
-          {citation.side === "before" ? "Earlier source" : "Current source"} ·{" "}
-          {citation.path}:{citation.start_line}
+          {sourceTitle} · {citation.path}:{citation.start_line}
+          <span className="block text-muted">
+            {version ? revisionLabel(version, true) : citation.version_id}
+          </span>
         </h3>
         <button type="button" className="action" onClick={close}>
           Close source

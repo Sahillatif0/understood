@@ -356,7 +356,11 @@ export function FieldTrace({
               <div className="fg-inspector-code" key={current.id}>
                 <header>
                   <code>{current.path.split("/").at(-1)}</code>
-                  <code>{(current.commit_sha ?? revision)?.slice(0, 7)}</code>
+                  <code>
+                    {revision ??
+                      (current.commit_sha &&
+                        `Commit ${current.commit_sha.slice(0, 10)}`)}
+                  </code>
                 </header>
                 {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt */}
                 <pre tabIndex={0}>

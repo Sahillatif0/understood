@@ -187,6 +187,7 @@ export function GuideCommands({ commands }: { commands: GuideCommand[] }) {
         type="button"
         className="fg-command-trigger"
         onClick={open}
+        aria-label="Search or run a command"
         aria-haspopup="dialog"
       >
         <GuideIcon name="Search" /> <span>Search or run a command…</span>{" "}

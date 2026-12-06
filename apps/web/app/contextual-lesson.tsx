@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import {
+  IndexedFilterExercise,
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
+import { collectionFilter, filterBehavior } from "./source-behavior";
 
 export type LessonFocus = { id: string; path?: string; line?: number };
 type Evidence = {
@@ -15,6 +17,7 @@ type Evidence = {
   start_line: number;
   end_line: number;
   observation: string;
+  content?: string;
 };
 type Generation<T> = {
   status: string;
@@ -219,6 +222,14 @@ export function LessonPanel({
   });
   const lesson = query.data;
   const detail = lesson?.generation.data;
+  const indexedFilter =
+    lesson?.concept.id === "comprehensions"
+      ? lesson.evidence.flatMap((item) => {
+          if (focus.path && item.path !== focus.path) return [];
+          const predicate = collectionFilter(item.content ?? "");
+          return predicate ? [{ item, predicate }] : [];
+        })[0]
+      : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
     return (
@@ -279,7 +290,9 @@ export function LessonPanel({
               </button>
             )}
           </div>
-          {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
+          {lesson.concept.id === "comprehensions" && !indexedFilter && (
+            <MembershipExperiment />
+          )}
           {detail && (
             <details className="fg-lesson-reading">
               <summary>The concept in depth</summary>
@@ -308,6 +321,12 @@ export function LessonPanel({
           )}
           <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">In this implementation</h3>
+            {indexedFilter && (
+              <div>
+                <p>{filterBehavior(indexedFilter.predicate)}</p>
+                {cite(indexedFilter.item.id)}
+              </div>
+            )}
             {detail?.observations.map((item) => (
               <div key={item.text}>
                 <p>{item.text}</p>
@@ -327,12 +346,14 @@ export function LessonPanel({
                 {cite(lesson.saved_walkthrough.evidence_id)}
               </div>
             )}
-            {!detail && lesson.evidence[0] && (
-              <div>
-                <p>{lesson.evidence[0].observation}</p>
-                {cite(lesson.evidence[0].id)}
-              </div>
-            )}
+            {!detail &&
+              lesson.evidence[0] &&
+              lesson.evidence[0].id !== indexedFilter?.item.id && (
+                <div>
+                  <p>{lesson.evidence[0].observation}</p>
+                  {cite(lesson.evidence[0].id)}
+                </div>
+              )}
             {lesson.evidence.length > (detail ? 0 : 1) && (
               <details>
                 <summary className="cursor-pointer">
@@ -364,7 +385,14 @@ export function LessonPanel({
               </button>
             )}
           </section>
-          {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
+          {indexedFilter ? (
+            <IndexedFilterExercise
+              key={indexedFilter.item.id}
+              predicate={indexedFilter.predicate}
+            />
+          ) : (
+            lesson.concept.id === "comprehensions" && <MembershipPrediction />
+          )}
           <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>

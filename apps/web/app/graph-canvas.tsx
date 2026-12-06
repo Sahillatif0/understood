@@ -31,12 +31,19 @@ export function GraphCanvas({
       columns.set(family, group);
     }
     const ordered = Array.from(columns.values()).flat();
+    const rowCapacity = Math.max(
+      4,
+      Math.min(8, Math.ceil(Math.sqrt(ordered.length * 1.7))),
+    );
     const nodes: Node[] = ordered.map((node, index) => ({
       id: node.id,
       data: {
         label: <span title={node.label}>{node.label.split("/").at(-1)}</span>,
       },
-      position: { x: (index % 5) * 200, y: Math.floor(index / 5) * 72 },
+      position: {
+        x: (index % rowCapacity) * 200,
+        y: Math.floor(index / rowCapacity) * 84,
+      },
       className: "explorer-node",
       selected: node.id === selected,
       ariaLabel: `${node.kind} ${node.label}`,
@@ -71,8 +78,8 @@ export function GraphCanvas({
       }}
       fitView
       minZoom={0.15}
-      fitViewOptions={{ maxZoom: 1 }}
-      className="dark"
+      fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
+      className="dark fg-graph"
       nodesDraggable={false}
       nodesConnectable={false}
     >

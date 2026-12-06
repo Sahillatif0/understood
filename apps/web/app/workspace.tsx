@@ -15,6 +15,7 @@ import {
   type GraphNode,
   type Handle,
   type Repository,
+  revisionLabel,
   type SourceFile,
   type SourceSlice,
   type Version,
@@ -141,10 +142,21 @@ function Explorer() {
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["repositories"] }),
   });
+  const [requestedRefresh, setRequestedRefresh] = useState<{
+    jobId: string;
+    previousVersionId?: string;
+  }>();
   const refresh = useMutation({
     mutationFn: (id: string) =>
       api<Handle>(`/repositories/${id}/reindex`, { method: "POST" }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["repositories"] }),
+    onMutate: (id) =>
+      client
+        .getQueryData<Repository[]>(["repositories"])
+        ?.find((item) => item.id === id)?.latest_version?.id,
+    onSuccess: (result, _id, previousVersionId) => {
+      setRequestedRefresh({ jobId: result.job_id, previousVersionId });
+      return client.invalidateQueries({ queryKey: ["repositories"] });
+    },
   });
   const remove = useMutation({
     mutationFn: (id: string) =>
@@ -170,6 +182,11 @@ function Explorer() {
     (selectedSnapshot?.repositoryId === repository?.id
       ? snapshots.data?.find((item) => item.id === selectedSnapshot?.versionId)
       : undefined) ?? latestVersion;
+  const job = repository?.latest_job;
+  const unchanged =
+    job?.status === "succeeded" &&
+    job.id === requestedRefresh?.jobId &&
+    job.version_id === requestedRefresh.previousVersionId;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -384,9 +401,12 @@ function Explorer() {
         </p>
         {version && (
           <small>
-            <span /> Indexed snapshot{" "}
-            <code>
-              {(version.snapshot_hash ?? version.commit_sha).slice(0, 7)}
+            <span />{" "}
+            {version.id === latestVersion?.id
+              ? "Indexed snapshot"
+              : "Earlier snapshot"}{" "}
+            <code title={revisionLabel(version, true)}>
+              {revisionLabel(version)}
             </code>
           </small>
         )}
@@ -514,10 +534,10 @@ function Explorer() {
             {repository.source_kind === "local" && (
               <details className="fg-worktree text-sm text-muted space-y-2">
                 <summary>
-                  Worktree · {latestVersion?.branch ?? "detached"} ·{" "}
-                  {(
-                    latestVersion?.snapshot_hash ?? latestVersion?.commit_sha
-                  )?.slice(0, 7) ?? "not indexed"}
+                  Latest index ·{" "}
+                  {latestVersion
+                    ? revisionLabel(latestVersion, true)
+                    : "Not indexed"}
                 </summary>
                 <p>Local repository · {repository.local_path}</p>
                 <p>
@@ -549,7 +569,10 @@ function Explorer() {
                         )
                       }
                     >
-                      <option value="">Latest indexed snapshot</option>
+                      <option value="">
+                        Latest ·{" "}
+                        {latestVersion && revisionLabel(latestVersion, true)}
+                      </option>
                       {snapshots.data
                         .filter((item) => item.id !== latestVersion?.id)
                         .sort((a, b) =>
@@ -557,11 +580,7 @@ function Explorer() {
                         )
                         .map((item) => (
                           <option key={item.id} value={item.id}>
-                            {item.branch ?? "detached"} ·{" "}
-                            {(item.snapshot_hash ?? item.commit_sha).slice(
-                              0,
-                              12,
-                            )}
+                            {revisionLabel(item, true)}
                           </option>
                         ))}
                     </select>
@@ -615,17 +634,25 @@ function Explorer() {
                 <Issue error={refresh.error} />
               </details>
             )}
-            {repository.latest_job &&
-              repository.latest_job.status !== "succeeded" && (
-                <div
-                  className="fg-index-status text-sm text-muted"
-                  role="status"
-                >
-                  {repository.latest_job.error_message ??
-                    "Indexing project · " +
-                      repository.latest_job.stage.replaceAll("_", " ")}
-                </div>
-              )}
+            {job && (
+              <div className="fg-index-status text-sm text-muted" role="status">
+                {job.status === "queued"
+                  ? "Index queued. Waiting for a worker."
+                  : job.status === "running"
+                    ? `Indexing · ${job.stage.replaceAll("_", " ")}.`
+                    : job.status === "failed"
+                      ? `Indexing failed. ${job.error_message ?? "Retry the refresh."}`
+                      : unchanged
+                        ? "No changes to index."
+                        : "Indexing complete."}
+                {version && (
+                  <>
+                    {" "}
+                    Showing <code>{revisionLabel(version, true)}</code>.
+                  </>
+                )}
+              </div>
+            )}
             {version ? (
               <ProjectExperience
                 key={version.id}
@@ -789,6 +816,7 @@ function ProjectExperience({
           <DevelopmentBrief
             repositoryId={repository.id}
             current={version}
+            latestPublishedId={repository.latest_version?.id}
             snapshots={snapshots}
             detailed={tab === "Changes"}
             target={target}
@@ -838,6 +866,7 @@ function ProjectExperience({
         {tab === "Understand" && (
           <V3Understanding
             base={base}
+            version={version}
             feature={feature}
             select={open}
             open={(path, line) => showAdvanced({ path, line })}

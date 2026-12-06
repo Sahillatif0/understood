@@ -2,12 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { api, type Graph } from "./api";
+import { api, type Graph, revisionLabel, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
 import { FieldTrace, type TraceCitation, type TraceStep } from "./field-trace";
 import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
 import { SearchPanel } from "./search-panel";
+import { sourceBehavior } from "./source-behavior";
 import {
   type Evidence,
   Understanding as LegacyUnderstanding,
@@ -155,6 +156,7 @@ function Limitations({ items }: { items: string[] }) {
 
 export function V3Understanding({
   base,
+  version,
   feature,
   select,
   open,
@@ -162,6 +164,7 @@ export function V3Understanding({
   studyConcept,
 }: {
   base: string;
+  version: Version;
   feature?: string;
   select: (id?: string) => void;
   open: OpenSource;
@@ -210,6 +213,7 @@ export function V3Understanding({
         <FeatureDetail
           key={selected.id}
           base={base}
+          version={version}
           feature={selected}
           evidence={evidence}
           open={open}
@@ -598,6 +602,7 @@ function Architecture({
 
 function FeatureDetail({
   base,
+  version,
   feature,
   evidence,
   open,
@@ -606,6 +611,7 @@ function FeatureDetail({
   architecture,
 }: {
   base: string;
+  version: Version;
   feature: Feature;
   evidence: Citation[];
   open: OpenSource;
@@ -661,12 +667,17 @@ function FeatureDetail({
           result?.evidence.filter((item) =>
             aspect.evidence_ids.includes(item.id),
           ) ?? [];
+        const observed = excerpts
+          .map((item) => sourceBehavior(item.content))
+          .find(Boolean);
         return {
           id: aspect.id,
           title: excerpts[0]?.symbol_name ?? aspect.description,
-          simple: aspect.description.startsWith("Behavior implemented by ")
-            ? ""
-            : aspect.description,
+          simple:
+            observed ??
+            (aspect.description.startsWith("Behavior implemented by ")
+              ? "The cited source shows this step. A behavior summary is unavailable."
+              : aspect.description),
           technical: excerpts[0]
             ? `${excerpts[0].path}:${excerpts[0].start_line}–${excerpts[0].end_line}`
             : aspect.description,
@@ -720,6 +731,7 @@ function FeatureDetail({
           technical={technical}
           setTechnical={setTechnical}
           open={open}
+          revision={revisionLabel(version, true)}
           relationship={relationship}
           componentRole={(step) => componentFor(step)?.responsibility}
         />
