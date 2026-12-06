@@ -769,10 +769,21 @@ function GroupDetail({
   openCapability: (capability: Capability) => void;
 }) {
   const behavior = changeBehavior(group);
+  const [wrapSource, setWrapSource] = useState(true);
   return (
     <>
       <div className={illustration ? "fg-change-composition" : ""}>
         <div className="fg-diff-body">
+          {group.evidence.length > 0 && (
+            <button
+              type="button"
+              className="fg-wrap-source"
+              aria-pressed={wrapSource}
+              onClick={() => setWrapSource(!wrapSource)}
+            >
+              Wrap source lines
+            </button>
+          )}
           <div className="fg-before-after">
             {(["before", "after"] as const).map((side) => {
               const selected = annotation?.[`${side}_ids`];
@@ -804,6 +815,7 @@ function GroupDetail({
                     <CodeEvidence
                       citation={excerpt}
                       diff={group.diffs[excerpt.path]?.text}
+                      wrap={wrapSource}
                     />
                   )}
                   {evidence.slice(0, selected ? 6 : 4).map((item) => (
@@ -911,9 +923,11 @@ function GroupDetail({
 function CodeEvidence({
   citation,
   diff,
+  wrap,
 }: {
   citation: Citation;
   diff?: string;
+  wrap: boolean;
 }) {
   const markers = new Set<number>();
   let oldLine = 0;
@@ -941,7 +955,7 @@ function CodeEvidence({
   const start = Math.max(0, first - 1);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt
-    <pre className="fg-excerpt" tabIndex={0}>
+    <pre className="fg-excerpt" data-wrap={wrap} tabIndex={0}>
       {rows.slice(start, start + 7).map((text, index) => {
         const line = citation.start_line + start + index;
         return (

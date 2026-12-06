@@ -110,7 +110,7 @@ export function Knowledge({
                     onClick={() => choose({ id: concept.id })}
                   >
                     <GuideIcon name="Knowledge" />
-                    {concept.name}
+                    <span>{concept.name}</span>
                   </button>
                 </li>
               ))}

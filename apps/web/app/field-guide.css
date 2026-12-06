@@ -780,6 +780,19 @@
 .fg-diff-body {
   min-width: 0;
 }
+.fg-wrap-source {
+  display: block;
+  margin: 0 0 6px auto;
+  padding: 4px 7px;
+  border: 1px solid var(--fg-rule);
+  border-radius: 4px;
+  color: var(--fg-ink);
+  font-size: 12px;
+}
+.fg-wrap-source[aria-pressed="true"] {
+  background: var(--fg-light);
+  border-color: var(--fg-rust);
+}
 .fg-before-after {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -825,9 +838,20 @@
 }
 .fg-excerpt > span {
   display: grid;
-  grid-template-columns: 29px 1fr;
-  min-width: max-content;
+  grid-template-columns: 29px minmax(0, 1fr);
   padding-right: 6px;
+}
+.fg-excerpt[data-wrap="true"] code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fg-excerpt[data-wrap="false"] > span {
+  grid-template-columns: 29px max-content;
+  min-width: max-content;
+}
+.fg-excerpt:focus-visible,
+.fg-atlas li button:focus-visible {
+  outline-offset: -2px;
 }
 .fg-excerpt {
   min-height: 99px;
@@ -1604,8 +1628,9 @@
 }
 .fg-atlas ul {
   border-left: 1px solid var(--fg-rule);
-  padding-left: 7px;
+  padding-inline: 7px 2px;
   max-height: 215px;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 .fg-atlas li button {
@@ -1620,6 +1645,10 @@
   line-height: 1.2;
   overflow-wrap: anywhere;
   font-weight: 550;
+}
+.fg-atlas li button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .fg-atlas button svg,
 .fg-experiment h3 svg {
@@ -1636,7 +1665,7 @@
 .fg-atlas li button[aria-current="page"]::before {
   content: "";
   position: absolute;
-  inset: 0 -2px;
+  inset: 0;
   z-index: -1;
   background: color-mix(in srgb, var(--fg-amber) 28%, var(--fg-light));
   mask: url("/field-guide/masks/brush-selection.svg") center / 100% 100%;
@@ -1914,6 +1943,10 @@
     min-height: 44px;
     font-size: 11px;
   }
+  .fg-atlas li {
+    min-width: 0;
+    max-width: 100%;
+  }
   .fg-trace-heading > img {
     width: 28px;
     height: 28px;
@@ -2044,10 +2077,6 @@
   .fg-before-after {
     grid-template-columns: minmax(0, 1fr);
   }
-  .fg-excerpt > span {
-    min-width: 0;
-  }
-  .fg-excerpt > span code,
   .fg-full-diff pre,
   .fg-source-dialog pre {
     white-space: pre-wrap;
