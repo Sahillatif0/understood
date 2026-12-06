@@ -277,6 +277,34 @@ def test_question_model_boundary(kind, expected, diagnostic):
     assert ("Starts a scheduler." in answer.answer) == (kind == "wrong_with_valid_id")
 
 
+def test_question_preserves_wrapped_provider_diagnostics():
+    evidence = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="a.py",
+        language="python",
+        start_line=1,
+        end_line=1,
+        symbol=None,
+        text="return 1",
+        score=1,
+    )
+
+    class Wrapper:
+        def generate_structured(self, _system, _payload):
+            raise ProviderUnavailable(
+                "Provider unavailable.",
+                status=503,
+                code="overloaded",
+                diagnostics={"termination": "response.failed", "duration_ms": 10},
+            )
+
+    result = answer_question("What happens?", [evidence], Wrapper())
+    assert result.evidence_status == "unverified"
+    assert result.diagnostics["provider_error"] == {"status": 503, "code": "overloaded"}
+    assert result.diagnostics["stream"]["termination"] == "response.failed"
+
+
 def test_provider_error_details_are_sanitized(monkeypatch):
     def respond(request):
         body = json.dumps(

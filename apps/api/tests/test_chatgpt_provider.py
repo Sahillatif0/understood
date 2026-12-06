@@ -116,6 +116,75 @@ def test_stream_limits_report_distinct_safe_diagnostics():
 
 
 @pytest.mark.parametrize(
+    "case", ["success", "http", "rate", "capacity", "incomplete", "missing", "invalid"]
+)
+def test_stream_diagnostics_are_safe_and_survive_failures(monkeypatch, case):
+    import json
+
+    secret = "PRIVATE_SOURCE_AND_BEARER_TOKEN"
+
+    def respond(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200, json={"models": [{"visibility": "list", "slug": "m", "display_name": "M"}]}
+            )
+        if case in {"http", "rate", "capacity"}:
+            status = {"http": 400, "rate": 429, "capacity": 503}[case]
+            return httpx.Response(
+                status,
+                headers={"x-request-id": "req_12345678"},
+                json={"error": {"message": secret, "code": secret}},
+            )
+        events = []
+        if case not in {"incomplete", "missing"}:
+            events.append(
+                {
+                    "type": "response.output_text.delta",
+                    "delta": "{" if case == "invalid" else '{"ok":true}',
+                }
+            )
+        if case != "missing":
+            events.append(
+                {
+                    "type": "response.incomplete" if case == "incomplete" else "response.completed",
+                    "response": {
+                        "status": "incomplete" if case == "incomplete" else "completed",
+                        "model": "m",
+                        "error": {"code": "server_error", "message": secret},
+                    },
+                }
+            )
+        return httpx.Response(
+            200,
+            headers={"x-request-id": "req_12345678"},
+            text="".join(f"data: {json.dumps(e)}\n\n" for e in events),
+        )
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        chatgpt.httpx, "Client", lambda **_: client(transport=httpx.MockTransport(respond))
+    )
+    monkeypatch.setattr(chatgpt, "_access_token", lambda _: secret)
+    gen = chatgpt.ChatGPTResponses("m", source_authorized=True)
+    if case == "success":
+        assert gen.generate_structured("", {}) == {"ok": True}
+        assert gen.last_usage["prompt_tokens"] is None
+    else:
+        with pytest.raises(ProviderUnavailable) as caught:
+            gen.generate_structured("", {})
+        assert caught.value.diagnostics["http_status"] == {
+            "http": 400,
+            "rate": 429,
+            "capacity": 503,
+        }.get(case, 200)
+        assert secret not in json.dumps(caught.value.diagnostics)
+    assert gen.last_diagnostics["request_id"] == "req_12345678"
+    assert gen.last_diagnostics["duration_ms"] >= 0
+    assert gen.last_diagnostics["retry_count"] == gen.last_diagnostics["fallback_count"] == 0
+    assert secret not in json.dumps(gen.last_diagnostics)
+
+
+@pytest.mark.parametrize(
     ("error_type", "code"),
     [(httpx.ConnectTimeout, "connect_timeout"), (httpx.ReadTimeout, "stream_inactivity_timeout")],
 )

@@ -5,6 +5,7 @@ import base64
 import ctypes
 import json
 import os
+import re
 import secrets
 import tempfile
 import webbrowser
@@ -111,6 +112,11 @@ def _check(response: httpx.Response) -> None:
             USAGE_LIMIT,
             "subscription_sharing_unsupported_capability",
             "subscription_sharing_user_not_eligible",
+            "rate_limit_exceeded",
+            "usage_limit_reached",
+            "server_error",
+            "overloaded",
+            "model_overloaded",
             *EXPIRED_REFRESH,
         }:
             code = candidate
@@ -393,12 +399,15 @@ class ChatGPTResponses:
         )
 
     def _generate(self, system: str, payload: dict, response_format: dict, reasoning: str):
+        started = monotonic()
         self.last_usage = self.last_model = self.last_finish_reason = None
         self.last_diagnostics = {
             "provider": "chatgpt_responses",
             "model": self.model,
             "event_count": 0,
             "response_bytes": 0,
+            "retry_count": 0,
+            "fallback_count": 0,
         }
         if not self.source_authorized or not source_sharing_permitted():
             raise ProviderUnavailable(
@@ -429,6 +438,10 @@ class ChatGPTResponses:
                     json=body,
                     headers={"Authorization": f"Bearer {token}"},
                 ) as response:
+                    self.last_diagnostics["http_status"] = response.status_code
+                    request_id = response.headers.get("x-request-id", "")
+                    if re.fullmatch(r"req_[A-Za-z0-9]{8,64}", request_id):
+                        self.last_diagnostics["request_id"] = request_id
                     if response.is_error:
                         body = bytearray()
                         for chunk in response.iter_bytes(4096):
@@ -450,6 +463,41 @@ class ChatGPTResponses:
                                 or event.get("error")
                                 or event
                             )
+                            final = event.get("response") or {}
+                            usage = final.get("usage") or {}
+                            if isinstance(usage, dict):
+                                self.last_usage = {
+                                    "prompt_tokens": usage.get("input_tokens")
+                                    if isinstance(usage.get("input_tokens"), int)
+                                    else None,
+                                    "completion_tokens": usage.get("output_tokens")
+                                    if isinstance(usage.get("output_tokens"), int)
+                                    else None,
+                                    "total_tokens": usage.get("total_tokens")
+                                    if isinstance(usage.get("total_tokens"), int)
+                                    else None,
+                                }
+                            served = final.get("model")
+                            if served == self.model:
+                                self.last_model = served
+                            self.last_diagnostics["served_model"] = self.last_model
+                            self.last_diagnostics["completion_status"] = kind
+                            code = error.get("code") if isinstance(error, dict) else None
+                            allowed_codes = {
+                                "rate_limit_exceeded",
+                                "usage_limit_reached",
+                                USAGE_LIMIT,
+                                "server_error",
+                                "overloaded",
+                                "model_overloaded",
+                            }
+                            if code in allowed_codes:
+                                self.last_diagnostics["provider_code"] = code
+                            self.last_diagnostics["category"] = (
+                                "incomplete_response"
+                                if kind == "response.incomplete"
+                                else "provider_rejection"
+                            )
                             if error.get("code") in {
                                 "rate_limit_exceeded",
                                 "usage_limit_reached",
@@ -465,15 +513,38 @@ class ChatGPTResponses:
                             final = event["response"]
                             if final.get("status") != "completed":
                                 raise ProviderUnavailable("ChatGPT response did not complete.")
-                            self.last_model = final.get("model")
+                            served = final.get("model")
+                            self.last_model = (
+                                served
+                                if isinstance(served, str)
+                                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", served)
+                                else None
+                            )
                             self.last_finish_reason = "completed"
                             self.last_diagnostics["termination"] = "completed"
+                            self.last_diagnostics["completion_status"] = "completed"
+                            self.last_diagnostics["served_model"] = self.last_model
                             usage = final.get("usage") or {}
+                            if not isinstance(usage, dict):
+                                usage = {}
+                            details = usage.get("output_tokens_details") or {}
+                            if not isinstance(details, dict):
+                                details = {}
                             self.last_usage = {
-                                "prompt_tokens": usage.get("input_tokens"),
-                                "completion_tokens": usage.get("output_tokens"),
-                                "completion_tokens_details": usage.get("output_tokens_details"),
-                                "total_tokens": usage.get("total_tokens"),
+                                "prompt_tokens": usage.get("input_tokens")
+                                if isinstance(usage.get("input_tokens"), int)
+                                else None,
+                                "completion_tokens": usage.get("output_tokens")
+                                if isinstance(usage.get("output_tokens"), int)
+                                else None,
+                                "completion_tokens_details": {
+                                    "reasoning_tokens": details.get("reasoning_tokens")
+                                    if isinstance(details.get("reasoning_tokens"), int)
+                                    else None
+                                },
+                                "total_tokens": usage.get("total_tokens")
+                                if isinstance(usage.get("total_tokens"), int)
+                                else None,
                             }
                             try:
                                 result = json.loads("".join(chunks))
@@ -485,6 +556,7 @@ class ChatGPTResponses:
                                     diagnostics=self.last_diagnostics,
                                 ) from exc
                             if not isinstance(result, dict):
+                                self.last_diagnostics["termination"] = "invalid_json_object"
                                 raise ProviderUnavailable("ChatGPT response is not a JSON object.")
                             return result
                 self.last_diagnostics["termination"] = "missing_terminal"
@@ -493,8 +565,32 @@ class ChatGPTResponses:
                     code="missing_terminal",
                     diagnostics=self.last_diagnostics,
                 )
+        except ProviderUnavailable as exc:
+            self.last_diagnostics.setdefault("termination", exc.code or "provider_error")
+            self.last_diagnostics.setdefault(
+                "category",
+                "transport_failure"
+                if exc.code == "total_deadline"
+                else "incomplete_response"
+                if exc.code in {"response_size_limit", "missing_terminal"}
+                else "invalid_response"
+                if exc.code == "invalid_json"
+                else "provider_rejection",
+            )
+            if exc.status is not None:
+                self.last_diagnostics["http_status"] = exc.status
+                if exc.status == 429:
+                    self.last_diagnostics["category"] = "rate_limit"
+                elif exc.status in {502, 503, 504}:
+                    self.last_diagnostics["category"] = "provider_unavailable"
+            if exc.code:
+                self.last_diagnostics["provider_code"] = exc.code
+            self.last_diagnostics["message"] = str(exc)
+            exc.diagnostics.update(self.last_diagnostics)
+            raise
         except httpx.ConnectTimeout as exc:
             self.last_diagnostics["termination"] = "connect_timeout"
+            self.last_diagnostics["category"] = "transport_failure"
             raise ProviderUnavailable(
                 "ChatGPT connection timed out.",
                 code="connect_timeout",
@@ -502,6 +598,7 @@ class ChatGPTResponses:
             ) from exc
         except httpx.ReadTimeout as exc:
             self.last_diagnostics["termination"] = "stream_inactivity_timeout"
+            self.last_diagnostics["category"] = "transport_failure"
             raise ProviderUnavailable(
                 "ChatGPT stream was inactive for too long.",
                 code="stream_inactivity_timeout",
@@ -514,9 +611,20 @@ class ChatGPTResponses:
             TypeError,
             OSError,
         ) as exc:
+            self.last_diagnostics["termination"] = "transport_or_invalid_response"
+            self.last_diagnostics["category"] = (
+                "transport_failure"
+                if isinstance(exc, (httpx.HTTPError, OSError))
+                else "invalid_response"
+            )
             raise ProviderUnavailable(
-                "ChatGPT connection, local session, or response was invalid."
+                "ChatGPT connection, local session, or response was invalid.",
+                diagnostics=self.last_diagnostics,
             ) from exc
+        finally:
+            self.last_diagnostics["duration_ms"] = round((monotonic() - started) * 1000)
+            self.last_diagnostics["finish_reason"] = self.last_finish_reason
+            self.last_diagnostics["usage"] = self.last_usage
 
 
 def main() -> None:

@@ -207,15 +207,20 @@ def answer_question(
                 )
         except ProviderUnavailable as exc:
             generation_error = str(exc)
-            diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
+            diagnostics["stream"] = exc.diagnostics or getattr(generator, "last_diagnostics", None)
+            diagnostics["provider_error"] = {"status": exc.status, "code": exc.code}
+            diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "provider_failed"
         except ValidationError:
             generation_error = "Model response did not match the required answer format."
+            diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
+            diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "schema_invalid"
     else:
         generation_error = "AI generation is not configured or source sharing is disabled."
 
     citations = results[:3]
+    diagnostics["fallback_count"] = 1
     descriptions = [
         f"[{index}] {excerpt.path}:{excerpt.start_line}–{excerpt.end_line}"
         for index, excerpt in enumerate(citations, 1)
