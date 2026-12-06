@@ -9,6 +9,7 @@ import understoodbench as bench
 from app.intelligence import context_compiler
 from app.retrieval import answers, routes
 from app.retrieval import search as retrieval
+from httpx import URL, Client
 from sqlalchemy import event, select
 
 
@@ -17,6 +18,15 @@ def main():
     engine = bench.get_session_factory().kw["bind"]
     calls = Counter()
     timings = Counter()
+    build_request = Client.build_request
+
+    def profile_request(client, method, url, **kwargs):
+        started = perf_counter()
+        result = build_request(client, method, url, **kwargs)
+        if URL(url).path == "/v1/responses":
+            timings["provider_request_build"] += perf_counter() - started
+            calls["provider_request_build"] += 1
+        return result
 
     def before_sql(conn, _cursor, _statement, _parameters, _context, _many):
         conn.info["question_profile_start"] = perf_counter()
@@ -52,6 +62,7 @@ def main():
             start = perf_counter()
             try:
                 with (
+                    patch.object(Client, "build_request", profile_request),
                     wrap(retrieval, "_keyword", "candidate"),
                     wrap(retrieval, "_expand", "graph"),
                     wrap(routes, "compile_context", "compiler"),
@@ -81,6 +92,10 @@ def main():
 
     with bench.get_session_factory()() as db:
         workspace = db.scalar(select(bench.Workspace).where(bench.Workspace.slug == "local"))
+        if workspace is None:
+            workspace = bench.Workspace(slug="local")
+            db.add(workspace)
+            db.flush()
         repo = bench.Repository(
             workspace_id=workspace.id,
             name="profile",

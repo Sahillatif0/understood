@@ -1,6 +1,7 @@
 import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -10,7 +11,8 @@ from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.assessments.models import Assessment, AssessmentAttempt
 from app.core.database import get_session_factory
 from app.ingestion.models import Language, Snapshot, SourceFile
-from app.learning.contextual import validate_lesson
+from app.experience.models import Briefing
+from app.learning.contextual import _saved_walkthrough, validate_lesson
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.routes import concepts, knowledge_map
 from app.mastery.models import ConceptMastery
@@ -40,6 +42,71 @@ def test_lesson_must_cite_the_selected_occurrence():
         validate_lesson(lesson, evidence)
     lesson["observations"][0]["evidence_ids"].append("selected")
     assert not validate_lesson(lesson, evidence)[1]
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_saved_walkthrough_reuse_requires_exact_line_and_revision():
+    version = uuid4()
+    concept = SimpleNamespace(name="Filtering", id="filtering", aliases=[])
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"lesson-cache-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Cache fixture",
+        )
+        db.add(repo)
+        db.flush()
+        db.add(RepositoryVersion(id=version, repository_id=repo.id, commit_sha="a" * 40))
+        db.flush()
+        db.add(
+            Briefing(
+                version_id=version,
+                key="v3:walkthrough",
+                document={
+                    "status": "generated",
+                    "data": {
+                        "steps": [
+                            {
+                                "concepts": ["Filtering"],
+                                "evidence_ids": ["saved"],
+                                "simple_explanation": "Keeps matching values.",
+                            }
+                        ]
+                    },
+                    "evidence": [
+                        {
+                            "id": "saved",
+                            "path": "app.py",
+                            "start_line": 3,
+                            "end_line": 3,
+                            "content": "keep(value)",
+                        }
+                    ],
+                },
+            )
+        )
+        evidence = [
+            {
+                "id": "current",
+                "path": "app.py",
+                "start_line": 2,
+                "end_line": 3,
+                "content": "keep(value)\nremove(value)",
+            }
+        ]
+        assert _saved_walkthrough(db, version, concept, evidence) is None
+        evidence[0]["content"] = "remove(value)\nkeep(value)"
+        assert _saved_walkthrough(db, uuid4(), concept, evidence) is None
+        assert _saved_walkthrough(db, version, concept, evidence) == {
+            "text": "Keeps matching values.",
+            "evidence_id": "current",
+        }
 
 
 def fixture() -> Snapshot:
