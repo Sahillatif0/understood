@@ -2,6 +2,54 @@
 
 The evaluation compares source retrieval offline. It made zero LLM and zero remote embedding requests. The [frozen labels](benchmarks/understoodbench.json) were reviewed against named declarations, implementation bodies, callers, and test assertions before scoring. One reviewer performed this source review independently of the ranker outputs. There was no second reviewer or generation evaluation.
 
+## Milestone 9.1 · Offline production endpoint replay
+
+The `--endpoints` runner drives the FastAPI routes with their real host, repository and published-version checks against the same rollback-only index. It uses the public capability or method focus when available for walkthroughs, the project endpoint for architecture, the paired development endpoint for change, and the question endpoint for the remaining tasks. P2 and D1 lacked a matching public walkthrough entry point and remain zero-coverage cases. The question endpoint is called once with generation disabled to capture user-visible status and once with a recording stub to capture actual evidence sent to a generator. The stub deliberately returns no answer. Its output does not score model semantics. The exact frozen source is checked for each recorded range, including the before/after revision IDs where present, and the question pack uses the route's version scope.
+
+Use the locked API Python, migrated local PostgreSQL and the pinned Git objects described below. From the root in PowerShell:
+
+```powershell
+$env:UNDERSTOOD_ALLOW_SOURCE_SHARING = 'false'
+$env:UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING = 'false'
+$python = (Resolve-Path 'apps/api/.venv/Scripts/python.exe').Path
+$repos = (Resolve-Path 'test-results/understoodbench').Path
+$root = (Get-Location).Path.Replace('\', '/')
+$base = Join-Path $env:TEMP ('understood-m9-baseline-' + [guid]::NewGuid())
+git -c "safe.directory=$root" worktree add --detach $base 413a7b4
+Copy-Item benchmarks/understoodbench.py (Join-Path $base 'benchmarks/understoodbench.py')
+& $python (Join-Path $base 'benchmarks/understoodbench.py') --repos $repos --endpoints --modes keyword graph compiler adaptive dedup --output "$repos/m9-before.json"
+& $python benchmarks/understoodbench.py --repos $repos --endpoints --modes keyword graph compiler adaptive dedup --output "$repos/m9-after.json"
+```
+
+Endpoint recall and precision use unique source lines and the original positive labels. Evidence density charges repeated lines and metadata using the original benchmark token estimator. Question budget utilization uses the actual 10,000-character packing budget with metadata charges. Other endpoints return evidence views and have different caps. HTTP latency covers retrieval and response construction, excludes indexing and the recording request, and uses nearest-rank p95 on 12 observations per split. Endpoint packs have their native budgets. The separate comparisons below use the same 900 estimated-token ceiling for all five offline policies.
+
+| Production replay metric | Development before → after | Held-out before → after |
+| --- | ---: | ---: |
+| Essential source-line recall | 62.30% → 62.30% | 48.78% → 48.78% |
+| File recall | 73.64% → 73.64% | 75.00% → 75.00% |
+| Source-line precision | 15.65% → 15.65% | 12.28% → 12.28% |
+| Essential lines / 1,000 estimated tokens | 14.91 → 15.01 | 13.38 → 13.82 |
+| Duplicate source lines within a pack | 18 → 0 | 48 → 0 |
+| Question budget used, matched captured packs | 83.72% → 82.00% | 79.95% → 78.25% |
+| Source or revision errors | 0 → 0 | 0 → 0 |
+| HTTP p50 / p95, milliseconds | 386 / 12,411 → 452 / 12,035 | 443 / 19,237 → 402 / 10,336 |
+
+All five overlap cases (U3, D3, U5, I5, P5) preserved their exact unique lines by snapshot side and path. Their macro density rose from **14.93 to 15.83 (+6.0%)** and the estimated evidence tokens fell from **10,438 to 9,860 (−5.5%)**. This run falls short of the 8% density target. The alternative gate concerns serialized provider input bytes, which were not measured. Unit regressions verify that labeled persisted-work boundary excerpts are preserved. The endpoint replay does not independently score all relationship endpoints. Latency is a small single-host sample with mixed routes and does not establish a durable speedup or cold/warm parity.
+
+All four unsupported held-out questions still produced contextual snippets. Independent of their rank, those snippets are now returned only as unverified candidates with an explicit limitation when no grounded answer is established. The disabled-provider run abstained on all four. The same offline run also returned no generated answer for the six supported development and seven supported held-out question cases. Their selected source coverage stayed unchanged. Tests with mocked successful, partial and empty structured results verify the response branches. The replay cannot estimate a real model's unsupported-answer or false-abstention rate. I3, the development ambiguous-symbol case, stopped before generation when multiple definitions matched the supplied scope. It was the only case whose unique source set changed. It is excluded from matched-pack budget comparisons.
+
+| Matched 900-token policy | Development file / line recall | Held-out file / line recall |
+| --- | ---: | ---: |
+| Keyword | 66.7% / 47.9% | 70.8% / 32.9% |
+| Graph | 77.9% / 51.8% | 66.7% / 29.6% |
+| Compiler comparator | 77.3% / 74.3% | 45.8% / 34.8% |
+| Adaptive | 82.7% / 74.7% | 62.5% / 42.3% |
+| Adaptive with overlap deduplication | 82.7% / 74.7% | 62.5% / 42.3% |
+
+Adaptive gained 7.5 points of held-out line recall over the compiler comparator and lost 8.3 points of file recall against keyword. Packing more lines from a smaller set of files can raise line recall while omitting other required files. The standalone overlap experiment retained its earlier density result of 12.16 → 13.20. It uses a different pack from the production endpoint replay. Adaptive remains experimental. The file parity and critical-coverage gates are unproven. The existing production keyword and graph policies remain in place. The broader repository-disjoint suite, second source reviewer, new negative cases and real-model abstention assessment remain open.
+
+The local replay JSON contains individual task outcomes and exact ranges. The development and held-out labels remain unchanged. Forty-one focused tests passed with PostgreSQL, including endpoint version and repository constraints, source-sharing restrictions, range overlap and exact citations, bounded context packing, and supported, partial and unsupported question cases. No live inference or remote embedding requests were used.
+
 ## Frozen inputs
 
 | Repository | Scope | Revision |

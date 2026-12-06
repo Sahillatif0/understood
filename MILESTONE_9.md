@@ -24,6 +24,10 @@ The [Milestone 7.5 report](INTELLIGENCE_EVALUATION.md) covers 24 tasks on four p
 
 The numerical thresholds below are proposed acceptance gates. Record baselines before tuning. A failed gate leaves the current policy in place for that task family.
 
+### First implementation checkpoint
+
+The production endpoint replay and bounded overlap and answerability changes are implemented. See the [endpoint evaluation](INTELLIGENCE_EVALUATION.md#milestone-91--offline-production-endpoint-replay) for measurements and gate decisions. The overlap slice preserved its unique lines and improved evidence density by 6.0%. The 8% target and alternate serialized-byte gate remain unverified as acceptance criteria. The original tuning and held-out sets remain frozen. Repository-disjoint corpus expansion, independent judgment of generative sufficiency, and adaptive policy promotion remain open. No semantic enrichment, new embeddings, provider or UI changes were included.
+
 | Phase | Work, dependencies and expected benefit | Acceptance and main risk |
 | --- | --- | --- |
 | **9.0 · Measure actual workflows** | Start with the unchanged frozen suite. Add endpoint-level offline capture for exact inspection, questions, walkthroughs, project discovery, changes and lessons. Add at least **24 independently source-reviewed cases** across at least **six repositories**, including two unseen full-stack repositories and Python/TS libraries. Hold out whole repositories for final evaluation. Include at least **eight ambiguous, unsupported or wrong-revision cases**, a cross-process trace, HTTP test assertions and edited-vs-neighboring lesson occurrences. Freeze alternate acceptable ranges, required steps and relationship provenance before scoring. A second reviewer checks all critical cases and resolves disputed labels. | Produce comparator and endpoint baselines, per-task evidence IDs with reasons, cold/warm timings, and measured serialized request sizes. Repeated offline runs must preserve selected ranges and artifact status. Avoid scoring the benchmark's “any evidence means supported” proxy as an actual answerability decision. |

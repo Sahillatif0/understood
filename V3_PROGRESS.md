@@ -2,7 +2,8 @@
 
 ## Milestone 9 · Intelligence and Learning Quality
 
-- Planning only. The [implementation plan](MILESTONE_9.md) compares the production evidence paths with the frozen Milestone 7.5 results and defines adoption and release gates. Production intelligence and the approved Field Guide design are frozen during planning.
+- The [implementation plan](MILESTONE_9.md) compares production evidence paths with the frozen Milestone 7.5 results. The first checkpoint adds [offline endpoint replay](INTELLIGENCE_EVALUATION.md#milestone-91--offline-production-endpoint-replay) in `99457b3` and evidence improvements in `6feeb64`. Questions label an extractive fallback as unverified, preserve partial explanations, and stop on an ambiguous explicit symbol. Compiler and question packing remove redundant source spans within the requested revision. Existing keyword and graph rankings remain in place.
+- Forty-one focused tests passed with PostgreSQL, and Ruff passed. No remote calls or changes to the frozen benchmark labels, Field Guide, providers or embedding configuration. Adaptive retrieval stays experimental. Broader repository validation and independent semantic answerability review remain open. The next phase has not started.
 
 ## Milestone 8 · Engineering Field Guide
 
