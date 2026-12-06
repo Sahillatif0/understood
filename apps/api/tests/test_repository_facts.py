@@ -103,6 +103,46 @@ def test_route_matching():
     assert not route_matches("GET", "/orders/{order_id}", "GET", "/orders/${id}")
 
 
+def test_public_function_capability_stays_inside_its_exporting_package():
+    engine = create_engine("sqlite://")
+    for model in (RepositoryVersion, SourceFile, GraphNode, GraphEdge):
+        model.__table__.create(engine)
+    repo, version = uuid4(), uuid4()
+    sources = {
+        "pkg/__init__.py": "from .reader import load as read\n",
+        "pkg/reader.py": "def load():\n    return 1\n\ndef helper():\n    return 2\n",
+        "other/reader.py": "def load():\n    return 3\n",
+    }
+    files = tuple(
+        SnapshotFile(path, Language.PYTHON, source, sha256(source.encode()).hexdigest())
+        for path, source in sources.items()
+    )
+    projection = prepare_snapshot(Snapshot("local:test", "test", None, "a" * 40, files))
+    with Session(engine) as db:
+        db.add(
+            RepositoryVersion(
+                id=version, repository_id=repo, commit_sha="a" * 40, published_at=datetime.now(UTC)
+            )
+        )
+        for item in files:
+            db.add(
+                SourceFile(
+                    version_id=version,
+                    path=item.path,
+                    language=item.language.value,
+                    content_hash=item.content_hash,
+                    text=item.text,
+                )
+            )
+        db.add_all(GraphNode(version_id=version, **asdict(n)) for n in projection.nodes)
+        db.add_all(GraphEdge(version_id=version, **asdict(e)) for e in projection.edges)
+        db.flush()
+        facts = build_repository_facts(db, compile_project_context(db, repo, version))
+        assert [(cap.trace_target, cap.trace_options) for cap in facts.capabilities] == [
+            ("load", {"seed_path": "pkg/reader.py"})
+        ]
+
+
 def test_fact_gate(indexed):
     name, db, p = indexed
     facts = build_repository_facts(db, p)

@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict
 from hashlib import sha256
+from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
@@ -569,7 +570,7 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
             )
         )
     if not route_facts:
-        public_classes = []
+        public_exports = {}
         exception_names = {"Exception", "BaseException", "ValueError", "RuntimeError"}
         declarations = [
             pair for e in evidence for pair in re.findall(r"(?m)^class\s+(\w+)\((\w+)\)", e.content)
@@ -581,23 +582,31 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
         for e in evidence:
             if not e.path.endswith("/__init__.py"):
                 continue
-            for module, name in re.findall(r"(?m)^from\s+\.(\w+)\s+import\s+([A-Z]\w*)", e.content):
+            package_path = PurePosixPath(e.path).parent
+            for module, name in re.findall(
+                r"(?m)^from\s+\.(\w+)\s+import\s+([A-Za-z]\w*)(?=\s|$)", e.content
+            ):
                 if name in exception_names:
                     continue
-                node = next(
-                    (
-                        n
-                        for n in nodes
-                        if n.kind == "class"
-                        and n.label == name
-                        and n.path
-                        and n.path.endswith("/" + module + ".py")
-                    ),
-                    None,
-                )
-                if node:
-                    public_classes.append((e, node))
-        for export, node in public_classes[:8]:
+                paths = {
+                    str(package_path / (module + ".py")),
+                    str(package_path / module / "__init__.py"),
+                }
+                matches = [
+                    n
+                    for n in nodes
+                    if n.kind in {"class", "function"}
+                    and n.label == name
+                    and n.path in paths
+                    and (
+                        not n.parent_id
+                        or (n.parent_id in by_id and by_id[n.parent_id].kind == "file")
+                    )
+                ]
+                if len(matches) == 1:
+                    node = matches[0]
+                    public_exports.setdefault(node.id, (e, node))
+        for export, node in list(public_exports.values())[:8]:
             source_ids = sorted({export.id} | {e.id for e in evidence if e.path == node.path})
             out.capabilities.append(
                 CapabilityCandidate(
@@ -617,7 +626,7 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
                     provenance="public_export",
                 )
             )
-        if not public_classes:
+        if not public_exports:
             out.limitations.append(
                 "No supported public capabilities were established from selected evidence."
             )
