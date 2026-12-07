@@ -2440,7 +2440,7 @@
 }
 
 .fg-journey { margin-block: 1.2rem; padding-block: 1rem; border-block: 1px solid var(--fg-rule); min-width: 0; }
-.fg-journey h2 { font-family: var(--font-display), Georgia, serif; font-size: 1.45rem; }
+.fg-journey h2 { font-family: var(--fg-serif); font-size: 1.45rem; }
 .fg-journey-route { display: flex; gap: .5rem; overflow-x: auto; padding: .6rem .15rem; list-style: none; }
 .fg-journey-route li { flex: 0 0 auto; }
 .fg-journey-route .action { display: flex; gap: .5rem; align-items: center; max-width: min(18rem, 72vw); white-space: normal; text-align: left; }
@@ -2448,4 +2448,8 @@
 .fg-journey-route [aria-current="step"] { font-weight: bold; border-color: currentColor; }
 .fg-journey-description { min-height: 7rem; max-width: 70ch; margin-block: .7rem; animation: fg-teacher-move 180ms ease both; overflow-wrap: anywhere; }
 .fg-journey-description h3 { font-weight: 650; }
+.fg-journey .field input { color: var(--fg-ink); }
+.fg-label-flow { display: flex; flex-wrap: wrap; gap: .5rem 1.15rem; margin-block: .65rem; list-style: none; }
+.fg-label-flow li { display: grid; gap: .2rem; border-bottom: 1px solid var(--fg-rule); padding-block: .2rem; min-width: 0; }
+.fg-label-flow code { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .fg-journey-description { animation: none; } }

@@ -164,7 +164,7 @@ function NormalizeExperiment() {
           onChange={(event) => setInput(event.target.value)}
         />
       </label>
-      <ol className="fg-teaching-options" aria-live="polite">
+      <ol className="fg-label-flow" aria-live="polite">
         <li>
           Input <code>{JSON.stringify(input)}</code>
         </li>
