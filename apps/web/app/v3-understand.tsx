@@ -237,6 +237,23 @@ export function V3Understanding({
   return (
     <div className="fg-understand-overview space-y-8">
       <CapabilityPicker features={data.features} select={select} />
+      {data.features.length > 0 && (
+        <details className="fg-project-notes">
+          <summary>Start with a question about your project</summary>
+          <div className="fg-teaching-options">
+            {data.features.slice(0, 3).map((item) => (
+              <button
+                type="button"
+                className="action"
+                key={item.id}
+                onClick={() => select(item.id)}
+              >
+                How does {item.name} work?
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (

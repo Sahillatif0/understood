@@ -2372,8 +2372,9 @@
 .fg-teaching-entry [data-kept="true"] {
   color: var(--fg-rust);
 }
-.fg-teaching-figure small {
+.fg-teaching-figure figcaption {
   color: var(--fg-muted);
+  font-size: 0.82rem;
 }
 .fg-teaching-check {
   margin-block: 0.75rem;

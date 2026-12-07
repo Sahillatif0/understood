@@ -43,11 +43,14 @@ def main():
         page.get_by_role("button", name="Open guided lesson").click()
         expect(page.get_by_role("heading", name=lesson["title"])).to_be_focused()
         expect(page.get_by_text("Step 1 of 3")).to_be_visible()
+        page.screenshot(
+            path=args.output / "first-useful-explanation.png", animations="disabled"
+        )
         page.get_by_role("button", name="Next step").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="Apply the rule")).to_be_focused()
         expect(page.get_by_text("Step 2 of 3")).to_be_visible()
-        depth = page.locator(".fg-teaching-story select")
+        depth = page.get_by_label("Explanation depth", exact=True)
         depth.select_option("detailed")
         expect(page.get_by_text("A predicate is a test.", exact=False)).to_be_visible()
         depth.select_option("technical")
@@ -59,6 +62,11 @@ def main():
         page.get_by_role("button", name="Earlier rule").click()
         page.get_by_role("button", name="Returned", exact=True).click()
         expect(page.get_by_role("status").filter(has_text="left out")).to_be_visible()
+        page.get_by_role(
+            "checkbox", name="Sample entry has archived set to true"
+        ).check()
+        page.get_by_role("button", name="Returned", exact=True).click()
+        expect(page.get_by_role("status").filter(has_text="Correct.")).to_be_visible()
         page.get_by_text("Show how we know", exact=True).click()
         trigger = page.get_by_role("button", name="Open earlier source")
         trigger.click()
@@ -89,20 +97,35 @@ def main():
         page.get_by_role("button", name="Resume guided lesson").click()
         expect(page.get_by_text("Step 2 of 3")).to_be_visible()
         page.get_by_role("button", name="Investigate technically").click()
-        expect(page.get_by_role("heading", name="Project overview")).to_be_visible()
+        if lesson.get("capability_id"):
+            expect(page.locator(".fg-player")).to_be_visible()
+        else:
+            expect(page.get_by_role("heading", name="Project overview")).to_be_visible()
         if args.all_pages:
             nav = page.get_by_role("navigation", name="Project navigation")
+            page.locator("#advanced > summary").click()
+            expect(page.locator("#advanced .react-flow")).to_be_visible()
             nav.get_by_role("button", name="Changes", exact=True).click()
-            expect(
-                page.get_by_role("button", name="Compare rules in a lesson")
-            ).to_be_visible()
+            wrap = page.get_by_role("button", name="Wrap source lines")
+            expect(wrap).to_have_attribute("aria-pressed", "true")
+            wrap.click()
+            expect(wrap).to_have_attribute("aria-pressed", "false")
+            wrap.click()
+            page.get_by_role("button", name="Compare rules in a lesson").click()
+            expect(page.get_by_text("Step 2 of 3")).to_be_visible()
+            page.get_by_role("button", name="Back to Changes").click()
             nav.get_by_role("button", name="Knowledge", exact=True).click()
-            expect(
-                page.get_by_role("button", name="Study the filter rule")
-            ).to_be_visible()
+            page.get_by_role("button", name="Study the filter rule").click()
+            expect(page.get_by_text("Step 2 of 3")).to_be_visible()
+            page.get_by_role("button", name="Back to Knowledge").click()
             for tab in ("Changes", "Knowledge", "Today"):
                 nav.get_by_role("button", name=tab, exact=True).click()
-                page.screenshot(path=args.output / f"{tab.lower()}-320.png")
+                for width in (1440, 1280, 390, 320):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= innerWidth"
+                    ), (tab, width)
+                    page.screenshot(path=args.output / f"{tab.lower()}-{width}.png")
         assert not [item for item in requests if item[0] == "POST"], requests
         assert not errors, errors
         print(

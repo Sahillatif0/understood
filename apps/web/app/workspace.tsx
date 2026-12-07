@@ -21,7 +21,7 @@ import {
   type Version,
 } from "./api";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
-import { DevelopmentBrief } from "./development";
+import { DevelopmentBrief, useDevelopment } from "./development";
 import {
   fieldGuideAssets,
   GuideCommands,
@@ -37,6 +37,7 @@ import {
   depths,
   type FilterLesson,
   FilterStory,
+  filterSummary,
   readTeaching,
   saveTeaching,
 } from "./teaching";
@@ -79,10 +80,12 @@ function Explorer() {
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [defaultDepth, setDefaultDepth] = useState<Depth>("simple");
+  const [showIntent, setShowIntent] = useState(false);
   useEffect(() => {
     const saved = readTeaching("understood:default-depth");
     if (saved && depths.includes(saved as Depth))
       setDefaultDepth(saved as Depth);
+    setShowIntent(readTeaching("understood:entry-intent") === null);
   }, []);
   const settings = useQuery({
     queryKey: ["experience-settings"],
@@ -92,7 +95,7 @@ function Explorer() {
         chat_model: string | null;
         embedding_model: string | null;
       }>("/experience/settings"),
-    enabled: settingsOpen,
+    enabled: settingsOpen || showIntent,
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
@@ -683,6 +686,12 @@ function Explorer() {
                 version={version}
                 snapshots={snapshots.data ?? []}
                 defaultDepth={defaultDepth}
+                showIntent={showIntent}
+                sourceSharing={settings.data?.source_sharing}
+                finishIntent={(intent) => {
+                  saveTeaching("understood:entry-intent", intent);
+                  setShowIntent(false);
+                }}
                 tab={tab}
                 setTab={setTab}
                 initialCapability={
@@ -731,6 +740,9 @@ function ProjectExperience({
   version,
   snapshots,
   defaultDepth,
+  showIntent,
+  sourceSharing,
+  finishIntent,
   tab,
   setTab,
   initialCapability,
@@ -742,6 +754,9 @@ function ProjectExperience({
   version: Version;
   snapshots: Version[];
   defaultDepth: Depth;
+  showIntent: boolean;
+  sourceSharing?: boolean;
+  finishIntent: (intent: string) => void;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
   initialCapability?: string;
@@ -751,6 +766,9 @@ function ProjectExperience({
 }) {
   const [feature, setFeature] = useState(initialCapability);
   const [guided, setGuided] = useState<FilterLesson>();
+  const [lessonOrigin, setLessonOrigin] =
+    useState<(typeof navigation)[number]>("Today");
+  const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
   const [target, setTarget] = useState(version.id);
@@ -760,6 +778,19 @@ function ProjectExperience({
     if (tab) document.getElementById("advanced")?.removeAttribute("open");
   }, [tab]);
   const base = `/repositories/${repository.id}/versions/${version.id}`;
+  const comparison = useDevelopment(
+    repository.id,
+    target,
+    baseline,
+    tab === "Knowledge" || (tab === "Today" && showIntent),
+  );
+  const lessonGroup = comparison.data?.groups.find((group) => group.teaching);
+  const suggestedLesson = lessonGroup?.teaching;
+  const lessonConcept = lessonGroup?.concepts.find(
+    (item) =>
+      item.evidence_id === suggestedLesson?.experience.after.evidence_id &&
+      item.line === suggestedLesson?.experience.after.line,
+  );
   const reviews = useLearningActivity(
     `/repositories/${repository.id}/versions/${target}`,
     tab === "Today",
@@ -784,6 +815,11 @@ function ProjectExperience({
   const open = (id?: string) => {
     setGuided(undefined);
     setFeature(id);
+    setTab("Understand");
+  };
+  const teach = (artifact: FilterLesson) => {
+    setLessonOrigin(tab);
+    setGuided(artifact);
     setTab("Understand");
   };
   const study = (versionId: string, focus: LessonFocus) => {
@@ -829,6 +865,109 @@ function ProjectExperience({
             </p>
           </div>
         )}
+        {tab === "Today" && showIntent && (
+          <section
+            className="fg-teaching-invitation"
+            aria-label="Choose how to explore"
+          >
+            <h2>How would you like to explore?</h2>
+            <p>
+              This snapshot is ready to explore.{" "}
+              {sourceSharing === undefined
+                ? "See Settings for source-sharing status."
+                : sourceSharing &&
+                    (repository.source_kind !== "local" ||
+                      repository.allow_remote_source)
+                  ? "Source sharing is enabled for this repository."
+                  : "Source sharing is off for this repository."}
+            </p>
+            {overview.data?.data?.project?.purpose?.text && (
+              <p>{overview.data.data.project.purpose.text}</p>
+            )}
+            <div className="fg-teaching-options">
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  finishIntent("beginning");
+                  if (suggestedLesson) teach(suggestedLesson);
+                  else open();
+                }}
+              >
+                Explain from the beginning
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  finishIntent("implementation");
+                  open();
+                }}
+              >
+                Learn the implementation
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  finishIntent("technical");
+                  open();
+                }}
+              >
+                Investigate technically
+              </button>
+              <button
+                type="button"
+                className="fg-source-link"
+                onClick={() => finishIntent("skip")}
+              >
+                Skip
+              </button>
+            </div>
+          </section>
+        )}
+        {tab === "Knowledge" && !lesson && suggestedLesson && (
+          <section className="fg-teaching-invitation">
+            <p className="fg-kicker">Learn from your code</p>
+            <h2>How a filter decides what to keep</h2>
+            <DepthSelect
+              label="Learning path depth"
+              value={knowledgeDepth ?? defaultDepth}
+              change={setKnowledgeDepth}
+            />
+            <p>
+              {filterSummary(suggestedLesson, knowledgeDepth ?? defaultDepth)}
+            </p>
+            <div className="fg-teaching-options">
+              <button
+                type="button"
+                className="action"
+                onClick={() => teach(suggestedLesson)}
+              >
+                Study the filter rule
+              </button>
+              {lessonConcept && (
+                <button
+                  type="button"
+                  className="action"
+                  onClick={() => {
+                    const source = suggestedLesson.evidence.find(
+                      (item) => item.id === lessonConcept.evidence_id,
+                    );
+                    if (source)
+                      study(source.version_id, {
+                        id: lessonConcept.id,
+                        path: source.path,
+                        line: lessonConcept.line,
+                      });
+                  }}
+                >
+                  Explore {lessonConcept.name}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
         {tab === "Knowledge" && (
           <Knowledge
             base={base}
@@ -859,10 +998,8 @@ function ProjectExperience({
             }}
             openKnowledge={() => setTab("Knowledge")}
             studyConcept={study}
-            teach={(artifact) => {
-              setGuided(artifact);
-              setTab("Understand");
-            }}
+            teach={teach}
+            depth={defaultDepth}
           />
         )}
         {tab === "Today" && (
@@ -874,6 +1011,12 @@ function ProjectExperience({
               </p>
             )}
             <Issue error={overview.error} />
+            {comparison.isSuccess && !suggestedLesson && (
+              <p>
+                The indexed comparison does not support a guided filter lesson.
+                Explore the project’s source and capabilities below.
+              </p>
+            )}
             <button type="button" className="action" onClick={() => open()}>
               Explore the project
             </button>
@@ -909,8 +1052,19 @@ function ProjectExperience({
                 [guided.evidence_digest]: depth,
               }))
             }
-            close={() => setTab("Today")}
-            technical={() => open()}
+            close={() => setTab(lessonOrigin)}
+            backLabel={
+              lessonOrigin === "Today"
+                ? "Back to briefing"
+                : `Back to ${lessonOrigin}`
+            }
+            technical={() => {
+              const id = guided.capability_id;
+              const revision = guided.experience.after.revision_id;
+              if (id && revision !== version.id)
+                openSnapshotCapability(revision, id);
+              else open(id ?? undefined);
+            }}
           />
         )}
         {tab === "Understand" && !guided && (

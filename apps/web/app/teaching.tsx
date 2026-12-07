@@ -28,6 +28,7 @@ export type FilterLesson = {
   subject_id: string;
   project_id: string;
   evidence_digest: string;
+  capability_id: string | null;
   title: string;
   evidence: TeachingCitation[];
   experience: {
@@ -71,6 +72,7 @@ export function DepthSelect({
       <span>{label}</span>
       <select
         className="action"
+        aria-label={label}
         value={value}
         onChange={(event) => change(event.target.value as Depth)}
       >
@@ -90,6 +92,17 @@ const stepTitles = [
   "See what comes back",
 ];
 
+export function filterSummary(lesson: FilterLesson, depth: Depth) {
+  const { field, before, after, collection } = lesson.experience;
+  const previous = String(before.keep_true);
+  const current = String(after.keep_true);
+  if (depth === "technical")
+    return `The predicate on ${field} in ${collection} reversed. For Boolean values, the match changed from ${previous} to ${current}.`;
+  if (depth === "detailed")
+    return `The filter checks ${field.replaceAll("_", " ")} on each entry. Its rule for Boolean values switched from ${previous} to ${current}.`;
+  return `An entry with ${field.replaceAll("_", " ")} set to ${previous} passed the earlier rule. The selected rule keeps entries with ${current}.`;
+}
+
 export function FilterStory({
   lesson,
   versions,
@@ -97,6 +110,7 @@ export function FilterStory({
   depth,
   setDepth,
   close,
+  backLabel = "Back to briefing",
   technical,
 }: {
   lesson: FilterLesson;
@@ -105,6 +119,7 @@ export function FilterStory({
   depth: Depth;
   setDepth: (value: Depth) => void;
   close: () => void;
+  backLabel?: string;
   technical: () => void;
 }) {
   const key = progressKey(lesson);
@@ -159,9 +174,7 @@ export function FilterStory({
         <strong>{String(experience.after.keep_true)}</strong>.
       </p>
       <div className="fg-teaching-bar">
-        <fieldset
-          className="fg-teaching-options"
-        >
+        <fieldset className="fg-teaching-options">
           <legend className="sr-only">Filter revision</legend>
           {(["before", "after"] as const).map((value) => (
             <button
@@ -226,10 +239,7 @@ export function FilterStory({
             )}
           </div>
         </div>
-        <figure
-          className="fg-teaching-figure"
-          key={side}
-        >
+        <figure className="fg-teaching-figure" key={side}>
           {[true, false].map((value) => (
             <div className="fg-teaching-entry" key={String(value)}>
               <span>
@@ -315,7 +325,7 @@ export function FilterStory({
       </details>
       <div className="fg-teaching-bar">
         <button type="button" className="fg-source-link" onClick={close}>
-          Back to briefing
+          {backLabel}
         </button>
         <button type="button" className="action" onClick={technical}>
           Investigate technically

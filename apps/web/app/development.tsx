@@ -7,7 +7,13 @@ import type { LessonFocus } from "./contextual-lesson";
 import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
 import { filterChange } from "./source-behavior";
 import { SourcePreview } from "./source-preview";
-import { type FilterLesson, hasProgress } from "./teaching";
+import {
+  type Depth,
+  DepthSelect,
+  type FilterLesson,
+  filterSummary,
+  hasProgress,
+} from "./teaching";
 
 type Citation = {
   id: string;
@@ -94,6 +100,24 @@ function changeBehavior(group: Group) {
     if (behavior) return { ...behavior, path };
   }
 }
+export function useDevelopment(
+  repositoryId: string,
+  target: string,
+  baseline: string,
+  enabled = true,
+) {
+  const root = `/repositories/${repositoryId}/versions`;
+  const key = ["development", repositoryId, target, baseline];
+  const url = `${root}/${target}/development${baseline ? `?baseline=${baseline}` : ""}`;
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => api<Comparison>(url),
+    staleTime: Infinity,
+    enabled,
+  });
+  return { ...query, key, url, root };
+}
+
 export function DevelopmentBrief({
   repositoryId,
   current,
@@ -109,6 +133,7 @@ export function DevelopmentBrief({
   openKnowledge,
   studyConcept,
   teach,
+  depth,
 }: {
   repositoryId: string;
   current: Version;
@@ -124,17 +149,13 @@ export function DevelopmentBrief({
   openKnowledge: () => void;
   studyConcept: (version: string, focus: LessonFocus) => void;
   teach: (lesson: FilterLesson) => void;
+  depth: Depth;
 }) {
   const client = useQueryClient();
   const [citation, setCitation] = useState<Citation>();
-  const root = `/repositories/${repositoryId}/versions`;
-  const key = ["development", repositoryId, target, baseline];
-  const url = `${root}/${target}/development${baseline ? `?baseline=${baseline}` : ""}`;
-  const comparison = useQuery({
-    queryKey: key,
-    queryFn: () => api<Comparison>(url),
-    staleTime: Infinity,
-  });
+  const [localDepth, setLocalDepth] = useState<Depth>();
+  const comparison = useDevelopment(repositoryId, target, baseline);
+  const { root, key, url } = comparison;
   const generate = useMutation({
     mutationFn: ({ endpoint }: { endpoint: string; cacheKey: string[] }) =>
       api<Comparison>(endpoint, { method: "POST" }),
@@ -303,9 +324,12 @@ export function DevelopmentBrief({
         <section className="fg-teaching-invitation">
           <p className="fg-kicker">Learn from this change</p>
           <h2>{lesson.title}</h2>
-          <p>
-            Follow two sample entries through the earlier and selected rules.
-          </p>
+          <DepthSelect
+            label="Briefing depth"
+            value={localDepth ?? depth}
+            change={setLocalDepth}
+          />
+          <p>{filterSummary(lesson, localDepth ?? depth)}</p>
           <button
             type="button"
             className="action"
@@ -322,6 +346,23 @@ export function DevelopmentBrief({
           <div className="fg-change-intro">
             <p className="fg-kicker">Changes</p>
             <h1>{headline}</h1>
+            {lesson && (
+              <>
+                <DepthSelect
+                  label="Comparison depth"
+                  value={localDepth ?? depth}
+                  change={setLocalDepth}
+                />
+                <p>{filterSummary(lesson, localDepth ?? depth)}</p>
+                <button
+                  type="button"
+                  className="action"
+                  onClick={() => teach(lesson)}
+                >
+                  Compare rules in a lesson
+                </button>
+              </>
+            )}
             <p>
               {annotation?.significance ||
                 leadBehavior?.after ||

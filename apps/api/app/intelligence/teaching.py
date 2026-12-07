@@ -46,6 +46,7 @@ class FilterLesson(BaseModel):
     subject_id: str
     project_id: UUID
     evidence_digest: str
+    capability_id: str | None
     title: str
     evidence: tuple[TeachingCitation, TeachingCitation]
     experience: FilterExperience
@@ -140,10 +141,14 @@ def filter_lesson(project_id, baseline_id, target_id, group, old, new) -> dict |
         if len(evidence) != 2:
             continue
         digest = sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
+        capabilities = {
+            item["id"] for item in group.get("capabilities", []) if item["side"] == "after"
+        }
         return FilterLesson(
             project_id=project_id,
             subject_id=group["id"],
             evidence_digest=digest,
+            capability_id=next(iter(capabilities)) if len(capabilities) == 1 else None,
             title=f"How the {current[1].replace('_', ' ')} filter changes what you keep",
             evidence=evidence,
             depths={
@@ -155,11 +160,11 @@ def filter_lesson(project_id, baseline_id, target_id, group, old, new) -> dict |
                 "detailed": (
                     f"The function reads each item in {current[0]}.",
                     f"A predicate is a test. This one reads {current[1]} for each entry.",
-                    "A list comprehension builds a list. This one keeps qualifying entries in order.",
+                    "A list comprehension creates a list of matching entries in order.",
                 ),
                 "technical": (
                     f"The list comprehension iterates over {current[0]}.",
-                    f"The expression reads the item’s `{current[1]}` subscript and tests its Python truth value.",
+                    f"The predicate tests the truth value of the {current[1]} subscript.",
                     "The expression returns the original qualifying items in a new list.",
                 ),
             },
