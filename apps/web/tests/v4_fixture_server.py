@@ -8,9 +8,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import uvicorn
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.schema import CreateSchema, DropSchema
-
 from app.core.database import Base, get_engine
 from app.core.http import session
 from app.ingestion.discovery import discover
@@ -18,6 +15,8 @@ from app.ingestion.models import DEFAULT_LIMITS, Deadline, Snapshot
 from app.ingestion.worker import _prepare
 from app.main import app
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 
 def main():

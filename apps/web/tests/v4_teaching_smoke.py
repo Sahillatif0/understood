@@ -38,6 +38,9 @@ def main():
         assert (
             lesson["experience"]["before"]["revision_id"] == comparison["baseline_id"]
         )
+        unchanged = page.request.get(f"{base}/{target}/development?baseline={target}")
+        assert unchanged.ok
+        assert not any(group.get("teaching") for group in unchanged.json()["groups"])
         if args.all_pages:
             page.get_by_role("button", name="Skip", exact=True).click()
         page.get_by_role("button", name="Open guided lesson").click()
@@ -72,6 +75,7 @@ def main():
         trigger.click()
         dialog = page.get_by_role("dialog", name="Earlier source")
         expect(dialog).to_contain_text("if note['archived']")
+        page.screenshot(path=args.output / "earlier-source.png", animations="disabled")
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
         with page.expect_response(lambda r: f"/{target}/files/" in r.url):
@@ -105,6 +109,10 @@ def main():
             nav = page.get_by_role("navigation", name="Project navigation")
             page.locator("#advanced > summary").click()
             expect(page.locator("#advanced .react-flow")).to_be_visible()
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator("#advanced .react-flow").screenshot(
+                path=args.output / "technical-architecture.png", animations="disabled"
+            )
             nav.get_by_role("button", name="Changes", exact=True).click()
             wrap = page.get_by_role("button", name="Wrap source lines")
             expect(wrap).to_have_attribute("aria-pressed", "true")
@@ -126,6 +134,13 @@ def main():
                         "document.documentElement.scrollWidth <= innerWidth"
                     ), (tab, width)
                     page.screenshot(path=args.output / f"{tab.lower()}-{width}.png")
+            page.get_by_text("Settings", exact=True).click()
+            default_depth = page.get_by_label("Default explanation depth", exact=True)
+            expect(default_depth).to_have_value("simple")
+            default_depth.select_option("detailed")
+            page.reload(wait_until="networkidle")
+            page.get_by_text("Settings", exact=True).click()
+            expect(default_depth).to_have_value("detailed")
         assert not [item for item in requests if item[0] == "POST"], requests
         assert not errors, errors
         print(
