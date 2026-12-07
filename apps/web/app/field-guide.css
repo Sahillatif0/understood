@@ -2408,3 +2408,28 @@
     animation: none;
   }
 }
+.fg-sorting { margin: 0; background: var(--fg-paper, var(--panel)); }
+.fg-sort-head { display: flex; justify-content: space-between; gap: .4rem; font-size: .8rem; font-weight: 650; }
+.fg-sort-board { position: relative; margin: .8rem 0; border-block: 1px solid currentColor; }
+.fg-sort-board::before { content: ""; position: absolute; left: 50%; inset-block: 0; border-left: 2px dashed currentColor; opacity: .35; }
+.fg-sort-lane { position: relative; min-height: 5.1rem; display: flex; align-items: center; justify-content: space-between; font-size: .8rem; }
+.fg-sort-lane > span:first-child { opacity: .38; }
+.fg-sort-slip { position: absolute; left: 0; z-index: 1; width: min(44%, 12rem); padding: .5rem .6rem; transform: rotate(-2deg); border: 1px solid var(--line); box-shadow: 2px 3px 0 color-mix(in srgb, currentColor 17%, transparent); background: var(--fg-light, var(--panel)); }
+.fg-sort-slip small { display: block; }
+.fg-sort-slip[data-sort="true"] { left: 42%; animation: fg-slip-sort 620ms ease both; }
+.fg-sort-slip[data-kept="true"] { border-inline-start: 3px solid #67804e; }
+.fg-sort-slip[data-kept="false"] { border-inline-start: 3px dashed #a56742; }
+.fg-sort-board[data-paused="true"] .fg-sort-slip { animation-play-state: paused; }
+.fg-sort-destination { font-weight: bold; text-align: right; max-width: 4.1rem; }
+@keyframes fg-slip-sort { from { transform: translateX(-95%) rotate(-4deg); opacity: .6; } to { transform: translateX(0) rotate(0); opacity: 1; } }
+.fg-code-notes dt { font-weight: 650; margin-top: .5rem; }
+.fg-code-notes dd { margin-inline-start: 0; }
+.fg-teacher { margin-block: 1rem; padding-block: .6rem; border-block: 1px dashed var(--line); }
+.fg-teacher summary { cursor: pointer; font-weight: bold; }
+.fg-teacher > div { margin-top: .75rem; }
+.fg-teacher-track { display: flex; gap: .55rem; flex-wrap: wrap; padding: .7rem 0; align-items: center; }
+.fg-teacher-track [aria-current="step"] { font-weight: bold; text-decoration: underline; text-underline-offset: .24em; animation: fg-teacher-move 280ms ease both; }
+@keyframes fg-teacher-move { from { opacity: .4; transform: translateX(-.35rem); } }
+@media (prefers-reduced-motion: reduce) {
+  .fg-sort-slip[data-sort="true"], .fg-teacher-track [aria-current="step"] { animation: none; }
+}

@@ -1,8 +1,9 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { Version } from "./api";
-import { GuideIcon, InkArrow } from "./field-guide";
+import { api, type Version } from "./api";
+import { GuideIcon } from "./field-guide";
 import { SourcePreview } from "./source-preview";
 
 export type Depth = "simple" | "detailed" | "technical";
@@ -92,6 +93,13 @@ const stepTitles = [
   "See what comes back",
 ];
 
+function entryName(field: string, value: boolean) {
+  if (field === "archived") return value ? "Archived notes" : "Active notes";
+  return value
+    ? `Entries marked ${field}`
+    : `Entries without the ${field} mark`;
+}
+
 export function filterSummary(lesson: FilterLesson, depth: Depth) {
   const { field, before, after, collection } = lesson.experience;
   const previous = String(before.keep_true);
@@ -100,7 +108,7 @@ export function filterSummary(lesson: FilterLesson, depth: Depth) {
     return `The predicate on ${field} in ${collection} reversed. For Boolean values, the match changed from ${previous} to ${current}.`;
   if (depth === "detailed")
     return `The filter checks ${field.replaceAll("_", " ")} on each entry. Its rule for Boolean values switched from ${previous} to ${current}.`;
-  return `An entry with ${field.replaceAll("_", " ")} set to ${previous} passed the earlier rule. The selected rule keeps entries with ${current}.`;
+  return `Earlier, the list kept ${entryName(field, before.keep_true).toLowerCase()}. Now it keeps ${entryName(field, after.keep_true).toLowerCase()}.`;
 }
 
 export function FilterStory({
@@ -112,6 +120,7 @@ export function FilterStory({
   close,
   backLabel = "Back to briefing",
   technical,
+  onStep,
 }: {
   lesson: FilterLesson;
   versions: Version[];
@@ -121,24 +130,63 @@ export function FilterStory({
   close: () => void;
   backLabel?: string;
   technical: () => void;
+  onStep?: (step: number) => void;
 }) {
   const key = progressKey(lesson);
   const [step, setStep] = useState(0);
   const [side, setSide] = useState<"before" | "after">("after");
   const [prediction, predict] = useState<boolean>();
   const [sample, setSample] = useState(false);
+  const [run, replay] = useState(0);
+  const [paused, pause] = useState(false);
   const [citation, setCitation] = useState<TeachingCitation>();
+  const client = useQueryClient();
+  const savePractice = useMutation({
+    mutationFn: ({
+      rule,
+      sample,
+      predicted,
+    }: {
+      rule: "before" | "after";
+      sample: boolean;
+      predicted: boolean;
+    }) =>
+      api(
+        `/repositories/${lesson.project_id}/versions/${lesson.experience.after.revision_id}/development/practice?baseline=${lesson.experience.before.revision_id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: lesson.subject_id,
+            evidence_digest: lesson.evidence_digest,
+            rule,
+            sample,
+            predicted,
+          }),
+        },
+      ),
+    onSuccess: () =>
+      client.invalidateQueries({
+        predicate: (query) => query.queryKey.includes("learning-activity"),
+      }),
+  });
   const heading = useRef<HTMLHeadingElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const saved = Number(readTeaching(key));
-    if (saved >= 0 && saved < stepTitles.length && Number.isInteger(saved))
+    if (saved >= 0 && saved < stepTitles.length && Number.isInteger(saved)) {
       setStep(saved);
+      onStep?.(saved);
+    }
+    setSide(readTeaching(`${key}:rule`) === "before" ? "before" : "after");
     heading.current?.focus();
-  }, [key]);
+  }, [key, onStep]);
   const { experience } = lesson;
   const edition = experience[side];
   const field = experience.field.replaceAll("_", " ");
+  const sampleNames =
+    experience.field === "archived"
+      ? ["Sketch tomorrow’s ideas", "Notes from last week"]
+      : ["First sample", "Second sample"];
   const excerpt = lesson.evidence.find(
     (item) =>
       item.id === edition.evidence_id &&
@@ -148,6 +196,7 @@ export function FilterStory({
   const expected = sample === edition.keep_true;
   function move(next: number) {
     setStep(next);
+    onStep?.(next);
     saveTeaching(key, String(next));
     stepHeading.current?.focus();
   }
@@ -167,12 +216,7 @@ export function FilterStory({
       <h2 tabIndex={-1} ref={heading} id="fg-story-title">
         {lesson.title}
       </h2>
-      <p>
-        The earlier rule kept entries with {field} set to{" "}
-        <strong>{String(experience.before.keep_true)}</strong>. The selected
-        rule keeps entries with {field} set to{" "}
-        <strong>{String(experience.after.keep_true)}</strong>.
-      </p>
+      <p>{filterSummary(lesson, "simple")}</p>
       <div className="fg-teaching-bar">
         <fieldset className="fg-teaching-options">
           <legend className="sr-only">Filter revision</legend>
@@ -184,7 +228,9 @@ export function FilterStory({
               aria-pressed={side === value}
               onClick={() => {
                 setSide(value);
+                saveTeaching(`${key}:rule`, value);
                 predict(undefined);
+                savePractice.reset();
               }}
             >
               {value === "before" ? "Earlier rule" : "Selected rule"}
@@ -199,24 +245,54 @@ export function FilterStory({
             {stepTitles[step]}
           </h3>
           <p>
-            {copy ??
-              "This depth is unavailable for this step. The exact indexed source is available below."}
+            {depth === "simple" && step === 0 && experience.field === "archived"
+              ? "An active note is still in use. An archived note is set aside. Imagine sorting two slips of paper by that label."
+              : (copy ??
+                "This depth is unavailable for this step. The exact indexed source is available below.")}
           </p>
           {step > 0 && (
             <p>
-              The {side === "before" ? "earlier" : "selected"} rule keeps the
-              entry whose {field} value is{" "}
-              <strong>{String(edition.keep_true)}</strong>.
+              This rule lets{" "}
+              <strong>
+                {entryName(field, edition.keep_true).toLowerCase()}
+              </strong>{" "}
+              through.
             </p>
           )}
-          {depth === "technical" && excerpt && (
-            <pre>
-              <code>
-                {excerpt.content
-                  .split("\n")
-                  [edition.line - excerpt.start_line]?.trim()}
-              </code>
-            </pre>
+          {depth !== "simple" && step > 0 && excerpt && (
+            <div className="fg-code-notes">
+              <pre>
+                <code>
+                  {excerpt.content
+                    .split("\n")
+                    [edition.line - excerpt.start_line]?.trim()}
+                </code>
+              </pre>
+              <dl>
+                <dt>Read each item</dt>
+                <dd>
+                  The <code>for</code> clause takes items from{" "}
+                  <code>{experience.collection}</code> in order.
+                </dd>
+                <dt>Test it</dt>
+                <dd>
+                  The <code>if</code> clause reads{" "}
+                  <code>{experience.field}</code>
+                  {!edition.keep_true && (
+                    <>
+                      {" "}
+                      and <code>not</code> reverses the test
+                    </>
+                  )}
+                  .
+                </dd>
+                <dt>Keep the original</dt>
+                <dd>
+                  The expression before <code>for</code> adds that same item to
+                  the new list.
+                </dd>
+              </dl>
+            </div>
           )}
           <div className="fg-teaching-options">
             {step > 0 && (
@@ -239,23 +315,62 @@ export function FilterStory({
             )}
           </div>
         </div>
-        <figure className="fg-teaching-figure" key={side}>
-          {[true, false].map((value) => (
-            <div className="fg-teaching-entry" key={String(value)}>
-              <span>
-                {field} is <strong>{String(value)}</strong>
-              </span>
-              {step > 0 && (
-                <>
-                  <InkArrow />
-                  <strong data-kept={value === edition.keep_true}>
-                    {value === edition.keep_true ? "Kept" : "Left out"}
-                  </strong>
-                </>
-              )}
+        <figure className="fg-teaching-figure fg-sorting">
+          <div className="fg-sort-head">
+            <span>Incoming notes</span>
+            <span>Rule</span>
+            <span>Sorted notes</span>
+          </div>
+          <div
+            className="fg-sort-board"
+            key={`${side}:${step}:${run}`}
+            data-paused={paused}
+          >
+            {[false, true].map((value) => (
+              <div className="fg-sort-lane" key={String(value)}>
+                <span aria-hidden="true">··········</span>
+                <div
+                  className="fg-sort-slip"
+                  data-kept={value === edition.keep_true}
+                  data-sort={step > 0}
+                >
+                  <strong>{sampleNames[Number(value)]}</strong>
+                  <small>
+                    {entryName(field, value)}
+                    {depth !== "simple" && ` · ${String(value)}`}
+                  </small>
+                </div>
+                <span className="fg-sort-destination">
+                  {step > 0 &&
+                    (value === edition.keep_true ? "Kept" : "Left out")}
+                </span>
+              </div>
+            ))}
+          </div>
+          <figcaption>
+            Illustration using invented samples and the indexed rule.
+          </figcaption>
+          {step > 0 && (
+            <div className="fg-teaching-options">
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  pause(false);
+                  replay(run + 1);
+                }}
+              >
+                Replay sorting
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={() => pause(!paused)}
+              >
+                {paused ? "Resume movement" : "Pause movement"}
+              </button>
             </div>
-          ))}
-          <figcaption>Source-based model using sample values</figcaption>
+          )}
         </figure>
       </div>
       {lesson.check === "predict_boolean" && (
@@ -270,13 +385,16 @@ export function FilterStory({
               onChange={(event) => {
                 setSample(event.target.checked);
                 predict(undefined);
+                savePractice.reset();
               }}
             />{" "}
-            Sample entry has {field} set to true
+            {experience.field === "archived"
+              ? "Try the archived note instead of the active note"
+              : `Mark the sample as ${field}`}
           </label>
           <p>
-            With {field} set to <strong>{String(sample)}</strong>, will this
-            entry be returned?
+            Will <strong>{sampleNames[Number(sample)]}</strong> be returned by
+            this rule?
           </p>
           <div className="fg-teaching-options">
             {[true, false].map((value) => (
@@ -285,7 +403,10 @@ export function FilterStory({
                 className="action"
                 key={String(value)}
                 aria-pressed={prediction === value}
-                onClick={() => predict(value)}
+                onClick={() => {
+                  predict(value);
+                  savePractice.reset();
+                }}
               >
                 {value ? "Returned" : "Left out"}
               </button>
@@ -293,12 +414,29 @@ export function FilterStory({
           </div>
           <p role="status">
             {prediction !== undefined &&
-              `${prediction === expected ? "Correct. " : "Try tracing the rule again. "}${
-                expected
-                  ? "The entry is returned because its value matches the rule."
-                  : "The entry is left out because its value does not match the rule."
-              }`}
+              `${prediction === expected ? "Correct. " : "Follow the label before choosing an outcome. "}${sampleNames[Number(sample)]} belongs with ${entryName(field, sample).toLowerCase()}. The rule keeps ${entryName(field, edition.keep_true).toLowerCase()}, so this entry is ${expected ? "returned" : "left out"}. Try changing the sample or the rule.`}
           </p>
+          {prediction !== undefined && (
+            <button
+              type="button"
+              className="fg-source-link"
+              disabled={savePractice.isPending || savePractice.isSuccess}
+              onClick={() =>
+                savePractice.mutate({
+                  rule: side,
+                  sample,
+                  predicted: prediction,
+                })
+              }
+            >
+              {savePractice.isSuccess
+                ? "Saved to practice history"
+                : "Save this attempt"}
+            </button>
+          )}
+          {savePractice.error && (
+            <p role="status">{savePractice.error.message}</p>
+          )}
         </details>
       )}
       <details className="fg-teaching-check">

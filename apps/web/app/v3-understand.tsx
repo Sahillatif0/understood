@@ -7,6 +7,7 @@ import type { LessonFocus } from "./contextual-lesson";
 import { FieldTrace, type TraceCitation, type TraceStep } from "./field-trace";
 import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
+import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
 import { sourceBehavior } from "./source-behavior";
 import {
@@ -740,6 +741,23 @@ function FeatureDetail({
     .slice(0, 4);
   return (
     <div className="fg-feature space-y-5">
+      <PersonalTeacher
+        key={`${base}:${feature.id}:${focus}`}
+        base={base}
+        initialDepth={technical ? "technical" : "simple"}
+        subject={focus || feature.trace_target || feature.name}
+        source={
+          sourceRanges[0]
+            ? { path: sourceRanges[0].path, line: sourceRanges[0].start_line }
+            : undefined
+        }
+        open={open}
+        contextLabel={
+          sourceRanges.length
+            ? "Indexed capability"
+            : "Implementation evidence is incomplete"
+        }
+      />
       {traceSteps.length > 0 && (
         <FieldTrace
           key={`${base}:${focus}:${traceSteps.map((step) => step.id).join(",")}`}

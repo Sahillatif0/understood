@@ -30,7 +30,9 @@ import {
 } from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
+import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
+import { SourcePreview } from "./source-preview";
 import {
   type Depth,
   DepthSelect,
@@ -40,6 +42,7 @@ import {
   filterSummary,
   readTeaching,
   saveTeaching,
+  type TeachingCitation,
 } from "./teaching";
 import { V3Understanding } from "./v3-understand";
 
@@ -774,6 +777,8 @@ function ProjectExperience({
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [teachingStep, setTeachingStep] = useState(0);
+  const [teacherCitation, setTeacherCitation] = useState<TeachingCitation>();
   useEffect(() => {
     if (tab) document.getElementById("advanced")?.removeAttribute("open");
   }, [tab]);
@@ -782,7 +787,7 @@ function ProjectExperience({
     repository.id,
     target,
     baseline,
-    tab === "Knowledge" || (tab === "Today" && showIntent),
+    tab !== "Understand",
   );
   const lessonGroup = comparison.data?.groups.find((group) => group.teaching);
   const suggestedLesson = lessonGroup?.teaching;
@@ -791,6 +796,19 @@ function ProjectExperience({
       item.evidence_id === suggestedLesson?.experience.after.evidence_id &&
       item.line === suggestedLesson?.experience.after.line,
   );
+  const teacherLesson = tab === "Understand" ? guided : suggestedLesson;
+  const teacherSource = teacherLesson?.evidence.find(
+    (item) => item.side === "after",
+  );
+  const teacherRevision =
+    tab === "Changes" || tab === "Today" ? target : version.id;
+  const teacherBase = `/repositories/${repository.id}/versions/${teacherRevision}`;
+  const teacherFocus =
+    tab === "Knowledge" && lesson?.path
+      ? { path: lesson.path, line: lesson.line ?? 1 }
+      : teacherSource?.version_id === teacherRevision
+        ? { path: teacherSource.path, line: teacherSource.start_line }
+        : undefined;
   const reviews = useLearningActivity(
     `/repositories/${repository.id}/versions/${target}`,
     tab === "Today",
@@ -818,6 +836,7 @@ function ProjectExperience({
     setTab("Understand");
   };
   const teach = (artifact: FilterLesson) => {
+    setTeachingStep(0);
     setLessonOrigin(tab);
     setGuided(artifact);
     setTab("Understand");
@@ -1043,6 +1062,7 @@ function ProjectExperience({
           <FilterStory
             key={guided.evidence_digest}
             lesson={guided}
+            onStep={setTeachingStep}
             versions={[version, ...snapshots]}
             latest={repository.latest_version?.id}
             depth={overrides[guided.evidence_digest] ?? defaultDepth}
@@ -1075,6 +1095,52 @@ function ProjectExperience({
             select={open}
             open={(path, line) => showAdvanced({ path, line })}
             studyConcept={(focus) => study(version.id, focus)}
+          />
+        )}
+        {!(tab === "Understand" && feature && !guided) && (
+          <PersonalTeacher
+            key={`${teacherBase}:${teacherLesson?.evidence_digest ?? lesson?.id ?? tab}`}
+            base={teacherBase}
+            initialDepth={
+              teacherLesson
+                ? (overrides[teacherLesson.evidence_digest] ?? defaultDepth)
+                : defaultDepth
+            }
+            subject={
+              tab === "Knowledge" && lesson
+                ? lesson.id
+                : (teacherLesson?.title ?? "Project implementation")
+            }
+            source={teacherFocus}
+            open={(path, line) =>
+              setTeacherCitation({
+                id: `${teacherRevision}:${path}:${line}`,
+                version_id: teacherRevision,
+                side: "after",
+                path,
+                start_line: line,
+                end_line: line,
+                content: "",
+              })
+            }
+            contextLabel={
+              tab === "Understand" && guided
+                ? `Guided lesson, step ${teachingStep + 1}`
+                : teacherFocus
+                  ? undefined
+                  : "Choose a feature or lesson to narrow the source"
+            }
+          />
+        )}
+        {teacherCitation && (
+          <SourcePreview
+            root={`/repositories/${repository.id}/versions`}
+            citation={teacherCitation}
+            latestPublishedId={repository.latest_version?.id}
+            version={[version, ...snapshots].find(
+              (item) => item.id === teacherCitation.version_id,
+            )}
+            close={() => setTeacherCitation(undefined)}
           />
         )}
       </article>
