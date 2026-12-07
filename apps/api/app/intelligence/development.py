@@ -24,6 +24,7 @@ from app.intelligence.providers import (
     provider_settings,
     v3_provider_identity,
 )
+from app.intelligence.teaching import filter_lesson
 from app.learning.models import Concept, ConceptEvidence
 from app.repositories.models import RepositoryVersion, SourceFile
 
@@ -375,6 +376,9 @@ def analyze_changes(db: Session, base: RepositoryVersion | None, target: Reposit
                                     },
                                 )
         group["evidence"] = excerpts
+        lesson = filter_lesson(target.repository_id, base.id, target.id, group, old, new)
+        if lesson:
+            group["teaching"] = lesson
         group["concepts"] = [item for _, item in sorted(suggested.values(), key=lambda x: x[0])][:5]
     result.update(
         state="changes",

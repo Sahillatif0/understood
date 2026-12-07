@@ -31,6 +31,15 @@ import {
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
+import {
+  type Depth,
+  DepthSelect,
+  depths,
+  type FilterLesson,
+  FilterStory,
+  readTeaching,
+  saveTeaching,
+} from "./teaching";
 import { V3Understanding } from "./v3-understand";
 
 const GraphCanvas = dynamic(
@@ -69,6 +78,12 @@ function Explorer() {
   }>();
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [defaultDepth, setDefaultDepth] = useState<Depth>("simple");
+  useEffect(() => {
+    const saved = readTeaching("understood:default-depth");
+    if (saved && depths.includes(saved as Depth))
+      setDefaultDepth(saved as Depth);
+  }, []);
   const settings = useQuery({
     queryKey: ["experience-settings"],
     queryFn: () =>
@@ -321,6 +336,14 @@ function Explorer() {
                   the API.
                 </p>
                 <Issue error={settings.error} />
+                <DepthSelect
+                  value={defaultDepth}
+                  label="Default explanation depth"
+                  change={(value) => {
+                    setDefaultDepth(value);
+                    saveTeaching("understood:default-depth", value);
+                  }}
+                />
                 {settings.data && (
                   <div className="space-y-1 break-all text-xs">
                     <p>
@@ -659,6 +682,7 @@ function Explorer() {
                 repository={repository}
                 version={version}
                 snapshots={snapshots.data ?? []}
+                defaultDepth={defaultDepth}
                 tab={tab}
                 setTab={setTab}
                 initialCapability={
@@ -706,6 +730,7 @@ function ProjectExperience({
   repository,
   version,
   snapshots,
+  defaultDepth,
   tab,
   setTab,
   initialCapability,
@@ -716,6 +741,7 @@ function ProjectExperience({
   repository: Repository;
   version: Version;
   snapshots: Version[];
+  defaultDepth: Depth;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
   initialCapability?: string;
@@ -724,6 +750,8 @@ function ProjectExperience({
   openSnapshotCapability: (version: string, capability: string) => void;
 }) {
   const [feature, setFeature] = useState(initialCapability);
+  const [guided, setGuided] = useState<FilterLesson>();
+  const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
@@ -754,6 +782,7 @@ function ProjectExperience({
     panel?.scrollIntoView({ block: "start" });
   }
   const open = (id?: string) => {
+    setGuided(undefined);
     setFeature(id);
     setTab("Understand");
   };
@@ -830,6 +859,10 @@ function ProjectExperience({
             }}
             openKnowledge={() => setTab("Knowledge")}
             studyConcept={study}
+            teach={(artifact) => {
+              setGuided(artifact);
+              setTab("Understand");
+            }}
           />
         )}
         {tab === "Today" && (
@@ -863,7 +896,24 @@ function ProjectExperience({
             )}
           </details>
         )}
-        {tab === "Understand" && (
+        {tab === "Understand" && guided && (
+          <FilterStory
+            key={guided.evidence_digest}
+            lesson={guided}
+            versions={[version, ...snapshots]}
+            latest={repository.latest_version?.id}
+            depth={overrides[guided.evidence_digest] ?? defaultDepth}
+            setDepth={(depth) =>
+              setOverrides((values) => ({
+                ...values,
+                [guided.evidence_digest]: depth,
+              }))
+            }
+            close={() => setTab("Today")}
+            technical={() => open()}
+          />
+        )}
+        {tab === "Understand" && !guided && (
           <V3Understanding
             base={base}
             version={version}

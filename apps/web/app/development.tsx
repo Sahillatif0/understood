@@ -1,17 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import {
-  api,
-  revisionLabel,
-  type SourceFile,
-  type SourceSlice,
-  type Version,
-} from "./api";
+import { useState } from "react";
+import { api, revisionLabel, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
 import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
 import { filterChange } from "./source-behavior";
+import { SourcePreview } from "./source-preview";
+import { type FilterLesson, hasProgress } from "./teaching";
 
 type Citation = {
   id: string;
@@ -39,6 +35,7 @@ type Annotation = {
 };
 type Patch = { path: string; text: string; truncated: boolean };
 type Group = {
+  teaching?: FilterLesson;
   id: string;
   title: string;
   kind: string;
@@ -111,6 +108,7 @@ export function DevelopmentBrief({
   openCapability,
   openKnowledge,
   studyConcept,
+  teach,
 }: {
   repositoryId: string;
   current: Version;
@@ -125,6 +123,7 @@ export function DevelopmentBrief({
   openCapability: (version: string, id: string) => void;
   openKnowledge: () => void;
   studyConcept: (version: string, focus: LessonFocus) => void;
+  teach: (lesson: FilterLesson) => void;
 }) {
   const client = useQueryClient();
   const [citation, setCitation] = useState<Citation>();
@@ -189,6 +188,7 @@ export function DevelopmentBrief({
   const chosenTarget = revision(target);
   const chosenBaseline = revision(data?.baseline_id);
   const lead = groups[0];
+  const lesson = data?.groups.find((group) => group.teaching)?.teaching;
   const annotation = lead && model?.annotations[lead.id];
   const leadBehavior = lead && changeBehavior(lead);
   const leadCitation =
@@ -299,6 +299,24 @@ export function DevelopmentBrief({
         detailed ? "fg-development fg-comparison" : "fg-development fg-briefing"
       }
     >
+      {!detailed && lesson && (
+        <section className="fg-teaching-invitation">
+          <p className="fg-kicker">Learn from this change</p>
+          <h2>{lesson.title}</h2>
+          <p>
+            Follow two sample entries through the earlier and selected rules.
+          </p>
+          <button
+            type="button"
+            className="action"
+            onClick={() => teach(lesson)}
+          >
+            {hasProgress(lesson)
+              ? "Resume guided lesson"
+              : "Open guided lesson"}
+          </button>
+        </section>
+      )}
       {detailed ? (
         <>
           <div className="fg-change-intro">
@@ -966,80 +984,5 @@ function CodeEvidence({
         );
       })}
     </pre>
-  );
-}
-
-function SourcePreview({
-  root,
-  citation,
-  version,
-  latestPublishedId,
-  close,
-}: {
-  root: string;
-  citation: Citation;
-  version?: Version;
-  latestPublishedId?: string;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    const trigger = document.activeElement;
-    element?.showModal();
-    return () => {
-      element?.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus();
-    };
-  }, []);
-  const base = `${root}/${citation.version_id}`;
-  const sourceTitle =
-    citation.side === "before"
-      ? "Earlier source"
-      : citation.version_id === latestPublishedId
-        ? "Current source"
-        : "Historical target source";
-  const query = useQuery({
-    queryKey: [base, "change-source", citation.path, citation.start_line],
-    queryFn: async () => {
-      const file = await api<SourceFile>(
-        `${base}/file-at?path=${encodeURIComponent(citation.path)}`,
-      );
-      return api<SourceSlice>(
-        `${base}/files/${file.id}?start=${citation.start_line}`,
-      );
-    },
-  });
-  return (
-    <dialog
-      ref={dialog}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      aria-label={sourceTitle}
-      className="fg-source-dialog fixed right-4 bottom-4 z-20 m-0 ml-auto w-[min(42rem,calc(100%-2rem))] rounded-lg border border-line bg-panel p-4 text-white shadow-xl"
-    >
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <h3 className="break-all text-sm font-semibold">
-          {sourceTitle} · {citation.path}:{citation.start_line}
-          <span className="block text-muted">
-            {version ? revisionLabel(version, true) : citation.version_id}
-          </span>
-        </h3>
-        <button type="button" className="action" onClick={close}>
-          Close source
-        </button>
-      </div>
-      {query.error && (
-        <p role="alert" className="text-warn">
-          {query.error.message}
-        </p>
-      )}
-      <pre className="max-h-[45vh] overflow-auto text-xs">
-        {query.data?.text ?? citation.content}
-      </pre>
-    </dialog>
   );
 }

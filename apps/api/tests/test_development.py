@@ -1,4 +1,6 @@
 from copy import deepcopy
+from types import SimpleNamespace
+from uuid import uuid4
 
 from app.intelligence.development import (
     _concept_rank,
@@ -7,6 +9,41 @@ from app.intelligence.development import (
     _validated_annotations,
     change_schema,
 )
+from app.intelligence.teaching import filter_lesson
+
+
+def test_filter_lesson_requires_a_reversal_and_exact_revision_evidence():
+    start = "def notes(items):\n    return [item for item in items if item['archived']]"
+    end = start.replace("if item", "if not item")
+    repo, before, after = uuid4(), uuid4(), uuid4()
+    group = {
+        "id": "change",
+        "diffs": {"notes.py": {"truncated": False}},
+        "evidence": [
+            {
+                "id": side,
+                "side": side,
+                "version_id": str(revision),
+                "path": "notes.py",
+                "start_line": 1,
+                "end_line": 2,
+                "content": source,
+                "partial": False,
+            }
+            for side, revision, source in (("before", before, start), ("after", after, end))
+        ],
+    }
+    old = {"notes.py": SimpleNamespace(text=start)}
+    new = {"notes.py": SimpleNamespace(text=end)}
+    lesson = filter_lesson(repo, before, after, group, old, new)
+    assert lesson is not None
+    assert lesson["experience"]["before"]["keep_true"] is True
+    assert lesson["experience"]["after"]["keep_true"] is False
+    assert lesson["experience"]["after"]["line"] == 2
+    assert lesson == filter_lesson(repo, before, after, group, old, new)
+    assert filter_lesson(repo, before, after, group, old, old) is None
+    group["evidence"][1]["version_id"] = str(before)
+    assert filter_lesson(repo, before, after, group, old, new) is None
 
 
 def test_concept_links_prefer_the_construct_on_changed_lines():
