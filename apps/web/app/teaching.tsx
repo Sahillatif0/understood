@@ -313,6 +313,18 @@ export function FilterStory({
                 Next step
               </button>
             )}
+            {step === 2 && (
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  saveTeaching(`${key}:complete`, "yes");
+                  close();
+                }}
+              >
+                Finish lesson
+              </button>
+            )}
           </div>
         </div>
         <figure className="fg-teaching-figure fg-sorting">
@@ -488,4 +500,8 @@ function progressKey(lesson: FilterLesson) {
 
 export function hasProgress(lesson: FilterLesson) {
   return readTeaching(progressKey(lesson)) !== null;
+}
+
+export function lessonFinished(lesson: FilterLesson) {
+  return readTeaching(`${progressKey(lesson)}:complete`) === "yes";
 }

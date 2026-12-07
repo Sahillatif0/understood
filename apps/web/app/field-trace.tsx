@@ -163,58 +163,67 @@ export function FieldTrace({
             </button>
           )}
         </header>
-        <div className="fg-trace-art">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 1000 100"
-            preserveAspectRatio="none"
-            className="fg-trace-edges"
+        <div className="fg-trace-scroll">
+          <div
+            className="fg-trace-art"
+            style={{ minWidth: `${visible.length * 132}px` }}
           >
-            {visible.slice(1).map((to, position) => {
-              const from = visible[position];
-              const state = relationship(from, to);
-              const x = (1000 / visible.length) * (position + 0.5);
-              const next = x + 1000 / visible.length;
-              const distance = next - x;
-              const path = `M${x},50 C${x + distance * 0.33},34 ${next - distance * 0.33},66 ${next},50`;
-              const moving =
-                running && !reduced && index === windowStart + position;
-              return (
-                <g key={to.id} data-relation={state}>
-                  <path d={path} vectorEffect="non-scaling-stroke" />
-                  <circle
-                    className="fg-edge-joint"
-                    cx={(x + next) / 2}
-                    cy="50"
-                    r="3.5"
-                  />
-                  {moving && (
-                    <circle r="8" className="fg-trace-marker">
-                      <animateMotion dur="1.75s" path={path} repeatCount="1" />
-                    </circle>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-          <fieldset className="fg-trace-nodes">
-            <legend className="sr-only">Indexed execution steps</legend>
-            {visible.map((item, position) => (
-              <button
-                type="button"
-                key={item.id}
-                aria-pressed={windowStart + position === index}
-                onClick={() => seek(windowStart + position)}
-              >
-                <ComponentObject role={componentRole(item)} />
-                <strong>{label(position)?.replaceAll("_", " ")}</strong>
-                <small>
-                  {componentRole(item) ??
-                    item.evidence[0]?.path.split("/").at(-1)}
-                </small>
-              </button>
-            ))}
-          </fieldset>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 1000 100"
+              preserveAspectRatio="none"
+              className="fg-trace-edges"
+            >
+              {visible.slice(1).map((to, position) => {
+                const from = visible[position];
+                const state = relationship(from, to);
+                const x = (1000 / visible.length) * (position + 0.5);
+                const next = x + 1000 / visible.length;
+                const distance = next - x;
+                const path = `M${x},50 C${x + distance * 0.33},34 ${next - distance * 0.33},66 ${next},50`;
+                const moving =
+                  running && !reduced && index === windowStart + position;
+                return (
+                  <g key={to.id} data-relation={state}>
+                    <path d={path} vectorEffect="non-scaling-stroke" />
+                    <circle
+                      className="fg-edge-joint"
+                      cx={(x + next) / 2}
+                      cy="50"
+                      r="3.5"
+                    />
+                    {moving && (
+                      <circle r="8" className="fg-trace-marker">
+                        <animateMotion
+                          dur="1.75s"
+                          path={path}
+                          repeatCount="1"
+                        />
+                      </circle>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+            <fieldset className="fg-trace-nodes">
+              <legend className="sr-only">Indexed execution steps</legend>
+              {visible.map((item, position) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  aria-pressed={windowStart + position === index}
+                  onClick={() => seek(windowStart + position)}
+                >
+                  <ComponentObject role={componentRole(item)} />
+                  <strong>{label(position)?.replaceAll("_", " ")}</strong>
+                  <small>
+                    {componentRole(item) ??
+                      item.evidence[0]?.path.split("/").at(-1)}
+                  </small>
+                </button>
+              ))}
+            </fieldset>
+          </div>
         </div>
         <p className="fg-trace-legend">
           <span>Resolved</span>

@@ -13,6 +13,7 @@ import {
   type FilterLesson,
   filterSummary,
   hasProgress,
+  lessonFinished,
 } from "./teaching";
 
 type Citation = {
@@ -320,7 +321,7 @@ export function DevelopmentBrief({
         detailed ? "fg-development fg-comparison" : "fg-development fg-briefing"
       }
     >
-      {!detailed && lesson && (
+      {!detailed && lesson && !lessonFinished(lesson) && (
         <section className="fg-teaching-invitation">
           <p className="fg-kicker">Learn from this change</p>
           <h2>{lesson.title}</h2>

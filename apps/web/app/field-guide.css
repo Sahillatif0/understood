@@ -1307,6 +1307,10 @@
 .fg-trace-heading .fg-kicker {
   margin-bottom: 3px;
 }
+.fg-trace-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
 .fg-trace-art {
   min-height: 221px;
   position: relative;
@@ -1326,6 +1330,7 @@
   opacity: 0.8;
 }
 .fg-trace-nodes {
+  min-inline-size: 0;
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
@@ -1338,7 +1343,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 8px 15% 11px 10%;
+  padding: 8px 12px 11px 8px;
   gap: 2px;
   min-height: 108px;
   width: min(100%, 188px);
@@ -1966,7 +1971,7 @@
     height: 17px;
   }
   .fg-trace-nodes button strong {
-    font-size: 9px;
+    font-size: 12px;
   }
   .fg-source-inspector {
     margin-top: 9px;
@@ -2433,3 +2438,14 @@
 @media (prefers-reduced-motion: reduce) {
   .fg-sort-slip[data-sort="true"], .fg-teacher-track [aria-current="step"] { animation: none; }
 }
+
+.fg-journey { margin-block: 1.2rem; padding-block: 1rem; border-block: 1px solid var(--fg-rule); min-width: 0; }
+.fg-journey h2 { font-family: var(--font-display), Georgia, serif; font-size: 1.45rem; }
+.fg-journey-route { display: flex; gap: .5rem; overflow-x: auto; padding: .6rem .15rem; list-style: none; }
+.fg-journey-route li { flex: 0 0 auto; }
+.fg-journey-route .action { display: flex; gap: .5rem; align-items: center; max-width: min(18rem, 72vw); white-space: normal; text-align: left; }
+.fg-journey-route .action span { border: 1px solid currentColor; border-radius: 50%; width: 1.45rem; flex-shrink: 0; text-align: center; }
+.fg-journey-route [aria-current="step"] { font-weight: bold; border-color: currentColor; }
+.fg-journey-description { min-height: 7rem; max-width: 70ch; margin-block: .7rem; animation: fg-teacher-move 180ms ease both; overflow-wrap: anywhere; }
+.fg-journey-description h3 { font-weight: 650; }
+@media (prefers-reduced-motion: reduce) { .fg-journey-description { animation: none; } }

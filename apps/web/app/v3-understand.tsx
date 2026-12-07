@@ -9,7 +9,9 @@ import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
 import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
-import { sourceBehavior } from "./source-behavior";
+import { sourceBehavior, teachingObservation } from "./source-behavior";
+import type { Depth } from "./teaching";
+import { GuidedJourney, type JourneyStep } from "./teaching-journey";
 import {
   type Evidence,
   Understanding as LegacyUnderstanding,
@@ -26,6 +28,7 @@ type Feature = {
   evidence_ids: string[];
   trace_target: string | null;
   trace_choices: string[];
+  entry_point_symbol_ids?: string[];
   unresolved_boundaries: string[];
   annotation: {
     status: "annotated" | "insufficient_evidence";
@@ -50,11 +53,21 @@ type Relationship = {
   evidence_ids: string[];
 };
 type Artifact = {
+  evidence_hash?: string;
   generation_status: string;
   status: string;
   evidence: Citation[];
   limitations: string[];
-  fact_layer: { facts: { id: string; path: string }[] };
+  fact_layer: {
+    facts: {
+      id: string;
+      path: string;
+      kind: string;
+      route?: string;
+      method?: string;
+      symbol_id?: string;
+    }[];
+  };
   data: {
     project: {
       purpose: { text: string; evidence: Evidence } | null;
@@ -72,6 +85,16 @@ type Artifact = {
 };
 type Claim = { text: string; evidence_ids: string[]; support: string };
 type Walkthrough = {
+  reuse_signature?: string;
+  relationships?: {
+    source: string;
+    target: string;
+    kind: string;
+    provenance: string;
+    path?: string;
+    line?: number;
+    target_path?: string;
+  }[];
   status: string;
   cache_hit: boolean;
   evidence: Citation[];
@@ -163,6 +186,7 @@ export function V3Understanding({
   open,
   legacy,
   studyConcept,
+  defaultDepth = "simple",
 }: {
   base: string;
   version: Version;
@@ -171,6 +195,7 @@ export function V3Understanding({
   open: OpenSource;
   legacy?: Project;
   studyConcept: (focus: LessonFocus) => void;
+  defaultDepth?: Depth;
 }) {
   const path = `${base}/intelligence/project`;
   const queryKey = [path];
@@ -221,6 +246,7 @@ export function V3Understanding({
           back={() => select()}
           studyConcept={studyConcept}
           architecture={data.architecture}
+          defaultDepth={defaultDepth}
         />
       </>
     );
@@ -235,9 +261,84 @@ export function V3Understanding({
     );
   }
   const { purpose, repository_summary: inventory } = data.project;
+  const projectStops: JourneyStep[] = [
+    {
+      id: "purpose",
+      title: "Meet the project",
+      simple:
+        purpose?.text ??
+        "The index does not establish the project's overall purpose. Start with a capability whose source is available.",
+      detailed:
+        purpose?.text ?? "No indexed documentation establishes the purpose.",
+      technical:
+        purpose?.text ?? "No purpose claim is available for this revision.",
+      basis: purpose ? "Indexed source" : "Evidence incomplete",
+      source: purpose
+        ? { path: purpose.evidence.path, start_line: purpose.evidence.start }
+        : undefined,
+    },
+  ];
+  for (const item of data.features.slice(0, 4)) {
+    const route = artifact.fact_layer.facts.find(
+      (fact) =>
+        fact.kind === "route" &&
+        fact.route &&
+        fact.symbol_id &&
+        item.entry_point_symbol_ids?.includes(fact.symbol_id),
+    );
+    const entry = evidence.find((source) =>
+      item.evidence_ids.includes(source.id),
+    );
+    projectStops.push({
+      id: item.id,
+      title: route?.route ? `At ${route.route}` : item.name,
+      simple: route?.route
+        ? `This is an entry point for requests at ${route.route}. Follow the feature to see what the source says happens next.`
+        : item.description,
+      detailed: route?.route
+        ? `The source declares ${route.method ?? "a request at"} ${route.route}. The journey distinguishes the handler from any calls it makes.`
+        : item.description,
+      technical: item.description,
+      basis: entry ? "Indexed source" : "Evidence incomplete",
+      source: entry,
+      target: item.id,
+    });
+  }
+  const exampleConnection = data.architecture.relationships.find(
+    (item) => item.target_id && ["resolved", "inferred"].includes(item.status),
+  );
+  if (data.architecture.components.length)
+    projectStops.push({
+      id: "connections",
+      title: "Find the working parts",
+      simple: data.architecture.components
+        .map((component) => component.responsibility)
+        .join(" "),
+      detailed: exampleConnection
+        ? exampleConnection.detail
+        : "The indexed components are available, but this guide cannot establish a connection between them.",
+      technical: exampleConnection
+        ? `${exampleConnection.status}: ${exampleConnection.detail}`
+        : "See the architecture for unavailable or unresolved endpoints.",
+      basis: "Static relationship",
+      source: evidence.find((item) =>
+        exampleConnection?.evidence_ids.includes(item.id),
+      ),
+    });
   return (
     <div className="fg-understand-overview space-y-8">
       <CapabilityPicker features={data.features} select={select} />
+      <GuidedJourney
+        title="Learn this project"
+        id={`${base}:${artifact.evidence_hash ?? "project"}`}
+        steps={projectStops}
+        defaultDepth={defaultDepth}
+        open={open}
+        choose={select}
+        investigate={() =>
+          document.getElementById("project-technical")?.focus()
+        }
+      />
       {data.features.length > 0 && (
         <details className="fg-project-notes">
           <summary>Start with a question about your project</summary>
@@ -255,7 +356,7 @@ export function V3Understanding({
           </div>
         </details>
       )}
-      <section className="space-y-3">
+      <section className="space-y-3" id="project-technical" tabIndex={-1}>
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (
           <>
@@ -627,6 +728,7 @@ function FeatureDetail({
   back,
   studyConcept,
   architecture,
+  defaultDepth,
 }: {
   base: string;
   version: Version;
@@ -636,9 +738,11 @@ function FeatureDetail({
   back: () => void;
   studyConcept: (focus: LessonFocus) => void;
   architecture: NonNullable<Artifact["data"]>["architecture"];
+  defaultDepth: Depth;
 }) {
   const [technical, setTechnical] = useState(false);
   const [focus, setFocus] = useState("");
+  const [teachingStop, setTeachingStop] = useState(0);
   const client = useQueryClient();
   const concepts = useConcepts(base);
   const path = `${base}/intelligence/features/${encodeURIComponent(feature.id)}`;
@@ -739,19 +843,103 @@ function FeatureDetail({
       return found ? [{ concept, found }] : [];
     })
     .slice(0, 4);
+  const journeySteps: JourneyStep[] = traceSteps.map((step, index) => {
+    const observation = step.evidence
+      .map((item) => teachingObservation(item.content))
+      .find(Boolean);
+    const incoming = result?.relationships?.find(
+      (edge) =>
+        edge.kind === "calls" &&
+        edge.provenance !== "unresolved" &&
+        step.evidence.some(
+          (item) =>
+            item.symbol_name === edge.target && item.path === edge.target_path,
+        ),
+    );
+    const source = step.evidence[0];
+    return {
+      id: step.id,
+      title:
+        observation?.title ??
+        (index === 0
+          ? "Start with the entry point"
+          : `Inspect implementation ${index + 1}`),
+      simple:
+        observation?.simple ??
+        (detail
+          ? step.simple
+          : (step.evidence
+              .map((item) => sourceBehavior(item.content))
+              .find(Boolean) ??
+            "This source is connected to the feature. The index cannot explain its behavior confidently.")),
+      detailed:
+        [
+          observation?.detailed,
+          incoming &&
+            `The index links a call from ${incoming.source} to ${incoming.target} (${incoming.provenance}). This is a static connection.`,
+        ]
+          .filter(Boolean)
+          .join(" ") || step.simple,
+      technical: [
+        incoming &&
+          `Static call: ${incoming.source} → ${incoming.target} (${incoming.provenance}).`,
+        step.technical,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      basis: incoming
+        ? "Static relationship"
+        : observation
+          ? "Indexed source"
+          : "Evidence incomplete",
+      source,
+      experiment:
+        observation && "experiment" in observation
+          ? observation.experiment
+          : undefined,
+    };
+  });
+  if (!journeySteps.length)
+    journeySteps.push({
+      id: "boundary",
+      title: "What the index can show",
+      simple:
+        "The available source does not establish a complete implementation path.",
+      detailed:
+        feature.unresolved_boundaries[0] ??
+        "A connected handler and implementation could not be established.",
+      technical: feature.trace_target ?? "No resolved trace target.",
+      basis: "Evidence incomplete",
+      source: sourceRanges[0],
+    });
+  const selectedStop =
+    journeySteps[Math.min(teachingStop, journeySteps.length - 1)];
+  const selectedSource = selectedStop.source ?? sourceRanges[0];
   return (
     <div className="fg-feature space-y-5">
+      <GuidedJourney
+        title="Follow this feature"
+        id={`${base}:${feature.id}:${result?.reuse_signature ?? focus}`}
+        steps={journeySteps}
+        defaultDepth={defaultDepth}
+        open={open}
+        onVisit={setTeachingStop}
+        investigate={() =>
+          document.getElementById("feature-technical")?.focus()
+        }
+      />
       <PersonalTeacher
         key={`${base}:${feature.id}:${focus}`}
         base={base}
-        initialDepth={technical ? "technical" : "simple"}
+        initialDepth={technical ? "technical" : defaultDepth}
         subject={focus || feature.trace_target || feature.name}
         source={
-          sourceRanges[0]
-            ? { path: sourceRanges[0].path, line: sourceRanges[0].start_line }
+          selectedSource
+            ? { path: selectedSource.path, line: selectedSource.start_line }
             : undefined
         }
         open={open}
+        explanation={selectedStop.simple}
         contextLabel={
           sourceRanges.length
             ? "Indexed capability"
@@ -771,7 +959,11 @@ function FeatureDetail({
           componentRole={(step) => componentFor(step)?.responsibility}
         />
       )}
-      <div className="fg-feature-material space-y-4">
+      <div
+        className="fg-feature-material space-y-4"
+        id="feature-technical"
+        tabIndex={-1}
+      >
         <button className="action" type="button" onClick={back}>
           Back to capabilities
         </button>

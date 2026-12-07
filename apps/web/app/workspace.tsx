@@ -40,6 +40,7 @@ import {
   type FilterLesson,
   FilterStory,
   filterSummary,
+  lessonFinished,
   readTeaching,
   saveTeaching,
   type TeachingCitation,
@@ -765,7 +766,7 @@ function ProjectExperience({
   initialCapability?: string;
   initialLesson?: LessonFocus;
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
-  openSnapshotCapability: (version: string, capability: string) => void;
+  openSnapshotCapability: (version: string, capability?: string) => void;
 }) {
   const [feature, setFeature] = useState(initialCapability);
   const [guided, setGuided] = useState<FilterLesson>();
@@ -778,6 +779,10 @@ function ProjectExperience({
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [teachingStep, setTeachingStep] = useState(0);
+  const suggestionKey = `understood:practice-suggestions:${repository.id}`;
+  const [suggestionsPaused, pauseSuggestions] = useState(
+    () => readTeaching(suggestionKey) === "paused",
+  );
   const [teacherCitation, setTeacherCitation] = useState<TeachingCitation>();
   useEffect(() => {
     if (tab) document.getElementById("advanced")?.removeAttribute("open");
@@ -824,6 +829,15 @@ function ProjectExperience({
     enabled: tab === "Today",
     staleTime: Infinity,
   });
+  const recentAttempt = reviews.data?.attempts.find(
+    (item) => item.version_id === target,
+  );
+  const dueReview = suggestionsPaused ? undefined : reviews.data?.reviews[0];
+  const practiceFocus =
+    !suggestionsPaused &&
+    recentAttempt?.details.evaluation?.data?.outcome === "incorrect"
+      ? { id: recentAttempt.concept_id, ...recentAttempt.details.focus }
+      : undefined;
   function showAdvanced(detail: { path: string; line: number } | "practice") {
     const panel = document.getElementById("advanced");
     panel?.setAttribute("open", "");
@@ -945,6 +959,40 @@ function ProjectExperience({
             </div>
           </section>
         )}
+        {tab === "Today" &&
+          !showIntent &&
+          (!suggestedLesson || lessonFinished(suggestedLesson)) && (
+            <section className="fg-teaching-invitation">
+              <h2>Start with one useful idea</h2>
+              <p>
+                {dueReview
+                  ? `Revisit ${dueReview.name}. ${dueReview.reason === "source_changed" ? "Its indexed implementation changed." : "It is due after your previous practice."}`
+                  : practiceFocus
+                    ? `Try a different explanation of ${recentAttempt?.concept_name ?? "your last concept"}. This suggestion comes from your saved attempt.`
+                    : (overview.data?.data?.project?.purpose?.text ??
+                      "See what this project exposes and choose a source-backed feature to explore.")}
+              </p>
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  if (dueReview)
+                    study(target, {
+                      id: dueReview.concept_id,
+                      ...dueReview.focus,
+                    });
+                  else if (practiceFocus) study(target, practiceFocus);
+                  else if (target !== version.id)
+                    openSnapshotCapability(target);
+                  else open();
+                }}
+              >
+                {dueReview || practiceFocus
+                  ? "Explore the concept"
+                  : "Learn this project"}
+              </button>
+            </section>
+          )}
         {tab === "Knowledge" && !lesson && suggestedLesson && (
           <section className="fg-teaching-invitation">
             <p className="fg-kicker">Learn from your code</p>
@@ -1024,6 +1072,19 @@ function ProjectExperience({
         {tab === "Today" && (
           <details className="fg-project-notes">
             <summary>Project and review notes</summary>
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => {
+                const next = !suggestionsPaused;
+                pauseSuggestions(next);
+                saveTeaching(suggestionKey, next ? "paused" : "on");
+              }}
+            >
+              {suggestionsPaused
+                ? "Resume practice suggestions"
+                : "Pause practice suggestions"}
+            </button>
             {overview.data?.data?.project?.purpose?.text && (
               <p className="max-w-prose leading-7">
                 {overview.data.data.project.purpose.text}
@@ -1039,7 +1100,7 @@ function ProjectExperience({
             <button type="button" className="action" onClick={() => open()}>
               Explore the project
             </button>
-            {!!reviews.data?.reviews.length && (
+            {!suggestionsPaused && !!reviews.data?.reviews.length && (
               <section className="space-y-2">
                 <h2 className="font-semibold">Review suggestions</h2>
                 {reviews.data.reviews.slice(0, 3).map((item) => (
@@ -1095,6 +1156,7 @@ function ProjectExperience({
             select={open}
             open={(path, line) => showAdvanced({ path, line })}
             studyConcept={(focus) => study(version.id, focus)}
+            defaultDepth={defaultDepth}
           />
         )}
         {!(tab === "Understand" && feature && !guided) && (
@@ -1112,6 +1174,11 @@ function ProjectExperience({
                 : (teacherLesson?.title ?? "Project implementation")
             }
             source={teacherFocus}
+            explanation={
+              teacherLesson
+                ? filterSummary(teacherLesson, defaultDepth)
+                : undefined
+            }
             open={(path, line) =>
               setTeacherCitation({
                 id: `${teacherRevision}:${path}:${line}`,

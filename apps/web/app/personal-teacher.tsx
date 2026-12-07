@@ -26,6 +26,7 @@ export function PersonalTeacher({
   source,
   open,
   contextLabel,
+  explanation,
 }: {
   base: string;
   subject: string;
@@ -33,9 +34,10 @@ export function PersonalTeacher({
   source?: { path: string; line: number };
   open?: (path: string, line: number) => void;
   contextLabel?: string;
+  explanation?: string;
 }) {
   const [depth, setDepth] = useState(initialDepth);
-  const [mode, setMode] = useState<Action>("example");
+  const [mode, setMode] = useState<Action>();
   const [intent, setIntent] = useState("");
   const fallback = chooseExperience(subject, intent);
   const [override, setOverride] = useState<ExperienceId>();
@@ -65,84 +67,102 @@ export function PersonalTeacher({
           Exploring <strong>{subject}</strong>
           {contextLabel ? ` · ${contextLabel}` : ""}
         </p>
-        <DepthSelect
-          value={depth}
-          change={setDepth}
-          label="Teacher explanation depth"
-        />
+        <p>
+          {explanation ??
+            "Use an example to build intuition, then check its limits against your source."}
+        </p>
         <div className="fg-teaching-options">
           <button
             className="action"
             type="button"
-            onClick={() => {
-              setDepth("simple");
-              setMode("analogy");
-            }}
+            onClick={() => setMode(depth === "simple" ? "analogy" : "example")}
           >
-            Explain more simply
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => {
-              setDepth("technical");
-              setMode("example");
-            }}
-          >
-            Explain technically
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("analogy")}
-          >
-            Try an analogy
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("example")}
-          >
-            Show an experiment
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("check")}
-          >
-            Check my understanding
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("why")}
-          >
-            Why use this?
-          </button>
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("failure")}
-          >
-            What could fail?
+            {depth === "simple"
+              ? "Start with an analogy"
+              : "Try the recommended example"}
           </button>
           {source && open && (
             <button
-              className="action"
+              className="fg-source-link"
               type="button"
               onClick={() => open(source.path, source.line)}
             >
               Show the actual code
             </button>
           )}
-          <button
-            className="action"
-            type="button"
-            onClick={() => setMode("question")}
-          >
-            Ask a follow-up
-          </button>
         </div>
+        <details className="fg-teaching-check">
+          <summary>Other ways to learn</summary>
+          <DepthSelect
+            value={depth}
+            change={setDepth}
+            label="Teacher explanation depth"
+          />
+          <div className="fg-teaching-options">
+            <button
+              className="action"
+              type="button"
+              onClick={() => {
+                setDepth("simple");
+                setMode("analogy");
+              }}
+            >
+              Explain more simply
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => {
+                setDepth("technical");
+                setMode("example");
+              }}
+            >
+              Explain technically
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("analogy")}
+            >
+              Try an analogy
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("example")}
+            >
+              Show an experiment
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("check")}
+            >
+              Check my understanding
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("why")}
+            >
+              Why use this?
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("failure")}
+            >
+              What could fail?
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setMode("question")}
+            >
+              Ask a follow-up
+            </button>
+          </div>
+        </details>
         {mode === "question" ? (
           <SearchPanel
             base={base}
@@ -150,7 +170,7 @@ export function PersonalTeacher({
             suggested="How does this work here?"
             context={subject.slice(0, 160)}
           />
-        ) : (
+        ) : mode ? (
           <>
             <p className="text-sm">
               General teaching example. Use the indexed source to check how your
@@ -214,7 +234,7 @@ export function PersonalTeacher({
               storageKey={`understood:practice:${base}:${subject}:${id}`}
             />
           </>
-        )}
+        ) : null}
       </div>
     </details>
   );

@@ -381,6 +381,7 @@ def trace_feature(
         "cache_hit": False,
         "aspects": [aspect.model_dump(mode="json") for aspect in package.aspects],
         "evidence": [e.model_dump(mode="json") for e in package.evidence],
+        "relationships": package.relationships,
         "limitations": list(package.missing_evidence),
         "generated_at": None,
         "reuse_signature": reuse_signature,
@@ -408,6 +409,7 @@ def trace_feature(
             out["data"] = checked.model_dump(mode="json")
             out["cache_hit"] = True
             out["aspects"] = base["aspects"]
+            out["relationships"] = base["relationships"]
             coverage_complete = all(item.status == "covered" for item in checked.coverage)
             out["status"] = (
                 "cached" if out["status"] == "generated" and coverage_complete else "partial"
@@ -447,6 +449,7 @@ def trace_feature(
                     "data": checked.model_dump(mode="json"),
                     "evidence": base["evidence"],
                     "aspects": base["aspects"],
+                    "relationships": base["relationships"],
                     "version_id": str(version_id),
                     "cache_hit": True,
                     "status": "cached"
