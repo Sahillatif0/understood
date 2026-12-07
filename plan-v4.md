@@ -2,7 +2,7 @@
 
 **Product promise:** You built it. Now understand it.
 
-**Status:** Milestone 10 Batch A is implemented and verified offline on two indexed Field Notes revisions. Independent acceptance, broader learning evaluation, Batches B and C, and earlier release gates remain open. See the [Batch A review runbook](apps/web/tests/V4_BATCH_A_REVIEW.md).
+**Status:** Batch A is verified offline. Batch B adds a revised evidence-backed lesson, fixed interactive examples and a contextual teacher. Live model-assisted quality, broader learning-history adaptation, independent acceptance, Batch C and earlier release gates remain open. See the [Batch B review runbook](apps/web/tests/V4_BATCH_B_REVIEW.md).
 
 ## 1. Product vision
 

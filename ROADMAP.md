@@ -8,7 +8,7 @@ Understood helps developers understand and learn from the software they build. T
 | 7.5 · Intelligence quality and external reuse audit | Completed the bounded [UnderstoodBench evaluation](INTELLIGENCE_EVALUATION.md). Adopt the offline gate and preserve current production retrieval. |
 | 8 · Engineering Field Guide | Implementation complete. Work conditionally accepted it and identified no new product defects. The approved design is frozen. Independent indexing lifecycle and reduced-motion checks carry into release acceptance. See [acceptance record](V3_PROGRESS.md#milestone-8--engineering-field-guide). |
 | 9 · Intelligence and Learning Quality | Offline checkpoints improve call evidence, package capability scope, lesson grounding and source reuse. Release acceptance remains open for stable latency, broader independent evidence and real-model quality. See the [phased implementation plan](MILESTONE_9.md) and [evaluation](INTELLIGENCE_EVALUATION.md). |
-| 10 · V4 guided teaching | Batch A is implemented and verified offline. Field Notes demonstrates one source-backed lesson across the four production pages. Batch B, Batch C and independent acceptance remain open. See the [V4 plan](plan-v4.md) and [review runbook](apps/web/tests/V4_BATCH_A_REVIEW.md). |
+| 10 · V4 guided teaching | Batch A is verified offline. Batch B adds illustrated filter reasoning, contextual teaching examples and indexed practice. Batch C, independent acceptance and learning-outcome evaluation remain open. See the [V4 plan](plan-v4.md) and [Batch B runbook](apps/web/tests/V4_BATCH_B_REVIEW.md). |
 
 ## What the implementation already provides
 
