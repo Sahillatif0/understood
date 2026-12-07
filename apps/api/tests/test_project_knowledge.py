@@ -6,6 +6,7 @@ import pytest
 from app.intelligence.contracts import EvidenceItem, EvidencePackage
 from app.intelligence.generation import _validate_schema
 from app.intelligence.project_knowledge import (
+    _documented_purpose,
     discover_features,
     explain_architecture,
     schema,
@@ -19,6 +20,23 @@ from app.intelligence.repository_facts import (
     RepositoryFact,
     RepositoryUnderstandingInput,
 )
+
+
+def test_readme_purpose_quotes_the_exact_indexed_line():
+    content = "# Ledger\n\nWorkshop Ledger adds supplied material quantities.\n"
+    readme = SimpleNamespace(path="README.md", start_line=1, content=content)
+    package = SimpleNamespace(evidence=[readme])
+    assert _documented_purpose(package) == {
+        "text": "Workshop Ledger adds supplied material quantities.",
+        "evidence": {
+            "path": "README.md",
+            "start": 3,
+            "end": 3,
+            "excerpt": "Workshop Ledger adds supplied material quantities.",
+        },
+    }
+    readme.content = "# Ledger\n```sh\nThis line belongs to an example, not a description.\n```"
+    assert _documented_purpose(package) is None
 
 
 class MemoryDB:

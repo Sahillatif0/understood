@@ -204,7 +204,32 @@ def validate_annotations(raw: object, package: EvidencePackage, facts, selected_
     return accepted, sorted(set(issues))
 
 
-def _materialize(facts, annotations, issues, summary) -> dict:
+def _documented_purpose(package):
+    readme = next(
+        (
+            item
+            for item in package.evidence
+            if item.start_line == 1
+            and item.path.rsplit("/", 1)[-1].casefold() in {"readme.md", "readme.rst", "readme.txt"}
+        ),
+        None,
+    )
+    if readme is None:
+        return None
+    for offset, line in enumerate(readme.content.splitlines()):
+        text = line.strip()
+        if text.startswith(("```", "~~~")):
+            return None
+        if 20 <= len(text) <= 360 and text[0].isalpha() and text.endswith((".", "!", "?")):
+            number = readme.start_line + offset
+            return {
+                "text": text,
+                "evidence": {"path": readme.path, "start": number, "end": number, "excerpt": line},
+            }
+    return None
+
+
+def _materialize(facts, annotations, issues, summary, purpose=None) -> dict:
     features = []
     for candidate in facts.capabilities:
         item = candidate.model_dump(mode="json")
@@ -230,7 +255,7 @@ def _materialize(facts, annotations, issues, summary) -> dict:
             "provenance": "source_derived",
             "validation_status": "source_derived",
             "repository_summary": summary,
-            "purpose": None,
+            "purpose": purpose,
             "limitations": list(facts.limitations) + issues,
         },
         "features": features,
@@ -260,6 +285,7 @@ def project_knowledge(
     limits = limits or UsageLimits()
     package = compile_project_context(db, repository_id, version_id, path_prefix)
     facts = build_repository_facts(db, package)
+    purpose = _documented_purpose(package)
     fact_hash = sha256(facts.model_dump_json().encode()).hexdigest()
     shape = schema()
     _validate_schema(shape)
@@ -299,7 +325,7 @@ def project_knowledge(
         "scope": path_prefix,
         "evidence_hash": package.evidence_hash,
         "artifact": identity,
-        "data": _materialize(facts, {}, [], package.repository_summary),
+        "data": _materialize(facts, {}, [], package.repository_summary, purpose),
         "fact_layer": facts.model_dump(mode="json"),
         "evidence": [e.model_dump(mode="json") for e in package.evidence],
         "limitations": list(package.missing_evidence),
@@ -335,7 +361,9 @@ def project_knowledge(
             except (KeyError, ValueError, ValidationError, TypeError):
                 pass
             else:
-                saved["data"] = _materialize(facts, checked, issues, package.repository_summary)
+                saved["data"] = _materialize(
+                    facts, checked, issues, package.repository_summary, purpose
+                )
                 saved.pop("_model_output", None)
                 saved["limitations"] = [*base["limitations"], *issues]
                 if len(selected) != len(facts.capabilities):
@@ -504,7 +532,7 @@ def project_knowledge(
                 }
             )
             base["generation_usage"] = dict(base["usage"])
-        base["data"] = _materialize(facts, parsed, issues, package.repository_summary)
+        base["data"] = _materialize(facts, parsed, issues, package.repository_summary, purpose)
         base["generated_at"] = now.isoformat()
         base["limitations"].extend(issues)
         incomplete = (
