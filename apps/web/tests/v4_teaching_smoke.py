@@ -11,12 +11,17 @@ def main():
     parser.add_argument("--web", default="http://127.0.0.1:13019")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--all-pages", action="store_true")
+    parser.add_argument("--adaptive", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     expect.set_options(timeout=20000)
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
-        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            record_video_dir=args.output if args.adaptive else None,
+        )
+        page = context.new_page()
         requests = []
         errors = []
         page.on(
@@ -63,10 +68,19 @@ def main():
         page.get_by_role("button", name="Returned", exact=True).click()
         expect(page.get_by_role("status").filter(has_text="Correct.")).to_be_visible()
         page.get_by_role("button", name="Earlier rule").click()
+        page.get_by_role("button", name="Replay sorting").click()
+        page.get_by_role("button", name="Pause movement").click()
+        expect(page.locator(".fg-sort-board")).to_have_attribute("data-paused", "true")
+        depth.select_option("simple")
+        expect(page.get_by_role("button", name="Earlier rule")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        depth.select_option("technical")
+        page.get_by_role("button", name="Resume movement").click()
         page.get_by_role("button", name="Returned", exact=True).click()
         expect(page.get_by_role("status").filter(has_text="left out")).to_be_visible()
         page.get_by_role(
-            "checkbox", name="Sample entry has archived set to true"
+            "checkbox", name="Try the archived note instead of the active note"
         ).check()
         page.get_by_role("button", name="Returned", exact=True).click()
         expect(page.get_by_role("status").filter(has_text="Correct.")).to_be_visible()
@@ -92,7 +106,7 @@ def main():
             )
         page.emulate_media(reduced_motion="reduce")
         assert (
-            page.locator(".fg-teaching-entry [data-kept]").first.evaluate(
+            page.locator(".fg-sort-slip[data-kept]").first.evaluate(
                 "(node) => getComputedStyle(node).animationName"
             )
             == "none"
@@ -141,11 +155,161 @@ def main():
             page.reload(wait_until="networkidle")
             page.get_by_text("Settings", exact=True).click()
             expect(default_depth).to_have_value("detailed")
+            page.get_by_text("Settings", exact=True).click()
+        if args.adaptive:
+            dispatch = next(
+                item for item in repositories if item["name"] == "Dispatch Desk"
+            )
+            dispatch_base = f"{args.web}/api/v1/repositories/{dispatch['id']}/versions/{dispatch['latest_version']['id']}"
+            project = page.request.get(f"{dispatch_base}/intelligence/project").json()
+            assert project["data"]["architecture"]["components"]
+            teacher = page.locator(".fg-teacher")
+            teacher.locator("summary").click()
+            catalog = teacher.get_by_label("Example", exact=True)
+            for scene in (
+                "request",
+                "filter",
+                "access",
+                "storage",
+                "queue",
+                "compare",
+                "cache",
+                "recovery",
+            ):
+                catalog.select_option(scene)
+                expect(
+                    teacher.get_by_text("General teaching example.", exact=False)
+                ).to_be_visible()
+                exercise = teacher.locator("section")
+                exercise.get_by_role("button", pressed=False).first.click()
+                teacher.get_by_role("button", name="Check my understanding").click()
+                teacher.get_by_role(
+                    "button", name="Completes the illustrated path"
+                ).focus()
+                page.keyboard.press("Enter")
+                expect(
+                    teacher.get_by_role("status").filter(
+                        has_text="Look at the middle step again"
+                    )
+                ).to_be_visible()
+                teacher.get_by_role("button", name="Takes the alternate path").click()
+                expect(
+                    teacher.get_by_role("status").filter(has_text="Correct.")
+                ).to_be_visible()
+                teacher.get_by_role("button", name="Reset example").click()
+                expect(exercise.get_by_role("button", pressed=True)).to_have_count(1)
+            teacher.get_by_role("button", name="Try an analogy").click()
+            teacher.get_by_label("Teacher explanation depth").select_option("technical")
+            expect(
+                teacher.get_by_text("publication boundary", exact=False)
+            ).to_be_visible()
+            page.screenshot(path=args.output / "teacher-mobile.png")
+            teacher.locator("section").screenshot(
+                path=args.output / "experiment-mobile.png"
+            )
+            feature = next(
+                item
+                for item in project["data"]["features"]
+                if item["trace_target"] == "dispatch"
+            )
+            page.get_by_label("Project", exact=True).select_option(dispatch["id"])
+            page.get_by_role("navigation", name="Project navigation").get_by_role(
+                "button", name="Understand", exact=True
+            ).click()
+            page.get_by_role("button", name=feature["name"], exact=False).first.click()
+            expect(page.locator(".fg-player")).to_be_visible()
+            feature_teacher = page.locator(".fg-feature .fg-teacher")
+            feature_teacher.locator("summary").click()
+            expect(
+                feature_teacher.get_by_text("Indexed capability", exact=False)
+            ).to_be_visible()
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.screenshot(path=args.output / "typescript-request.png")
+            for symbol in ("queueStatus", "cachedLabels", "remoteStatus"):
+                candidate = next(
+                    item
+                    for item in project["data"]["features"]
+                    if item["trace_target"] == symbol
+                )
+                page.get_by_role("button", name="Back to capabilities").click()
+                page.get_by_role(
+                    "button", name=candidate["name"], exact=False
+                ).first.click()
+                expect(page.locator(".fg-player")).to_be_visible()
+                feature_teacher.locator("summary").click()
+                expect(
+                    feature_teacher.get_by_text(
+                        "General teaching example.", exact=False
+                    )
+                ).to_be_visible()
+                if symbol == "remoteStatus":
+                    page.screenshot(
+                        path=args.output / "typescript-external-boundary.png"
+                    )
+            denied = page.request.post(
+                f"{dispatch_base}/teaching-plan",
+                data={
+                    "subject": "dispatch",
+                    "intent": "Request flow",
+                    "depth": "simple",
+                    "path": "src/dispatch.ts",
+                    "line": 5,
+                },
+            )
+            assert denied.ok, denied.text()
+            assert denied.json()["usage"]["requests"] == 0
+            assert denied.json()["status"] == "unavailable"
+            wrong_repo = page.request.post(
+                f"{base}/{target}/teaching-plan",
+                data={
+                    "subject": "dispatch",
+                    "intent": "",
+                    "depth": "simple",
+                    "path": "src/dispatch.ts",
+                    "line": 5,
+                },
+            )
+            assert wrong_repo.status == 404
+            answer = page.request.post(
+                f"{base}/{target}/development/practice?baseline={comparison['baseline_id']}",
+                data={
+                    "subject": lesson["subject_id"],
+                    "evidence_digest": lesson["evidence_digest"],
+                    "rule": "after",
+                    "sample": False,
+                    "predicted": True,
+                },
+            )
+            assert answer.ok, answer.text()
+            saved = answer.json()
+            assert saved["version_id"] == target
+            assert saved["details"]["evaluation"]["data"]["outcome"] == "correct"
+            assert saved["details"]["evaluation"]["usage"]["requests"] == 0
+            activity = page.request.get(f"{base}/{target}/learning").json()
+            assert any(item["id"] == saved["id"] for item in activity["attempts"])
         assert not [item for item in requests if item[0] == "POST"], requests
+        if args.adaptive:
+            feature_teacher.get_by_role("button", name="Ask a follow-up").click()
+            feature_teacher.get_by_role("textbox", name="Question").fill(
+                "What happens if the remote status URL is unavailable?"
+            )
+            with page.expect_response(
+                lambda response: response.url.endswith("/questions")
+            ) as follow_up:
+                feature_teacher.get_by_role("button", name="Find answer").click()
+            response = follow_up.value
+            assert response.ok
+            assert response.json()["mode"] != "generated"
+            assert dispatch["latest_version"]["id"] in response.url
         assert not errors, errors
         print(
-            "Indexed lesson, depth, prediction, historical source, focus, resume and motion passed. Zero POST requests."
+            "Indexed lesson, prediction, source, focus, resume and motion passed. "
+            "Deterministic browser interactions issued zero POST requests."
         )
+        context.close()
+        if page.video:
+            page.video.save_as(args.output / "motion.webm")
+            page.video.delete()
         browser.close()
 
 

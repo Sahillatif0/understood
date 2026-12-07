@@ -13,7 +13,8 @@ from app.intelligence.development import (
     change_schema,
 )
 from app.intelligence.teaching import filter_lesson
-from app.learning.routes import TeachingSelection, validate_teaching_selection
+from app.learning import routes as learning_routes
+from app.learning.routes import TeachingRequest, TeachingSelection, validate_teaching_selection
 
 
 def test_mock_teaching_selection_can_only_select_catalog_id():
@@ -22,6 +23,36 @@ def test_mock_teaching_selection_can_only_select_catalog_id():
     for raw in ({"experience": "run_script"}, {"experience": "filter", "states": ["fake"]}):
         with pytest.raises(ValidationError):
             validate_teaching_selection(raw)
+
+
+def test_teacher_planner_passes_only_selected_indexed_source_to_shared_generation(monkeypatch):
+    project, version = uuid4(), uuid4()
+    source = "export function pick() {\n  return 'ready'\n}"
+    checked = []
+    db = SimpleNamespace(scalar=lambda statement: source)
+    monkeypatch.setattr(
+        learning_routes, "get_version", lambda _, repo, revision: checked.append((repo, revision))
+    )
+
+    def mock_generation(_, revision, task, prompt, payload, schema, validate, *, request):
+        assert revision == version
+        assert request and task == "teaching-selection"
+        assert payload["evidence"]["text"] == source
+        assert payload["depth"] == "technical"
+        assert "does not establish repository behavior" in prompt
+        _validate_schema(schema)
+        data, partial = validate({"experience": "request"})
+        assert not partial
+        return {"data": data}
+
+    monkeypatch.setattr(learning_routes, "structured_learning", mock_generation)
+    request = TeachingRequest(
+        path="src/pick.ts", line=2, subject="pick", intent="request flow", depth="technical"
+    )
+    assert learning_routes.teaching_plan(project, version, request, db) == {
+        "data": {"experience": "request"}
+    }
+    assert checked == [(project, version)]
 
 
 def test_filter_lesson_requires_a_reversal_and_exact_revision_evidence():

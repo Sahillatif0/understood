@@ -119,6 +119,104 @@ def main():
                     db, version.id
                 )
                 print(f"Indexed {sha[:12]} as {version.id}", flush=True)
+            ts = temp / "dispatch"
+            ts.mkdir()
+            ts_sources = {
+                "package.json": '{"name":"dispatch-desk","dependencies":{"express":"^5"}}\n',
+                "src/dispatch.ts": """import express from 'express'
+import { normalize } from './normalize'
+const app = express()
+app.get('/dispatch', dispatch)
+export function dispatch(request, response) {
+  const input = request.query.label
+  if (typeof input !== 'string') return response.sendStatus(400)
+  return response.json({ label: normalize(input) })
+}
+""",
+                "src/queue.ts": """import express from 'express'
+const app = express()
+app.get('/queue', queueStatus)
+const pending: string[] = []
+export function queueStatus(request, response) {
+  return response.json({ waiting: pending.length })
+}
+""",
+                "src/cache.ts": """import express from 'express'
+import { normalize } from './normalize'
+const app = express()
+app.get('/cache', cachedLabels)
+const labels = new Map<string, string>()
+export function cachedLabels(request, response) {
+  const input = String(request.query.label)
+  const saved = labels.get(input)
+  if (saved !== undefined) return response.json({ label: saved })
+  const label = normalize(input)
+  labels.set(input, label)
+  return response.json({ label })
+}
+""",
+                "src/remote.ts": """import express from 'express'
+const app = express()
+app.get('/remote', remoteStatus)
+export async function remoteStatus(request, response) {
+  const url = process.env.STATUS_URL
+  if (!url) return response.sendStatus(503)
+  const remote = await fetch(url)
+  return response.sendStatus(remote.status)
+}
+""",
+                "src/normalize.ts": """export function normalize(input: string) {
+  return input.trim().toLowerCase()
+}
+""",
+                "README.md": "# Dispatch desk\n\nNormalizes incoming labels.\n",
+            }
+            git("init", "-q", str(ts))
+            for name, content in ts_sources.items():
+                file = ts / name
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_text(content, encoding="utf-8")
+            git("-C", str(ts), "add", ".")
+            git("-C", str(ts), "commit", "-qm", "Index dispatch flow")
+            ts_sha = git("-C", str(ts), "rev-parse", "HEAD").decode().strip()
+            ts_repo = Repository(
+                workspace_id=ws.id,
+                source_kind="local",
+                source_key=f"local:{ts}",
+                name="Dispatch Desk",
+            )
+            db.add(ts_repo)
+            db.flush()
+            ts_version = RepositoryVersion(
+                repository_id=ts_repo.id,
+                commit_sha=ts_sha,
+                published_at=datetime.now(UTC),
+            )
+            db.add(ts_version)
+            db.flush()
+            ts_files = discover(
+                [
+                    (name, git("-C", str(ts), "show", f"HEAD:{name}"))
+                    for name in ts_sources
+                ],
+                DEFAULT_LIMITS,
+                Deadline(30),
+            )
+            db.add_all(
+                SourceFile(
+                    version_id=ts_version.id,
+                    path=item.path,
+                    language=item.language,
+                    text=item.text,
+                    content_hash=item.content_hash,
+                )
+                for item in ts_files
+            )
+            db.flush()
+            _prepare(
+                Snapshot(ts_repo.source_key, ts_repo.name, None, ts_sha, ts_files)
+            )(db, ts_version.id)
+            print(f"Indexed Dispatch Desk {ts_sha[:12]} as {ts_version.id}", flush=True)
         uvicorn.run(app, host="127.0.0.1", port=args.port)
     finally:
         with engine.begin() as connection:
