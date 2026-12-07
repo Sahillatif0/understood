@@ -24,6 +24,9 @@ from app.intelligence.providers import (
     configured_generator,
     provider_settings,
 )
+from app.learning.contextual import event_view
+from app.learning.grounded import digest
+from app.learning.models import ConceptEvidence, LearningEvent
 from app.repositories.models import RepositoryVersion, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
@@ -64,6 +67,88 @@ def _development(db, repository_id, version_id, baseline, *, generate):
             .limit(1)
         )
     return explain_changes(db, target, analyze_changes(db, before, target), generate=generate)
+
+
+class FilterPractice(BaseModel):
+    subject: str = Field(min_length=1, max_length=128)
+    evidence_digest: str = Field(min_length=64, max_length=64)
+    rule: Literal["before", "after"]
+    sample: Literal[True, False]
+    predicted: Literal[True, False]
+
+
+@router.post(VERSION_PATH + "/development/practice")
+def practice_filter(
+    repository_id: UUID, version_id: UUID, baseline: UUID, body: FilterPractice, db: Database
+) -> dict:
+    target = get_version(db, repository_id, version_id)
+    before = get_version(db, repository_id, baseline)
+    comparison = analyze_changes(db, before, target)
+    group = next((item for item in comparison["groups"] if item["id"] == body.subject), None)
+    artifact = group.get("teaching") if group else None
+    if not artifact or artifact["evidence_digest"] != body.evidence_digest:
+        raise fail(404, "teaching_unavailable", "This exercise is unavailable for that comparison.")
+    edition = artifact["experience"][body.rule]
+    excerpt = next(item for item in artifact["evidence"] if item["id"] == edition["evidence_id"])
+    concept = db.scalar(
+        select(ConceptEvidence.concept_id)
+        .where(
+            ConceptEvidence.version_id == UUID(edition["revision_id"]),
+            ConceptEvidence.path == excerpt["path"],
+            ConceptEvidence.start_line == edition["line"],
+            ConceptEvidence.concept_id == "comprehensions",
+        )
+        .limit(1)
+    )
+    if not concept:
+        raise fail(
+            404, "teaching_concept_unavailable", "No matching indexed concept for this rule."
+        )
+    correct = body.predicted == (body.sample == edition["keep_true"])
+    feedback = (
+        f"The sample flag is {body.sample}. The rule keeps values equal to "
+        f"{edition['keep_true']}, so the item is "
+        f"{'returned' if body.sample == edition['keep_true'] else 'left out'}."
+    )
+    event = LearningEvent(
+        version_id=UUID(edition["revision_id"]),
+        concept_id=concept,
+        kind="practiced",
+        details={
+            "exercise": {"id": body.evidence_digest, "prompt": artifact["title"]},
+            "answer": "Returned" if body.predicted else "Left out",
+            "focus": {"path": excerpt["path"], "line": edition["line"]},
+            "evidence": [
+                {
+                    "path": excerpt["path"],
+                    "start_line": excerpt["start_line"],
+                    "end_line": excerpt["end_line"],
+                    "hash": digest(excerpt["content"]),
+                }
+            ],
+            "criteria": {"rule": "Predict the outcome for the selected Boolean sample."},
+            "evaluation": {
+                "status": "deterministic",
+                "usage": {"requests": 0},
+                "data": {
+                    "outcome": "correct" if correct else "incorrect",
+                    "feedback": feedback,
+                    "results": [
+                        {
+                            "id": "rule",
+                            "status": "met" if correct else "incorrect",
+                            "explanation": feedback,
+                        }
+                    ],
+                    "evidence_ids": [excerpt["id"]],
+                    "next_step": "Try a different sample or compare the other rule.",
+                },
+            },
+        },
+    )
+    db.add(event)
+    db.flush()
+    return event_view(event)
 
 
 @router.get("/experience/settings")

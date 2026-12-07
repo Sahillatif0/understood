@@ -2,6 +2,9 @@ from copy import deepcopy
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+from pydantic import ValidationError
+
 from app.intelligence.development import (
     _concept_rank,
     _groups,
@@ -10,6 +13,15 @@ from app.intelligence.development import (
     change_schema,
 )
 from app.intelligence.teaching import filter_lesson
+from app.learning.routes import TeachingSelection, validate_teaching_selection
+
+
+def test_mock_teaching_selection_can_only_select_catalog_id():
+    _validate_schema(TeachingSelection.model_json_schema())
+    assert validate_teaching_selection({"experience": "queue"}) == ({"experience": "queue"}, False)
+    for raw in ({"experience": "run_script"}, {"experience": "filter", "states": ["fake"]}):
+        with pytest.raises(ValidationError):
+            validate_teaching_selection(raw)
 
 
 def test_filter_lesson_requires_a_reversal_and_exact_revision_evidence():
