@@ -457,3 +457,40 @@ def test_cached_terra_revalidates_without_inference(indexed, monkeypatch):
     assert reopened["generation_status"] == "cached" and reopened["usage"]["requests"] == 0
     assert reopened["limitations"] == fresh["limitations"]
     assert all(item["annotation_status"] == "annotated" for item in reopened["data"]["features"])
+
+
+def test_same_file_javascript_routes_use_named_handlers(indexed):
+    _, db, previous = indexed
+    source = (
+        "import express from 'express'\n"
+        "const app = express()\n"
+        "app.get('/first', first)\n"
+        "app.get('/second', second)\n"
+        "app.get('/dynamic', choose())\n"
+        "export function first() { return 1 }\n"
+        "export function second() { return 2 }\n"
+    )
+    file = SnapshotFile(
+        "routes.ts", Language.TYPESCRIPT, source, sha256(source.encode()).hexdigest()
+    )
+    version = previous.version_id
+    graph = prepare_snapshot(Snapshot("test", "test", None, "a" * 40, (file,)))
+    db.add(
+        SourceFile(
+            version_id=version,
+            path=file.path,
+            text=source,
+            language=file.language.value,
+            content_hash=file.content_hash,
+        )
+    )
+    db.add_all(GraphNode(version_id=version, **asdict(node)) for node in graph.nodes)
+    db.flush()
+    facts = build_repository_facts(db, compile_project_context(db, previous.repository_id, version))
+    labels = {item.symbol_id: item.label for item in facts.facts if item.kind == "symbol"}
+    routes = {
+        item.route: labels.get(item.symbol_id)
+        for item in facts.facts
+        if item.path == file.path and item.kind == "route"
+    }
+    assert routes == {"/first": "first", "/second": "second", "/dynamic": None}

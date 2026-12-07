@@ -269,12 +269,33 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
                 candidates = [
                     n
                     for n in nodes
-                    if n.path == e.path
-                    and n.kind in {"function", "method"}
-                    and n.start_line
-                    and e.start_line + index <= n.start_line <= e.start_line + index + 5
+                    if n.path == e.path and n.kind in {"function", "method"} and n.start_line
                 ]
-                symbol = min(candidates, key=lambda n: n.start_line).id if candidates else None
+                if e.path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")):
+                    # A registration call names its handler. Proximity to a
+                    # function definition says nothing about this binding.
+                    handler = re.fullmatch(
+                        r"\s*,\s*([\w$]+)\s*\)\s*;?\s*(?://.*)?", line[route.end() :]
+                    )
+                    source_lines = file_map[e.path].text.splitlines()
+                    matches = [
+                        n
+                        for n in candidates
+                        if handler
+                        and n.label == handler[1]
+                        and re.match(
+                            r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\b",
+                            source_lines[n.start_line - 1],
+                        )
+                    ]
+                    symbol = matches[0].id if len(matches) == 1 else None
+                else:
+                    nearby = [
+                        n
+                        for n in candidates
+                        if e.start_line + index <= n.start_line <= e.start_line + index + 5
+                    ]
+                    symbol = min(nearby, key=lambda n: n.start_line).id if nearby else None
                 route_facts.append(
                     add_fact("route", e, method=method, route=path, symbol_id=symbol)
                 )
