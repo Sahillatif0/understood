@@ -2,7 +2,7 @@
 
 **Product promise:** You built it. Now understand it.
 
-**Status:** Batch A is verified offline. Batch B adds a revised evidence-backed lesson, fixed interactive examples and a contextual teacher. Live model-assisted quality, broader learning-history adaptation, independent acceptance, Batch C and earlier release gates remain open. See the [Batch B review runbook](apps/web/tests/V4_BATCH_B_REVIEW.md).
+**Status:** Batch C adds indexed project and feature teaching, implementation experiments, and practice-driven suggestions. See the [Batch C independent review runbook](apps/web/tests/V4_BATCH_C_REVIEW.md). Live model quality, human learning outcomes, independent acceptance and earlier release gates remain open.
 
 ## 1. Product vision
 
