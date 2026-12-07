@@ -171,52 +171,67 @@ export async function remoteStatus(request, response) {
 """,
                 "README.md": "# Dispatch desk\n\nNormalizes incoming labels.\n",
             }
-            git("init", "-q", str(ts))
-            for name, content in ts_sources.items():
-                file = ts / name
-                file.parent.mkdir(exist_ok=True, parents=True)
-                file.write_text(content, encoding="utf-8")
-            git("-C", str(ts), "add", ".")
-            git("-C", str(ts), "commit", "-qm", "Index dispatch flow")
-            ts_sha = git("-C", str(ts), "rev-parse", "HEAD").decode().strip()
-            ts_repo = Repository(
-                workspace_id=ws.id,
-                source_kind="local",
-                source_key=f"local:{ts}",
-                name="Dispatch Desk",
-            )
-            db.add(ts_repo)
-            db.flush()
-            ts_version = RepositoryVersion(
-                repository_id=ts_repo.id,
-                commit_sha=ts_sha,
-                published_at=datetime.now(UTC),
-            )
-            db.add(ts_version)
-            db.flush()
-            ts_files = discover(
-                [
-                    (name, git("-C", str(ts), "show", f"HEAD:{name}"))
-                    for name in ts_sources
-                ],
-                DEFAULT_LIMITS,
-                Deadline(30),
-            )
-            db.add_all(
-                SourceFile(
-                    version_id=ts_version.id,
-                    path=item.path,
-                    language=item.language,
-                    text=item.text,
-                    content_hash=item.content_hash,
+
+            def publish(directory, name, sources):
+                git("init", "-q", str(directory))
+                for path, content in sources.items():
+                    file = directory / path
+                    file.parent.mkdir(exist_ok=True, parents=True)
+                    file.write_text(content, encoding="utf-8")
+                git("-C", str(directory), "add", ".")
+                git("-C", str(directory), "commit", "-qm", f"Index {name}")
+                sha = git("-C", str(directory), "rev-parse", "HEAD").decode().strip()
+                repository = Repository(
+                    workspace_id=ws.id,
+                    source_kind="local",
+                    source_key=f"local:{directory}",
+                    name=name,
                 )
-                for item in ts_files
+                db.add(repository)
+                db.flush()
+                revision = RepositoryVersion(
+                    repository_id=repository.id,
+                    commit_sha=sha,
+                    published_at=datetime.now(UTC),
+                )
+                db.add(revision)
+                db.flush()
+                indexed = discover(
+                    [
+                        (path, git("-C", str(directory), "show", f"HEAD:{path}"))
+                        for path in sources
+                    ],
+                    DEFAULT_LIMITS,
+                    Deadline(30),
+                )
+                db.add_all(
+                    SourceFile(
+                        version_id=revision.id,
+                        path=item.path,
+                        language=item.language,
+                        text=item.text,
+                        content_hash=item.content_hash,
+                    )
+                    for item in indexed
+                )
+                db.flush()
+                _prepare(Snapshot(repository.source_key, name, None, sha, indexed))(
+                    db, revision.id
+                )
+                print(f"Indexed {name} {sha[:12]} as {revision.id}", flush=True)
+
+            publish(ts, "Dispatch Desk", ts_sources)
+            ledger = temp / "ledger"
+            ledger.mkdir()
+            publish(
+                ledger,
+                "Workshop Ledger",
+                {
+                    "README.md": "# Workshop Ledger\n\nWorkshop Ledger adds supplied material quantities.\n",
+                    "workshop/__init__.py": "from .inventory import count_materials\n",
+                    "workshop/inventory.py": "def count_materials(quantities):\n    return sum(quantities)\n",
+                },
             )
-            db.flush()
-            _prepare(
-                Snapshot(ts_repo.source_key, ts_repo.name, None, ts_sha, ts_files)
-            )(db, ts_version.id)
-            print(f"Indexed Dispatch Desk {ts_sha[:12]} as {ts_version.id}", flush=True)
         uvicorn.run(app, host="127.0.0.1", port=args.port)
     finally:
         with engine.begin() as connection:

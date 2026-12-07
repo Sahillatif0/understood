@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--all-pages", action="store_true")
     parser.add_argument("--adaptive", action="store_true")
+    parser.add_argument("--project-teaching", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     expect.set_options(timeout=20000)
@@ -33,6 +34,7 @@ def main():
         assert settings["source_sharing"] is False
         repositories = page.request.get(f"{args.web}/api/v1/repositories").json()
         repo = next(item for item in repositories if item["name"] == "Field Notes")
+        page.get_by_label("Project", exact=True).select_option(label="Field Notes")
         base = f"{args.web}/api/v1/repositories/{repo['id']}/versions"
         target = repo["latest_version"]["id"]
         comparison = page.request.get(f"{base}/{target}/development").json()
@@ -164,7 +166,9 @@ def main():
             project = page.request.get(f"{dispatch_base}/intelligence/project").json()
             assert project["data"]["architecture"]["components"]
             teacher = page.locator(".fg-teacher")
-            teacher.locator("summary").click()
+            teacher.locator(":scope > summary").click()
+            teacher.get_by_text("Other ways to learn", exact=True).click()
+            teacher.get_by_role("button", name="Show an experiment").click()
             catalog = teacher.get_by_label("Example", exact=True)
             for scene in (
                 "request",
@@ -219,7 +223,7 @@ def main():
             page.get_by_role("button", name=feature["name"], exact=False).first.click()
             expect(page.locator(".fg-player")).to_be_visible()
             feature_teacher = page.locator(".fg-feature .fg-teacher")
-            feature_teacher.locator("summary").click()
+            feature_teacher.locator(":scope > summary").click()
             expect(
                 feature_teacher.get_by_text("Indexed capability", exact=False)
             ).to_be_visible()
@@ -236,7 +240,9 @@ def main():
                     "button", name=candidate["name"], exact=False
                 ).first.click()
                 expect(page.locator(".fg-player")).to_be_visible()
-                feature_teacher.locator("summary").click()
+                feature_teacher.locator(":scope > summary").click()
+                feature_teacher.get_by_text("Other ways to learn", exact=True).click()
+                feature_teacher.get_by_role("button", name="Show an experiment").click()
                 expect(
                     feature_teacher.get_by_text(
                         "General teaching example.", exact=False
@@ -301,6 +307,140 @@ def main():
             assert response.ok
             assert response.json()["mode"] != "generated"
             assert dispatch["latest_version"]["id"] in response.url
+        if args.project_teaching:
+            page.emulate_media(reduced_motion="no-preference")
+            project_picker = page.get_by_label("Project", exact=True)
+            project_picker.select_option(label="Field Notes")
+            nav = page.get_by_role("navigation", name="Project navigation")
+            nav.get_by_role("button", name="Today", exact=True).click()
+            incorrect = page.request.post(
+                f"{base}/{target}/development/practice?baseline={comparison['baseline_id']}",
+                data={
+                    "subject": lesson["subject_id"],
+                    "evidence_digest": lesson["evidence_digest"],
+                    "rule": "after",
+                    "sample": False,
+                    "predicted": False,
+                },
+            )
+            assert (
+                incorrect.ok
+                and incorrect.json()["details"]["evaluation"]["data"]["outcome"]
+                == "incorrect"
+            )
+            page.reload(wait_until="networkidle")
+            project_picker.select_option(label="Field Notes")
+            nav.get_by_role("button", name="Today", exact=True).click()
+            page.get_by_role("button", name="Resume guided lesson").click()
+            page.get_by_role("button", name="Next step", exact=True).click()
+            page.get_by_role("button", name="Finish lesson", exact=True).click()
+            expect(
+                page.get_by_text(
+                    "This suggestion comes from your saved attempt.", exact=False
+                )
+            ).to_be_visible()
+            page.get_by_text("Project and review notes", exact=True).click()
+            page.get_by_role("button", name="Pause practice suggestions").click()
+            expect(
+                page.get_by_text(
+                    "This suggestion comes from your saved attempt.", exact=False
+                )
+            ).to_have_count(0)
+            page.get_by_role("button", name="Resume practice suggestions").click()
+            page.get_by_role("button", name="Explore the concept", exact=True).click()
+            expect(
+                page.get_by_role("heading", name="Comprehensions", exact=True)
+            ).to_be_visible()
+            page.screenshot(path=args.output / "practice-recommendation.png")
+            project_picker.select_option(label="Dispatch Desk")
+            nav = page.get_by_role("navigation", name="Project navigation")
+            nav.get_by_role("button", name="Understand", exact=True).click()
+            overview = page.get_by_role("region", name="Learn this project")
+            expect(
+                overview.get_by_text("Normalizes incoming labels.", exact=False)
+            ).to_be_visible()
+            for depth_value in ("simple", "detailed", "technical"):
+                overview.get_by_label("Journey explanation depth").select_option(
+                    depth_value
+                )
+                expect(
+                    overview.get_by_text("Normalizes incoming labels.", exact=False)
+                ).to_be_visible()
+            page.screenshot(path=args.output / "project-overview.png")
+            overview.get_by_role("button", name="At /dispatch", exact=True).click()
+            overview.get_by_role("button", name="Follow this feature").click()
+            journey = page.get_by_role("region", name="Follow this feature")
+            expect(
+                journey.get_by_role("button", name="Clean up the label", exact=True)
+            ).to_be_visible()
+            journey.get_by_role("button", name="Clean up the label", exact=True).click()
+            journey.get_by_label("Journey explanation depth").select_option("simple")
+            expect(
+                journey.get_by_text("removes extra space", exact=False)
+            ).to_be_visible()
+            journey.get_by_text(
+                "Try the two operations on a sample", exact=True
+            ).click()
+            journey.get_by_role("textbox", name="Sample label").fill("  MiXeD Label  ")
+            assert journey.get_by_role("textbox", name="Sample label").evaluate(
+                "(el) => getComputedStyle(el).color === "
+                "getComputedStyle(el.closest('.fg-journey')).color"
+            )
+            expect(journey.get_by_text('"mixed label"', exact=True)).to_be_visible()
+            journey.get_by_label("Journey explanation depth").select_option("detailed")
+            expect(
+                journey.get_by_text("retains interior whitespace", exact=False)
+            ).to_be_visible()
+            journey.get_by_label("Journey explanation depth").select_option("technical")
+            expect(
+                journey.get_by_text("dispatch → normalize", exact=False)
+            ).to_be_visible()
+            expect(journey.get_by_role("textbox", name="Sample label")).to_have_value(
+                "  MiXeD Label  "
+            )
+            journey.screenshot(path=args.output / "cross-file-journey.png")
+            journey.get_by_role("button", name="Open this source").click()
+            expect(
+                page.locator("#advanced").get_by_text(
+                    "return input.trim().toLowerCase()", exact=False
+                )
+            ).to_be_visible()
+            page.screenshot(path=args.output / "cross-file-source.png")
+            page.get_by_role("button", name="Back to capabilities").click()
+            page.get_by_role(
+                "button", name="HTTP operations under /remote", exact=True
+            ).click()
+            for width in (1440, 390, 320):
+                page.set_viewport_size({"width": width, "height": 900})
+                label = page.locator(".fg-trace-nodes strong").first
+                assert (
+                    label.evaluate(
+                        "(el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)"
+                    )
+                    < 4
+                )
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                page.screenshot(path=args.output / f"external-{width}.png")
+            project_picker.select_option(label="Workshop Ledger")
+            nav.get_by_role("button", name="Understand", exact=True).click()
+            expect(
+                overview.get_by_text("adds supplied material quantities", exact=False)
+            ).to_be_visible()
+            page.get_by_role("button", name="count_materials", exact=False).last.click()
+            journey.get_by_label("Journey explanation depth").select_option("simple")
+            expect(
+                journey.get_by_text("passes a collection to sum", exact=False)
+            ).to_be_visible()
+            page.emulate_media(reduced_motion="reduce")
+            assert (
+                journey.locator(".fg-journey-description").evaluate(
+                    "(el) => getComputedStyle(el).animationName"
+                )
+                == "none"
+            )
+            journey.screenshot(path=args.output / "ledger-320.png")
         assert not errors, errors
         print(
             "Indexed lesson, prediction, source, focus, resume and motion passed. "
