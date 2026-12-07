@@ -1,5 +1,12 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 Batch A
+
+- `93dde7b` added a revision-scoped teaching contract and verified the first guided browser journey before four-page integration. The production comparison endpoint recognized a one-line filter reversal in two indexed Field Notes Git revisions. Earlier code returns notes whose Boolean `archived` value is true. Current code returns notes whose value is false. All three depths agree with both source excerpts. The prediction lets the developer apply each rule to a sample and see why it returns or excludes the note.
+- `99e5686` added optional onboarding, the Settings default and per-view overrides, a behavior-first Today briefing, the Understand lesson and technical entry, and shared Changes and Knowledge links. Existing source wrapping, trace, graph and Knowledge history remain available. Unrecognized comparisons retain the existing evidence view. Lesson progress records a browser-local step without affecting assessment history.
+- `4871feb` verified the persisted preference, unchanged-comparison fallback, and historical and technical screenshots. Production browser checks exercised all four pages at 1440, 1280, 390 and 320 CSS pixels, keyboard stepping and focus return, correct and incorrect predictions, source on both revisions, reduced motion, and resume from three entry points. Source sharing was off. The browser initiated zero POST requests, and no live inference or remote embeddings were used. The six frozen Milestone 9 pilot requests remain reserved.
+- Verification passed 188 backend and benchmark tests with four platform skips, two frontend evidence tests, TypeScript, Biome, Ruff for the browser harness and a Next.js production Webpack build. See [reproduction, artifacts and remaining limits](apps/web/tests/V4_BATCH_A_REVIEW.md). The verified lesson covers a bounded Python Boolean filter reversal. Independent acceptance, learning outcome validation and earlier release gates remain open. Batch B has not started.
+
 ## Milestone 9 · Intelligence and Learning Quality
 
 - The production follow-up reused source lines per request, added call-endpoint citations to walkthroughs, constrained package capabilities to explicit exports, and grounded lessons in their selected occurrence and exact revision evidence. The TypeScript shadow now returns overload bodies separately from declarations. The graph-query experiment and hybrid ranking were rejected. The final frozen replay preserved split line recall and yielded zero duplicate lines or source/revision errors.
