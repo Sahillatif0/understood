@@ -90,6 +90,45 @@ def test_compact_lesson_preserves_shared_facts_depth_citations_and_catalog(compa
     assert normalized.limitation == compact["limitation"]
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("facts",),
+        ("technique",),
+        ("analogy",),
+        ("experiment",),
+        ("limitation",),
+        ("facts", 0, "plain"),
+        ("facts", 0, "detail"),
+        ("facts", 0, "refs"),
+        ("facts", 0, "basis"),
+    ],
+)
+def test_compact_contract_rejects_missing_required_fields(compact, path):
+    raw = deepcopy(compact)
+    parent = raw
+    for part in path[:-1]:
+        parent = parent[part]
+    del parent[path[-1]]
+
+    with pytest.raises(ValueError):
+        normalize_compact(raw, EVIDENCE)
+
+
+@pytest.mark.parametrize("alias", ["steps", "source", "invented"])
+def test_compact_contract_rejects_alternate_or_invented_field_names(compact, alias):
+    raw = deepcopy(compact)
+    if alias == "steps":
+        raw[alias] = raw.pop("facts")
+    elif alias == "source":
+        raw["facts"][0][alias] = raw["facts"][0].pop("refs")
+    else:
+        raw[alias] = "unexpected"
+
+    with pytest.raises(ValueError):
+        normalize_compact(raw, EVIDENCE)
+
+
 @pytest.mark.parametrize("refs", [[], [0], [3], [1, 1], ["1"], [True]])
 def test_unsupported_positive_claim_or_bad_source_reference_is_rejected(compact, refs):
     compact["facts"][0]["refs"] = refs
