@@ -1,5 +1,10 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 final live teaching follow-up
+
+- Chromium loaded the persisted MyPortfolio discovery and invoked **Teach me how it works** through the production endpoint. The verified outbound pack included both `ProjectIndex.tsx:1–26` and `:28–53`. The single physical ChatGPT Responses request returned HTTP 200 followed by an SSE error before model output. The actual mobile and desktop fallback retained the selected proposal. With sharing off, the failed lesson did not reopen from cache, and keyboard source inspection made zero inference requests.
+- TuraVil was captured offline and withheld under the stopping rule. This is a separate follow-up and preserves the original pilot results. One integrated-pilot request and all six frozen M9 requests remain unused. No retries or remote embeddings. The [evaluation report](apps/web/tests/V4_FINAL_LIVE_TEACHING_RESULTS.md) records usage, source, browser evidence and unchanged release gates.
+
 ## Milestone 10 · V4 discovery-to-learning and context completeness
 
 - Proposed features can open scoped lessons, technical inspection and their supporting source. Conditional project-link proposals in the recorded MyPortfolio result group as a main proposal and a related behavior. Both preserve review provenance and separate source. Only successful validated lessons are saved. Generation failures retain the proposal and show a manual retry action with no raw provider text.
