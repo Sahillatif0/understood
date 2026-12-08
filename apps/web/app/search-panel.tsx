@@ -26,6 +26,8 @@ type Result = {
   teaching?: QuestionBlock[];
   claims?: TeachingClaim[];
   uncertainties?: string[];
+  lesson_status?: "generated" | "insufficient" | "unavailable" | "failed";
+  cached?: boolean;
 };
 
 export function SearchPanel({
@@ -34,17 +36,26 @@ export function SearchPanel({
   suggested,
   path,
   context,
+  proposal,
 }: {
   base: string;
   open?: (path: string, line: number) => void;
   suggested?: string;
   path?: string;
   context?: string;
+  proposal?: string;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
   const [question, setQuestion] = useState(!!suggested);
   const search = useMutation({
+    retry: false,
     mutationFn: async (): Promise<Result> => {
+      if (proposal) {
+        const result = await api<
+          Omit<Result, "results"> & { citations: Excerpt[] }
+        >(`${base}/questions/proposals/${proposal}`, { method: "POST" });
+        return { ...result, results: result.citations };
+      }
       const request = {
         method: "POST",
         body: JSON.stringify(
@@ -65,48 +76,82 @@ export function SearchPanel({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (query.trim()) search.mutate();
+    if (proposal || query.trim()) search.mutate();
   }
 
+  const status = search.data?.lesson_status;
+  const retryLesson = status === "failed" || search.isError;
   return (
-    <section className="space-y-5 p-5">
-      <form className="grid max-w-2xl gap-3" onSubmit={submit}>
-        {!suggested && (
-          <h2 className="text-lg font-semibold">Repository search</h2>
-        )}
-        {!suggested && (
-          <label className="flex items-center gap-2 text-sm text-muted">
+    <section className={proposal ? "my-3 space-y-3" : "space-y-5 p-5"}>
+      {proposal ? (
+        <>
+          {!search.data || retryLesson || search.isPending ? (
+            <button
+              type="button"
+              className="action primary"
+              disabled={search.isPending}
+              onClick={() => search.mutate()}
+            >
+              {search.isPending
+                ? "Preparing lesson…"
+                : retryLesson
+                  ? "Retry lesson"
+                  : "Teach me how it works"}
+            </button>
+          ) : null}
+          {retryLesson && (
+            <p role="status">
+              The lesson could not be generated. You can retry or explore the
+              indexed source.
+            </p>
+          )}
+          {status === "unavailable" && (
+            <p role="status">
+              Lesson generation is unavailable. You can still explore the
+              indexed source.
+            </p>
+          )}
+          {search.data?.cached && <p role="status">Saved lesson</p>}
+        </>
+      ) : (
+        <form className="grid max-w-2xl gap-3" onSubmit={submit}>
+          {!suggested && (
+            <h2 className="text-lg font-semibold">Repository search</h2>
+          )}
+          {!suggested && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input
+                type="checkbox"
+                checked={question}
+                onChange={(event) => setQuestion(event.target.checked)}
+              />
+              Ask a question using repository evidence
+            </label>
+          )}
+          <label className="field">
+            {question ? "Question" : "Search terms"}
             <input
-              type="checkbox"
-              checked={question}
-              onChange={(event) => setQuestion(event.target.checked)}
+              className={question ? "fg-question-input" : undefined}
+              required
+              maxLength={500}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
             />
-            Ask a question using repository evidence
           </label>
-        )}
-        <label className="field">
-          {question ? "Question" : "Search terms"}
-          <input
-            className={question ? "fg-question-input" : undefined}
-            required
-            maxLength={500}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <button
-          type="submit"
-          className="action primary justify-self-start"
-          disabled={search.isPending}
-        >
-          {search.isPending
-            ? "Searching…"
-            : question
-              ? "Find answer"
-              : "Search"}
-        </button>
-      </form>
-      {search.error && (
+          <button
+            type="submit"
+            className="action primary justify-self-start"
+            disabled={search.isPending}
+          >
+            {search.isPending
+              ? "Searching…"
+              : question
+                ? "Find answer"
+                : "Search"}
+          </button>
+        </form>
+      )}
+      {!proposal && search.error && (
         <p role="alert" className="text-sm text-warn">
           {search.error.message}
         </p>

@@ -52,6 +52,14 @@ type Relationship = {
   detail: string;
   evidence_ids: string[];
 };
+type Proposal = {
+  id: string;
+  name: string;
+  workflow: string;
+  teaching_subject: string;
+  evidence_ids: string[];
+  limitation: string;
+};
 type Artifact = {
   interpretation?: {
     status: string;
@@ -59,13 +67,8 @@ type Artifact = {
     data?: {
       purpose: string;
       purpose_evidence_ids: string[];
-      proposals: {
-        name: string;
-        workflow: string;
-        teaching_subject: string;
-        evidence_ids: string[];
-        limitation: string;
-      }[];
+      proposals: Proposal[];
+      groups: { proposal_id: string; behaviors: string[] }[];
     } | null;
   };
   evidence_hash?: string;
@@ -173,6 +176,54 @@ function EvidenceLinks({
           </button>
         ))}
     </div>
+  );
+}
+
+function ProposedBehavior({
+  base,
+  item,
+  evidence,
+  open,
+  subordinate = false,
+}: {
+  base: string;
+  item: Proposal;
+  evidence: Citation[];
+  open: OpenSource;
+  subordinate?: boolean;
+}) {
+  const supporting = evidence.filter((source) =>
+    item.evidence_ids.includes(source.id),
+  );
+  const primary =
+    supporting.find((source) => source.symbol_name) ?? supporting[0];
+  const Title = subordinate ? "h4" : "h3";
+  return (
+    <section className="fg-journey">
+      <Title>{item.name}</Title>
+      <p>{item.workflow}</p>
+      <p>{item.teaching_subject}</p>
+      <p>Limit: {item.limitation}</p>
+      <SearchPanel
+        key={`${base}:${item.id}`}
+        base={base}
+        proposal={item.id}
+        open={open}
+      />
+      {primary && (
+        <button
+          type="button"
+          className="action"
+          onClick={() => open(primary.path, primary.start_line)}
+        >
+          Investigate technically
+        </button>
+      )}
+      <details className="my-2">
+        <summary>View supporting source</summary>
+        <EvidenceLinks evidence={supporting} open={open} />
+      </details>
+    </section>
   );
 }
 
@@ -397,19 +448,42 @@ export function V3Understanding({
                 />
               </>
             )}
-            {artifact.interpretation.data.proposals.map((item) => (
-              <section key={item.name} className="fg-journey">
-                <h3>{item.name}</h3>
-                <p>{item.workflow}</p>
-                <p>Try learning about {item.teaching_subject}.</p>
-                <p>Limit: {item.limitation}</p>
-                <EvidenceLinks
-                  evidence={evidence}
-                  ids={item.evidence_ids}
-                  open={open}
-                />
-              </section>
-            ))}
+            {artifact.interpretation.data.groups.map((group) => {
+              const proposals = artifact.interpretation?.data?.proposals ?? [];
+              const item = proposals.find(
+                (proposal) => proposal.id === group.proposal_id,
+              );
+              if (!item) return null;
+              return (
+                <div key={item.id}>
+                  <ProposedBehavior
+                    base={base}
+                    item={item}
+                    evidence={evidence}
+                    open={open}
+                  />
+                  {group.behaviors.length > 0 && (
+                    <details className="mb-4 pl-3">
+                      <summary>Related proposed behaviors</summary>
+                      {proposals
+                        .filter((proposal) =>
+                          group.behaviors.includes(proposal.id),
+                        )
+                        .map((behavior) => (
+                          <ProposedBehavior
+                            key={behavior.id}
+                            base={base}
+                            item={behavior}
+                            evidence={evidence}
+                            open={open}
+                            subordinate
+                          />
+                        ))}
+                    </details>
+                  )}
+                </div>
+              );
+            })}
           </>
         )}
       </details>
