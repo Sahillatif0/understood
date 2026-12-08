@@ -18,6 +18,7 @@ from app.experience.models import Briefing
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
 from app.intelligence.project_knowledge import project_knowledge
+from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
     ProviderUnavailable,
     automatic_generation_allowed,
@@ -774,15 +775,25 @@ def intelligence_project(repository_id: UUID, version_id: UUID, db: Database) ->
 
 
 @router.post(VERSION_PATH + "/intelligence/project")
-def annotate_project(repository_id: UUID, version_id: UUID, db: Database) -> dict:
-    return _intelligence_project(repository_id, version_id, db, annotate=True)
+def annotate_project(
+    repository_id: UUID, version_id: UUID, db: Database, propose: bool = False
+) -> dict:
+    return _intelligence_project(
+        repository_id, version_id, db, annotate=not propose, propose=propose
+    )
 
 
 def _intelligence_project(
-    repository_id: UUID, version_id: UUID, db: Database, *, annotate: bool = False
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    *,
+    annotate: bool = False,
+    propose: bool = False,
 ) -> dict:
     get_version(db, repository_id, version_id)
     result = project_knowledge(db, repository_id, version_id, annotate=annotate)
+    result["interpretation"] = project_proposals(db, version_id, result, request=propose)
     if result["data"] is not None:
         for capability in result["data"]["features"]:
             capability["trace_choices"] = _capability_methods(db, version_id, capability)

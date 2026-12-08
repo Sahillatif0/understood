@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict
 from hashlib import sha256
+from itertools import islice
 from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.context_compiler import _digest, _kind
 from app.intelligence.contracts import EvidenceItem, EvidencePackage
+from app.intelligence.form_actions import form_actions
 from app.repositories.models import SourceFile
 
 
@@ -149,7 +151,9 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
         elif file.path.endswith((".tsx", ".jsx")) and re.search(r"<\w+", body):
             structural.append((2, node, node.start_line))
     added = False
-    for _, node, start in sorted(structural, key=lambda x: (x[0], x[1].path, x[1].start_line))[:80]:
+    for priority, node, start in sorted(
+        structural, key=lambda x: (x[0], x[1].path, x[1].start_line)
+    )[:80]:
         if any(
             e.path == node.path
             and e.start_line <= start <= e.end_line
@@ -158,9 +162,12 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
         ):
             continue
         lines = file_map[node.path].text.splitlines()
+        # Keep a conditional user-facing link alongside its collection rendering.
+        body = "\n".join(lines[start - 1 : min(node.end_line, start + 31)])
+        limit = 1850 if priority == 2 and ".map(" in body and "href=" in body else 900
         selected = []
         for line in lines[start - 1 : node.end_line]:
-            if len("\n".join([*selected, line]).encode()) > 900:
+            if len("\n".join([*selected, line]).encode()) > limit:
                 break
             selected.append(line)
         if not selected:
@@ -184,6 +191,75 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
             )
         )
         added = True
+    forms = []
+    for client_path, imported, form, called, server_path, export, declared in islice(
+        form_actions(file_map), 12
+    ):
+        owners = [
+            node
+            for node in indexed
+            if node.path == client_path
+            and node.kind == "function"
+            and node.start_line
+            and node.end_line
+            and node.start_line <= form <= called <= node.end_line
+        ]
+        servers = [
+            node
+            for node in indexed
+            if node.path == server_path
+            and node.kind == "function"
+            and node.label == export
+            and node.start_line == declared
+        ]
+        if not owners or len(servers) != 1:
+            continue
+        client = min(owners, key=lambda node: node.end_line - node.start_line)
+        server = servers[0]
+        anchors = [
+            (client_path, imported),
+            (client_path, client.start_line),
+            (client_path, form),
+            (client_path, called),
+            (server_path, 1),
+            (server_path, declared),
+        ]
+        proof = []
+        for path, line in anchors:
+            item = next(
+                (
+                    row
+                    for row in evidence
+                    if row.path == path
+                    and not row.partial
+                    and row.start_line <= line <= row.end_line
+                ),
+                None,
+            )
+            if item is None:
+                lines = file_map[path].text.splitlines()
+                content = "\n".join(lines[line - 1 : line + 2])
+                if len(content.encode()) > 900:
+                    break
+                item = EvidenceItem(
+                    id=_id("E", package.version_id, path, line, "form"),
+                    repository_id=package.repository_id,
+                    version_id=package.version_id,
+                    commit_sha=evidence[0].commit_sha if evidence else "",
+                    path=path,
+                    start_line=line,
+                    end_line=min(len(lines), line + 2),
+                    content=content,
+                    content_hash=sha256(content.encode()).hexdigest(),
+                    evidence_type="source",
+                    retrieval_reason="Client form and server action anchors",
+                    partial=False,
+                )
+                evidence.append(item)
+                added = True
+            proof.append(item.id)
+        else:
+            forms.append((client, server, sorted(set(proof))))
     if added:
         package.evidence_hash = _digest([e.model_dump(mode="json") for e in evidence])
         package.missing_evidence.append(
@@ -590,7 +666,51 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
                 provenance="route_namespace",
             )
         )
-    if not route_facts:
+    for client, server, proof in forms:
+        if client.id not in node_fact or server.id not in node_fact:
+            continue
+        relation(
+            "form_action",
+            node_fact[client.id].id,
+            node_fact[server.id].id,
+            "resolved",
+            "source_declaration",
+            "An inline form submit handler contains a call to a named local server-action import.",
+            proof,
+        )
+        candidate_id = _id("CAP", package.version_id, "form", client.id, server.id)
+        if any(item.id == candidate_id for item in out.capabilities):
+            continue
+        out.capabilities.append(
+            CapabilityCandidate(
+                id=candidate_id,
+                **base,
+                responsibility=f"Submit form in {client.label}",
+                entry_point_symbol_ids=[client.id],
+                related_symbol_ids=[client.id, server.id],
+                component_ids=[
+                    component.id
+                    for component in out.components
+                    if {client.path, server.path}.intersection(component.member_files)
+                ],
+                evidence_ids=proof,
+                relationship_ids=[
+                    _id(
+                        "R",
+                        package.version_id,
+                        "form_action",
+                        node_fact[client.id].id,
+                        node_fact[server.id].id,
+                        "resolved",
+                    )
+                ],
+                unresolved_boundaries=["Static form wiring does not establish runtime outcomes."],
+                trace_target=client.label,
+                trace_options={"seed_path": client.path},
+                provenance="client_form_action",
+            )
+        )
+    if not route_facts and not forms:
         public_exports = {}
         exception_names = {"Exception", "BaseException", "ValueError", "RuntimeError"}
         declarations = [
