@@ -1,5 +1,9 @@
 ﻿# V3 progress
 
+## V4.5 · Generation diagnostics
+
+- Both historical Groq failures were inspected. The strict failure retained syntax and length metadata only, so the schema mismatch could not be recovered. An isolated ordinary-completion adapter keeps compact validation and exact citations locally, with optional presentation failure isolation. Offline capture verified the frozen strict hash and prepared two bounded diagnostic calls. Zero live requests and all seven reserved slots preserved. See the [generation diagnostics and request budgets](apps/web/tests/V45_GENERATION_DIAGNOSTICS.md).
+
 ## V4.5 · Live compact teaching acceptance
 
 - The one authorized Groq request matched the frozen 5,460-byte strict contract. Groq returned HTTP 400 with `json_validate_failed` in 2,633 ms adapter time. The application published no teaching artifact. Chromium displayed the actual desktop and mobile fallback, and an offline reopening confirmed no cache entry and zero additional inference. Sharing was restored. All seven reserved slots remain untouched. The [live acceptance report](apps/web/tests/V45_LIVE_ACCEPTANCE.md) records the visual findings and separate illustration proposal. Live Director and illustration acceptance remain open.

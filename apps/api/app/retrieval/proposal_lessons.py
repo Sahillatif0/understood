@@ -18,6 +18,7 @@ from app.intelligence.providers import (
 from app.learning.grounded import digest
 from app.retrieval.answers import SYSTEM, Answer, answer_cache_schema, answer_question
 from app.retrieval.compact_teaching import CompactTeaching, compact_identity
+from app.retrieval.plain_teaching import PlainCompactTeaching, plain_compact_identity
 from app.retrieval.search import Excerpt
 from app.retrieval.teaching_visual import DIRECTOR
 
@@ -37,8 +38,17 @@ def compiled_excerpt(version_id, item):
 
 
 def teach_proposal(
-    db, repository_id, version_id, proposal_id, *, compact_experiment=False, director=False
+    db,
+    repository_id,
+    version_id,
+    proposal_id,
+    *,
+    compact_experiment=False,
+    plain_experiment=False,
+    director=False,
 ):
+    if compact_experiment and plain_experiment:
+        raise ValueError("Select one compact lesson experiment.")
     artifact = project_knowledge(db, repository_id, version_id)
     proposals = project_proposals(db, version_id, artifact)["data"] or {}
     proposal = next(
@@ -100,13 +110,15 @@ def teach_proposal(
         "example and show how the actual inputs, decisions and outputs connect. "
         "Offer technical detail and flag what this source does not establish."
     )
-    director = director and not compact_experiment
+    director = director and not (compact_experiment or plain_experiment)
     provider = v3_provider_identity(provider_settings())
     evidence_identity = [
         (str(item.id), item.start_line, item.end_line, digest(item.text))
         for item in excerpts.values()
     ]
     prefix = "proposal-lesson-compact:" if compact_experiment else "proposal-lesson:"
+    if plain_experiment:
+        prefix = "proposal-lesson-plain:"
 
     def cache_key(directed: bool) -> str:
         instructions = SYSTEM + DIRECTOR if directed else SYSTEM
@@ -116,7 +128,11 @@ def teach_proposal(
                 version_id.hex,
                 proposal,
                 question,
-                compact_identity() if compact_experiment else instructions,
+                compact_identity()
+                if compact_experiment
+                else plain_compact_identity()
+                if plain_experiment
+                else instructions,
                 Answer.model_json_schema() if directed else answer_cache_schema(),
                 provider,
                 "low",
@@ -155,6 +171,8 @@ def teach_proposal(
     generator = configured_v3_generator()
     if compact_experiment and generator is not None:
         generator = CompactTeaching(generator)
+    if plain_experiment and generator is not None:
+        generator = PlainCompactTeaching(generator)
     answer = answer_question(
         question,
         list(excerpts.values()),

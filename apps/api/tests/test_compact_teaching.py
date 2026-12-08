@@ -1,9 +1,22 @@
+import json
 from copy import deepcopy
 from uuid import UUID
 
 import pytest
 
-from app.retrieval.compact_teaching import compact_schema, normalize_compact
+from app.intelligence.providers import (
+    OpenAICompatible,
+    ProviderSettings,
+    ProviderUnavailable,
+    remote_source_allowed,
+)
+from app.retrieval.compact_teaching import (
+    PROMPT,
+    CompactTeaching,
+    compact_schema,
+    normalize_compact,
+)
+from app.retrieval.plain_teaching import PlainCompactTeaching, extract_lesson_object
 
 EVIDENCE = [
     {"id": "f4187861-7b16-4bfe-9093-96096b7b0010", "text": "return stock.filter(available)"},
@@ -96,3 +109,112 @@ def test_unknown_behavior_may_be_stated_without_positive_claims(compact):
         normalize_compact(bad, EVIDENCE)
     with pytest.raises(ValueError):
         normalize_compact(compact | {"experiment": "execute()"}, EVIDENCE)
+
+
+@pytest.fixture
+def groq():
+    return OpenAICompatible(
+        ProviderSettings(
+            _env_file=None,
+            model_base_url="https://api.groq.com/openai/v1",
+            chat_model="openai/gpt-oss-120b",
+            allow_source_sharing=True,
+        )
+    )
+
+
+def test_ordinary_completion_only_changes_response_format_and_recovers_presentation(
+    monkeypatch, compact, groq
+):
+    payload = {"question": "What shows up?", "evidence": EVIDENCE}
+    wires = []
+
+    def response(path, body):
+        assert path == "chat/completions"
+        wires.append(body)
+        if "response_format" in body:
+            text = json.dumps(compact)
+        else:
+            text = (
+                "Here is the lesson:\n```json\n"
+                + json.dumps(
+                    compact
+                    | {"experiment": {"code": "no"}, "technique": "arbitrary", "analogy": "x" * 351}
+                )
+                + "\n```"
+            )
+        return {
+            "usage": {"completion_tokens": 10},
+            "choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+        }
+
+    monkeypatch.setattr(groq, "_post", response)
+    strict = CompactTeaching(groq).generate_structured("", payload)
+    adapter = PlainCompactTeaching(groq)
+    plain = adapter.generate_structured("", payload)
+    assert wires[0].pop("response_format")["json_schema"]["strict"]
+    assert wires[0] == wires[1]
+    assert wires[1]["max_completion_tokens"] == 3072 and wires[1]["reasoning_effort"] == "low"
+    assert wires[1]["messages"][0]["content"] == PROMPT
+    assert strict["claims"] == plain["claims"]
+    assert strict["limitation"] == plain["limitation"]
+    assert [block["kind"] for block in plain["teaching"]] == ["annotated_source"]
+    assert adapter.last_diagnostics["discarded_presentation"] == [
+        "technique",
+        "analogy",
+        "experiment",
+    ]
+    assert adapter.last_usage == {"completion_tokens": 10}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        "{}\n{}",
+        '[{"x": 1}]',
+        '{"x": 1, "x": 3}',
+        '{"x": Infinity}',
+        "{",
+        "x" * 33_000 + "{}",
+    ],
+)
+def test_plain_parser_rejects_ambiguous_invalid_or_unbounded_output(text):
+    with pytest.raises(ValueError):
+        extract_lesson_object(text)
+
+
+@pytest.mark.parametrize("finish", ["length", "content_filter", None])
+def test_plain_completion_requires_successful_finish(monkeypatch, groq, finish):
+    monkeypatch.setattr(
+        groq,
+        "_post",
+        lambda *_: {
+            "choices": [{"message": {"content": "{}"}, "finish_reason": finish}],
+        },
+    )
+    with pytest.raises(ProviderUnavailable):
+        PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})
+
+
+def test_plain_completion_preserves_transport_sharing_gate(monkeypatch, groq):
+    from app.intelligence import providers
+
+    def forbidden_client(**_kwargs):
+        pytest.fail("A denied request reached the transport.")
+
+    monkeypatch.setattr(providers.httpx, "Client", forbidden_client)
+    previous = remote_source_allowed.set(False)
+    try:
+        with pytest.raises(ProviderUnavailable, match="sharing is disabled"):
+            PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})
+    finally:
+        remote_source_allowed.reset(previous)
+
+
+@pytest.mark.parametrize("refs", [[], [3], ["1"], [True]])
+def test_ordinary_completion_preserves_the_citation_boundary(monkeypatch, compact, groq, refs):
+    compact["facts"][0]["refs"] = refs
+    monkeypatch.setattr(groq, "generate_plain_completion", lambda *_a, **_kw: json.dumps(compact))
+    with pytest.raises(ValueError):
+        PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})

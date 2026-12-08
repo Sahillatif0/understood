@@ -279,6 +279,40 @@ class OpenAICompatible:
         max_completion_tokens: int = 1000,
         reasoning_effort: str = "low",
     ) -> object:
+        choice = self._bounded_completion(
+            system, payload, schema, max_completion_tokens, reasoning_effort
+        )
+        try:
+            return json.loads(choice["message"]["content"])
+        except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
+            raise ProviderUnavailable("Model investigation response was invalid.") from exc
+
+    def generate_plain_completion(
+        self,
+        system: str,
+        payload: dict,
+        *,
+        max_completion_tokens: int,
+        reasoning_effort: str,
+    ) -> str:
+        """Experimental completion without provider-enforced output formatting."""
+        choice = self._bounded_completion(
+            system, payload, None, max_completion_tokens, reasoning_effort
+        )
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if self.last_finish_reason != "stop" or not isinstance(content, str) or not content.strip():
+            raise ProviderUnavailable("Model completion was empty or incomplete.")
+        return content
+
+    def _bounded_completion(
+        self,
+        system: str,
+        payload: dict,
+        schema: dict | None,
+        max_completion_tokens: int,
+        reasoning_effort: str,
+    ) -> dict:
         self.last_usage = None
         self.last_finish_reason = None
         options = {}
@@ -288,33 +322,31 @@ class OpenAICompatible:
             and (self.settings.chat_model or "").startswith("openai/gpt-oss-")
         ):
             options = {"reasoning_effort": reasoning_effort}
-        response = self._post(
-            "chat/completions",
-            {
-                "model": self.settings.chat_model,
-                "max_completion_tokens": max_completion_tokens,
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "investigation_response",
-                        "strict": True,
-                        "schema": schema,
-                    },
+        body = {"model": self.settings.chat_model, "max_completion_tokens": max_completion_tokens}
+        if schema is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "investigation_response",
+                    "strict": True,
+                    "schema": schema,
                 },
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-                ],
-                **options,
-            },
-        )
+            }
+        body["messages"] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ]
+        body.update(options)
+        response = self._post("chat/completions", body)
         self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
         try:
             choice = response["choices"][0]
+            if not isinstance(choice, dict):
+                raise ValueError("Invalid completion choice.")
             self.last_finish_reason = choice.get("finish_reason")
             if choice.get("finish_reason") == "length":
                 raise ProviderUnavailable("Model response was truncated. Try again.")
-            return json.loads(choice["message"]["content"])
+            return choice
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model investigation response was invalid.") from exc
 
