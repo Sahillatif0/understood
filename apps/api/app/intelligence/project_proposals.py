@@ -1,6 +1,7 @@
 """Optional interpretation of compiled project evidence. Proposals never become facts."""
 
 import re
+from hashlib import sha256
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,6 +81,47 @@ def validate_proposals(raw, evidence, symbols):
     return result.model_dump() | {"provenance": "model_proposed"}, False
 
 
+def proposal_groups(proposals, evidence):
+    """Group conditional links serving the same named topic as a reading aid."""
+    generic = {"a", "and", "the", "link", "browse", "view", "open", "explore", "follow"}
+    subjects = {}
+    for index, proposal in enumerate(proposals):
+        excerpts = [evidence[key]["content"] for key in proposal["evidence_ids"] if key in evidence]
+        if not any(re.search(r"&&\s*\(?\s*<a\s[^>]*\bhref=", text) for text in excerpts):
+            continue
+        # Require the proposed subject in the cited implementation as well as the title.
+        words = set(re.findall(r"[a-z]{4,}", proposal["name"].lower()))
+        source_words = {
+            word.lower().removesuffix("s")
+            for content in excerpts
+            for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", content)
+        }
+        subjects[index] = {
+            word.removesuffix("s")
+            for word in words
+            if word.removesuffix("s") not in generic
+            and word.removesuffix("s") in source_words
+        }
+    nested = {}
+    for index, topics in subjects.items():
+        for parent, parent_topics in subjects.items():
+            if parent >= index:
+                break
+            if parent not in nested and topics & parent_topics:
+                nested[index] = parent
+                break
+    return [
+        {
+            "proposal_id": item["id"],
+            "behaviors": [
+                proposals[child]["id"] for child, parent in nested.items() if parent == index
+            ],
+        }
+        for index, item in enumerate(proposals)
+        if index not in nested
+    ]
+
+
 def project_proposals(db, version_id, artifact, *, request=False):
     if not artifact["data"] or not artifact["evidence"]:
         return {"status": "unavailable", "data": None}
@@ -135,7 +177,7 @@ def project_proposals(db, version_id, artifact, *, request=False):
         "relationships": relationships,
     }
     visible_symbols = {item["id"]: set(item["evidence_ids"]) for item in payload["symbols"]}
-    return structured_learning(
+    result = structured_learning(
         db,
         version_id,
         "project-proposals",
@@ -145,3 +187,14 @@ def project_proposals(db, version_id, artifact, *, request=False):
         lambda raw: validate_proposals(raw, set(evidence), visible_symbols),
         request=request,
     )
+    if result["data"] is not None:
+        proposals = [
+            item
+            | {"id": sha256(f"{version_id}:{item['name'].strip().casefold()}".encode()).hexdigest()}
+            for item in result["data"]["proposals"]
+        ]
+        result["data"] = result["data"] | {
+            "proposals": proposals,
+            "groups": proposal_groups(proposals, evidence),
+        }
+    return result

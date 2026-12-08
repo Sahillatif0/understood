@@ -105,6 +105,8 @@ class Answer(BaseModel):
     teaching: list[TeachingBlock] = Field(default_factory=list)
     claims: list[Claim] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
+    cached: bool = False
+    lesson_status: Literal["generated", "insufficient", "unavailable", "failed"] | None = None
 
 
 def answer_question(

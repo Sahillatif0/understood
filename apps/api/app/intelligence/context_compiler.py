@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.contracts import EvidenceAspect, EvidenceItem, EvidencePackage
+from app.intelligence.source_bindings import module_bindings
 from app.repositories.models import RepositoryVersion, SourceFile
 
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
@@ -189,6 +190,7 @@ def compile_context(
         for n in nodes
         if n.path
         and (seed_path is None or n.path == seed_path)
+        and (not options.get("seed_symbol_id") or n.id == options["seed_symbol_id"])
         and n.kind in ("method", "function", "class")
         and (n.label.lower() == target_lower or n.label.lower() in target_lower)
     ]
@@ -634,6 +636,43 @@ def compile_context(
             )
             if end < last:
                 break
+        if (
+            reason == "exact target"
+            and task_type in {"repository_question", "code_explanation"}
+            and evidence
+            and evidence[0].symbol_name == node.label
+        ):
+            for first, last, binding in module_bindings(
+                file.text, file.language, start, stop, node.label
+            ):
+                content = "\n".join(lines[first - 1 : last])
+                if (
+                    len(evidence) >= max_items
+                    or per_file[node.path] >= 5
+                    or used + len(content) > max_chars
+                    or uncovered_ranges(first, last, path_coverage) != [(first, last)]
+                ):
+                    missing.append(f"Selection limit excluded declaration of {binding}.")
+                    continue
+                used += len(content)
+                per_file[node.path] += 1
+                path_coverage.append((first, last))
+                evidence.append(
+                    EvidenceItem(
+                        id=f"E{len(evidence) + 1:03}",
+                        repository_id=repository_id,
+                        version_id=version_id,
+                        commit_sha=version.commit_sha,
+                        path=node.path,
+                        start_line=first,
+                        end_line=last,
+                        content=content,
+                        content_hash=sha256(content.encode()).hexdigest(),
+                        symbol_name=binding,
+                        evidence_type=_kind(node.path),
+                        retrieval_reason=f"Module declaration read by {node.label}",
+                    )
+                )
     if not seeds:
         missing.append("No matching indexed symbol was found.")
     if not any(e.evidence_type == "test" for e in evidence):

@@ -1,4 +1,4 @@
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +16,8 @@ from app.intelligence.providers import (
 from app.investigation.service import Investigation, investigate
 from app.repositories.routes import get_version
 from app.retrieval.answers import Answer, answer_question
-from app.retrieval.search import Excerpt, SearchMode, SearchResult, search
+from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
+from app.retrieval.search import SearchMode, SearchResult, search
 
 router = APIRouter(
     prefix="/api/v1/repositories/{repository_id}/versions/{version_id}",
@@ -44,6 +45,12 @@ class QuestionRequest(Filters):
 class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=800)
+
+
+@router.post("/questions/proposals/{proposal_id}")
+def ask_about_proposal(db: Database, repository_id: UUID, version_id: UUID, proposal_id: str):
+    get_version(db, repository_id, version_id)
+    return teach_proposal(db, repository_id, version_id, proposal_id)
 
 
 @router.post("/search")
@@ -119,22 +126,7 @@ def ask_source(
             package.evidence
             and (package.evidence[0].symbol_name or "").casefold() == request.context.casefold()
         ):
-            compiled = [
-                Excerpt(
-                    id=uuid5(
-                        version_id, item.path + ":" + str(item.start_line) + ":" + item.content_hash
-                    ),
-                    file_id=uuid5(version_id, item.path),
-                    path=item.path,
-                    language="unknown",
-                    start_line=item.start_line,
-                    end_line=item.end_line,
-                    symbol=item.symbol_name,
-                    text=item.content,
-                    score=1.0,
-                )
-                for item in package.evidence
-            ]
+            compiled = [compiled_excerpt(version_id, item) for item in package.evidence]
             results = compiled + [
                 item
                 for item in results
