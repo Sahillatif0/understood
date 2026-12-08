@@ -1,5 +1,11 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 discovery-to-learning and context completeness
+
+- Proposed features can open scoped lessons, technical inspection and their supporting source. Conditional project-link proposals in the recorded MyPortfolio result group as a main proposal and a related behavior. Both preserve review provenance and separate source. Only successful validated lessons are saved. Generation failures retain the proposal and show a manual retry action with no raw provider text.
+- The production scoped path included `ProjectIndex.tsx:1–26` and `:28–53` together. The frozen request had six excerpts and only the latter range from that file. The new scoped replay had two excerpts and 2,658 source characters versus 7,815 frozen. Chromium verified the recorded-discovery and mock-teaching journey, exact source, keyboard and mobile use, cache hits and failure recovery without pressing retry.
+- Focused verification passed 83 API tests with one skip, five frontend tests, Ruff, Biome and the production build. See the [verification runbook](apps/web/tests/V4_PROPOSAL_LESSON_REVIEW.md). Checkpoints `7f0b8a3` and `b8be9ca`. No live inference or remote embeddings. The remaining two integrated-pilot requests, six frozen M9 requests and outstanding release gates remain open.
+
 ## Milestone 10 · V4 live integrated teaching evaluation
 
 - Separate V4 evaluation at `53e576e` consumed two of four authorized ChatGPT Responses requests on configured `gpt-6.1-terra`. MyPortfolio produced four source-supported proposals, with overlapping project-link coverage. Cached reopening reported zero requests. The guided-teaching request received HTTP 200 and one SSE error before model output. Production displayed its local source-excerpt fallback. The run stopped before either remaining case. Consent returned to off for all three pinned entries. Zero retries, remote embeddings or M9 pilot requests.
