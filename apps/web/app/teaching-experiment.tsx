@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { type Depth, readTeaching, saveTeaching } from "./teaching";
+import { objectFor, SampleFlow } from "./teaching-scene";
 import { type ExperienceId, sceneState, scenes } from "./teaching-strategies";
 
 export function Experiment({
@@ -66,21 +67,23 @@ export function Experiment({
           </button>
         ))}
       </div>
-      <div className="fg-teacher-track">
-        {([0, 1, 2] as const).map((index) => (
-          <span key={index} aria-current={index === step ? "step" : undefined}>
-            {index > 0 && <span aria-hidden="true"> → </span>}
-            {index > step
-              ? index === 1
-                ? "Middle step"
-                : "Result"
-              : sceneState(id, branch, index)}
-          </span>
-        ))}
-      </div>
+      <SampleFlow
+        active={step}
+        alternate={branch === 1}
+        objects={[
+          objectFor(scene.states[0]),
+          objectFor(scene.states[1]),
+          objectFor(scene.states[2]),
+        ]}
+        steps={[
+          sceneState(id, branch, 0),
+          sceneState(id, branch, 1),
+          sceneState(id, branch, 2),
+        ]}
+      />
       {mode === "check" && (
         <>
-          <p>{scene.question} Which path does the chosen input take?</p>
+          <p>What happens to the input you selected?</p>
           <div className="fg-teaching-options">
             <button className="action" type="button" onClick={() => answer(0)}>
               Completes the illustrated path
@@ -93,7 +96,7 @@ export function Experiment({
       )}
       <p role="status">
         {step === 2 &&
-          `${attempt === undefined ? "" : attempt === branch ? "Correct. " : "Look at the middle step again. "}${branch === 0 ? scene.outcome : scene.alternate}`}
+          `${attempt === undefined ? "" : attempt === branch ? "Correct. " : "Look at the middle step again. "}${sceneState(id, branch, 1)}. ${branch === 0 ? scene.outcome : scene.alternate}`}
       </p>
       <div className="fg-teaching-options">
         <button

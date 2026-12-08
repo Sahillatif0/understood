@@ -40,6 +40,35 @@ test("addition introduces a concrete total before implementation vocabulary", ()
   );
 });
 
+test("a settings guard is taught from its early return, with an external limit", () => {
+  const check = [
+    "const { A, B } = process.env;",
+    "if (!A || !B) {",
+    '  return { status: "error" };',
+    "}",
+    "const message = body;",
+    "try {",
+    "  const result = await fetch(url);",
+    "}",
+  ].join("\n");
+  assert.match(teachingObservation(check).simple, /stops before contacting/);
+  assert.match(
+    teachingObservation(check).detailed,
+    /does not establish delivery/,
+  );
+  assert.equal(teachingObservation("const { A, B } = process.env;"), undefined);
+});
+
+test("a returned job reference establishes acceptance without completion", () => {
+  const entry =
+    '@router.post("/submit", status_code=202)\ndef accept():\n    return Handle(job_id=task.id)';
+  assert.match(
+    teachingObservation(entry).detailed,
+    /completion depends on subsequent processing/,
+  );
+  assert.equal(teachingObservation(entry.replace("202", "200")), undefined);
+});
+
 test("recognizes a paired truthiness reversal from literal source", () => {
   const earlier = '    return [row for row in ITEMS if row["enabled"]]';
   const current = '    return [row for row in ITEMS if not row["enabled"]]';

@@ -71,6 +71,69 @@ export function sourceBehavior(source: string) {
 }
 
 export function teachingObservation(source: string) {
+  if (
+    /}\s*=\s*process\.env\b/.test(source) &&
+    /if \(!\w+(?:\s*\|\|\s*!\w+)+\)\s*\{\s*return \{\s*status:\s*["']error["']/.test(
+      source,
+    ) &&
+    /}\s*(?:const [^\n]+\n\s*)?try\s*\{[\s\S]*?await fetch\(/.test(source)
+  ) {
+    return {
+      title: "Check the delivery setup",
+      simple:
+        "If any required setting is missing, this step stops before contacting the outside service.",
+      detailed:
+        "The code reads configuration, returns an error for a missing value, then attempts an external request if it gets past that check. An attempted request does not establish delivery.",
+    };
+  }
+  if (
+    /onSubmit=\{\s*\(/.test(source) &&
+    /new FormData\(/.test(source) &&
+    /await \w+\(data\)/.test(source)
+  ) {
+    return {
+      title: "Collect what the visitor entered",
+      simple:
+        "Pressing submit gathers the fields and hands them to the function that processes the submission.",
+      detailed:
+        "The submit callback builds FormData and awaits a result. Field checks and delivery need separate source evidence.",
+    };
+  }
+  if (
+    /status_code\s*=\s*202\b/.test(source) &&
+    /return \w+\([^\n]*\bjob_id\s*=/.test(source)
+  ) {
+    return {
+      title: "Give the caller a tracking number",
+      simple:
+        "The caller gets a reference to the work so it can check on it later.",
+      detailed:
+        "The endpoint returns HTTP 202 with a job identifier. This response establishes acceptance, while completion depends on subsequent processing.",
+    };
+  }
+  if (
+    /\.with_for_update\(/.test(source) &&
+    /\.status\s*=\s*["']running["']/.test(source)
+  ) {
+    return {
+      title: "Claim work to process",
+      simple: "A worker can take a waiting job and mark it as in progress.",
+      detailed:
+        "The lookup locks a selected row and updates its status to running. This source cannot confirm any particular job ran.",
+    };
+  }
+  if (
+    /if\s*\(!\w+\)\s*return \w+\.status\(404\)\.json\(/.test(source) &&
+    /return \w+\.json\(/.test(source)
+  ) {
+    return {
+      title: "Return a result or say it was not found",
+      simple:
+        "When the lookup finds something, the caller gets the result. When it finds nothing, the caller gets a not-found message.",
+      detailed:
+        "An early return sends HTTP 404 for a falsy lookup value. The following response sends JSON for the other path.",
+    };
+  }
   if (/^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)\s*;?$/m.test(source)) {
     return {
       title: "Clean up the label",

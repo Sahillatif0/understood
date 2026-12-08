@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { InkArrow } from "./field-guide";
 import { type Depth, DepthSelect } from "./teaching";
 import { Experiment } from "./teaching-experiment";
+import { LessonMap, objectFor } from "./teaching-scene";
 import { type ExperienceId, experienceId } from "./teaching-strategies";
 
 export type TeachingClaim = {
@@ -58,8 +58,21 @@ export function QuestionTeaching({
 }) {
   const [depth, setDepth] = useState<Depth>("simple");
   const citations = new Map(references.map((item) => [item.id, item]));
+  const sequence = blocks.find(
+    (block) => block.kind !== "analogy" && block.kind !== "experiment",
+  );
+  const joined =
+    sequence &&
+    blocks.find(
+      (block) =>
+        block.kind === "analogy" &&
+        block.claim_indices.join(",") === sequence.claim_indices.join(","),
+    );
   return (
-    <section className="fg-journey" aria-label="Teaching from this answer">
+    <section
+      className="fg-journey fg-visual-lesson"
+      aria-label="Teaching from this answer"
+    >
       <div className="fg-teaching-bar">
         <h2>Learn from this answer</h2>
         <DepthSelect
@@ -68,12 +81,9 @@ export function QuestionTeaching({
           change={setDepth}
         />
       </div>
-      <p className="text-sm">
-        AI explanation based on the cited source. Confirm important behavior
-        against the implementation.
-      </p>
       {[...new Map(blocks.map((block) => [JSON.stringify(block), block]))].map(
         ([key, block]) => {
+          if (block === joined) return null;
           const scene = experienceId(block.scene);
           return block.kind === "experiment" ? (
             scene && (
@@ -92,6 +102,9 @@ export function QuestionTeaching({
               claims={claims}
               citations={citations}
               open={open}
+              analogy={
+                block === sequence ? joined?.illustrative_text : undefined
+              }
             />
           );
         },
@@ -149,47 +162,47 @@ function ReadingBlock({
   claims,
   citations,
   open,
+  analogy,
 }: {
   block: QuestionBlock;
   depth: Depth;
   claims: TeachingClaim[];
   citations: Map<string, Reference>;
   open?: (path: string, line: number) => void;
+  analogy?: string | null;
 }) {
   const [active, setActive] = useState(0);
   const claim = claims[block.claim_indices[active]];
   if (!claim) return null;
   return (
-    <section className="fg-journey" aria-label={titles[block.kind]}>
+    <section className="fg-lesson-section" aria-label={titles[block.kind]}>
       <h3>{titles[block.kind]}</h3>
-      {block.illustrative_text && (
-        <p>
-          <strong>Illustration</strong> · {block.illustrative_text}
+      {(analogy || block.illustrative_text) && (
+        <p className="fg-lesson-analogy">
+          <strong>Mental model</strong>
+          <br />
+          {analogy || block.illustrative_text}
         </p>
       )}
-      {block.claim_indices.length > 1 && (
-        <ol
-          className="fg-journey-route fg-answer-steps"
-          aria-label="Reading order"
-        >
-          {block.claim_indices.map((index, position) => (
-            <li key={index}>
-              {position > 0 && <InkArrow />}
-              <button
-                type="button"
-                className="action"
-                aria-current={active === position ? "step" : undefined}
-                onClick={() => setActive(position)}
-              >
-                Step {position + 1}
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="fg-journey-description" key={active} aria-live="polite">
+      <div className="fg-lesson-current" aria-live="polite">
         {claim.support === "inferred" && <small>Static inference</small>}
         <p>{depth === "simple" ? (claim.simple ?? claim.text) : claim.text}</p>
+      </div>
+      {block.claim_indices.length > 1 && (
+        <LessonMap
+          stops={block.claim_indices.map((index, position) => ({
+            id: String(index),
+            label: `Step ${position + 1}`,
+            object: objectFor(
+              claims[index]?.simple ?? claims[index]?.text ?? "",
+            ),
+            boundary: claims[index]?.support === "inferred",
+          }))}
+          active={active}
+          select={setActive}
+        />
+      )}
+      <div className="fg-journey-description fg-lesson-reading" key={active}>
         {claim.citation_ids.map((id) => {
           const ref = citations.get(id);
           if (!ref) return null;

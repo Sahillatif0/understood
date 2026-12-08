@@ -992,19 +992,28 @@ function FeatureDetail({
     })
     .slice(0, 4);
   const journeySteps: JourneyStep[] = traceSteps.map((step, index) => {
-    const observation = step.evidence
-      .map((item) => teachingObservation(item.content))
-      .find(Boolean);
+    const observed = step.evidence
+      .map((source) => ({
+        source,
+        explanation: teachingObservation(source.content),
+      }))
+      .find((item) => item.explanation);
+    const observation = observed?.explanation;
     const incoming = result?.relationships?.find(
       (edge) =>
-        edge.kind === "calls" &&
+        (edge.kind === "calls" || edge.kind === "persisted_work") &&
         edge.provenance !== "unresolved" &&
         step.evidence.some(
           (item) =>
             item.symbol_name === edge.target && item.path === edge.target_path,
         ),
     );
-    const source = step.evidence[0];
+    const source = observed?.source ?? step.evidence[0];
+    const connection = incoming
+      ? incoming.kind === "persisted_work"
+        ? `Shared job state suggests a handoff from ${incoming.source} to ${incoming.target}.`
+        : `Static call: ${incoming.source} → ${incoming.target} (${incoming.provenance}).`
+      : undefined;
     return {
       id: step.id,
       title:
@@ -1021,20 +1030,9 @@ function FeatureDetail({
               .find(Boolean) ??
             "This source is connected to the feature. The index cannot explain its behavior confidently.")),
       detailed:
-        [
-          observation?.detailed,
-          incoming &&
-            `The index links a call from ${incoming.source} to ${incoming.target} (${incoming.provenance}). This is a static connection.`,
-        ]
-          .filter(Boolean)
-          .join(" ") || step.simple,
-      technical: [
-        incoming &&
-          `Static call: ${incoming.source} → ${incoming.target} (${incoming.provenance}).`,
-        step.technical,
-      ]
-        .filter(Boolean)
-        .join(" "),
+        [observation?.detailed, connection].filter(Boolean).join(" ") ||
+        step.simple,
+      technical: [connection, step.technical].filter(Boolean).join(" "),
       basis: incoming
         ? "Static relationship"
         : observation

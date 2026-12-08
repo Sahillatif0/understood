@@ -100,6 +100,22 @@ function entryName(field: string, value: boolean) {
     : `Entries without the ${field} mark`;
 }
 
+export function FilterContrast({ lesson }: { lesson: FilterLesson }) {
+  const { field, before, after } = lesson.experience;
+  return (
+    <dl className="fg-rule-contrast" aria-label="What the filter keeps">
+      <div>
+        <dt>Earlier rule kept</dt>
+        <dd>{entryName(field, before.keep_true)}</dd>
+      </div>
+      <div>
+        <dt>Current rule keeps</dt>
+        <dd>{entryName(field, after.keep_true)}</dd>
+      </div>
+    </dl>
+  );
+}
+
 export function filterSummary(lesson: FilterLesson, depth: Depth) {
   const { field, before, after, collection } = lesson.experience;
   const previous = String(before.keep_true);

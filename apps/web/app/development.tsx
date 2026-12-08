@@ -10,6 +10,7 @@ import { SourcePreview } from "./source-preview";
 import {
   type Depth,
   DepthSelect,
+  FilterContrast,
   type FilterLesson,
   filterSummary,
   hasProgress,
@@ -322,24 +323,28 @@ export function DevelopmentBrief({
       }
     >
       {!detailed && lesson && !lessonFinished(lesson) && (
-        <section className="fg-teaching-invitation">
+        <section className="fg-editorial-entry">
           <p className="fg-kicker">Learn from this change</p>
           <h2>{lesson.title}</h2>
-          <DepthSelect
-            label="Briefing depth"
-            value={localDepth ?? depth}
-            change={setLocalDepth}
-          />
-          <p>{filterSummary(lesson, localDepth ?? depth)}</p>
+          <FilterContrast lesson={lesson} />
           <button
             type="button"
-            className="action"
+            className="action fg-primary"
             onClick={() => teach(lesson)}
           >
             {hasProgress(lesson)
               ? "Resume guided lesson"
               : "Open guided lesson"}
           </button>
+          <details className="fg-teaching-check">
+            <summary>Read the rule in more detail</summary>
+            <DepthSelect
+              label="Briefing depth"
+              value={localDepth ?? depth}
+              change={setLocalDepth}
+            />
+            <p>{filterSummary(lesson, localDepth ?? depth)}</p>
+          </details>
         </section>
       )}
       {detailed ? (
@@ -349,12 +354,7 @@ export function DevelopmentBrief({
             <h1>{headline}</h1>
             {lesson && (
               <>
-                <DepthSelect
-                  label="Comparison depth"
-                  value={localDepth ?? depth}
-                  change={setLocalDepth}
-                />
-                <p>{filterSummary(lesson, localDepth ?? depth)}</p>
+                <FilterContrast lesson={lesson} />
                 <button
                   type="button"
                   className="action"
@@ -362,6 +362,15 @@ export function DevelopmentBrief({
                 >
                   Compare rules in a lesson
                 </button>
+                <details className="fg-teaching-check">
+                  <summary>Read the rule in more detail</summary>
+                  <DepthSelect
+                    label="Comparison depth"
+                    value={localDepth ?? depth}
+                    change={setLocalDepth}
+                  />
+                  <p>{filterSummary(lesson, localDepth ?? depth)}</p>
+                </details>
               </>
             )}
             <p>

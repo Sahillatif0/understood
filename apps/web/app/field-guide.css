@@ -2456,3 +2456,95 @@
 .fg-label-flow li { display: grid; gap: .2rem; border-bottom: 1px solid var(--fg-rule); padding-block: .2rem; min-width: 0; }
 .fg-label-flow code { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .fg-journey-description { animation: none; } }
+
+/* The lesson uses the Field Guide's ink and paper, with active objects carrying the story. */
+.fg-visual-lesson { container-type: inline-size; margin-block: 1.6rem; max-width: 56rem; }
+.fg-visual-lesson h2 { font-size: clamp(1.45rem, 3vw, 2.25rem); }
+.fg-lesson-map { margin-block: .8rem 1.3rem; }
+.fg-lesson-map ol, .fg-sample-flow, .fg-count-piles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  list-style: none; gap: .65rem; padding: .6rem .1rem; margin: 0;
+}
+.fg-lesson-map ol { background: color-mix(in srgb, var(--fg-light) 55%, transparent); border-block: 1px solid var(--fg-rule); }
+.fg-lesson-map[data-long="true"] ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fg-lesson-map li, .fg-sample-flow li { position: relative; min-inline-size: 0; text-align: center; }
+.fg-lesson-map button:not(.fg-lesson-play) {
+  display: grid; justify-items: center; align-content: start; gap: .25rem;
+  inline-size: 100%; block-size: 100%; min-block-size: 44px; border: 1px solid transparent;
+  border-radius: .35rem; padding: .45rem .15rem .6rem; overflow-wrap: anywhere;
+  line-height: 1.25; font-size: .875rem;
+}
+.fg-lesson-map [aria-current="step"] { font-weight: 700; border-color: var(--fg-rust) !important; }
+.fg-lesson-map li[data-boundary="true"] .fg-lesson-halo { stroke-dasharray: 3 4; }
+.fg-lesson-map small { color: var(--fg-rust); }
+.fg-lesson-emblem {
+  display: block; width: clamp(48px, 9vw, 88px); height: auto; color: var(--fg-ink);
+  stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round; stroke-linecap: round;
+}
+.fg-lesson-halo { fill: color-mix(in srgb, var(--fg-moss) 14%, var(--fg-light)); stroke: var(--fg-rule); }
+.fg-lesson-hatch { stroke: var(--fg-moss); opacity: .65; }
+[aria-current="step"] > .fg-lesson-emblem .fg-lesson-halo { fill: color-mix(in srgb, var(--fg-amber) 18%, var(--fg-light)); stroke: var(--fg-rust); }
+.fg-lesson-map li:not(:first-child)::before, .fg-sample-flow li:not(:first-child)::before {
+  content: ""; pointer-events: none; position: absolute; top: 36%; left: -.73rem;
+  width: .8rem; border-top: 2px dotted var(--fg-rule);
+}
+.fg-lesson-map li[data-visited="true"]:not(:first-child)::before,
+.fg-sample-flow li[data-reached="true"]:not(:first-child)::before {
+  border-color: var(--fg-rust);
+}
+.fg-lesson-map [aria-current="step"] > .fg-lesson-emblem,
+.fg-sample-flow [aria-current="step"] > .fg-lesson-emblem {
+  animation: fg-object-arrives 280ms var(--fg-ease) both;
+}
+@keyframes fg-object-arrives {
+  from { opacity: .68; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.fg-lesson-map li:not(:first-child):has([aria-current="step"])::after,
+.fg-sample-flow li:not(:first-child)[aria-current="step"]::after {
+  content: ""; position: absolute; left: -.66rem; top: calc(36% - 2px);
+  width: 5px; height: 5px; border-radius: 50%; background: var(--fg-rust);
+  pointer-events: none; animation: fg-ink-travel 300ms var(--fg-ease) both;
+}
+@keyframes fg-ink-travel {
+  from { opacity: 0; transform: translateX(-5px); }
+  to { opacity: 1; transform: translateX(9px); }
+}
+.fg-lesson-play { margin-block: .45rem 0; min-height: 44px; }
+.fg-lesson-reading { min-height: auto; font-size: 1rem; line-height: 1.65; }
+.fg-lesson-current { max-width: 52ch; margin-block: .75rem; font-size: clamp(1rem, 2vw, 1.12rem); line-height: 1.55; overflow-wrap: anywhere; }
+.fg-lesson-reading h3, .fg-lesson-section h3 { font-family: var(--fg-serif); font-size: 1.25rem; }
+.fg-lesson-section { margin-block: 1.35rem; }
+.fg-lesson-analogy { max-width: 56ch; border-inline-start: 2px solid var(--fg-rust); padding-inline-start: .85rem; margin-block: .7rem; }
+.fg-sample-flow, .fg-count-piles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fg-sample-flow li, .fg-count-piles li { display: grid; justify-items: center; align-content: start; gap: .22rem; overflow-wrap: anywhere; }
+.fg-sample-flow li[data-reached="false"] { color: var(--fg-muted); }
+.fg-sample-flow[data-alternate="true"] li:last-child[aria-current="step"] .fg-lesson-halo { stroke-dasharray: 3 3; }
+.fg-count-objects { display: flex; flex-wrap: wrap; max-width: 6rem; min-height: 1.8rem; gap: .2rem; align-content: center; justify-content: center; }
+.fg-count-objects i { border: 1px solid var(--fg-rust); display: block; width: .64rem; height: .64rem; transform: rotate(-10deg); border-radius: 50% 42% 47% 40%; background: color-mix(in srgb, var(--fg-amber) 30%, var(--fg-paper)); }
+.fg-editorial-entry { max-width: 70ch; margin-block: 1.2rem 2rem; padding-block: .85rem; border-block: 1px solid var(--fg-rule); }
+.fg-editorial-entry h2 { font-family: var(--fg-serif); font-size: clamp(1.35rem, 3vw, 2.1rem); line-height: 1.13; }
+.fg-editorial-entry p { max-width: 58ch; margin-block: .5rem; }
+.fg-rule-contrast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; margin-block: 1rem; max-width: 42rem; }
+.fg-rule-contrast > div { min-width: 0; padding: .65rem 0; border-top: 2px solid var(--fg-rule); overflow-wrap: anywhere; }
+.fg-rule-contrast > :last-child { border-color: var(--fg-moss); }
+.fg-rule-contrast dt { color: var(--fg-muted); }
+.fg-rule-contrast dd { font-family: var(--fg-serif); font-size: 1.25rem; }
+@container (min-width: 431px) {
+  .fg-lesson-map[data-long="true"] li:nth-child(4n+1)::before,
+  .fg-lesson-map[data-long="true"] li:nth-child(4n+1):has([aria-current="step"])::after { content: none; }
+}
+@container (max-width: 430px) {
+  .fg-lesson-map ol, .fg-lesson-map[data-long="true"] ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fg-lesson-map[data-short="true"] ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fg-lesson-map li:nth-child(odd)::before { content: none; }
+  .fg-lesson-map li:nth-child(odd):has([aria-current="step"])::after { content: none; }
+  .fg-lesson-map[data-short="true"] li:nth-child(3)::before,
+  .fg-lesson-map[data-short="true"] li:nth-child(3):has([aria-current="step"])::after { content: ""; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fg-lesson-map [aria-current="step"] > .fg-lesson-emblem,
+  .fg-sample-flow [aria-current="step"] > .fg-lesson-emblem,
+  .fg-lesson-map li:not(:first-child):has([aria-current="step"])::after,
+  .fg-sample-flow li:not(:first-child)[aria-current="step"]::after { animation: none; }
+}

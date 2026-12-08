@@ -68,7 +68,7 @@ export function PersonalTeacher({
         </p>
         <div className="fg-teaching-options">
           <button
-            className="action"
+            className="action fg-primary"
             type="button"
             onClick={() => setMode(depth === "simple" ? "analogy" : "example")}
           >
@@ -119,7 +119,7 @@ export function PersonalTeacher({
               type="button"
               onClick={() => setMode("analogy")}
             >
-              Try an analogy
+              Explain with an analogy
             </button>
             <button
               className="action"
@@ -171,56 +171,6 @@ export function PersonalTeacher({
               General teaching example. Use the indexed source to check how your
               project behaves.
             </p>
-            <label className="field">
-              What would you like to explore?
-              <input
-                maxLength={240}
-                value={intent}
-                onChange={(event) => {
-                  setIntent(event.target.value);
-                  setOverride(undefined);
-                }}
-              />
-            </label>
-            <label className="field">
-              Example
-              <select
-                value={id}
-                aria-label="Example"
-                className="action"
-                onChange={(event) =>
-                  setOverride(experienceId(event.target.value))
-                }
-              >
-                {Object.entries(scenes).map(([key, scene]) => (
-                  <option key={key} value={key}>
-                    {scene.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {source && (
-              <button
-                className="action"
-                type="button"
-                disabled={plan.isPending}
-                onClick={() => plan.mutate()}
-              >
-                Suggest from source
-              </button>
-            )}
-            {plan.data && !plan.data.data && (
-              <p role="status">
-                A source-based suggestion is unavailable. You can use the
-                examples below.
-              </p>
-            )}
-            {plan.error && (
-              <p role="status">
-                The suggestion could not be loaded. You can choose an example
-                directly.
-              </p>
-            )}
             <Experiment
               key={id}
               id={id}
@@ -228,6 +178,59 @@ export function PersonalTeacher({
               mode={mode}
               storageKey={`understood:practice:${base}:${subject}:${id}`}
             />
+            <details className="fg-teaching-check">
+              <summary>Choose a different example</summary>
+              <label className="field">
+                What would you like to explore?
+                <input
+                  maxLength={240}
+                  value={intent}
+                  onChange={(event) => {
+                    setIntent(event.target.value);
+                    setOverride(undefined);
+                  }}
+                />
+              </label>
+              <label className="field">
+                Example
+                <select
+                  value={id}
+                  aria-label="Example"
+                  className="action"
+                  onChange={(event) =>
+                    setOverride(experienceId(event.target.value))
+                  }
+                >
+                  {Object.entries(scenes).map(([key, scene]) => (
+                    <option key={key} value={key}>
+                      {scene.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {source && (
+                <button
+                  className="action"
+                  type="button"
+                  disabled={plan.isPending}
+                  onClick={() => plan.mutate()}
+                >
+                  Suggest from source
+                </button>
+              )}
+              {plan.data && !plan.data.data && (
+                <p role="status">
+                  A source-based suggestion is unavailable. You can use the
+                  examples below.
+                </p>
+              )}
+              {plan.error && (
+                <p role="status">
+                  The suggestion could not be loaded. You can choose an example
+                  directly.
+                </p>
+              )}
+            </details>
           </>
         ) : null}
       </div>

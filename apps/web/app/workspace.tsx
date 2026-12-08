@@ -891,57 +891,48 @@ function ProjectExperience({
             <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
             <p>
               {tab === "Today"
-                ? "Review your latest changes and the concepts behind them."
+                ? "See what changed and find one useful thing to learn."
                 : tab === "Understand"
-                  ? "Trace a capability through the code that implements it."
+                  ? "See how your project works, then follow the code when you are ready."
                   : "Study engineering concepts in your project’s code."}
             </p>
           </div>
         )}
-        {tab === "Today" && showIntent && (
+        {tab === "Today" && showIntent && !suggestedLesson && (
           <section
-            className="fg-teaching-invitation"
+            className="fg-editorial-entry"
             aria-label="Choose how to explore"
           >
-            <h2>How would you like to explore?</h2>
-            <p>
-              This snapshot is ready to explore.{" "}
-              {sourceSharing === undefined
-                ? "See Settings for source-sharing status."
-                : sourceSharing &&
-                    (repository.source_kind !== "local" ||
-                      repository.allow_remote_source)
-                  ? "Source sharing is enabled for this repository."
-                  : "Source sharing is off for this repository."}
-            </p>
+            <h2>Start with what your project does</h2>
+            <details>
+              <summary>Project settings</summary>
+              <p>
+                {sourceSharing === undefined
+                  ? "See Settings for source-sharing status."
+                  : sourceSharing &&
+                      (repository.source_kind !== "local" ||
+                        repository.allow_remote_source)
+                    ? "Source sharing is enabled for this repository."
+                    : "Source sharing is off for this repository."}
+              </p>
+            </details>
             {overview.data?.data?.project?.purpose?.text && (
               <p>{overview.data.data.project.purpose.text}</p>
             )}
             <div className="fg-teaching-options">
               <button
                 type="button"
-                className="action"
+                className="action fg-primary"
                 onClick={() => {
                   finishIntent("beginning");
-                  if (suggestedLesson) teach(suggestedLesson);
-                  else open();
+                  open();
                 }}
               >
                 Explain from the beginning
               </button>
               <button
                 type="button"
-                className="action"
-                onClick={() => {
-                  finishIntent("implementation");
-                  open();
-                }}
-              >
-                Learn the implementation
-              </button>
-              <button
-                type="button"
-                className="action"
+                className="fg-source-link"
                 onClick={() => {
                   finishIntent("technical");
                   open();
@@ -962,7 +953,7 @@ function ProjectExperience({
         {tab === "Today" &&
           !showIntent &&
           (!suggestedLesson || lessonFinished(suggestedLesson)) && (
-            <section className="fg-teaching-invitation">
+            <section className="fg-editorial-entry">
               <h2>Start with one useful idea</h2>
               <p>
                 {dueReview
@@ -994,7 +985,7 @@ function ProjectExperience({
             </section>
           )}
         {tab === "Knowledge" && !lesson && suggestedLesson && (
-          <section className="fg-teaching-invitation">
+          <section className="fg-editorial-entry">
             <p className="fg-kicker">Learn from your code</p>
             <h2>How a filter decides what to keep</h2>
             <DepthSelect

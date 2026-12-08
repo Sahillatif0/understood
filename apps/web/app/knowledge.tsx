@@ -129,25 +129,23 @@ export function Knowledge({
         </div>
       ) : (
         <section className="space-y-3">
-          <h2 className="text-xl font-semibold">Concepts in this snapshot</h2>
+          <h2 className="text-xl font-semibold">Ideas from this project</h2>
           {!!activity.data?.recent.length && (
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold">
-                Recently encountered in this project
-              </h3>
+            <details className="fg-teaching-check">
+              <summary>Recently encountered</summary>
               <div className="flex flex-wrap gap-2">
                 {activity.data.recent.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    className="action"
+                    className="fg-source-link"
                     onClick={() => choose({ id: item.id })}
                   >
                     Open {item.name}
                   </button>
                 ))}
               </div>
-            </div>
+            </details>
           )}
           {concepts.isPending && <p role="status">Reading indexed concepts…</p>}
           {concepts.data?.concepts.length === 0 && (

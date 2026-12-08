@@ -7,6 +7,7 @@ import {
   readTeaching,
   saveTeaching,
 } from "./teaching";
+import { LessonMap, objectFor, SampleFlow } from "./teaching-scene";
 
 export type JourneyStep = {
   id: string;
@@ -60,7 +61,7 @@ export function GuidedJourney({
     if (!completed) saveTeaching(key, String(index));
   }
   return (
-    <section className="fg-journey" aria-label={title}>
+    <section className="fg-journey fg-visual-lesson" aria-label={title}>
       <div className="fg-teaching-bar">
         <h2>{title}</h2>
         <DepthSelect
@@ -69,23 +70,20 @@ export function GuidedJourney({
           label="Journey explanation depth"
         />
       </div>
-      <ol className="fg-journey-route" aria-label="Teaching stops">
-        {steps.map((stop, index) => (
-          <li key={stop.id}>
-            <button
-              type="button"
-              className="action"
-              aria-current={index === cursor ? "step" : undefined}
-              onClick={() => visit(index)}
-            >
-              <span aria-hidden="true">{index + 1}</span> {stop.title}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <div className="fg-journey-description" aria-live="polite" key={step.id}>
-        <h3>{step.title}</h3>
-        <p>{step[depth ?? defaultDepth]}</p>
+      <p className="fg-lesson-current" aria-live="polite">
+        {step[depth ?? defaultDepth]}
+      </p>
+      <LessonMap
+        stops={steps.map((stop) => ({
+          id: stop.id,
+          label: stop.title,
+          object: objectFor(stop.title),
+          boundary: stop.basis !== "Indexed source",
+        }))}
+        active={cursor}
+        select={visit}
+      />
+      <div className="fg-journey-description fg-lesson-reading" key={step.id}>
         <small>{step.basis}</small>
         {step.experiment === "string-normalization" && <NormalizeExperiment />}
         {step.experiment === "number-total" && <TotalExperiment />}
@@ -94,11 +92,14 @@ export function GuidedJourney({
             <button
               type="button"
               className="fg-source-link"
+              aria-label={`Open this source: ${step.source.path}:${step.source.start_line}`}
               onClick={() => {
                 if (step.source) open(step.source.path, step.source.start_line);
               }}
             >
-              Open this source
+              {(depth ?? defaultDepth) === "technical"
+                ? `${step.source.path}:${step.source.start_line}`
+                : "Open this source"}
             </button>
           )}
           {step.target && choose && (
@@ -165,17 +166,24 @@ function NormalizeExperiment() {
           onChange={(event) => setInput(event.target.value)}
         />
       </label>
-      <ol className="fg-label-flow" aria-live="polite">
-        <li>
-          Input <code>{JSON.stringify(input)}</code>
-        </li>
-        <li>
-          Trimmed <code>{JSON.stringify(input.trim())}</code>
-        </li>
-        <li>
-          Lowercase <code>{JSON.stringify(input.trim().toLowerCase())}</code>
-        </li>
-      </ol>
+      <div aria-live="polite">
+        <SampleFlow
+          active={2}
+          objects={["collection", "source", "collection"]}
+          steps={[
+            <>
+              Input <code>{JSON.stringify(input)}</code>
+            </>,
+            <>
+              Trimmed <code>{JSON.stringify(input.trim())}</code>
+            </>,
+            <>
+              Lowercase{" "}
+              <code>{JSON.stringify(input.trim().toLowerCase())}</code>
+            </>,
+          ]}
+        />
+      </div>
       <p className="text-sm">
         This illustrates the two cited operations on ordinary strings.
       </p>
@@ -202,18 +210,26 @@ function TotalExperiment() {
           ))}
         </select>
       </label>
-      <ol className="fg-label-flow" aria-live="polite">
-        <li>
-          First pile <strong>3 items</strong>
-        </li>
-        <li>
-          Second pile <strong>{second} items</strong>
-        </li>
-        <li>
-          Together <strong>{3 + second} items</strong>
-        </li>
+      <ol className="fg-count-piles" aria-live="polite">
+        {[
+          ["First pile", 3],
+          ["Second pile", second],
+          ["Together", 3 + second],
+        ].map(([label, n]) => (
+          <li key={label}>
+            <span className="fg-count-objects" aria-hidden="true">
+              {quantityTokens.slice(0, Number(n)).map((token) => (
+                <i key={token} />
+              ))}
+            </span>
+            <strong>{label}</strong>
+            <span>{n} items</span>
+          </li>
+        ))}
       </ol>
       <p className="text-sm">Illustration of ordinary whole-number addition.</p>
     </details>
   );
 }
+
+const quantityTokens = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
