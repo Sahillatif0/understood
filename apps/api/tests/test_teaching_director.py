@@ -1,0 +1,189 @@
+import base64
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from app.retrieval import teaching_images
+from app.retrieval.answers import SYSTEM, answer_cache_schema, answer_question
+from app.retrieval.search import Excerpt
+from app.retrieval.teaching_images import ImageRequest, ImageSettings
+from app.retrieval.teaching_visual import Experiment, normalize_visual
+
+
+def test_director_uses_current_citations_and_quarantines_optional_parts():
+    revision = uuid4()
+    excerpt = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="src/catalog.ts",
+        language="typescript",
+        start_line=1,
+        end_line=1,
+        symbol="lookup",
+        text="return tables[name]",
+        score=1,
+    )
+
+    def reply(instructions, payload):
+        assert instructions.startswith(SYSTEM)
+        assert "zero-based" in instructions and payload["preferred_depth"] == "simple"
+        return {
+            "insufficient_evidence": False,
+            "claims": [
+                {
+                    "text": "The evidence does not establish how a site uses the result.",
+                    "support": "unresolved",
+                    "citation_ids": [],
+                },
+                {
+                    "text": "The lookup returns an entry by name.",
+                    "support": "direct",
+                    "citation_ids": [payload["evidence"][0]["id"]],
+                },
+            ],
+            "visual": {
+                "story": {
+                    "title": "Find an entry",
+                    "introduction": "Look up a named record.",
+                    "nodes": [
+                        {"id": "lookup", "label": "Look up a name", "object": "record", "claim": 1}
+                    ],
+                },
+                "experiment": {"operation": "execute", "code": "anything"},
+                "illustration": {"subject": "An incomplete brief"},
+            },
+        }
+
+    provider = SimpleNamespace(generate_structured=reply)
+    answer = answer_question(
+        "How do I find an entry?",
+        [excerpt],
+        provider,
+        version_id=revision,
+        director=True,
+        depth="simple",
+    )
+    assert answer.mode == "generated"
+    assert answer.visual["story"]["nodes"][0]["claim"] == 0
+    assert answer.citations[0].id == excerpt.id
+    assert answer.citations[0].start_line == 1
+    assert answer.evidence_status == "partial"
+    assert answer.diagnostics["discarded_visual_parts"] == 2
+    assert "visual" not in answer_cache_schema()["properties"]
+
+
+def test_director_drops_links_to_unknown_nodes_and_unresolved_claims():
+    story = {
+        "title": "Find it",
+        "introduction": "Pick a card.",
+        "nodes": [{"id": "one", "label": "One", "object": "actor", "claim": 0}],
+        "links": [{"origin": "one", "target": "unknown", "label": "next", "claim": 0}],
+    }
+    assert normalize_visual({"story": story}, {0: 0}) == (None, 1)
+    assert normalize_visual({"story": story | {"links": []}}, {}) == (None, 1)
+    assert normalize_visual({"story": story | {"nodes": story["nodes"] * 7}}, {0: 0}) == (None, 1)
+
+
+@pytest.mark.parametrize("invalid", ["1", -1, True, 101])
+def test_experiment_rejects_unsafe_or_unbounded_values(invalid):
+    with pytest.raises(ValidationError):
+        Experiment.model_validate(
+            {
+                "title": "Totals",
+                "control": "Select records",
+                "operation": "total",
+                "initial": 0,
+                "samples": [{"label": "Chairs", "value": invalid}, {"label": "Tables", "value": 2}],
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "brief",
+    [
+        "Render <svg> now",
+        "Look up https://example.invalid",
+        "Return result[i]",
+        "Draw a password envelope",
+        "Show my SECRET_VALUE",
+    ],
+)
+def test_image_brief_rejects_code_and_credential_markers(brief):
+    with pytest.raises(ValidationError):
+        ImageRequest(brief=brief, consent=True)
+    with pytest.raises(ValidationError):
+        ImageRequest(brief="A book on a shelf.", consent=False)
+    with pytest.raises(ValidationError):
+        ImageRequest.model_validate({"brief": "A book on a shelf.", "consent": 1})
+
+
+def test_image_transport_consent_payload_and_response_boundaries(monkeypatch):
+    monkeypatch.setattr(
+        teaching_images, "provider_settings", lambda: SimpleNamespace(allow_source_sharing=True)
+    )
+    monkeypatch.setattr(teaching_images, "source_sharing_permitted", lambda: False)
+    settings = ImageSettings(
+        allow_image_generation=True,
+        image_api_key="fake-for-test",
+        image_model="gpt-image-2.5-flare",
+    )
+    png_envelope = (
+        teaching_images.PNG_HEADER
+        + b"\x00\x00\x04\x00" * 2
+        + bytes.fromhex("0000000049454e44ae426082")
+    )
+    encoded = base64.b64encode(png_envelope).decode()
+    captured = []
+
+    def reply(request):
+        captured.append(json.loads(request.content))
+        assert str(request.url) == teaching_images.IMAGE_URL
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"b64_json": encoded}],
+                "usage": {"input_tokens": 12, "output_tokens": 21, "raw_private": "secret"},
+            },
+        )
+
+    transport = httpx.MockTransport(reply)
+    brief = "A gardener sets labeled seeds into a wooden drawer."
+    with pytest.raises(HTTPException) as blocked:
+        teaching_images.generate_image(settings, brief, transport=transport)
+    assert blocked.value.status_code == 403 and captured == []
+    monkeypatch.setattr(teaching_images, "source_sharing_permitted", lambda: True)
+    result = teaching_images.generate_image(settings, brief, transport=transport)
+    assert result["usage"] == {"input_tokens": 12, "output_tokens": 21}
+    assert result["png_base64"] == encoded
+    assert len(captured) == 1
+    assert captured[0] == {
+        "model": "gpt-image-2.5-flare",
+        "prompt": teaching_images.STYLE + brief,
+        "n": 1,
+        "size": "1024x1024",
+        "quality": "low",
+        "output_format": "png",
+        "stream": False,
+    }
+    for payload in (
+        {"data": [{"url": "https://unsafe.invalid"}]},
+        {"data": [{"b64_json": "PHN2Zz4="}]},
+        {"data": []},
+    ):
+        with pytest.raises(HTTPException) as failed:
+            teaching_images.generate_image(
+                settings,
+                brief,
+                transport=httpx.MockTransport(
+                    lambda req, body=payload: httpx.Response(200, json=body)
+                ),
+            )
+        assert failed.value.detail == {
+            "code": "image_failed",
+            "message": "The illustration could not be generated.",
+        }

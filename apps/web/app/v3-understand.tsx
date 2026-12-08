@@ -1043,6 +1043,10 @@ function FeatureDetail({
         observation && "experiment" in observation
           ? observation.experiment
           : undefined,
+      settings:
+        observation && "settings" in observation
+          ? observation.settings
+          : undefined,
     };
   });
   if (!journeySteps.length)

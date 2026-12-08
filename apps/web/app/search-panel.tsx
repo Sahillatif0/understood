@@ -8,6 +8,8 @@ import {
   QuestionTeaching,
   type TeachingClaim,
 } from "./question-teaching";
+import type { Depth } from "./teaching";
+import type { TeachingVisual } from "./teaching-director";
 
 type Excerpt = {
   id: string;
@@ -28,6 +30,7 @@ type Result = {
   uncertainties?: string[];
   lesson_status?: "generated" | "insufficient" | "unavailable" | "failed";
   cached?: boolean;
+  visual?: TeachingVisual | null;
 };
 
 export function SearchPanel({
@@ -37,6 +40,7 @@ export function SearchPanel({
   path,
   context,
   proposal,
+  preferredDepth,
 }: {
   base: string;
   open?: (path: string, line: number) => void;
@@ -44,6 +48,7 @@ export function SearchPanel({
   path?: string;
   context?: string;
   proposal?: string;
+  preferredDepth?: Depth;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
   const [question, setQuestion] = useState(!!suggested);
@@ -53,14 +58,22 @@ export function SearchPanel({
       if (proposal) {
         const result = await api<
           Omit<Result, "results"> & { citations: Excerpt[] }
-        >(`${base}/questions/proposals/${proposal}`, { method: "POST" });
+        >(`${base}/questions/proposals/${proposal}?director=true`, {
+          method: "POST",
+        });
         return { ...result, results: result.citations };
       }
       const request = {
         method: "POST",
         body: JSON.stringify(
           question
-            ? { question: query, path_prefix: path, context }
+            ? {
+                question: query,
+                path_prefix: path,
+                context,
+                director: true,
+                depth: preferredDepth,
+              }
             : { query },
         ),
       };
@@ -81,6 +94,13 @@ export function SearchPanel({
 
   const status = search.data?.lesson_status;
   const retryLesson = status === "failed" || search.isError;
+  const hasLesson = Boolean(
+    search.data?.visual || search.data?.teaching?.length,
+  );
+  const hasGroundedLesson = Boolean(
+    search.data?.visual?.story ||
+      search.data?.teaching?.some((block) => block.kind !== "experiment"),
+  );
   return (
     <section className={proposal ? "my-3 space-y-3" : "space-y-5 p-5"}>
       {proposal ? (
@@ -158,10 +178,18 @@ export function SearchPanel({
       )}
       {search.data && (
         <div className="space-y-4">
-          {!!search.data.teaching?.length && search.data.claims && (
+          {search.data.answer && !hasGroundedLesson && (
+            <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
+              {search.data.answer}
+            </p>
+          )}
+          {hasLesson && search.data.claims && (
             <QuestionTeaching
               key={search.submittedAt}
-              blocks={search.data.teaching}
+              blocks={search.data.teaching ?? []}
+              visual={search.data.visual}
+              base={base}
+              initialDepth={preferredDepth}
               claims={search.data.claims}
               references={search.data.results}
               uncertainties={search.data.uncertainties ?? []}
@@ -169,12 +197,7 @@ export function SearchPanel({
               identity={`${base}:${context ?? "project"}`}
             />
           )}
-          {search.data.answer && !search.data.teaching?.length && (
-            <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
-              {search.data.answer}
-            </p>
-          )}
-          {!!search.data.teaching?.length && search.data.answer && (
+          {hasGroundedLesson && search.data.answer && (
             <details className="fg-teaching-check">
               <summary>Read the full answer</summary>
               <p className="whitespace-pre-line">{search.data.answer}</p>
@@ -186,7 +209,8 @@ export function SearchPanel({
                 ? "AI-generated answer"
                 : "Source excerpt fallback"}
               {search.data.generation_error &&
-                ` · ${search.data.generation_error}`}
+                " · Generation unavailable. The source is still available below."}
+              {search.data.cached && " · Saved answer"}
             </p>
           )}
           <p className="text-xs text-muted" role="status">

@@ -19,6 +19,7 @@ export type JourneyStep = {
   source?: { path: string; start_line: number };
   target?: string;
   experiment?: "string-normalization" | "number-total";
+  settings?: string[];
 };
 
 export function GuidedJourney({
@@ -87,6 +88,7 @@ export function GuidedJourney({
         <small>{step.basis}</small>
         {step.experiment === "string-normalization" && <NormalizeExperiment />}
         {step.experiment === "number-total" && <TotalExperiment />}
+        {step.settings && <SettingsExperiment keys={step.settings} />}
         <div className="fg-teaching-options">
           {step.source && (
             <button
@@ -233,3 +235,52 @@ function TotalExperiment() {
 }
 
 const quantityTokens = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+
+function SettingsExperiment({ keys }: { keys: string[] }) {
+  const [available, setAvailable] = useState(() => new Set(keys));
+  const missing = keys.filter((key) => !available.has(key));
+  return (
+    <details className="fg-teaching-check">
+      <summary>Try the settings check</summary>
+      <p>
+        Assume the submission already passed the earlier checks. Switch off a
+        required setting to see where this path stops.
+      </p>
+      <fieldset className="fg-teaching-options">
+        <legend className="sr-only">Settings available in this sample</legend>
+        {keys.map((key) => (
+          <label className="fg-setting-toggle" key={key}>
+            <input
+              type="checkbox"
+              checked={available.has(key)}
+              onChange={(event) => {
+                const next = new Set(available);
+                if (event.target.checked) next.add(key);
+                else next.delete(key);
+                setAvailable(next);
+              }}
+            />
+            <code>{key}</code>
+          </label>
+        ))}
+      </fieldset>
+      <div aria-live="polite">
+        <SampleFlow
+          active={2}
+          alternate={missing.length > 0}
+          objects={["message", "decision", "message"]}
+          steps={[
+            "Validated submission",
+            "Check required settings",
+            missing.length ? "Stop before sending" : "Attempt the request",
+          ]}
+        />
+        <p>
+          {missing.length
+            ? "A required setting is missing, so the return runs before the request."
+            : "All checked settings are present. The code can attempt sending. This example cannot confirm delivery."}
+        </p>
+      </div>
+    </details>
+  );
+}

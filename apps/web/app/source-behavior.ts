@@ -70,16 +70,27 @@ export function sourceBehavior(source: string) {
   if (returned.length === 1) return `Returns ${returned[0]}.`;
 }
 
-export function teachingObservation(source: string) {
-  if (
-    /}\s*=\s*process\.env\b/.test(source) &&
-    /if \(!\w+(?:\s*\|\|\s*!\w+)+\)\s*\{\s*return \{\s*status:\s*["']error["']/.test(
+export function settingsGate(source: string) {
+  const check =
+    /^[ \t]*const\s*\{\s*(\w+(?:\s*,\s*\w+){1,4})\s*}\s*=\s*process\.env\s*;\s*if\s*\((!\w+(?:\s*\|\|\s*!\w+)+)\)\s*\{\s*return \{\s*status:\s*["']error["'][^}]*}\s*;\s*}\s*(?:const [^\n]+\n\s*)?try\s*\{[\s\S]*?await fetch\(/m.exec(
       source,
-    ) &&
-    /}\s*(?:const [^\n]+\n\s*)?try\s*\{[\s\S]*?await fetch\(/.test(source)
-  ) {
+    );
+  if (!check) return;
+  const configured = check[1].split(/\s*,\s*/);
+  const checked = check[2].split(/\s*\|\|\s*/).map((key) => key.slice(1));
+  if (
+    checked.length === new Set(checked).size &&
+    checked.every((key) => configured.includes(key))
+  )
+    return checked;
+}
+
+export function teachingObservation(source: string) {
+  const settings = settingsGate(source);
+  if (settings) {
     return {
       title: "Check the delivery setup",
+      settings,
       simple:
         "If any required setting is missing, this step stops before contacting the outside service.",
       detailed:

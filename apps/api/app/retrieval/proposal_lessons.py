@@ -2,6 +2,7 @@
 
 from uuid import uuid5
 
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.http import fail
@@ -15,9 +16,10 @@ from app.intelligence.providers import (
     v3_provider_identity,
 )
 from app.learning.grounded import digest
-from app.retrieval.answers import SYSTEM, Answer, answer_question
+from app.retrieval.answers import SYSTEM, Answer, answer_cache_schema, answer_question
 from app.retrieval.compact_teaching import CompactTeaching, compact_identity
 from app.retrieval.search import Excerpt
+from app.retrieval.teaching_visual import DIRECTOR
 
 
 def compiled_excerpt(version_id, item):
@@ -34,7 +36,9 @@ def compiled_excerpt(version_id, item):
     )
 
 
-def teach_proposal(db, repository_id, version_id, proposal_id, *, compact_experiment=False):
+def teach_proposal(
+    db, repository_id, version_id, proposal_id, *, compact_experiment=False, director=False
+):
     artifact = project_knowledge(db, repository_id, version_id)
     proposals = project_proposals(db, version_id, artifact)["data"] or {}
     proposal = next(
@@ -96,23 +100,48 @@ def teach_proposal(db, repository_id, version_id, proposal_id, *, compact_experi
         "example and show how the actual inputs, decisions and outputs connect. "
         "Offer technical detail and flag what this source does not establish."
     )
-    key = ("proposal-lesson-compact:" if compact_experiment else "proposal-lesson:") + digest(
-        [
-            repository_id.hex,
-            version_id.hex,
-            proposal,
-            question,
-            compact_identity() if compact_experiment else SYSTEM,
-            Answer.model_json_schema(),
-            v3_provider_identity(provider_settings()),
-            "low",
+    director = director and not compact_experiment
+    provider = v3_provider_identity(provider_settings())
+    evidence_identity = [
+        (str(item.id), item.start_line, item.end_line, digest(item.text))
+        for item in excerpts.values()
+    ]
+    prefix = "proposal-lesson-compact:" if compact_experiment else "proposal-lesson:"
+
+    def cache_key(directed: bool) -> str:
+        instructions = SYSTEM + DIRECTOR if directed else SYSTEM
+        return prefix + digest(
             [
-                (str(item.id), item.start_line, item.end_line, digest(item.text))
-                for item in excerpts.values()
-            ],
-        ]
-    )
+                repository_id.hex,
+                version_id.hex,
+                proposal,
+                question,
+                compact_identity() if compact_experiment else instructions,
+                Answer.model_json_schema() if directed else answer_cache_schema(),
+                provider,
+                "low",
+                evidence_identity,
+            ]
+        )
+
+    key = cache_key(director)
+    postgres = db.get_bind().dialect.name == "postgresql"
+    if (
+        director
+        and postgres
+        and not db.scalar(
+            text("SELECT pg_try_advisory_xact_lock(:key)"),
+            {
+                "key": int.from_bytes(
+                    bytes.fromhex(key.removeprefix(prefix)[:16]), "big", signed=True
+                )
+            },
+        )
+    ):
+        raise fail(409, "lesson_pending", "This explanation is already being prepared.")
     saved = db.get(Briefing, (version_id, key))
+    if not saved and director:
+        saved = db.get(Briefing, (version_id, cache_key(False)))
     if saved:
         answer = Answer.model_validate(saved.document)
         answer.cached = True
@@ -132,6 +161,7 @@ def teach_proposal(db, repository_id, version_id, proposal_id, *, compact_experi
         generator,
         version_id=version_id,
         diagnostics={"proposal_id": proposal_id, "compilers": compilers, "cache": "miss"},
+        director=director,
     )
     stream = answer.diagnostics.get("stream") or {}
     answer.diagnostics["generation_attempts"] = int(
@@ -141,7 +171,7 @@ def teach_proposal(db, repository_id, version_id, proposal_id, *, compact_experi
     if answer.mode == "generated" and answer.claims:
         answer.lesson_status = "generated"
         row = Briefing(version_id=version_id, key=key, document=answer.model_dump(mode="json"))
-        if db.get_bind().dialect.name == "postgresql":
+        if postgres:
             db.execute(
                 insert(Briefing)
                 .values(

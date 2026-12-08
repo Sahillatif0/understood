@@ -2,6 +2,12 @@
 
 import { useState } from "react";
 import { type Depth, DepthSelect } from "./teaching";
+import {
+  ComposedExperiment,
+  DirectedStory,
+  LessonIllustration,
+  type TeachingVisual,
+} from "./teaching-director";
 import { Experiment } from "./teaching-experiment";
 import { LessonMap, objectFor } from "./teaching-scene";
 import { type ExperienceId, experienceId } from "./teaching-strategies";
@@ -48,6 +54,9 @@ export function QuestionTeaching({
   uncertainties,
   open,
   identity,
+  visual,
+  base,
+  initialDepth = "simple",
 }: {
   blocks: QuestionBlock[];
   claims: TeachingClaim[];
@@ -55,15 +64,21 @@ export function QuestionTeaching({
   uncertainties: string[];
   open?: (path: string, line: number) => void;
   identity: string;
+  visual?: TeachingVisual | null;
+  base: string;
+  initialDepth?: Depth;
 }) {
-  const [depth, setDepth] = useState<Depth>("simple");
+  const [depth, setDepth] = useState<Depth>(initialDepth);
   const citations = new Map(references.map((item) => [item.id, item]));
-  const sequence = blocks.find(
+  const storyAnalogy =
+    visual?.story && blocks.find((block) => block.kind === "analogy");
+  const presented = visual?.story ? [] : blocks;
+  const sequence = presented.find(
     (block) => block.kind !== "analogy" && block.kind !== "experiment",
   );
   const joined =
     sequence &&
-    blocks.find(
+    presented.find(
       (block) =>
         block.kind === "analogy" &&
         block.claim_indices.join(",") === sequence.claim_indices.join(","),
@@ -74,40 +89,60 @@ export function QuestionTeaching({
       aria-label="Teaching from this answer"
     >
       <div className="fg-teaching-bar">
-        <h2>Learn from this answer</h2>
+        <h2>{visual?.story?.title ?? "Learn from this answer"}</h2>
         <DepthSelect
           label="Answer explanation depth"
           value={depth}
           change={setDepth}
         />
       </div>
-      {[...new Map(blocks.map((block) => [JSON.stringify(block), block]))].map(
-        ([key, block]) => {
-          if (block === joined) return null;
-          const scene = experienceId(block.scene);
-          return block.kind === "experiment" ? (
-            scene && (
-              <Example
-                key={key}
-                scene={scene}
-                depth={depth}
-                identity={identity}
-              />
-            )
-          ) : (
-            <ReadingBlock
-              key={key}
-              block={block}
-              depth={depth}
-              claims={claims}
+      {visual?.story && (
+        <DirectedStory
+          story={visual.story}
+          claims={claims}
+          depth={depth}
+          analogy={storyAnalogy ? storyAnalogy.illustrative_text : undefined}
+          sources={(claim) => (
+            <ClaimSources
+              claim={claim}
               citations={citations}
+              depth={depth}
               open={open}
-              analogy={
-                block === sequence ? joined?.illustrative_text : undefined
-              }
             />
-          );
-        },
+          )}
+        />
+      )}
+      {[
+        ...new Map(presented.map((block) => [JSON.stringify(block), block])),
+      ].map(([key, block]) => {
+        if (block === joined) return null;
+        const scene = experienceId(block.scene);
+        return block.kind === "experiment" ? (
+          scene && (
+            <Example
+              key={key}
+              scene={scene}
+              depth={depth}
+              identity={identity}
+            />
+          )
+        ) : (
+          <ReadingBlock
+            key={key}
+            block={block}
+            depth={depth}
+            claims={claims}
+            citations={citations}
+            open={open}
+            analogy={block === sequence ? joined?.illustrative_text : undefined}
+          />
+        );
+      })}
+      {visual?.experiment && (
+        <ComposedExperiment experiment={visual.experiment} />
+      )}
+      {visual?.illustration && (
+        <LessonIllustration brief={visual.illustration} base={base} />
       )}
       {uncertainties.length > 0 && (
         <section aria-label="What remains unknown">
@@ -202,25 +237,46 @@ function ReadingBlock({
           select={setActive}
         />
       )}
-      <div className="fg-journey-description fg-lesson-reading" key={active}>
-        {claim.citation_ids.map((id) => {
-          const ref = citations.get(id);
-          if (!ref) return null;
-          const label = `${ref.path}:${ref.start_line}${depth === "technical" ? `–${ref.end_line}` : ""}`;
-          return open ? (
-            <button
-              className="fg-source-link mr-3 break-all"
-              type="button"
-              key={id}
-              onClick={() => open(ref.path, ref.start_line)}
-            >
-              {label}
-            </button>
-          ) : (
-            <small key={id}>{label}</small>
-          );
-        })}
-      </div>
+      <ClaimSources
+        claim={claim}
+        citations={citations}
+        depth={depth}
+        open={open}
+      />
     </section>
+  );
+}
+
+function ClaimSources({
+  claim,
+  citations,
+  depth,
+  open,
+}: {
+  claim: TeachingClaim;
+  citations: Map<string, Reference>;
+  depth: Depth;
+  open?: (path: string, line: number) => void;
+}) {
+  return (
+    <div className="fg-journey-description fg-lesson-reading">
+      {claim.citation_ids.map((id) => {
+        const ref = citations.get(id);
+        if (!ref) return null;
+        const label = `${ref.path}:${ref.start_line}${depth === "technical" ? `–${ref.end_line}` : ""}`;
+        return open ? (
+          <button
+            className="fg-source-link mr-3 break-all"
+            type="button"
+            key={id}
+            onClick={() => open(ref.path, ref.start_line)}
+          >
+            {label}
+          </button>
+        ) : (
+          <small key={id}>{label}</small>
+        );
+      })}
+    </div>
   );
 }

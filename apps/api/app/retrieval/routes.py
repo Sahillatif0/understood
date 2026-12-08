@@ -1,23 +1,30 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 
 from app.architecture.models import GraphNode
-from app.core.http import Database
+from app.core.http import Database, fail
+from app.experience.models import Briefing
 from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
     configured_embedder,
     configured_generator,
     configured_v3_generator,
+    provider_settings,
+    v3_provider_identity,
 )
 from app.investigation.service import Investigation, investigate
+from app.learning.grounded import digest
 from app.repositories.routes import get_version
-from app.retrieval.answers import Answer, answer_question
+from app.retrieval.answers import SYSTEM, Answer, answer_question
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.search import SearchMode, SearchResult, search
+from app.retrieval.teaching_images import ImageRequest, lesson_image
+from app.retrieval.teaching_visual import DIRECTOR
 
 router = APIRouter(
     prefix="/api/v1/repositories/{repository_id}/versions/{version_id}",
@@ -40,6 +47,8 @@ class SearchRequest(Filters):
 class QuestionRequest(Filters):
     question: str = Field(min_length=1, max_length=800)
     context: str | None = Field(default=None, min_length=1, max_length=160)
+    director: bool = False
+    depth: Literal["simple", "detailed", "technical"] | None = None
 
 
 class InvestigationRequest(BaseModel):
@@ -47,10 +56,18 @@ class InvestigationRequest(BaseModel):
     question: str = Field(min_length=1, max_length=800)
 
 
-@router.post("/questions/proposals/{proposal_id}")
-def ask_about_proposal(db: Database, repository_id: UUID, version_id: UUID, proposal_id: str):
+@router.post("/teaching/illustrations")
+def make_illustration(db: Database, repository_id: UUID, version_id: UUID, request: ImageRequest):
     get_version(db, repository_id, version_id)
-    return teach_proposal(db, repository_id, version_id, proposal_id)
+    return lesson_image(db, version_id, request)
+
+
+@router.post("/questions/proposals/{proposal_id}")
+def ask_about_proposal(
+    db: Database, repository_id: UUID, version_id: UUID, proposal_id: str, director: bool = False
+):
+    get_version(db, repository_id, version_id)
+    return teach_proposal(db, repository_id, version_id, proposal_id, director=director)
 
 
 @router.post("/search")
@@ -113,7 +130,7 @@ def ask_source(
         language=request.language,
         path_prefix=request.path_prefix,
         mode="graph",
-        embedder=configured_embedder(),
+        embedder=None if request.director else configured_embedder(),
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
@@ -136,9 +153,43 @@ def ask_source(
                 )
             ]
             diagnostics["compiler"] = package.diagnostics
-    return answer_question(
-        question, results, configured_v3_generator(), diagnostics=diagnostics, version_id=version_id
+    key = None
+    if request.director and results:
+        identity = digest(
+            [
+                str(version_id),
+                question,
+                request.model_dump(mode="json"),
+                SYSTEM + DIRECTOR,
+                Answer.model_json_schema(),
+                v3_provider_identity(provider_settings()),
+                [item.model_dump(mode="json", exclude={"score"}) for item in results],
+            ]
+        )
+        key = "directed-question:" + identity
+        if db.get_bind().dialect.name == "postgresql" and not db.scalar(
+            text("SELECT pg_try_advisory_xact_lock(:key)"),
+            {"key": int.from_bytes(bytes.fromhex(identity[:16]), "big", signed=True)},
+        ):
+            raise fail(409, "lesson_pending", "This explanation is already being prepared.")
+        saved = db.get(Briefing, (version_id, key))
+        if saved:
+            answer = Answer.model_validate(saved.document)
+            answer.cached = True
+            answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
+            return answer
+    answer = answer_question(
+        question,
+        results,
+        configured_v3_generator(),
+        diagnostics=diagnostics,
+        version_id=version_id,
+        director=request.director,
+        depth=request.depth,
     )
+    if key and answer.mode == "generated" and answer.claims:
+        db.add(Briefing(version_id=version_id, key=key, document=answer.model_dump(mode="json")))
+    return answer
 
 
 @router.post("/investigations")

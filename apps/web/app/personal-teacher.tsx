@@ -164,6 +164,7 @@ export function PersonalTeacher({
             open={open}
             suggested="How does this work here?"
             context={subject.slice(0, 160)}
+            preferredDepth={depth}
           />
         ) : mode ? (
           <>

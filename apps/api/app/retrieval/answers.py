@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
 from app.retrieval.search import Excerpt
+from app.retrieval.teaching_visual import DIRECTOR, normalize_visual
 
 CONTEXT_CHARACTERS = 10_000
 logger = logging.getLogger(__name__)
@@ -110,6 +111,14 @@ class Answer(BaseModel):
     uncertainties: list[str] = Field(default_factory=list)
     cached: bool = False
     lesson_status: Literal["generated", "insufficient", "unavailable", "failed"] | None = None
+    visual: dict | None = None
+
+
+def answer_cache_schema() -> dict:
+    schema = Answer.model_json_schema()
+    # The frozen experiment and existing non-director artifacts retain their original identity.
+    schema["properties"].pop("visual")
+    return schema
 
 
 def answer_question(
@@ -119,12 +128,15 @@ def answer_question(
     *,
     diagnostics: dict | None = None,
     version_id: UUID | None = None,
+    director: bool = False,
+    depth: Literal["simple", "detailed", "technical"] | None = None,
 ) -> Answer:
     diagnostics = dict(diagnostics or {})
     if not results:
         return _missing()
     generation_error = None
     if generator is not None:
+        instructions = SYSTEM + DIRECTOR if director else SYSTEM
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -194,7 +206,7 @@ def answer_question(
                     for result in chosen.values()
                 ],
                 "input_characters": sum(len(e.text) + len(e.path) + 100 for e in chosen.values()),
-                "instructions_hash": sha256(SYSTEM.encode()).hexdigest(),
+                "instructions_hash": sha256(instructions.encode()).hexdigest(),
                 "provider": type(generator).__name__,
                 "model": getattr(generator, "model", None),
             }
@@ -218,12 +230,17 @@ def answer_question(
         try:
             if not chosen:
                 return _missing().model_copy(update={"diagnostics": diagnostics})
-            raw = generator.generate_structured(
-                SYSTEM, {"question": question, "evidence": evidence}
-            )
+            payload = {"question": question, "evidence": evidence}
+            if director and depth:
+                payload["preferred_depth"] = depth
+            raw = generator.generate_structured(instructions, payload)
             optional = raw.get("teaching", []) if isinstance(raw, dict) else []
             core = (
-                {k: v for k, v in raw.items() if k != "teaching"}
+                {
+                    k: v
+                    for k, v in raw.items()
+                    if k != "teaching" and (not director or k != "visual")
+                }
                 if isinstance(raw, dict)
                 else raw
             )
@@ -285,6 +302,16 @@ def answer_question(
                     if claim.citation_ids:
                         positions[index] = len(cited)
                         cited.append(claim)
+                visual, rejected = normalize_visual(
+                    raw.get("visual") if director else None,
+                    {
+                        original: position
+                        for original, position in positions.items()
+                        if cited[position].support != "unresolved"
+                    },
+                )
+                if rejected:
+                    diagnostics["discarded_visual_parts"] = rejected
                 paragraphs = [
                     labels.get(claim.support or "", "")
                     + claim.text
@@ -315,6 +342,7 @@ def answer_question(
                     ],
                     claims=cited,
                     uncertainties=uncertainties,
+                    visual=visual,
                 )
         except ProviderUnavailable as exc:
             generation_error = str(exc)

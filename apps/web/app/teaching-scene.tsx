@@ -8,6 +8,10 @@ export type SceneObject =
   | "decision"
   | "storage"
   | "queue"
+  | "actor"
+  | "record"
+  | "worker"
+  | "credential"
   | "system"
   | "source";
 
@@ -38,6 +42,12 @@ const forms: Record<SceneObject, string> = {
   storage:
     "M25 31c0-13 54-13 54 0s-54 13-54 0v35c0 13 54 13 54 0V31 M25 49c0 13 54 13 54 0",
   queue: "M26 34h52v39H26z M36 23h32v38H36z M43 34h17m-17 8h17m-17 8h11",
+  actor: "M43 34a9 9 0 1 0 18 0 9 9 0 0 0-18 0 M32 72v-8q0-17 20-17t20 17v8z",
+  record: "M30 25h44v48H30z M36 34h32m-32 11h32m-32 11h32m-18-19v32",
+  worker:
+    "M30 62h46v13H30z M40 66v5m8-5v5m9-5v5m9-5v5 M46 61V49l16-16-7-7-19 19v16 M62 33l11-5 6 6-6 8-7-3",
+  credential:
+    "M24 34l53-6 5 42-53 6z M35 52a6 6 0 1 0 12 0 6 6 0 0 0-12 0 M53 45l17-2m-16 11 15-2m-14 11 11-1",
   system:
     "M22 38h19v18H22z M67 24h16v16H67z M67 57h16v16H67z M41 47h12m0 0V32h14M53 47v18h14",
   source:
@@ -61,6 +71,7 @@ export function LessonMap({
   stops,
   active,
   select,
+  storyboard = false,
 }: {
   stops: {
     id: string;
@@ -70,6 +81,7 @@ export function LessonMap({
   }[];
   active: number;
   select: (index: number) => void;
+  storyboard?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -86,6 +98,7 @@ export function LessonMap({
       className="fg-lesson-map"
       data-short={stops.length === 3}
       data-long={stops.length > 4}
+      data-storyboard={storyboard}
     >
       <ol aria-label="Teaching stops">
         {stops.map((stop, index) => (
