@@ -1,10 +1,11 @@
 import json
 import logging
+import re
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
@@ -25,15 +26,64 @@ SYSTEM = (
     "A citation must support the specific claim, not merely mention a related subject. "
     "If evidence cannot answer the question, return insufficient_evidence true and no claims. "
     "If only part is supported, return insufficient_evidence false with the supported claims "
-    "and a limitation stating what the evidence does not establish."
+    "and a limitation stating what the evidence does not establish. Put uncited uncertainty "
+    "in limitation, separate from implementation claims. Lead with what the behavior means. "
+    "For a teaching answer you may include teaching blocks. A story, decision, comparison, "
+    "or annotated_source block lists zero-based claim_indices in reading order. An analogy "
+    "has illustrative_text and claim_indices to connect it to the implementation. An experiment "
+    "chooses a scene (request, filter, access, storage, queue, compare, cache, recovery); "
+    "that experiment is generic and never establishes project behavior. Do not submit executable "
+    "code or make up steps. Give an optional simple restatement on an individual claim, preserving "
+    "its meaning and citations. For unknown behavior state what evidence would resolve it, "
+    "without assuming that evidence exists."
 )
 
 
 class Claim(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=500)
-    citation_ids: list[UUID] = Field(min_length=1, max_length=5)
+    citation_ids: list[UUID] = Field(max_length=5)
     support: Literal["direct", "inferred", "unresolved"] | None = None
+    simple: str | None = Field(default=None, min_length=1, max_length=350)
+
+    @model_validator(mode="after")
+    def require_grounding(self):
+        if not self.citation_ids and (
+            self.support != "unresolved"
+            or self.simple is not None
+            or not self.text.startswith("The evidence does not establish ")
+            or re.search(r"[.!?;]\s+\S", self.text)
+        ):
+            raise ValueError("Implementation claims require source citations.")
+        return self
+
+
+class TeachingBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["story", "decision", "comparison", "annotated_source", "analogy", "experiment"]
+    claim_indices: list[int] = Field(default_factory=list, max_length=8)
+    illustrative_text: str | None = Field(default=None, min_length=1, max_length=400)
+    scene: (
+        Literal["request", "filter", "access", "storage", "queue", "compare", "cache", "recovery"]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def allowlisted_configuration(self):
+        if self.kind == "experiment":
+            valid = (
+                self.scene is not None and not self.claim_indices and self.illustrative_text is None
+            )
+        else:
+            valid = (
+                bool(self.claim_indices)
+                and self.scene is None
+                and ((self.kind == "analogy") == (self.illustrative_text is not None))
+                and len(set(self.claim_indices)) == len(self.claim_indices)
+            )
+        if not valid:
+            raise ValueError("Invalid teaching block configuration.")
+        return self
 
 
 class GeneratedAnswer(BaseModel):
@@ -41,6 +91,7 @@ class GeneratedAnswer(BaseModel):
     insufficient_evidence: bool
     claims: list[Claim] = Field(max_length=8)
     limitation: str | None = Field(default=None, min_length=1, max_length=500)
+    teaching: list[TeachingBlock] = Field(default_factory=list, max_length=4)
 
 
 class Answer(BaseModel):
@@ -51,6 +102,9 @@ class Answer(BaseModel):
     evidence_status: Literal["sufficient", "partial", "insufficient", "unverified"] = "unverified"
     generation_error: str | None = None
     diagnostics: dict = Field(default_factory=dict)
+    teaching: list[TeachingBlock] = Field(default_factory=list)
+    claims: list[Claim] = Field(default_factory=list)
+    uncertainties: list[str] = Field(default_factory=list)
 
 
 def answer_question(
@@ -163,19 +217,33 @@ def answer_question(
                 SYSTEM, {"question": question, "evidence": evidence}
             )
             generated = GeneratedAnswer.model_validate(raw)
+            for block in generated.teaching:
+                if any(
+                    index < 0
+                    or index >= len(generated.claims)
+                    or not generated.claims[index].citation_ids
+                    or generated.claims[index].support == "unresolved"
+                    for index in block.claim_indices
+                ):
+                    raise ValueError("Teaching steps must refer to cited implementation claims.")
             diagnostics["validation"] = "schema_valid"
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             if generated.insufficient_evidence and not generated.claims:
                 diagnostics["answerability"] = "model_abstained"
-                return _missing(mode="generated").model_copy(update={"diagnostics": diagnostics})
+                response = _missing(mode="generated")
+                response.diagnostics = diagnostics
+                if generated.limitation:
+                    response.uncertainties = [generated.limitation]
+                    response.answer += f"\n\nLimitation: {generated.limitation}"
+                return response
             identifiers = list(
                 dict.fromkeys(key for item in generated.claims for key in item.citation_ids)
             )
             if generated.insufficient_evidence:
                 generation_error = "Model response combined abstention with answer claims."
                 diagnostics["validation"] = "contradictory_answer"
-            elif not identifiers or not all(key in chosen for key in identifiers):
+            elif not all(key in chosen for key in identifiers):
                 generation_error = "Model response contained invalid or missing source citations."
                 diagnostics["validation"] = "citation_invalid"
             elif all(claim.support == "unresolved" for claim in generated.claims):
@@ -184,26 +252,45 @@ def answer_question(
             else:
                 markers = {key: number for number, key in enumerate(identifiers, 1)}
                 labels = {"inferred": "Static inference: ", "unresolved": "Unresolved: "}
+                uncertainties = [claim.text for claim in generated.claims if not claim.citation_ids]
+                if generated.limitation:
+                    uncertainties.append(generated.limitation)
+                cited = []
+                positions = {}
+                for index, claim in enumerate(generated.claims):
+                    if claim.citation_ids:
+                        positions[index] = len(cited)
+                        cited.append(claim)
                 paragraphs = [
                     labels.get(claim.support or "", "")
                     + claim.text
                     + " "
                     + " ".join(f"[{markers[key]}]" for key in claim.citation_ids)
                     for claim in generated.claims
+                    if claim.citation_ids
                 ]
                 return Answer(
                     mode="generated",
                     answer="\n\n".join(
-                        [*paragraphs, f"Limitation: {generated.limitation}"]
-                        if generated.limitation
-                        else paragraphs
+                        [*paragraphs, *(f"Limitation: {entry}" for entry in uncertainties)]
                     ),
                     citations=[chosen[key] for key in identifiers],
                     evidence_status="partial"
-                    if generated.limitation
-                    or any(c.support == "unresolved" for c in generated.claims)
+                    if uncertainties or any(c.support == "unresolved" for c in generated.claims)
                     else "sufficient",
                     diagnostics=diagnostics,
+                    teaching=[
+                        block.model_copy(
+                            update={
+                                "claim_indices": [
+                                    positions[index] for index in block.claim_indices
+                                ],
+                            }
+                        )
+                        for block in generated.teaching
+                    ],
+                    claims=cited,
+                    uncertainties=uncertainties,
                 )
         except ProviderUnavailable as exc:
             generation_error = str(exc)
@@ -211,7 +298,7 @@ def answer_question(
             diagnostics["provider_error"] = {"status": exc.status, "code": exc.code}
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "provider_failed"
-        except ValidationError:
+        except (ValidationError, ValueError):
             generation_error = "Model response did not match the required answer format."
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             diagnostics["usage"] = getattr(generator, "last_usage", None)

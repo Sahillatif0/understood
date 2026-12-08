@@ -563,3 +563,66 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert [item.path for item in hybrid.results] == [auth.path]
         assert len(embedder.batches[0]) == 3
         assert embedder.batches[1] == ["authorize"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["pilot", "direct", "disguised", "foreign", "story", "invalid_index", "invalid_scene"],
+)
+def test_pilot_uncertainty_and_teaching_contract(condition):
+    evidence = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="src/components/ProjectIndex.tsx",
+        language="tsx",
+        start_line=36,
+        end_line=36,
+        symbol="ProjectIndex",
+        text="{PROJECTS.map(({ name, href }) => <li>{href && <a href={href}>{name}</a>}</li>)}",
+        score=1.0,
+    )
+
+    class Replay:
+        def generate_structured(self, _, payload):
+            assert payload["evidence"][0]["id"] == str(evidence.id)
+            return {
+                "insufficient_evidence": False,
+                "claims": [
+                    {
+                        "text": "The project index includes links where provided.",
+                        "citation_ids": [str(uuid4() if condition == "foreign" else evidence.id)],
+                        "support": "direct",
+                        "simple": "Open a project link when one is available.",
+                    },
+                    {
+                        "text": (
+                            "The evidence does not establish the hero’s visible content, the full "
+                            "filter labels or project list, the contents of the other sections, or "
+                            "which interactions actually occurred when the page was opened."
+                            if condition != "disguised"
+                            else "The evidence does not establish delivery. It always arrives."
+                        ),
+                        "citation_ids": [],
+                        "support": "direct" if condition == "direct" else "unresolved",
+                    },
+                ],
+                "teaching": (
+                    [{"kind": "story", "claim_indices": [1 if condition == "invalid_index" else 0]}]
+                    if condition in {"story", "invalid_index"}
+                    else [{"kind": "experiment", "scene": "execute_code"}]
+                    if condition == "invalid_scene"
+                    else []
+                ),
+            }
+
+    answer = answer_question("What can visitors do?", [evidence], Replay())
+    if condition in {"pilot", "story"}:
+        assert answer.mode == "generated"
+        assert answer.evidence_status == "partial"
+        assert len(answer.uncertainties) == 1
+        assert [item.id for item in answer.citations] == [evidence.id]
+        assert bool(answer.teaching) == (condition == "story")
+    else:
+        assert answer.mode == "extractive"
+        assert not answer.teaching
+        assert not answer.claims
