@@ -58,15 +58,18 @@ class Claim(BaseModel):
         return self
 
 
+ReadingTechnique = Literal["story", "decision", "comparison", "annotated_source"]
+TeachingScene = Literal[
+    "request", "filter", "access", "storage", "queue", "compare", "cache", "recovery"
+]
+
+
 class TeachingBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["story", "decision", "comparison", "annotated_source", "analogy", "experiment"]
     claim_indices: list[int] = Field(default_factory=list, max_length=8)
     illustrative_text: str | None = Field(default=None, min_length=1, max_length=400)
-    scene: (
-        Literal["request", "filter", "access", "storage", "queue", "compare", "cache", "recovery"]
-        | None
-    ) = None
+    scene: TeachingScene | None = None
 
     @model_validator(mode="after")
     def allowlisted_configuration(self):

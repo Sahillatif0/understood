@@ -16,6 +16,7 @@ from app.intelligence.providers import (
 )
 from app.learning.grounded import digest
 from app.retrieval.answers import SYSTEM, Answer, answer_question
+from app.retrieval.compact_teaching import CompactTeaching, compact_identity
 from app.retrieval.search import Excerpt
 
 
@@ -33,7 +34,7 @@ def compiled_excerpt(version_id, item):
     )
 
 
-def teach_proposal(db, repository_id, version_id, proposal_id):
+def teach_proposal(db, repository_id, version_id, proposal_id, *, compact_experiment=False):
     artifact = project_knowledge(db, repository_id, version_id)
     proposals = project_proposals(db, version_id, artifact)["data"] or {}
     proposal = next(
@@ -95,13 +96,13 @@ def teach_proposal(db, repository_id, version_id, proposal_id):
         "example and show how the actual inputs, decisions and outputs connect. "
         "Offer technical detail and flag what this source does not establish."
     )
-    key = "proposal-lesson:" + digest(
+    key = ("proposal-lesson-compact:" if compact_experiment else "proposal-lesson:") + digest(
         [
             repository_id.hex,
             version_id.hex,
             proposal,
             question,
-            SYSTEM,
+            compact_identity() if compact_experiment else SYSTEM,
             Answer.model_json_schema(),
             v3_provider_identity(provider_settings()),
             "low",
@@ -123,6 +124,8 @@ def teach_proposal(db, repository_id, version_id, proposal_id):
         }
         return answer
     generator = configured_v3_generator()
+    if compact_experiment and generator is not None:
+        generator = CompactTeaching(generator)
     answer = answer_question(
         question,
         list(excerpts.values()),
