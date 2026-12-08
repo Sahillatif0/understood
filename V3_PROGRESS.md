@@ -1,5 +1,9 @@
 ﻿# V3 progress
 
+## V4.5 · Live compact teaching acceptance
+
+- The one authorized Groq request matched the frozen 5,460-byte strict contract. Groq returned HTTP 400 with `json_validate_failed` in 2,633 ms adapter time. The application published no teaching artifact. Chromium displayed the actual desktop and mobile fallback, and an offline reopening confirmed no cache entry and zero additional inference. Sharing was restored. All seven reserved slots remain untouched. The [live acceptance report](apps/web/tests/V45_LIVE_ACCEPTANCE.md) records the visual findings and separate illustration proposal. Live Director and illustration acceptance remain open.
+
 ## V4.5 · Interactive teaching and optional concept art
 
 - Today has a clearer entry into guided learning. Understand adds illustrated source-linked journeys, a bounded Teaching Director for contextual questions and proposal lessons, and independently validated optional diagrams, experiments and illustration briefs. Changes retains exact earlier/current evidence. Knowledge retains the atlas and existing practice history. Checkpoints `8599012`, `b9a595c` and `27b0f90`.
