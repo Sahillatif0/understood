@@ -85,6 +85,54 @@ export function settingsGate(source: string) {
     return checked;
 }
 
+export function connectedJourney<
+  Step extends {
+    id: string;
+    evidence: { path: string; symbol_name?: string | null }[];
+  },
+>(
+  steps: Step[],
+  entry: string | null | undefined,
+  edges: {
+    source: string;
+    target: string;
+    path?: string;
+    target_path?: string;
+    kind: string;
+    provenance: string;
+  }[],
+): Step[] {
+  const locate = (name: string, path?: string) => {
+    const matches = steps.filter((step) =>
+      step.evidence.some(
+        (item) => item.symbol_name === name && (!path || item.path === path),
+      ),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const root = entry && locate(entry);
+  if (!root) return steps;
+  const pairs = edges
+    .filter(
+      (edge) =>
+        (edge.kind === "calls" || edge.kind === "persisted_work") &&
+        edge.provenance !== "unresolved",
+    )
+    .map((edge) => ({
+      from: locate(edge.source, edge.path),
+      to: locate(edge.target, edge.target_path),
+    }));
+  const visited = new Set([root.id]);
+  for (const current of visited) {
+    for (const { from, to } of pairs) {
+      if (from?.id === current && to) visited.add(to.id);
+    }
+  }
+  return visited.size > 1
+    ? steps.filter((step) => visited.has(step.id))
+    : steps;
+}
+
 export function teachingObservation(source: string) {
   const settings = settingsGate(source);
   if (settings) {

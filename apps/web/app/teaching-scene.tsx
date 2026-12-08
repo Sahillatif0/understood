@@ -72,6 +72,7 @@ export function LessonMap({
   active,
   select,
   storyboard = false,
+  allowPlayback = true,
 }: {
   stops: {
     id: string;
@@ -82,6 +83,7 @@ export function LessonMap({
   active: number;
   select: (index: number) => void;
   storyboard?: boolean;
+  allowPlayback?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -117,13 +119,14 @@ export function LessonMap({
             >
               <LessonEmblem kind={stop.object} />
               <span>
-                <small aria-hidden="true">{index + 1}.</small> {stop.label}
+                {!storyboard && <small aria-hidden="true">{index + 1}.</small>}{" "}
+                {stop.label}
               </span>
             </button>
           </li>
         ))}
       </ol>
-      {stops.length > 1 && (
+      {allowPlayback && stops.length > 1 && (
         <button
           type="button"
           className="fg-source-link fg-lesson-play"

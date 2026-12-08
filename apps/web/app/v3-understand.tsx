@@ -9,7 +9,11 @@ import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
 import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
-import { sourceBehavior, teachingObservation } from "./source-behavior";
+import {
+  connectedJourney,
+  sourceBehavior,
+  teachingObservation,
+} from "./source-behavior";
 import type { Depth } from "./teaching";
 import { GuidedJourney, type JourneyStep } from "./teaching-journey";
 import {
@@ -991,7 +995,14 @@ function FeatureDetail({
       return found ? [{ concept, found }] : [];
     })
     .slice(0, 4);
-  const journeySteps: JourneyStep[] = traceSteps.map((step, index) => {
+  const guideSteps = detail
+    ? traceSteps
+    : connectedJourney(
+        traceSteps,
+        focus || feature.trace_target,
+        result?.relationships ?? [],
+      );
+  const journeySteps: JourneyStep[] = guideSteps.map((step, index) => {
     const observed = step.evidence
       .map((source) => ({
         source,

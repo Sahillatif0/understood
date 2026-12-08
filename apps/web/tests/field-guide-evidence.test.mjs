@@ -3,10 +3,52 @@ import { test } from "node:test";
 import { revisionLabel } from "../app/api.ts";
 import {
   collectionFilter,
+  connectedJourney,
   filterChange,
   sourceBehavior,
   teachingObservation,
 } from "../app/source-behavior.ts";
+
+test("a guided fallback retains the connected path and keeps ambiguous or unrelated hits out", () => {
+  const steps = [
+    ["entry", "form.tsx", "send"],
+    ["action", "actions.ts", "save"],
+    ["other", "preview.ts", "save"],
+    ["helper", "other.ts", "format"],
+  ].map(([id, path, symbol_name]) => ({
+    id,
+    evidence: [{ path, symbol_name }],
+  }));
+  const edges = [
+    {
+      source: "send",
+      target: "save",
+      path: "form.tsx",
+      target_path: "actions.ts",
+      kind: "calls",
+      provenance: "inferred",
+    },
+    {
+      source: "save",
+      target: "send",
+      path: "actions.ts",
+      kind: "calls",
+      provenance: "resolved",
+    },
+    {
+      source: "save",
+      target: "format",
+      path: "actions.ts",
+      kind: "calls",
+      provenance: "unresolved",
+    },
+  ];
+  assert.deepEqual(
+    connectedJourney(steps, "send", edges).map(({ id }) => id),
+    ["entry", "action"],
+  );
+  assert.equal(connectedJourney(steps, "save", edges), steps);
+});
 
 test("worktrees at the same HEAD retain independent labels", () => {
   const commit = {

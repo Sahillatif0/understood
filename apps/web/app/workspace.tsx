@@ -951,7 +951,7 @@ function ProjectExperience({
           </section>
         )}
         {tab === "Today" &&
-          !showIntent &&
+          (!showIntent || Boolean(suggestedLesson)) &&
           (!suggestedLesson || lessonFinished(suggestedLesson)) && (
             <section className="fg-editorial-entry">
               <h2>Start with one useful idea</h2>

@@ -373,13 +373,15 @@ export function DevelopmentBrief({
                 </details>
               </>
             )}
-            <p>
-              {annotation?.significance ||
-                leadBehavior?.after ||
-                (lead
-                  ? metadata(lead)
-                  : "Inspect implementation changes between indexed snapshots.")}
-            </p>
+            {(annotation?.significance || !lead?.teaching) && (
+              <p>
+                {annotation?.significance ||
+                  leadBehavior?.after ||
+                  (lead
+                    ? metadata(lead)
+                    : "Inspect implementation changes between indexed snapshots.")}
+              </p>
+            )}
           </div>
           {selectors}
         </>
@@ -646,6 +648,8 @@ export function DevelopmentBrief({
                     <h2>{headline}</h2>
                     <p>
                       {annotation?.significance ||
+                        (lead.teaching &&
+                          filterSummary(lead.teaching, "simple")) ||
                         leadBehavior?.after ||
                         metadata(lead)}
                     </p>

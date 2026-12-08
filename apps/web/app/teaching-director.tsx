@@ -61,6 +61,17 @@ export function DirectedStory({
   const claim = stop && claims[stop.claim];
   if (!claim) return null;
   const links = story.links.filter((link) => link.origin === stop.id);
+  const hasLinearPath =
+    story.links.length === story.nodes.length - 1 &&
+    story.nodes
+      .slice(0, -1)
+      .every((node, index) =>
+        story.links.some(
+          (link) =>
+            link.origin === node.id &&
+            link.target === story.nodes[index + 1].id,
+        ),
+      );
   return (
     <section className="fg-lesson-section fg-director-story">
       <p className="fg-director-introduction">{story.introduction}</p>
@@ -73,6 +84,7 @@ export function DirectedStory({
         active={active}
         select={selectStop}
         storyboard
+        allowPlayback={hasLinearPath}
       />
       <div
         ref={current}
