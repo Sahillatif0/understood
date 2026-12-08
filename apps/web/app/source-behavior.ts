@@ -105,8 +105,10 @@ export function teachingObservation(source: string) {
   }
   if (/^[ \t]*return sum\([\w]+\)\s*$/m.test(source)) {
     return {
-      title: "Add the values",
-      simple: "The function passes a collection to sum and returns the result.",
+      title: "Find the total",
+      experiment: "number-total" as const,
+      simple:
+        "Think of two piles. Put 3 items and 4 items together and you have 7. With ordinary whole numbers and standard addition, the result is one total.",
       detailed:
         "A call to sum performs the reduction. What happens for unexpected inputs depends on the inputs and the resolved implementation.",
     };

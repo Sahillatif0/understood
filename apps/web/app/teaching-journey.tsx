@@ -17,7 +17,7 @@ export type JourneyStep = {
   basis: "Indexed source" | "Static relationship" | "Evidence incomplete";
   source?: { path: string; start_line: number };
   target?: string;
-  experiment?: "string-normalization";
+  experiment?: "string-normalization" | "number-total";
 };
 
 export function GuidedJourney({
@@ -88,6 +88,7 @@ export function GuidedJourney({
         <p>{step[depth ?? defaultDepth]}</p>
         <small>{step.basis}</small>
         {step.experiment === "string-normalization" && <NormalizeExperiment />}
+        {step.experiment === "number-total" && <TotalExperiment />}
         <div className="fg-teaching-options">
           {step.source && (
             <button
@@ -178,6 +179,41 @@ function NormalizeExperiment() {
       <p className="text-sm">
         This illustrates the two cited operations on ordinary strings.
       </p>
+    </details>
+  );
+}
+
+function TotalExperiment() {
+  const [second, setSecond] = useState(4);
+  return (
+    <details className="fg-teaching-check">
+      <summary>Try adding two piles</summary>
+      <label className="field">
+        Items in the second pile
+        <select
+          className="action"
+          value={second}
+          onChange={(event) => setSecond(Number(event.target.value))}
+        >
+          {[0, 2, 4, 6].map((number) => (
+            <option key={number} value={number}>
+              {number}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ol className="fg-label-flow" aria-live="polite">
+        <li>
+          First pile <strong>3 items</strong>
+        </li>
+        <li>
+          Second pile <strong>{second} items</strong>
+        </li>
+        <li>
+          Together <strong>{3 + second} items</strong>
+        </li>
+      </ol>
+      <p className="text-sm">Illustration of ordinary whole-number addition.</p>
     </details>
   );
 }

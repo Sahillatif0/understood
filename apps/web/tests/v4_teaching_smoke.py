@@ -431,8 +431,11 @@ def main():
             page.get_by_role("button", name="count_materials", exact=False).last.click()
             journey.get_by_label("Journey explanation depth").select_option("simple")
             expect(
-                journey.get_by_text("passes a collection to sum", exact=False)
+                journey.get_by_text("Put 3 items and 4 items together", exact=False)
             ).to_be_visible()
+            journey.get_by_text("Try adding two piles", exact=True).click()
+            journey.get_by_label("Items in the second pile").select_option("0")
+            expect(journey.get_by_text("3 items", exact=True)).to_have_count(2)
             page.emulate_media(reduced_motion="reduce")
             assert (
                 journey.locator(".fg-journey-description").evaluate(

@@ -5,6 +5,7 @@ import {
   collectionFilter,
   filterChange,
   sourceBehavior,
+  teachingObservation,
 } from "../app/source-behavior.ts";
 
 test("worktrees at the same HEAD retain independent labels", () => {
@@ -24,6 +25,18 @@ test("worktrees at the same HEAD retain independent labels", () => {
   assert.equal(
     revisionLabel({ ...commit, branch: null }, true),
     "Commit abcdef0123 · Detached HEAD",
+  );
+});
+
+test("addition introduces a concrete total before implementation vocabulary", () => {
+  const lesson = teachingObservation("    return sum(measurements)");
+  assert.match(lesson.simple, /3 items and 4 items together and you have 7/);
+  assert.doesNotMatch(lesson.simple, /\b(function|collection|sum|reduction)\b/);
+  assert.match(lesson.detailed, /\bsum\b/);
+  assert.equal(lesson.experiment, "number-total");
+  assert.equal(
+    teachingObservation("    return average(measurements)"),
+    undefined,
   );
 });
 
