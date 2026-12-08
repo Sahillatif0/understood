@@ -2,6 +2,8 @@
 
 ## Milestone 10 · V4 real-world evaluation
 
+- The separately authorized V4 live pilot spent six physical ChatGPT Responses requests on `gpt-6.1-terra`, with zero retries and embeddings. All streams completed. Five answers passed application validation. An empty citation array on a portfolio uncertainty claim triggered extractive fallback. The TuraVil inquiry was explainable from source despite zero discovered capabilities. The two Understood answers demonstrated a mapped analogy and a distinct actor-by-actor alternative. Chromium replay verified presentation for all six with zero additional inference. The six frozen M9 requests remain reserved. See the [live results and evidence](apps/web/tests/V4_REAL_WORLD_LIVE_RESULTS.md).
+
 - The Batch C browser runbook passed again at `c836bef`. Focused TypeScript binding and frontend tests passed, as did a production build and desktop/mobile inspection of the real-world preview. The independent CONDITIONAL PASS remains unchanged.
 - The frozen real-world cases covered MyPortfolio (34 indexed files, zero capabilities), TuraVil (40, zero), and Understood (176, 13 route-based capabilities). Understood delivered a partial source-linked import journey. The portfolio and inquiry implementation were reachable through technical source inspection, with no guided feature journey. Generic teaching illustrations were excluded from repository-specific credit.
 - Simple addition teaching now starts with a concrete total and an optional sample experiment. The detailed and technical variants retain the implementation vocabulary and citation. The corrected Workshop Ledger flow passed in Chromium with keyboard input and zero POST requests.
