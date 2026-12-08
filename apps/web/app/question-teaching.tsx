@@ -168,7 +168,10 @@ function ReadingBlock({
         </p>
       )}
       {block.claim_indices.length > 1 && (
-        <ol className="fg-journey-route fg-answer-steps" aria-label="Reading order">
+        <ol
+          className="fg-journey-route fg-answer-steps"
+          aria-label="Reading order"
+        >
           {block.claim_indices.map((index, position) => (
             <li key={index}>
               {position > 0 && <InkArrow />}
