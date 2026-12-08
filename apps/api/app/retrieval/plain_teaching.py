@@ -11,10 +11,35 @@ from app.retrieval.compact_teaching import (
     CompactLesson,
     CompactTeaching,
     compact_identity,
+    compact_schema,
     normalize_compact,
 )
 
 MAX_TEXT_BYTES = 32_768
+EXAMPLE = {
+    "facts": [
+        {"plain": "A visitor enters a name.", "detail": None, "refs": [1], "basis": "direct"},
+        {"plain": "The name is displayed.", "detail": None, "refs": [1], "basis": "direct"},
+    ],
+    "technique": "story",
+    "analogy": None,
+    "experiment": None,
+    "limitation": None,
+}
+CompactLesson.model_validate(EXAMPLE)
+PLAIN_PROMPT = (
+    PROMPT
+    + " Return exactly one JSON object with precisely the property names and types in this schema. "
+    "All properties are required; nullable properties may be null. No alternative names or extras. "
+    "Each fact must reference 1 to 3 distinct, existing evidence numbers that support that fact. "
+    "An analogy must preserve conditions and exceptions in the facts "
+    "and briefly explain its limits. "
+    "Use null when no accurate analogy is useful. "
+    "Schema: "
+    + json.dumps(compact_schema(), separators=(",", ":"))
+    + " Minimal format example, not evidence: "
+    + json.dumps(EXAMPLE, separators=(",", ":"))
+)
 OPTIONAL_PRESENTATION = {
     field: TypeAdapter(CompactLesson.model_fields[field].annotation)
     for field in ("technique", "analogy", "experiment")
@@ -55,7 +80,7 @@ class PlainCompactTeaching(CompactTeaching):
         self.last_diagnostics = {}
         try:
             text = self.provider.generate_plain_completion(
-                PROMPT,
+                PLAIN_PROMPT,
                 payload,
                 max_completion_tokens=MAX_COMPLETION_TOKENS,
                 reasoning_effort=REASONING_EFFORT,
@@ -79,4 +104,4 @@ class PlainCompactTeaching(CompactTeaching):
 
 
 def plain_compact_identity() -> list:
-    return ["plain-completion-local-validation-v1", compact_identity()]
+    return ["plain-completion-local-validation-v2", PLAIN_PROMPT, compact_identity()]

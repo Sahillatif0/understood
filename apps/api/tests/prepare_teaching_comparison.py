@@ -15,6 +15,7 @@ from app.retrieval.compact_teaching import (
     REASONING_EFFORT,
     compact_schema,
 )
+from app.retrieval.plain_teaching import PLAIN_PROMPT
 
 URL = "https://api.groq.com/openai/v1"
 MODEL = "openai/gpt-oss-120b"
@@ -69,6 +70,7 @@ def main():
     }
     provider.generate_json_schema(PROMPT, frozen, compact_schema(), **options)
     provider.generate_plain_completion(PROMPT, frozen, **options)
+    provider.generate_plain_completion(PLAIN_PROMPT, frozen, **options)
     assert provider.generate_json_schema(
         SYNTHETIC_SYSTEM,
         {},
@@ -76,9 +78,12 @@ def main():
         max_completion_tokens=128,
         reasoning_effort=REASONING_EFFORT,
     ) == {"ok": True}
-    strict, plain, synthetic = map(json.loads, captured)
+    strict, plain, corrected, synthetic = map(json.loads, captured)
     assert strict.pop("response_format")["json_schema"]["strict"]
     assert strict == plain
+    assert corrected["messages"][0]["content"] == PLAIN_PROMPT
+    corrected["messages"][0]["content"] = PROMPT
+    assert corrected == plain
     assert json.loads(synthetic["messages"][1]["content"]) == {}
     assert sha256(captured[0]).hexdigest() == args.reviewed_hash.read_text("utf-8").strip()
     print(
@@ -86,7 +91,9 @@ def main():
             {
                 name: {"bytes": len(item), "sha256": sha256(item).hexdigest()}
                 for name, item in zip(
-                    ("frozen_strict", "comparison_plain", "synthetic_strict"), captured, strict=True
+                    ("frozen_strict", "comparison_plain", "corrected_plain", "synthetic_strict"),
+                    captured,
+                    strict=True,
                 )
             },
             indent=2,

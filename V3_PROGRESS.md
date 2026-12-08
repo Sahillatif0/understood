@@ -1,5 +1,9 @@
 ﻿# V3 progress
 
+## V4.5 · Ordinary completion contract
+
+- The experimental ordinary prompt now includes the authoritative compact schema, validated example, source-reference rules and conditional-analogy guidance. The frozen strict prompt is unchanged and the ordinary cache identity changes with the prompt. Offline checks passed 26 tests. One reviewed Groq request is prepared and remains unauthorized. See the [handoff](apps/web/tests/V45_ORDINARY_PROMPT_HANDOFF.md).
+
 ## V4.5 · Generation diagnostics
 
 - Both historical Groq failures were inspected. The strict failure retained syntax and length metadata only, so the schema mismatch could not be recovered. An isolated ordinary-completion adapter keeps compact validation and exact citations locally, with optional presentation failure isolation. Offline capture verified the frozen strict hash and prepared two bounded diagnostic calls. Zero live requests and all seven reserved slots preserved. See the [generation diagnostics and request budgets](apps/web/tests/V45_GENERATION_DIAGNOSTICS.md).

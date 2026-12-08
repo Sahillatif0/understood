@@ -16,7 +16,12 @@ from app.retrieval.compact_teaching import (
     compact_schema,
     normalize_compact,
 )
-from app.retrieval.plain_teaching import PlainCompactTeaching, extract_lesson_object
+from app.retrieval.plain_teaching import (
+    EXAMPLE,
+    PLAIN_PROMPT,
+    PlainCompactTeaching,
+    extract_lesson_object,
+)
 
 EVIDENCE = [
     {"id": "f4187861-7b16-4bfe-9093-96096b7b0010", "text": "return stock.filter(available)"},
@@ -153,6 +158,8 @@ def test_ordinary_completion_only_changes_response_format_and_recovers_presentat
     adapter = PlainCompactTeaching(groq)
     plain = adapter.generate_structured("", payload)
     assert wires[0].pop("response_format")["json_schema"]["strict"]
+    assert wires[1]["messages"][0]["content"] == PLAIN_PROMPT
+    wires[1]["messages"][0]["content"] = PROMPT
     assert wires[0] == wires[1]
     assert wires[1]["max_completion_tokens"] == 3072 and wires[1]["reasoning_effort"] == "low"
     assert wires[1]["messages"][0]["content"] == PROMPT
@@ -165,6 +172,14 @@ def test_ordinary_completion_only_changes_response_format_and_recovers_presentat
         "experiment",
     ]
     assert adapter.last_usage == {"completion_tokens": 10}
+
+
+def test_plain_prompt_example_and_schema_match_contract():
+    from app.retrieval.compact_teaching import CompactLesson
+
+    assert CompactLesson.model_validate(extract_lesson_object(json.dumps(EXAMPLE)))
+    assert json.dumps(compact_schema(), separators=(",", ":")) in PLAIN_PROMPT
+    assert "preserve conditions and exceptions" in PLAIN_PROMPT
 
 
 @pytest.mark.parametrize(
