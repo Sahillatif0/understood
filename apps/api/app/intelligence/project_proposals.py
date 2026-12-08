@@ -1,5 +1,7 @@
 """Optional interpretation of compiled project evidence. Proposals never become facts."""
 
+import re
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.intelligence.generation import _object
@@ -89,6 +91,7 @@ def project_proposals(db, version_id, artifact, *, request=False):
         ),
         key=lambda item: (
             not item["path"].endswith(("page.tsx", "page.jsx")),
+            not re.search(r"\{\s*[\w$.]+\s*&&\s*\(?\s*<a\s", item["content"]),
             not (".map(" in item["content"] and "href=" in item["content"]),
             not ("<form" in item["content"] and "onSubmit" in item["content"]),
             not any(x in item["content"] for x in ("<form", "onClick", "href=", ".map(")),
