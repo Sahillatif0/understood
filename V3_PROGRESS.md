@@ -1,5 +1,10 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 live integrated teaching evaluation
+
+- Separate V4 evaluation at `53e576e` consumed two of four authorized ChatGPT Responses requests on configured `gpt-6.1-terra`. MyPortfolio produced four source-supported proposals, with overlapping project-link coverage. Cached reopening reported zero requests. The guided-teaching request received HTTP 200 and one SSE error before model output. Production displayed its local source-excerpt fallback. The run stopped before either remaining case. Consent returned to off for all three pinned entries. Zero retries, remote embeddings or M9 pilot requests.
+- Chromium displayed the cached proposals and the exact live fallback at desktop and mobile widths and opened the pinned source range by keyboard. No live structured teaching blocks were available to evaluate. Feature discovery and source inspection are suitable for supervised personal alpha usage, while live integrated teaching acceptance remains unverified. The [evaluation report](apps/web/tests/V4_INTEGRATED_LIVE_RESULTS.md) records source review, exact output, usage and captures.
+
 ## Milestone 10 · V4 real-world intelligence and teaching integration
 
 - Contextual questions retain explicit missing-evidence statements separately from cited implementation claims. Optional teaching blocks use existing deterministic renderers and exact source links. Optional project proposals use a bounded, cached request and remain labeled separately from source-derived capabilities.
