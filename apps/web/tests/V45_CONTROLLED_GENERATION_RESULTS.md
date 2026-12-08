@@ -1,0 +1,11 @@
+# Controlled Groq generation diagnostics
+
+Both authorized requests ran once with their reviewed SHA-256 hashes. The synthetic strict request returned HTTP 200, finish stop, and {"ok":true} in 994 ms, using 127 input and 40 output tokens. Its strict schema passed.
+
+The ordinary MyPortfolio request returned HTTP 200 and finish stop in 1,821 ms. It used 1,224 input and 570 output tokens, including 70 reasoning tokens. JSON extraction passed. Local compact validation failed because the response supplied steps, visuals, and per-step fact, source, inference, and limitation, while the compact contract requires facts, technique, analogy, experiment, and limitation, with each fact containing plain, detail, refs, and basis. No valid artifact was published.
+
+The response said visitors see a “More work” project list, with each project's name, description and tools. It described conditional links opening in a new tab and responsive grid classes. It identified the proposal name as unverified and used a bookshelf analogy. The cited source supports the list, fields, conditional links, target and responsive class names. The bookshelf analogy implies each book can be opened by clicking, although some entries lack links. The generated limitation and per-step source structure cannot pass the existing grounding contract without a separately evaluated transformation.
+
+No valid live teaching artifact existed to render or reopen in Chromium. The frozen system instructions did not describe the compact fields explicitly, and the provider-enforced schema had supplied that information in the previous request. This controlled test does not establish whether ordinary completion would satisfy an explicitly described contract. The synthetic pass establishes that one minimal strict schema succeeded, not that the compact schema is reliable.
+
+There were two physical Groq requests, zero retries, fallback calls, remote embeddings or image requests. The original seven reserved slots remain untouched. The run used a scoped local provider object and did not change repository permissions or production defaults. Requested model was openai/gpt-oss-120b. Served model and cost were not captured. Results and physical ledgers are local under test-results/v45/controlled-diagnostics/.
