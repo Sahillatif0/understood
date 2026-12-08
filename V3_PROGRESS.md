@@ -1,5 +1,12 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 real-world intelligence and teaching integration
+
+- Contextual questions retain explicit missing-evidence statements separately from cited implementation claims. Optional teaching blocks use existing deterministic renderers and exact source links. Optional project proposals use a bounded, cached request and remain labeled separately from source-derived capabilities.
+- The pinned TuraVil revision now has one deterministic form submission capability with an exact client-to-server action connection. MyPortfolio remained without a deterministic capability; a mock proposed the conditional project links from their indexed implementation. Understood's recorded import analogy and the alternate source walkthrough rendered as distinct teaching experiences.
+- All six recorded answers revalidated in Chromium. The production build passed. The focused API run passed 68 tests with one skip. Local depth changes, reading steps and experiments sent zero POST requests. Zero live inference or remote embeddings were used. The six frozen M9 requests, fresh live teaching validation, human learning evaluation and existing release gates remain open.
+- Checkpoints `3eca040`, `545a0aa`, `ccb62ef` and `1437b0b`. The [review runbook](apps/web/tests/V4_TEACHING_INTEGRATION_REVIEW.md) lists replay evidence, screenshot paths and a separately authorized follow-up of at most four new requests.
+
 ## Milestone 10 · V4 real-world evaluation
 
 - The separately authorized V4 live pilot spent six physical ChatGPT Responses requests on `gpt-6.1-terra`, with zero retries and embeddings. All streams completed. Five answers passed application validation. An empty citation array on a portfolio uncertainty claim triggered extractive fallback. The TuraVil inquiry was explainable from source despite zero discovered capabilities. The two Understood answers demonstrated a mapped analogy and a distinct actor-by-actor alternative. Chromium replay verified presentation for all six with zero additional inference. The six frozen M9 requests remain reserved. See the [live results and evidence](apps/web/tests/V4_REAL_WORLD_LIVE_RESULTS.md).
