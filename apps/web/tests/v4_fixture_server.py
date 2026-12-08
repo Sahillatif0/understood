@@ -23,7 +23,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18006)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--lantern", action="store_true")
+    parser.add_argument("--director", action="store_true")
     args = parser.parse_args()
+    if args.director and not args.lantern:
+        parser.error("--director requires --lantern")
     os.environ["UNDERSTOOD_ALLOW_SOURCE_SHARING"] = "false"
     os.environ["UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING"] = "false"
     temp = args.output.resolve() / f"notes-{uuid4().hex[:8]}"
@@ -219,6 +223,7 @@ export async function remoteStatus(request, response) {
                     db, revision.id
                 )
                 print(f"Indexed {name} {sha[:12]} as {revision.id}", flush=True)
+                return repository
 
             publish(ts, "Dispatch Desk", ts_sources)
             ledger = temp / "ledger"
@@ -232,6 +237,40 @@ export async function remoteStatus(request, response) {
                     "workshop/inventory.py": "def count_materials(quantities):\n    return sum(quantities)\n",
                 },
             )
+            if args.lantern:
+                lantern = temp / "lantern"
+                lantern.mkdir()
+                lantern_repo = publish(
+                    lantern,
+                    "Lantern Library",
+                    {
+                        "README.md": "# Lantern Library\n\nChoose a reading list for a named shelf.\n",
+                        "src/shelves.ts": (
+                            "import express from 'express';\n"
+                            "import { findShelf } from './catalog';\n"
+                            "const app = express();\n"
+                            "export function showShelf(req, res) {\n"
+                            "  const shelf = findShelf(req.params.name);\n"
+                            "  if (!shelf) return res.status(404).json({ error: 'Unknown shelf' });\n"
+                            "  return res.json({ books: shelf });\n"
+                            "}\n"
+                            "app.get('/shelves/:name', showShelf);\n"
+                        ),
+                        "src/catalog.ts": (
+                            "const shelves: Record<string, string[]> = {"
+                            " moon: ['Night Watch'], shore: ['Found at Sea']"
+                            " };\n"
+                            "export function findShelf(name: string) {\n"
+                            "  return Object.hasOwn(shelves, name) ? shelves[name] : undefined;\n"
+                            "}\n"
+                        ),
+                    },
+                )
+                if args.director:
+                    from v45_director_fixture import enable
+
+                    lantern_repo.allow_remote_source = True
+                    enable(factory, lantern_repo.id)
         uvicorn.run(app, host="127.0.0.1", port=args.port)
     finally:
         with engine.begin() as connection:

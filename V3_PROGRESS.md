@@ -1,5 +1,12 @@
 ﻿# V3 progress
 
+## V4.5 · Interactive teaching and optional concept art
+
+- Today has a clearer entry into guided learning. Understand adds illustrated source-linked journeys, a bounded Teaching Director for contextual questions and proposal lessons, and independently validated optional diagrams, experiments and illustration briefs. Changes retains exact earlier/current evidence. Knowledge retains the atlas and existing practice history. Checkpoints `8599012`, `b9a595c` and `27b0f90`.
+- The browser review corrected clipped mobile stops, competing lesson entries, duplicate analogy walkthroughs, misleading autoplay across alternative branches, missing practice recommendations and unrelated TuraVil teaching stops. The offline fixtures cover prior and current note filters, project rows and optional links, inquiry configuration, queued imports, sample totals, and a new TypeScript lookup journey. The production build and Chromium scenarios passed. Backend tests passed 206 with 23 skipped and frontend tests passed eight. Final correction checkpoint `e3b86bf`. See the [review runbook and evidence](apps/web/tests/V45_REVIEW.md).
+- The separate image path requires independent service configuration, repository sharing permission and a reviewed conceptual description. Failed optional media leaves the lesson available. The compact Groq wire contract and historical evaluation remain intact. This work used zero live text, image or embedding requests and preserved all seven reserved pilot slots.
+- Offline results support supervised personal alpha of the engineering workspace and deterministic guidance. The Director and media transport have offline verification. Live authored lessons, artwork quality, broader generalization and human outcomes remain unverified. M8 independent indexing and reduced-motion acceptance and the M9 retrieval and live-quality gates stay open.
+
 ## Milestone 10 · V4 final live teaching follow-up
 
 - Chromium loaded the persisted MyPortfolio discovery and invoked **Teach me how it works** through the production endpoint. The verified outbound pack included both `ProjectIndex.tsx:1–26` and `:28–53`. The single physical ChatGPT Responses request returned HTTP 200 followed by an SSE error before model output. The actual mobile and desktop fallback retained the selected proposal. With sharing off, the failed lesson did not reopen from cache, and keyboard source inspection made zero inference requests.

@@ -48,7 +48,7 @@ def main():
         unchanged = page.request.get(f"{base}/{target}/development?baseline={target}")
         assert unchanged.ok
         assert not any(group.get("teaching") for group in unchanged.json()["groups"])
-        if args.all_pages:
+        if args.all_pages and page.get_by_role("button", name="Skip", exact=True).is_visible():
             page.get_by_role("button", name="Skip", exact=True).click()
         page.get_by_role("button", name="Open guided lesson").click()
         expect(page.get_by_role("heading", name=lesson["title"])).to_be_focused()
@@ -169,6 +169,7 @@ def main():
             teacher.locator(":scope > summary").click()
             teacher.get_by_text("Other ways to learn", exact=True).click()
             teacher.get_by_role("button", name="Show an experiment").click()
+            teacher.get_by_text("Choose a different example", exact=True).click()
             catalog = teacher.get_by_label("Example", exact=True)
             for scene in (
                 "request",
@@ -202,7 +203,7 @@ def main():
                 ).to_be_visible()
                 teacher.get_by_role("button", name="Reset example").click()
                 expect(exercise.get_by_role("button", pressed=True)).to_have_count(1)
-            teacher.get_by_role("button", name="Try an analogy").click()
+            teacher.get_by_role("button", name="Explain with an analogy").click()
             teacher.get_by_label("Teacher explanation depth").select_option("technical")
             expect(
                 teacher.get_by_text("publication boundary", exact=False)

@@ -9,6 +9,7 @@ Understood helps developers understand and learn from the software they build. T
 | 8 · Engineering Field Guide | Implementation complete. Work conditionally accepted it and identified no new product defects. The approved design is frozen. Independent indexing lifecycle and reduced-motion checks carry into release acceptance. See [acceptance record](V3_PROGRESS.md#milestone-8--engineering-field-guide). |
 | 9 · Intelligence and Learning Quality | Offline checkpoints improve call evidence, package capability scope, lesson grounding and source reuse. Release acceptance remains open for stable latency, broader independent evidence and real-model quality. See the [phased implementation plan](MILESTONE_9.md) and [evaluation](INTELLIGENCE_EVALUATION.md). |
 | 10 · V4 guided teaching | Batch C connects project and feature journeys with source-backed implementation lessons and practice-driven suggestions. Independent acceptance, human learning outcomes and live quality gates remain open. See the [V4 plan](plan-v4.md) and [Batch C review runbook](apps/web/tests/V4_BATCH_C_REVIEW.md). |
+| V4.5 · Interactive teaching | Offline teaching review adds source-linked story composition, bounded examples and optional conceptual illustrations. Live evaluation and participant learning results remain open. See the [V4.5 review and runbook](apps/web/tests/V45_REVIEW.md). |
 
 ## What the implementation already provides
 
