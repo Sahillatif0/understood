@@ -616,12 +616,14 @@ def test_pilot_uncertainty_and_teaching_contract(condition):
             }
 
     answer = answer_question("What can visitors do?", [evidence], Replay())
-    if condition in {"pilot", "story"}:
+    if condition in {"pilot", "story", "invalid_index", "invalid_scene"}:
         assert answer.mode == "generated"
         assert answer.evidence_status == "partial"
         assert len(answer.uncertainties) == 1
         assert [item.id for item in answer.citations] == [evidence.id]
         assert bool(answer.teaching) == (condition == "story")
+        if condition in {"invalid_index", "invalid_scene"}:
+            assert answer.diagnostics["discarded_teaching_blocks"] == 1
     else:
         assert answer.mode == "extractive"
         assert not answer.teaching

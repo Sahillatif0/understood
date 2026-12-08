@@ -221,16 +221,35 @@ def answer_question(
             raw = generator.generate_structured(
                 SYSTEM, {"question": question, "evidence": evidence}
             )
-            generated = GeneratedAnswer.model_validate(raw)
-            for block in generated.teaching:
-                if any(
-                    index < 0
-                    or index >= len(generated.claims)
-                    or not generated.claims[index].citation_ids
-                    or generated.claims[index].support == "unresolved"
-                    for index in block.claim_indices
-                ):
-                    raise ValueError("Teaching steps must refer to cited implementation claims.")
+            optional = raw.get("teaching", []) if isinstance(raw, dict) else []
+            core = (
+                {k: v for k, v in raw.items() if k != "teaching"}
+                if isinstance(raw, dict)
+                else raw
+            )
+            generated = GeneratedAnswer.model_validate(core)
+            dropped = 0
+            if isinstance(optional, list):
+                dropped = max(0, len(optional) - 4)
+                for item in optional[:4]:
+                    try:
+                        block = TeachingBlock.model_validate(item)
+                    except ValidationError:
+                        dropped += 1
+                        continue
+                    if all(
+                        0 <= index < len(generated.claims)
+                        and generated.claims[index].citation_ids
+                        and generated.claims[index].support != "unresolved"
+                        for index in block.claim_indices
+                    ):
+                        generated.teaching.append(block)
+                    else:
+                        dropped += 1
+            else:
+                dropped = 1
+            if dropped:
+                diagnostics["discarded_teaching_blocks"] = dropped
             diagnostics["validation"] = "schema_valid"
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
