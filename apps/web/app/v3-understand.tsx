@@ -53,6 +53,21 @@ type Relationship = {
   evidence_ids: string[];
 };
 type Artifact = {
+  interpretation?: {
+    status: string;
+    cached?: boolean;
+    data?: {
+      purpose: string;
+      purpose_evidence_ids: string[];
+      proposals: {
+        name: string;
+        workflow: string;
+        teaching_subject: string;
+        evidence_ids: string[];
+        limitation: string;
+      }[];
+    } | null;
+  };
   evidence_hash?: string;
   generation_status: string;
   status: string;
@@ -209,6 +224,10 @@ export function V3Understanding({
     mutationFn: () => api<Artifact>(path, { method: "POST" }),
     onSuccess: (result) => client.setQueryData(queryKey, result),
   });
+  const propose = useMutation({
+    mutationFn: () => api<Artifact>(`${path}?propose=true`, { method: "POST" }),
+    onSuccess: (result) => client.setQueryData(queryKey, result),
+  });
   if (project.isPending)
     return <p role="status">Reading indexed project evidence…</p>;
   if (project.error)
@@ -339,6 +358,61 @@ export function V3Understanding({
           document.getElementById("project-technical")?.focus()
         }
       />
+      <details className="fg-project-notes">
+        <summary>Explore possible features with AI</summary>
+        <p>
+          AI can suggest features and lessons from the index. Each suggestion
+          needs source review.
+        </p>
+        {!artifact.interpretation?.data && (
+          <button
+            type="button"
+            className="action"
+            disabled={propose.isPending}
+            onClick={() => propose.mutate()}
+          >
+            {propose.isPending
+              ? "Looking for features…"
+              : "Suggest features from source"}
+          </button>
+        )}
+        {propose.error && <p role="alert">{propose.error.message}</p>}
+        {!artifact.interpretation?.data && propose.isSuccess && (
+          <p role="status">
+            Suggestions are {artifact.interpretation?.status ?? "unavailable"}.
+          </p>
+        )}
+        {artifact.interpretation?.data && (
+          <>
+            <p>
+              <strong>AI proposals · Review against source</strong>
+            </p>
+            {artifact.interpretation.data.purpose && (
+              <>
+                <p>{artifact.interpretation.data.purpose}</p>
+                <EvidenceLinks
+                  evidence={evidence}
+                  ids={artifact.interpretation.data.purpose_evidence_ids}
+                  open={open}
+                />
+              </>
+            )}
+            {artifact.interpretation.data.proposals.map((item) => (
+              <section key={item.name} className="fg-journey">
+                <h3>{item.name}</h3>
+                <p>{item.workflow}</p>
+                <p>Try learning about {item.teaching_subject}.</p>
+                <p>Limit: {item.limitation}</p>
+                <EvidenceLinks
+                  evidence={evidence}
+                  ids={item.evidence_ids}
+                  open={open}
+                />
+              </section>
+            ))}
+          </>
+        )}
+      </details>
       {data.features.length > 0 && (
         <details className="fg-project-notes">
           <summary>Start with a question about your project</summary>

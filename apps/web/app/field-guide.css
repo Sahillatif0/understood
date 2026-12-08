@@ -2446,9 +2446,12 @@
 .fg-journey-route .action { display: flex; gap: .5rem; align-items: center; max-width: min(18rem, 72vw); white-space: normal; text-align: left; }
 .fg-journey-route .action span { border: 1px solid currentColor; border-radius: 50%; width: 1.45rem; flex-shrink: 0; text-align: center; }
 .fg-journey-route [aria-current="step"] { font-weight: bold; border-color: currentColor; }
+.fg-answer-steps li { display: flex; align-items: center; gap: .4rem; }
+.fg-answer-steps .fg-ink-arrow { width: 26px; height: 18px; flex: none; }
 .fg-journey-description { min-height: 7rem; max-width: 70ch; margin-block: .7rem; animation: fg-teacher-move 180ms ease both; overflow-wrap: anywhere; }
 .fg-journey-description h3 { font-weight: 650; }
 .fg-journey .field input { color: var(--fg-ink); }
+.fg-page .field .fg-question-input { color: var(--fg-ink); }
 .fg-label-flow { display: flex; flex-wrap: wrap; gap: .5rem 1.15rem; margin-block: .65rem; list-style: none; }
 .fg-label-flow li { display: grid; gap: .2rem; border-bottom: 1px solid var(--fg-rule); padding-block: .2rem; min-width: 0; }
 .fg-label-flow code { white-space: pre-wrap; overflow-wrap: anywhere; }

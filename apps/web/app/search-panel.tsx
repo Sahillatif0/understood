@@ -3,6 +3,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api } from "./api";
+import {
+  type QuestionBlock,
+  QuestionTeaching,
+  type TeachingClaim,
+} from "./question-teaching";
 
 type Excerpt = {
   id: string;
@@ -18,6 +23,9 @@ type Result = {
   answer?: string;
   insufficient_evidence?: boolean;
   generation_error?: string | null;
+  teaching?: QuestionBlock[];
+  claims?: TeachingClaim[];
+  uncertainties?: string[];
 };
 
 export function SearchPanel({
@@ -79,6 +87,7 @@ export function SearchPanel({
         <label className="field">
           {question ? "Question" : "Search terms"}
           <input
+            className={question ? "fg-question-input" : undefined}
             required
             maxLength={500}
             value={query}
@@ -104,10 +113,27 @@ export function SearchPanel({
       )}
       {search.data && (
         <div className="space-y-4">
-          {search.data.answer && (
+          {!!search.data.teaching?.length && search.data.claims && (
+            <QuestionTeaching
+              key={search.submittedAt}
+              blocks={search.data.teaching}
+              claims={search.data.claims}
+              references={search.data.results}
+              uncertainties={search.data.uncertainties ?? []}
+              open={open}
+              identity={`${base}:${context ?? "project"}`}
+            />
+          )}
+          {search.data.answer && !search.data.teaching?.length && (
             <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
               {search.data.answer}
             </p>
+          )}
+          {!!search.data.teaching?.length && search.data.answer && (
+            <details className="fg-teaching-check">
+              <summary>Read the full answer</summary>
+              <p className="whitespace-pre-line">{search.data.answer}</p>
+            </details>
           )}
           {question && (
             <p className="text-xs text-muted">
