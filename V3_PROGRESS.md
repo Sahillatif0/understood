@@ -1,5 +1,12 @@
 ﻿# V3 progress
 
+## Milestone 10 · V4 real-world evaluation
+
+- The Batch C browser runbook passed again at `c836bef`. Focused TypeScript binding and frontend tests passed, as did a production build and desktop/mobile inspection of the real-world preview. The independent CONDITIONAL PASS remains unchanged.
+- The frozen real-world cases covered MyPortfolio (34 indexed files, zero capabilities), TuraVil (40, zero), and Understood (176, 13 route-based capabilities). Understood delivered a partial source-linked import journey. The portfolio and inquiry implementation were reachable through technical source inspection, with no guided feature journey. Generic teaching illustrations were excluded from repository-specific credit.
+- Simple addition teaching now starts with a concrete total and an optional sample experiment. The detailed and technical variants retain the implementation vocabulary and citation. The corrected Workshop Ledger flow passed in Chromium with keyboard input and zero POST requests.
+- Six proposed questions ran through provider-disabled endpoint preflight only. No live inference or remote embeddings were sent. The proposed pilot requires separate approval for at most six new physical ChatGPT Responses requests with `gpt-6.1-terra`, exact review of source sharing, zero retries and zero remote embeddings. The six frozen M9 requests remain reserved. See the [results and reproduction](apps/web/tests/V4_REAL_WORLD_RESULTS.md) and [frozen pilot](apps/web/tests/V4_REAL_WORLD_PILOT.md). Broader teaching quality, independent review, human outcomes and all outstanding release gates remain open.
+
 ## Milestone 10 · V4 Batch C
 
 - Project and feature journeys reuse the repository facts and current trace evidence. They include exact source links, static relationship provenance, three depths, step resume and direct technical inspection. Coverage includes Field Notes' two filter revisions, Dispatch Desk's request handler and cross-file label normalization, and Workshop Ledger's exported Python reduction. The label experiment applies the two cited string methods to sample input.
