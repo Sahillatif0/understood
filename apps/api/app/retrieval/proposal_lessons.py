@@ -37,6 +37,24 @@ def compiled_excerpt(version_id, item):
     )
 
 
+def proposal_question(name: str, *, director: bool = False) -> str:
+    question = (
+        f"Teach a beginner the proposed feature named {name!r}. Treat the name "
+        "as an unverified topic. Start with what someone can do, then use an everyday "
+        "example and show how the actual inputs, decisions and outputs connect. "
+        "Offer technical detail and flag what this source does not establish."
+    )
+    if director:
+        question += (
+            " Where the cited implementation supports it, explain what starts the behavior, "
+            "who or what uses it, controls or entry points, required information and setup, "
+            "the sequence of checks, results, failure paths and external boundaries. "
+            "Do not assume that a screen, user role or successful runtime action exists. "
+            "Use practical language first and make unknown steps explicit."
+        )
+    return question
+
+
 def teach_proposal(
     db,
     repository_id,
@@ -108,13 +126,8 @@ def teach_proposal(
         ):
             excerpts[excerpt.id] = excerpt
 
-    question = (
-        f"Teach a beginner the proposed feature named {proposal['name']!r}. Treat the name "
-        "as an unverified topic. Start with what someone can do, then use an everyday "
-        "example and show how the actual inputs, decisions and outputs connect. "
-        "Offer technical detail and flag what this source does not establish."
-    )
     director = director and not (compact_experiment or plain_experiment)
+    question = proposal_question(proposal["name"], director=director)
     provider = v3_provider_identity(provider_settings())
     evidence_identity = [
         (str(item.id), item.start_line, item.end_line, digest(item.text))

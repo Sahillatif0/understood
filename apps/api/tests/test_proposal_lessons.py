@@ -14,6 +14,23 @@ from app.intelligence.source_bindings import module_bindings
 from app.repositories.models import RepositoryVersion, SourceFile
 
 
+def test_proposal_question_preserves_frozen_mode_and_directs_beginner_journey():
+    from app.retrieval.proposal_lessons import proposal_question
+
+    name = "Open a report"
+    expected = (
+        "Teach a beginner the proposed feature named 'Open a report'. Treat the name "
+        "as an unverified topic. Start with what someone can do, then use an everyday "
+        "example and show how the actual inputs, decisions and outputs connect. "
+        "Offer technical detail and flag what this source does not establish."
+    )
+    assert proposal_question(name) == expected
+    directed = proposal_question(name, director=True)
+    assert directed.startswith(expected)
+    assert "required information and setup" in directed
+    assert "Do not assume that a screen, user role" in directed
+
+
 def test_lesson_lookup_uses_requested_discovery_batch(monkeypatch):
     from app.retrieval import proposal_lessons
 

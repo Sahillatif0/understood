@@ -1,13 +1,14 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Graph, revisionLabel, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
 import { FieldTrace, type TraceCitation, type TraceStep } from "./field-trace";
 import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
 import { PersonalTeacher } from "./personal-teacher";
+import { sweepDiscovery } from "./project-sweep";
 import { SearchPanel } from "./search-panel";
 import {
   connectedJourney,
@@ -169,9 +170,11 @@ type Proposal = {
   limitation: string;
 };
 type Artifact = {
+  scope?: string;
   interpretation?: {
     status: string;
     cached?: boolean;
+    usage?: { requests?: number };
     coverage?: {
       selected_files: number;
       indexed_files: number;
@@ -387,6 +390,21 @@ export function V3Understanding({
 }) {
   const path = `${base}/intelligence/project`;
   const [area, setArea] = useState({ base, batch: 0, scope: "" });
+  const stopDiscovery = useRef(false);
+  const [sweepProgress, setSweepProgress] = useState<{
+    base: string;
+    scope: string;
+    completed: number;
+    total: number;
+    requests: number;
+    message: string;
+  }>();
+  useEffect(() => {
+    const currentBase = base;
+    return () => {
+      if (currentBase) stopDiscovery.current = true;
+    };
+  }, [base]);
   const batch = area.base === base ? area.batch : 0;
   const scope = area.base === base ? area.scope : "";
   const queryKey = [path, scope, batch];
@@ -438,6 +456,44 @@ export function V3Understanding({
         result,
       ),
   });
+  const sweep = useMutation({
+    retry: false,
+    mutationFn: async ({
+      requestPath,
+      sampleScope,
+      total,
+      generate,
+    }: {
+      requestPath: string;
+      sampleScope: string;
+      total: number;
+      generate: boolean;
+    }) => {
+      stopDiscovery.current = false;
+      const query = (sample: number) =>
+        new URLSearchParams({ batch: String(sample), scope: sampleScope });
+      await sweepDiscovery<Artifact>({
+        scope: sampleScope,
+        total,
+        generate,
+        read: async (sample, fresh) =>
+          (!fresh
+            ? client.getQueryData<Artifact>([requestPath, sampleScope, sample])
+            : undefined) ??
+          (await api<Artifact>(`${requestPath}?${query(sample)}`)),
+        analyze: async (sample) => {
+          const params = query(sample);
+          params.set("propose", "true");
+          return api<Artifact>(`${requestPath}?${params}`, { method: "POST" });
+        },
+        save: (sample, result) =>
+          client.setQueryData([requestPath, sampleScope, sample], result),
+        stopped: () => stopDiscovery.current,
+        progress: (state) =>
+          setSweepProgress({ base, scope: sampleScope, ...state }),
+      });
+    },
+  });
   if (root.isPending)
     return <p role="status">Reading indexed project evidence…</p>;
   if (root.error)
@@ -448,6 +504,7 @@ export function V3Understanding({
     );
   const artifact = root.data;
   const discovery = project.data;
+  const sampleCount = discovery?.interpretation?.coverage?.batches ?? 0;
   if (!artifact?.data)
     return (
       <Limitations
@@ -578,7 +635,9 @@ export function V3Understanding({
             Part of the project
             <select
               value={scope}
-              disabled={propose.isPending || annotate.isPending}
+              disabled={
+                propose.isPending || annotate.isPending || sweep.isPending
+              }
               onChange={(event) =>
                 setArea({ base, scope: event.target.value, batch: 0 })
               }
@@ -627,7 +686,9 @@ export function V3Understanding({
                 Explore another part of the source
                 <select
                   value={batch}
-                  disabled={propose.isPending || annotate.isPending}
+                  disabled={
+                    propose.isPending || annotate.isPending || sweep.isPending
+                  }
                   onChange={(event) =>
                     setArea({ base, scope, batch: Number(event.target.value) })
                   }
@@ -655,11 +716,87 @@ export function V3Understanding({
               </details>
             </div>
           )}
+        {discovery?.interpretation?.coverage &&
+          discovery.interpretation.coverage.batches > 1 && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">
+                Explore this area in up to{" "}
+                {discovery.interpretation.coverage.batches} AI requests. Indexed
+                excerpts are sent to your configured provider only when you
+                choose to start and sharing is allowed. You can stop after the
+                current request.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="action primary"
+                  disabled={
+                    sweep.isPending ||
+                    propose.isPending ||
+                    annotate.isPending ||
+                    discovery.interpretation.status === "unavailable"
+                  }
+                  onClick={() =>
+                    sweep.mutate({
+                      requestPath: path,
+                      sampleScope: scope,
+                      total: sampleCount,
+                      generate: true,
+                    })
+                  }
+                >
+                  Explore this area
+                </button>
+                <button
+                  type="button"
+                  className="action"
+                  disabled={
+                    sweep.isPending || propose.isPending || annotate.isPending
+                  }
+                  onClick={() =>
+                    sweep.mutate({
+                      requestPath: path,
+                      sampleScope: scope,
+                      total: sampleCount,
+                      generate: false,
+                    })
+                  }
+                >
+                  Open saved suggestions
+                </button>
+                {sweep.isPending && (
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => {
+                      stopDiscovery.current = true;
+                    }}
+                  >
+                    Stop after this sample
+                  </button>
+                )}
+              </div>
+              {sweepProgress?.base === base &&
+                sweepProgress.scope === scope && (
+                  <p role="status" className="text-sm">
+                    {sweepProgress.message} {sweepProgress.completed} of{" "}
+                    {sweepProgress.total} samples · {sweepProgress.requests}{" "}
+                    analysis requests.
+                  </p>
+                )}
+              {sweep.error && (
+                <p role="alert" className="text-warn">
+                  Could not finish reading this area. No automatic retry was
+                  made. Your saved suggestions are still available.
+                </p>
+              )}
+            </div>
+          )}
         {discovery && !discovery.interpretation?.data && (
           <button
             type="button"
             className="action"
-            disabled={propose.isPending}
+            disabled={propose.isPending || sweep.isPending}
             onClick={() =>
               propose.mutate({
                 requestPath: path,
@@ -748,10 +885,14 @@ export function V3Understanding({
           </>
         )}
         {earlierSamples.length > 0 && (
-          <details className="fg-project-notes">
-            <summary>Features explored in other source samples</summary>
+          <section
+            className="space-y-3"
+            aria-label="Features from other source samples"
+          >
+            <h3>More things this project may do</h3>
             <p className="text-sm text-muted">
-              These suggestions also need source review.
+              These suggestions may overlap and need source review. Open one to
+              learn more.
             </p>
             {earlierSamples.map(
               ({
@@ -760,26 +901,25 @@ export function V3Understanding({
                 artifact: earlier,
                 proposals,
               }) => (
-                <section key={`${earlierScope}:${index}`}>
-                  <h3>
-                    {earlierScope || "Whole project"} · Source sample{" "}
-                    {index + 1}
-                  </h3>
+                <div key={`${earlierScope}:${index}`}>
                   {proposals.map((item) => (
-                    <ProposedBehavior
-                      key={item.id}
-                      base={base}
-                      batch={index}
-                      scope={earlierScope}
-                      item={item}
-                      evidence={earlier.evidence}
-                      open={open}
-                    />
+                    <details key={item.id} className="fg-project-notes">
+                      <summary>{item.name}</summary>
+                      <ProposedBehavior
+                        base={base}
+                        batch={index}
+                        scope={earlierScope}
+                        item={item}
+                        evidence={earlier.evidence}
+                        open={open}
+                        subordinate
+                      />
+                    </details>
                   ))}
-                </section>
+                </div>
               ),
             )}
-          </details>
+          </section>
         )}
       </section>
       <DocumentedWalkthrough base={base} open={open} />
