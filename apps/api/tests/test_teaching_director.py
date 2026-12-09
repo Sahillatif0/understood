@@ -241,3 +241,66 @@ def test_source_prediction_reuses_surviving_claim_and_rejects_invalid_optional_d
         assert normalize_visual(
             {"prediction": prediction | bad}, {1: 0}, allow_prediction=True
         ) == (None, 1)
+
+
+@pytest.mark.parametrize(
+    ("optional_part", "bad_data"),
+    [
+        ("illustration", {"subject": "Missing the rest of the brief"}),
+        ("experiment", {"operation": "unknown"}),
+        (
+            "prediction",
+            {
+                "title": "Try another value",
+                "question": "Does this value qualify?",
+                "claim": 0,
+                "cases": [
+                    {"label": "Value one", "outcome": True},
+                    {"label": "Value two", "outcome": True},
+                ],
+            },
+        ),
+    ],
+)
+@pytest.mark.parametrize("valid_citation", [True, False])
+def test_optional_enrichment_does_not_override_source_checks(
+    optional_part, bad_data, valid_citation
+):
+    excerpt = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="queue.py",
+        language="python",
+        start_line=10,
+        end_line=10,
+        symbol="is_ready",
+        text="return pending == 0",
+        score=1,
+    )
+    claim = "The queue is ready only when no work is pending."
+
+    def reply(_instructions, payload):
+        citation = payload["evidence"][0]["id"] if valid_citation else "excerpt-999"
+        return {
+            "insufficient_evidence": False,
+            "claims": [{"text": claim, "support": "direct", "citation_ids": [citation]}],
+            "visual": {optional_part: bad_data},
+        }
+
+    answer = answer_question(
+        "When is this queue ready?",
+        [excerpt],
+        SimpleNamespace(generate_structured=reply),
+        director=True,
+        prediction_pilot=True,
+    )
+    assert answer.visual is None
+    if valid_citation:
+        assert answer.mode == "generated"
+        assert answer.claims[0].text == claim
+        assert answer.citations[0].id == excerpt.id
+        assert answer.diagnostics["discarded_visual_parts"] == 1
+    else:
+        assert answer.mode == "extractive"
+        assert all(item.text != claim for item in answer.claims)
+        assert claim not in answer.answer

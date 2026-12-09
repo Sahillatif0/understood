@@ -176,3 +176,16 @@ Do not promote this opt-in path or infer generalization from one fixture.
   teaching-quality comparison. Exactly two inference dispatches total for this held-out run.
 - No live AI-authored exercise was verified. Do not retry on the same case without new scope.
   Keep independent offline work separate from transport diagnosis.
+
+## Direct offline continuation after the Codex handoff
+
+- Reproduced all six frozen question packets from pinned MyPortfolio, TuraVil and
+  Understood Git objects. The four benchmark preflight tests passed. These hashes
+  establish reproducibility, not lesson quality.
+- Added six regressions to the real answer pipeline: malformed illustrations,
+  experiments and predictions are dropped without losing a valid cited explanation.
+  The same inputs with an invented citation still fall back to source excerpts.
+  Focused API suite: 102 passed, 1 skipped. Ruff passed for the changed test.
+- No Codex tasks or live provider calls were launched. No production settings changed.
+  The saved MyPortfolio lesson was located during the earlier handoff, but the
+  click to the real indexed source inspector still needs an offline browser replay.
