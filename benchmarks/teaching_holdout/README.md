@@ -45,3 +45,11 @@ required citation entails the relevant claim. Fail the case on any missing claim
 unsupported citation or forbidden assertion. Record provider/transport failure separately.
 The offline preflight checks packet integrity only. No learner or provider score has been
 collected for these six questions.
+
+### Optional repository-disjoint case: Haqdaar
+
+The Haqdaar question is separate from the original six-case pilot and uses a pinned
+local Git revision. No Haqdaar provider call has been made. To verify its two source
+windows and the frozen hash, add `--haqdaar /path/to/haqdaar` to the command above.
+Keep `unseen_haqdaar_rubric.json` offline and send nothing to a provider without
+separate approval. This validates provenance only, not retrieval or answer quality.

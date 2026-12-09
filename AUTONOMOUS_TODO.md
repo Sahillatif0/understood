@@ -53,6 +53,8 @@
 
 ## 5. Decide alpha, then public release
 
+- [x] Prepare the supervised learner script, scorecard, and measurable alpha gates. See [the offline pilot](docs/ALPHA_PILOT.md).
+
 - [ ] Show that someone can import a real repo, discover useful subjects, ask naturally, and receive reliable source-backed explanations without manually preparing each project.
 - [ ] Run a supervised pilot with beginners and experienced developers. Check that learners can explain a rule in their own words, predict fresh cases and locate the code behind their answer; track whether they can reconsider a misconception without being led.
 - [ ] Set and meet alpha gates for grounding, usability, generalization, recovery, reliability and privacy. Document limitations and do not claim public readiness from an alpha pass.

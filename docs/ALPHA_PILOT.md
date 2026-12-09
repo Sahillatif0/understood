@@ -1,0 +1,55 @@
+# Understood personal alpha: offline pilot and release gates
+
+The current build is suitable for a supervised offline UX pilot, not a release claim. Use a
+saved lesson and a fixture practice exercise; do not present fixture content as live output.
+Use disposable data with source sharing disabled. Don't ask anyone to upload private code.
+
+## Run a 15-minute learner session
+
+Start with at least two people new to the code and two experienced developers. Treat the
+first round as qualitative; report counts alongside observations. No recruitment or
+recording without the owner's and participant's consent.
+
+1. **Before the lesson.** Give the learner one new repository task. Ask what they think the
+   feature does and what they would check first. Don't show the rubric, code path, or labels.
+2. **Navigate.** Start at the project overview, find the feature, then read the first
+   explanation. Record first click, time to first relevant explanation, and any wrong turns.
+   Ask what they would do next without naming any UI controls.
+3. **Predict and explain.** Run one practice case, read its feedback, then answer a fresh
+   transfer case not shown in the lesson. Ask for a reason in their own words. If they change
+   their mind, record what evidence caused the change rather than coaching them.
+4. **Inspect.** Locate the relevant file, line, and revision. Switch from Simple to Technical
+   and back. Verify their position and answer survive. Give experienced users a second task:
+   follow a trace to its source and distinguish a resolved from an inferred relationship.
+5. **Debrief.** Ask which screen felt crowded, which term was introduced too early, and what
+   information they expected but couldn't find. Make a distinction between helpful and
+   merely attractive content.
+
+Use counterbalanced cases: half start with the feature link rule, half with the paused-run
+rule. Example transfer cases: (1) a project row with a name and tools but no address,
+(2) an unlocked run that is not paused. Don't repeat the exact interaction samples.
+Assess a fresh case with potentially misleading runtime wording separately.
+
+| Session | Cohort/device | First action and time | Wrong turns / cues | Explanation correct? | Transfer correct and why? | Source/revision found? | Crowding or confusion |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | |
+
+Score explanation, prediction, and source independently as pass/fail/not attempted. A right
+answer without the causal reason is not a transfer pass. Track feedback without names or
+screenshots unless separately agreed. Do not substitute scripted browser actions for users.
+
+## Gate decisions
+
+| Gate | Minimum evidence for personal alpha |
+| --- | --- |
+| Grounding | No unsupported essential claims or invented citations in the scored sample. A wrong claim is a blocker, even when it sounds useful. Verify source windows and exact revisions. |
+| Usability | At least three of the first four participants, including at least one in each cohort, complete their primary journey and fresh prediction without coaching. Any common blocker gets fixed and retested. |
+| Generalization | Independent reviewers score six frozen tasks across task families and at least one previously unseen repository. Include an appropriate abstention and report correctness separately from style. |
+| Recovery | Automated API/worker tests cover queued, running, failed, retried, and published states; a separate operator/browser pass checks the old snapshot stays usable until publication. |
+| Reliability and privacy | Source sharing and image generation default off where required, no external calls during offline/replay runs, precise source permissions, no unexpected writes, and no critical open regression. |
+| Live authoring | A newly scoped run yields a source-correct interactive exercise. Verify both outcomes, cached reopen, and the full UI. An adapter error is not a teaching-quality result. |
+
+For public release, repeat with more learners and repository types, compare provider
+reliability and cost under approved budgets, close remaining platform and accessibility
+gaps, and obtain explicit deployment approval. Keep live features opt-in until their gates
+pass. Preserve the existing Field Guide interface and access to engineering details.

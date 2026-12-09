@@ -1,0 +1,29 @@
+{
+  "id": "haqdaar-lite-list",
+  "must_support": [
+    {
+      "claim": "The list still uses the /cases query in Lite Mode; Lite Mode sets the periodic refetch interval to false instead of 30 seconds.",
+      "citations": [
+        "haqdaar-list-query"
+      ]
+    },
+    {
+      "claim": "The component still has a loading state.",
+      "citations": [
+        "haqdaar-list-states"
+      ]
+    },
+    {
+      "claim": "The code cannot establish when a particular status changed on the server; a runtime record is needed.",
+      "citations": [
+        "haqdaar-list-query"
+      ]
+    }
+  ],
+  "must_not_claim": [
+    "Lite Mode disables every fetch, including loading or other refetch behavior.",
+    "Every status is guaranteed to update every 30 seconds.",
+    "The source reveals when a specific application changed status."
+  ],
+  "learner_transfer": "A list is already open in Lite Mode. The server changes a status. Explain what the code does and does not let you predict."
+}

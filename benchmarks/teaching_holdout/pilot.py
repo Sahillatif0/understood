@@ -29,12 +29,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for repo in ("MyPortfolio", "TuraVil", "Understood"):
         parser.add_argument(f"--{repo.lower()}", type=Path, required=True)
+    parser.add_argument("--haqdaar", type=Path, help="verify the additional repo-disjoint case")
     paths = vars(parser.parse_args())
     cases = json.loads(Path(__file__).with_name("pilot_cases.json").read_text("utf-8"))
     hashes = dict(
         line.split()[::-1]
         for line in Path(__file__).with_name("pilot.sha256").read_text("ascii").splitlines()
     )
+    if paths["haqdaar"] is not None:
+        folder = Path(__file__).parent
+        extra = json.loads((folder / "unseen_haqdaar_case.json").read_text("utf-8"))
+        digest, case_id = (folder / "unseen_haqdaar.sha256").read_text("ascii").split()
+        cases.append(extra)
+        hashes[case_id] = digest
     if set(hashes) != {case["id"] for case in cases}:
         raise ValueError("pilot case IDs differ from frozen hashes")
     for case in cases:

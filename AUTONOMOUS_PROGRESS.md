@@ -211,3 +211,22 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - Real saved lesson/real indexed source in a browser replay; not a production API
   acceptance run. Practice was verified with test fixtures, not a live-authored exercise.
   No Codex, provider calls, source uploads, main changes, or deployment.
+
+## Offline alpha readiness checkpoint
+
+- Fresh disposable local PostgreSQL, migrated to head: **273 API tests passed, 4 skipped**.
+  The skips are safe Linux worktree access checks on Windows. All 19 database-gated tests
+  that had previously been skipped passed. This covers worker lease fencing, retry,
+  failed projection rollback, prior snapshot preservation and publication at the API/DB
+  level. The separate browser/operator failure-and-retry sequence is still open.
+- Chromium passed both prediction fixtures and a new independent exercise of the actual
+  FieldTrace component: reduced motion hides autoplay; normal motion restores it; enabling
+  reduced motion while playing stops advancement; manual keyboard navigation still updates
+  the source inspector. No page overflow at 320px/390px. The source is a fixture, not
+  production trace provenance.
+- One additional local holdout is frozen on a separate repository (Haqdaar): Lite Mode
+  polling versus initial loading, plus an unanswerable runtime premise. Its evidence hash
+  reproduced from two pinned windows; questions and rubric are separate. No live scoring.
+- [Pilot protocol and exit criteria](docs/ALPHA_PILOT.md) is ready. UX validation still needs
+  real learners; generation quality still needs a narrowly authorized new run. Public
+  release remains blocked. No Codex, provider calls, source uploads, pushes, or deployment.
