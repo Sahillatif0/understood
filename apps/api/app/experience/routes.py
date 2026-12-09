@@ -770,16 +770,25 @@ def walkthrough(
 
 
 @router.get(VERSION_PATH + "/intelligence/project")
-def intelligence_project(repository_id: UUID, version_id: UUID, db: Database) -> dict:
-    return _intelligence_project(repository_id, version_id, db)
+def intelligence_project(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    batch: Annotated[int, Query(ge=0, le=99)] = 0,
+) -> dict:
+    return _intelligence_project(repository_id, version_id, db, batch=batch)
 
 
 @router.post(VERSION_PATH + "/intelligence/project")
 def annotate_project(
-    repository_id: UUID, version_id: UUID, db: Database, propose: bool = False
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    propose: bool = False,
+    batch: Annotated[int, Query(ge=0, le=99)] = 0,
 ) -> dict:
     return _intelligence_project(
-        repository_id, version_id, db, annotate=not propose, propose=propose
+        repository_id, version_id, db, annotate=not propose, propose=propose, batch=batch
     )
 
 
@@ -790,10 +799,13 @@ def _intelligence_project(
     *,
     annotate: bool = False,
     propose: bool = False,
+    batch: int = 0,
 ) -> dict:
     get_version(db, repository_id, version_id)
     result = project_knowledge(db, repository_id, version_id, annotate=annotate)
-    result["interpretation"] = project_proposals(db, version_id, result, request=propose)
+    result["interpretation"] = project_proposals(
+        db, version_id, result, request=propose, batch=batch
+    )
     if result["data"] is not None:
         for capability in result["data"]["features"]:
             capability["trace_choices"] = _capability_methods(db, version_id, capability)

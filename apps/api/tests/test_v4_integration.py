@@ -6,6 +6,7 @@ from app.intelligence.form_actions import form_actions
 from app.intelligence.generation import _validate_schema
 from app.intelligence.project_proposals import (
     _diverse_evidence,
+    _evidence_batches,
     proposal_schema,
     validate_proposals,
 )
@@ -98,3 +99,76 @@ def test_project_evidence_samples_directories_before_repeating_one_area():
         {"id": "three", "path": "ui/staff/a.tsx", "content": "three"},
     ]
     assert list(_diverse_evidence(rows, item_limit=2)) == ["one", "three"]
+
+
+def test_project_discovery_batches_are_bounded_and_do_not_repeat_evidence():
+    rows = [
+        {"id": f"E{i}", "path": f"area{i}/screen.tsx", "content": "x" * 1000} for i in range(20)
+    ]
+    batches = _evidence_batches(rows)
+    assert len(batches) > 1
+    identifiers = [identity for batch in batches for identity in batch]
+    assert len(identifiers) == len(set(identifiers)) == len(rows)
+    assert all(len(batch) <= 12 for batch in batches)
+    assert all(
+        sum(len(item["content"].encode()) + len(item["path"]) + 150 for item in batch.values())
+        <= 7000
+        for batch in batches
+    )
+
+
+def test_project_discovery_batch_keeps_proposals_tied_to_selected_evidence(monkeypatch):
+    from uuid import uuid4
+
+    from app.intelligence import project_proposals as module
+
+    evidence = [
+        {
+            "id": f"E{i}",
+            "path": f"area{i}/view.tsx",
+            "content": "x" * 1000,
+            "evidence_type": "source",
+            "partial": True,
+        }
+        for i in range(10)
+    ]
+    facts = [
+        {
+            "id": f"F{i}",
+            "kind": "symbol",
+            "symbol_id": f"S{i}",
+            "label": f"View{i}",
+            "evidence_ids": [f"E{i}"],
+        }
+        for i in range(10)
+    ]
+    artifact = {
+        "data": {"project": {"repository_summary": {"file_count": 10}}},
+        "evidence": evidence,
+        "fact_layer": {"facts": facts, "relationships": []},
+        "artifact": {},
+    }
+    calls = []
+
+    def fake(db, version, task, prompt, payload, schema, validate, **kwargs):
+        calls.append(kwargs["request"])
+        item = {
+            "name": "Open a view",
+            "workflow": "Open the view.",
+            "teaching_subject": "view",
+            "limitation": "Behavior not established.",
+            "evidence_ids": [payload["evidence"][0]["id"]],
+            "symbol_ids": [payload["symbols"][0]["id"]],
+        }
+        data, _ = validate({"purpose": "", "purpose_evidence_ids": [], "proposals": [item]})
+        return {"status": "generated", "data": data}
+
+    monkeypatch.setattr(module, "structured_learning", fake)
+    version = uuid4()
+    first = module.project_proposals(None, version, artifact, batch=0)
+    second = module.project_proposals(None, version, artifact, batch=1)
+    assert calls == [False, False]
+    assert first["coverage"]["batches"] == 2
+    assert set(first["coverage"]["paths"]).isdisjoint(second["coverage"]["paths"])
+    assert first["data"]["proposals"][0]["id"] != second["data"]["proposals"][0]["id"]
+    assert module.project_proposals(None, version, artifact, batch=2)["status"] == "unavailable"

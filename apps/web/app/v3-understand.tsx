@@ -176,6 +176,9 @@ type Artifact = {
       selected_files: number;
       indexed_files: number;
       selected_excerpts: number;
+      batch: number;
+      batches: number;
+      paths: string[];
     };
     data?: {
       purpose: string;
@@ -298,12 +301,14 @@ function ProposedBehavior({
   evidence,
   open,
   subordinate = false,
+  batch,
 }: {
   base: string;
   item: Proposal;
   evidence: Citation[];
   open: OpenSource;
   subordinate?: boolean;
+  batch: number;
 }) {
   const supporting = evidence.filter((source) =>
     item.evidence_ids.includes(source.id),
@@ -321,6 +326,7 @@ function ProposedBehavior({
         key={`${base}:${item.id}`}
         base={base}
         proposal={item.id}
+        proposalBatch={batch}
         open={open}
       />
       {primary && (
@@ -377,20 +383,33 @@ export function V3Understanding({
   defaultDepth?: Depth;
 }) {
   const path = `${base}/intelligence/project`;
-  const queryKey = [path];
+  const [area, setArea] = useState({ base, batch: 0 });
+  const batch = area.base === base ? area.batch : 0;
+  const queryKey = [path, batch];
   const client = useQueryClient();
   const project = useQuery({
     queryKey,
-    queryFn: () => api<Artifact>(path),
+    queryFn: () => api<Artifact>(`${path}?batch=${batch}`),
     staleTime: Infinity,
   });
   const annotate = useMutation({
-    mutationFn: () => api<Artifact>(path, { method: "POST" }),
+    mutationFn: () =>
+      api<Artifact>(`${path}?batch=${batch}`, { method: "POST" }),
     onSuccess: (result) => client.setQueryData(queryKey, result),
   });
   const propose = useMutation({
-    mutationFn: () => api<Artifact>(`${path}?propose=true`, { method: "POST" }),
-    onSuccess: (result) => client.setQueryData(queryKey, result),
+    mutationFn: ({
+      requestPath,
+      sample,
+    }: {
+      requestPath: string;
+      sample: number;
+    }) =>
+      api<Artifact>(`${requestPath}?propose=true&batch=${sample}`, {
+        method: "POST",
+      }),
+    onSuccess: (result, request) =>
+      client.setQueryData([request.requestPath, request.sample], result),
   });
   if (project.isPending)
     return <p role="status">Reading indexed project evidence…</p>;
@@ -410,6 +429,25 @@ export function V3Understanding({
       />
     );
   const { data, evidence } = artifact;
+  const earlierSamples = client
+    .getQueriesData<Artifact>({ queryKey: [path] })
+    .flatMap(([key, value]) => {
+      const index = key[1];
+      if (
+        typeof index !== "number" ||
+        index === batch ||
+        !value?.interpretation?.data
+      )
+        return [];
+      return [
+        {
+          index,
+          artifact: value,
+          proposals: value.interpretation.data.proposals,
+        },
+      ];
+    })
+    .sort((a, b) => a.index - b.index);
   const selected = data.features.find((item) => item.id === feature);
   if (selected)
     return (
@@ -506,30 +544,72 @@ export function V3Understanding({
         </p>
         {artifact.interpretation?.coverage && (
           <p className="text-sm text-muted">
-            This first look samples{" "}
-            {artifact.interpretation.coverage.selected_files} of{" "}
-            {artifact.interpretation.coverage.indexed_files} indexed files. It
-            cannot list everything the project can do.
+            This look samples {artifact.interpretation.coverage.selected_files}{" "}
+            of {artifact.interpretation.coverage.indexed_files} indexed files.
+            It cannot list everything the project can do.
           </p>
         )}
+        {artifact.interpretation?.coverage &&
+          artifact.interpretation.coverage.batches > 1 && (
+            <div>
+              <label className="field">
+                Explore another part of the source
+                <select
+                  value={batch}
+                  disabled={propose.isPending || annotate.isPending}
+                  onChange={(event) =>
+                    setArea({ base, batch: Number(event.target.value) })
+                  }
+                >
+                  {Array.from(
+                    { length: artifact.interpretation.coverage.batches },
+                    (_, index) => `Source sample ${index + 1}`,
+                  ).map((label, index) => (
+                    <option value={index} key={label}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-sm text-muted">
+                Choosing another sample does not start an AI request.
+              </p>
+              <details>
+                <summary>Files in this sample</summary>
+                <ul>
+                  {artifact.interpretation.coverage.paths.map((file) => (
+                    <li key={file}>{file}</li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+          )}
         {!artifact.interpretation?.data && (
           <button
             type="button"
             className="action"
             disabled={propose.isPending}
-            onClick={() => propose.mutate()}
+            onClick={() => propose.mutate({ requestPath: path, sample: batch })}
           >
             {propose.isPending
               ? "Looking for features…"
               : "Suggest features from source"}
           </button>
         )}
-        {propose.error && <p role="alert">{propose.error.message}</p>}
-        {!artifact.interpretation?.data && propose.isSuccess && (
-          <p role="status">
-            Suggestions are {artifact.interpretation?.status ?? "unavailable"}.
-          </p>
-        )}
+        {propose.error &&
+          propose.variables?.requestPath === path &&
+          propose.variables.sample === batch && (
+            <p role="alert">{propose.error.message}</p>
+          )}
+        {!artifact.interpretation?.data &&
+          propose.isSuccess &&
+          propose.variables?.requestPath === path &&
+          propose.variables.sample === batch && (
+            <p role="status">
+              Suggestions are {artifact.interpretation?.status ?? "unavailable"}
+              .
+            </p>
+          )}
         {artifact.interpretation?.data && (
           <>
             <p>
@@ -555,6 +635,7 @@ export function V3Understanding({
                 <div key={item.id}>
                   <ProposedBehavior
                     base={base}
+                    batch={batch}
                     item={item}
                     evidence={evidence}
                     open={open}
@@ -570,6 +651,7 @@ export function V3Understanding({
                           <ProposedBehavior
                             key={behavior.id}
                             base={base}
+                            batch={batch}
                             item={behavior}
                             evidence={evidence}
                             open={open}
@@ -582,6 +664,29 @@ export function V3Understanding({
               );
             })}
           </>
+        )}
+        {earlierSamples.length > 0 && (
+          <details className="fg-project-notes">
+            <summary>Features explored in other source samples</summary>
+            <p className="text-sm text-muted">
+              These suggestions also need source review.
+            </p>
+            {earlierSamples.map(({ index, artifact: earlier, proposals }) => (
+              <section key={index}>
+                <h3>Source sample {index + 1}</h3>
+                {proposals.map((item) => (
+                  <ProposedBehavior
+                    key={item.id}
+                    base={base}
+                    batch={index}
+                    item={item}
+                    evidence={earlier.evidence}
+                    open={open}
+                  />
+                ))}
+              </section>
+            ))}
+          </details>
         )}
       </section>
       <DocumentedWalkthrough base={base} open={open} />

@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, text
 
@@ -64,10 +64,17 @@ def make_illustration(db: Database, repository_id: UUID, version_id: UUID, reque
 
 @router.post("/questions/proposals/{proposal_id}")
 def ask_about_proposal(
-    db: Database, repository_id: UUID, version_id: UUID, proposal_id: str, director: bool = False
+    db: Database,
+    repository_id: UUID,
+    version_id: UUID,
+    proposal_id: str,
+    director: bool = False,
+    batch: int = Query(default=0, ge=0, le=99),
 ):
     get_version(db, repository_id, version_id)
-    return teach_proposal(db, repository_id, version_id, proposal_id, director=director)
+    return teach_proposal(
+        db, repository_id, version_id, proposal_id, director=director, batch=batch
+    )
 
 
 @router.post("/search")

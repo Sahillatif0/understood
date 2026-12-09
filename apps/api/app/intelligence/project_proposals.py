@@ -151,7 +151,20 @@ def proposal_groups(proposals, evidence):
     ]
 
 
-def project_proposals(db, version_id, artifact, *, request=False):
+def _evidence_batches(candidates):
+    """Partition eligible excerpts into bounded, non-overlapping discovery requests."""
+    remaining = list(candidates)
+    batches = []
+    while remaining and len(batches) < 100:
+        selected = _diverse_evidence(remaining)
+        if not selected:
+            break
+        batches.append(selected)
+        remaining = [item for item in remaining if item["id"] not in selected]
+    return batches
+
+
+def project_proposals(db, version_id, artifact, *, request=False, batch=0):
     if not artifact["data"] or not artifact["evidence"]:
         return {"status": "unavailable", "data": None}
     candidates = sorted(
@@ -176,7 +189,14 @@ def project_proposals(db, version_id, artifact, *, request=False):
             not bool(item.get("symbol_name")),
         ),
     )
-    evidence = _diverse_evidence(candidates)
+    batches = _evidence_batches(candidates)
+    if batch < 0 or batch >= len(batches):
+        return {
+            "status": "unavailable",
+            "data": None,
+            "message": "This source area is unavailable.",
+        }
+    evidence = batches[batch]
     indexed = artifact["fact_layer"]
     symbols = {
         fact["symbol_id"]: (fact["label"], set(fact["evidence_ids"]) & evidence.keys())
@@ -231,13 +251,19 @@ def project_proposals(db, version_id, artifact, *, request=False):
         "selected_files": len({item["path"] for item in evidence.values()}),
         "indexed_files": artifact["data"]["project"]["repository_summary"]["file_count"],
         "selected_excerpts": len(evidence),
+        "batch": batch,
+        "batches": len(batches),
+        "paths": sorted({item["path"] for item in evidence.values()}),
     }
     if result["data"] is not None:
-        proposals = [
-            item
-            | {"id": sha256(f"{version_id}:{item['name'].strip().casefold()}".encode()).hexdigest()}
-            for item in result["data"]["proposals"]
-        ]
+
+        def proposal_id(item):
+            identity = f"{version_id}:{item['name'].strip().casefold()}"
+            if batch:
+                identity += f":{batch}"
+            return sha256(identity.encode()).hexdigest()
+
+        proposals = [item | {"id": proposal_id(item)} for item in result["data"]["proposals"]]
         result["data"] = result["data"] | {
             "proposals": proposals,
             "groups": proposal_groups(proposals, evidence),

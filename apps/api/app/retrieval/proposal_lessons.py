@@ -46,11 +46,12 @@ def teach_proposal(
     compact_experiment=False,
     plain_experiment=False,
     director=False,
+    batch=0,
 ):
     if compact_experiment and plain_experiment:
         raise ValueError("Select one compact lesson experiment.")
     artifact = project_knowledge(db, repository_id, version_id)
-    proposals = project_proposals(db, version_id, artifact)["data"] or {}
+    proposals = project_proposals(db, version_id, artifact, batch=batch)["data"] or {}
     proposal = next(
         (item for item in proposals.get("proposals", []) if item["id"] == proposal_id), None
     )

@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import uuid4
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -10,6 +12,24 @@ from app.intelligence.context_compiler import compile_context
 from app.intelligence.project_proposals import proposal_groups
 from app.intelligence.source_bindings import module_bindings
 from app.repositories.models import RepositoryVersion, SourceFile
+
+
+def test_lesson_lookup_uses_requested_discovery_batch(monkeypatch):
+    from app.retrieval import proposal_lessons
+
+    version = uuid4()
+    calls = []
+    monkeypatch.setattr(proposal_lessons, "project_knowledge", lambda *_: {"revision": version})
+
+    def proposals(_db, selected_version, artifact, *, batch):
+        calls.append((selected_version, artifact["revision"], batch))
+        return {"data": {"proposals": []}}
+
+    monkeypatch.setattr(proposal_lessons, "project_proposals", proposals)
+    with pytest.raises(HTTPException) as error:
+        proposal_lessons.teach_proposal(None, uuid4(), version, "unknown", batch=3)
+    assert error.value.status_code == 404
+    assert calls == [(version, version, 3)]
 
 
 def test_exact_scope_keeps_the_data_input_and_filter_in_each_revision():
