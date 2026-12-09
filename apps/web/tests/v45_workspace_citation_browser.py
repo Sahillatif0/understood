@@ -70,7 +70,9 @@ PROJECT = {
 def verify(url, executable):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=executable)
-        context = browser.new_context(viewport={"width": 390, "height": 844})
+        context = browser.new_context(
+            viewport={"width": 320, "height": 640}, has_touch=True
+        )
         context.add_init_script(
             'localStorage.setItem("understood:entry-intent", "learn");'
         )
@@ -109,9 +111,21 @@ def verify(url, executable):
                     "citations": [CITATION],
                     "uncertainties": [],
                     "teaching": [{"kind": "decision", "claim_indices": [0]}],
+                    "visual": {
+                        "prediction": {
+                            "title": "Project links",
+                            "question": "Will this row show a link?",
+                            "claim": 0,
+                            "cases": [
+                                {"label": "Project with a URL", "outcome": True},
+                                {"label": "Project without a URL", "outcome": False},
+                            ],
+                        }
+                    },
                     "claims": [
                         {
                             "text": "The row has a link when an address is set.",
+                            "simple": "A project only gets a link if it has an address.",
                             "citation_ids": [CITATION["id"]],
                         }
                     ],
@@ -137,24 +151,50 @@ def verify(url, executable):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url, wait_until="networkidle")
+        page.goto(url, wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="Your engineering briefing")).to_be_visible()
+
+        def fits_phone():
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        fits_phone()
         page.get_by_role("navigation", name="Project navigation").get_by_role(
             "button", name="Understand", exact=True
         ).click()
         page.get_by_text("Explore possible features with AI", exact=True).click()
         page.get_by_role("button", name="Teach me how it works").click()
         lesson = page.get_by_role("region", name="Teaching from this answer")
+        expect(lesson.get_by_text("A project only gets a link if it has an address.")).to_be_visible()
+        expect(page.get_by_text("Saved lesson", exact=True)).to_be_visible()
+        practice = lesson.get_by_text("Try a prediction", exact=True)
+        exercise = lesson.get_by_role("region", name="Project links")
+        expect(exercise).not_to_be_visible()
+        fits_phone()
+        practice.tap()
+        expect(exercise.get_by_text("Will this row show a link?")).to_be_visible()
+        expect(exercise.get_by_role("status")).to_have_text("")
+        exercise.get_by_role("button", name="Yes", exact=True).tap()
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
+        exercise.get_by_role("button", name="Switch to Project without a URL").tap()
+        expect(exercise.get_by_text("Sample 2 of 2", exact=False)).to_be_focused()
+        expect(exercise.get_by_role("status")).to_have_text("")
+        exercise.get_by_role("button", name="No", exact=True).press("Enter")
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
         lesson.get_by_label("Answer explanation depth").select_option("technical")
-        citation = lesson.get_by_role(
-            "button", name=f"{FILE['path']}:28–28", exact=True
-        )
-        citation.press("Enter")
+        expect(exercise.get_by_text("Sample 2 of 2", exact=False)).to_be_visible()
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 640})
+            fits_phone()
+        citation = exercise.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True)
+        citation.tap()
         panel = page.locator("#advanced")
         expect(panel).to_have_attribute("open", "")
         expect(
             panel.get_by_role("heading", name=FILE["path"], exact=True)
         ).to_be_visible()
         expect(panel.locator("code")).to_contain_text("Read more")
+        fits_phone()
         assert [
             (method, path, params)
             for method, path, params in calls
@@ -217,7 +257,7 @@ def main():
                 server.terminate()
                 server.wait(timeout=15)
     print(
-        "Workspace citation reached the pinned revision, file and line without inference."
+        "Phone workspace reached a saved lesson, practice, feedback and pinned source without inference."
     )
 
 

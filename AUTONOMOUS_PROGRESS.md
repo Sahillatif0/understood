@@ -319,3 +319,7 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - Prepared [the Terra Medium UI/UX handoff](docs/UNDERSTOOD_UIUX_HANDOFF.md).
   A model can be selected explicitly, but the checked launch commands do not
   expose a hard inference quota. No Codex task was dispatched.
+
+### 2026-12-09: Phone learning journey (offline fixture)
+
+Cloud Chromium passed the Workspace flow from the engineering briefing to a saved sourced explanation, optional prediction, both outcomes with feedback, a depth change, and the pinned file at line 28. Checked touch, keyboard, focus, and horizontal overflow at widths of 320 and 390 pixels. API responses use a fixed fixture; no model, provider, or external requests. This covers one Workspace path, not a new import, AI-authored practice, or a learner usability trial.
