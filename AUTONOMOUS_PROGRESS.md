@@ -294,3 +294,16 @@ Do not promote this opt-in path or infer generalization from one fixture.
   `python benchmarks/teaching_holdout/prepare.py renewal-practice`. Do not dispatch
   without a new scope. No Codex, external inference, or source-sharing changes.
 - API regression with a disposable PostgreSQL database: 281 passed, with four Linux-only worktree checks skipped.
+
+### Explicit practice: one live synthetic request
+
+- Exactly one approved Groq call for `renewal-practice` at the frozen packet hash
+  `694e0199911270805617f6fd3cc56b8bdffd6c2049638f1b3014d478d6cec4d3`.
+  Guarded preflight matched the single two-line synthetic excerpt and question.
+  No repository source, retries, other providers, Codex, or configuration changes.
+- Requested `openai/gpt-oss-120b`. HTTP 200 and finish `stop`, but the application
+  reported `schema_invalid` and fell back to the cited excerpt. No accepted generated
+  explanation, no exercise to replay; explicit practice remains default-off.
+- 1,084 input tokens (768 cached), 639 output (511 reasoning), 2.648 s adapter wall
+  time. HTTP success alone is not a teaching pass. No raw invalid response was
+  retained by this harness, so the exact offending field is unknown.
