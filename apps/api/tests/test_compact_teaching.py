@@ -17,6 +17,8 @@ from app.retrieval.compact_teaching import (
     normalize_compact,
 )
 from app.retrieval.plain_teaching import (
+    CITATION_PROMPT,
+    CITATION_SCHEMA,
     EXAMPLE,
     PLAIN_PROMPT,
     PlainCompactTeaching,
@@ -167,9 +169,7 @@ def groq():
     )
 
 
-def test_ordinary_completion_only_changes_response_format_and_recovers_presentation(
-    monkeypatch, compact, groq
-):
+def test_ordinary_completion_labels_evidence_and_recovers_presentation(monkeypatch, compact, groq):
     payload = {"question": "What shows up?", "evidence": EVIDENCE}
     wires = []
 
@@ -179,10 +179,13 @@ def test_ordinary_completion_only_changes_response_format_and_recovers_presentat
         if "response_format" in body:
             text = json.dumps(compact)
         else:
+            ordinary = deepcopy(compact)
+            for fact in ordinary["facts"]:
+                fact["refs"] = [f"excerpt-{index}" for index in fact["refs"]]
             text = (
                 "Here is the lesson:\n```json\n"
                 + json.dumps(
-                    compact
+                    ordinary
                     | {"experiment": {"code": "no"}, "technique": "arbitrary", "analogy": "x" * 351}
                 )
                 + "\n```"
@@ -196,12 +199,20 @@ def test_ordinary_completion_only_changes_response_format_and_recovers_presentat
     strict = CompactTeaching(groq).generate_structured("", payload)
     adapter = PlainCompactTeaching(groq)
     plain = adapter.generate_structured("", payload)
-    assert wires[0].pop("response_format")["json_schema"]["strict"]
-    assert wires[1]["messages"][0]["content"] == PLAIN_PROMPT
-    wires[1]["messages"][0]["content"] = PROMPT
-    assert wires[0] == wires[1]
+    assert wires[0]["response_format"]["json_schema"]["strict"]
+    assert "response_format" not in wires[1]
+    assert wires[0]["messages"][0]["content"] == PROMPT
+    assert wires[1]["messages"][0]["content"] == CITATION_PROMPT
+    assert json.dumps(CITATION_SCHEMA, separators=(",", ":")) in CITATION_PROMPT
+    wire = json.loads(wires[1]["messages"][1]["content"])
+    assert wire["question"] == payload["question"]
+    assert wire["allowed_citation_keys"] == ["excerpt-1", "excerpt-2"]
+    assert wire["evidence"] == [
+        {"citation_key": "excerpt-1", "text": EVIDENCE[0]["text"]},
+        {"citation_key": "excerpt-2", "text": EVIDENCE[1]["text"]},
+    ]
+    assert payload["evidence"] == EVIDENCE
     assert wires[1]["max_completion_tokens"] == 3072 and wires[1]["reasoning_effort"] == "low"
-    assert wires[1]["messages"][0]["content"] == PROMPT
     assert strict["claims"] == plain["claims"]
     assert strict["limitation"] == plain["limitation"]
     assert [block["kind"] for block in plain["teaching"]] == ["annotated_source"]
@@ -266,9 +277,12 @@ def test_plain_completion_preserves_transport_sharing_gate(monkeypatch, groq):
         remote_source_allowed.reset(previous)
 
 
-@pytest.mark.parametrize("refs", [[], [3], ["1"], [True]])
+@pytest.mark.parametrize(
+    "refs", [[], [70], ["70"], ["1"], [True], [{}], ["excerpt-3"], ["excerpt-1", "excerpt-1"]]
+)
 def test_ordinary_completion_preserves_the_citation_boundary(monkeypatch, compact, groq, refs):
     compact["facts"][0]["refs"] = refs
+    compact["facts"][1]["refs"] = ["excerpt-1"]
     monkeypatch.setattr(groq, "generate_plain_completion", lambda *_a, **_kw: json.dumps(compact))
     with pytest.raises(ValueError):
         PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})
