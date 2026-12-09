@@ -28,6 +28,10 @@
 
 ## 3. Raise teaching and design quality
 
+- [ ] Give each learning screen one clear next action. Start with the short explanation; reveal practice, source and technical depth on demand, without hiding them from experienced users.
+- [ ] Audit the whole flow on a phone: overview → first explanation → practice → feedback → source. Measure overflow, distractions, number of decisions per screen, and whether a beginner can tell what to do next.
+- [ ] Check information load with real learners instead of grading only visual polish; ask where they felt lost or overwhelmed and remove low-value UI before adding more.
+
 - [ ] Establish intuition before terminology. Prefer short examples and annotated source over long paragraphs, repetitive cards, generic diagrams and excessive choices.
 - [ ] Choose the format for the question: concise explanation, named visual walkthrough, meaningful analogy, interactive experiment, or a clear evidence gap. Do not force an experiment onto every answer.
 - [ ] Use behavior-specific illustrations, interactive predictions and feedback that explain cause and effect. Show what AI authored, what the renderer produced, and what remains unverified.
