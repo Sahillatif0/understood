@@ -8,12 +8,42 @@ export default function PredictionCheck() {
   const [client] = useState(() => new QueryClient());
   const [opened, setOpened] = useState("");
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const [heldOut, setHeldOut] = useState(false);
+  useEffect(() => {
+    setHeldOut(new URLSearchParams(window.location.search).has("held-out"));
+    setReady(true);
+  }, []);
   return (
     <QueryClientProvider client={client}>
       <main className="field-guide mx-auto max-w-4xl p-4"
         style={{ background: "var(--fg-paper)", color: "var(--fg-ink)" }}
         data-hydrated={ready}>
+        {ready && (heldOut ? (
+          <QuestionTeaching
+            blocks={[{ kind: "decision", claim_indices: [0] }]}
+            identity="paused-run-resume"
+            base=""
+            open={(path, line) => setOpened(`${path}:${line}`)}
+            claims={[{
+              text: 'The resume check requires status === "paused" and !locked.',
+              simple: "A paused run can resume only after its lock is released.",
+              citation_ids: ["resume-rule"],
+            }]}
+            references={[{ id: "resume-rule", path: "src/runner/resume.ts", start_line: 12, end_line: 16 }]}
+            uncertainties={[]}
+            visual={{
+              prediction: {
+                title: "Resuming a run",
+                question: "Will the scheduler resume this run?",
+                claim: 0,
+                cases: [
+                  { label: "Paused run with a lock", outcome: false },
+                  { label: "Paused run without a lock", outcome: true },
+                ],
+              },
+            }}
+          />
+        ) : (
         <QuestionTeaching
           blocks={[
             { kind: "decision", claim_indices: [0, 1] },
@@ -45,6 +75,7 @@ export default function PredictionCheck() {
             },
           }}
         />
+        ))}
         {opened && <aside aria-label="Citation target">{opened}</aside>}
       </main>
     </QueryClientProvider>

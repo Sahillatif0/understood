@@ -157,3 +157,7 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - Full API suite: 249 passed, 22 skipped. Zero outbound provider calls. Keep real-repo data
   outside this pilot; if separately authorized, start with only the synthetic held-out exercise,
   one request per approved provider, no retries or automatic switching.
+- Independent browser fixture: a paused-run lock decision, not the project-link rule, passed
+  keyboard/touch at 320px and 390px, including opposite outcomes, feedback reset, depth
+  switching and the source callback. The original exercise still passes. This is author-written
+  synthetic UI evidence, not proof of live AI authorship or an actual source server.

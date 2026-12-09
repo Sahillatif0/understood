@@ -98,9 +98,43 @@ def verify(url, executable, output):
         exercise.screenshot(path=output / "prediction-mobile.png")
         page.set_viewport_size({"width": 320, "height": 820})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        verify_held_out(page, url, output)
         assert not requests, requests
         assert not errors, errors
         browser.close()
+
+
+def verify_held_out(page, url, output):
+    page.goto(url + "/prediction-check?held-out", wait_until="domcontentloaded")
+    expect(page.get_by_role("main")).to_have_attribute("data-hydrated", "true")
+    lesson = page.get_by_role("region", name="Teaching from this answer")
+    lesson.get_by_text("Try a prediction", exact=True).press("Enter")
+    exercise = lesson.get_by_role("region", name="Resuming a run")
+    expect(exercise).to_be_visible()
+    expect(exercise.get_by_text("Sample 1 of 2 · Paused run with a lock")).to_be_visible()
+    expect(exercise.get_by_text("Will the scheduler resume this run?")).to_be_visible()
+    status = exercise.get_by_role("status")
+    source = exercise.get_by_role("button", name="Source: resume.ts, line 12")
+    expect(source).not_to_be_visible()
+    exercise.get_by_role("button", name="Yes", exact=True).press("Enter")
+    expect(status).to_contain_text("Not quite. The answer for this sample is no.")
+    expect(status).to_contain_text("only after its lock is released")
+    source.tap()
+    expect(page.get_by_label("Citation target")).to_have_text("src/runner/resume.ts:12")
+    exercise.get_by_role("button", name="Switch to Paused run without a lock").tap()
+    expect(status).to_have_text("")
+    expect(source).not_to_be_visible()
+    expect(
+        exercise.get_by_text("Sample 2 of 2 · Paused run without a lock")
+    ).to_be_visible()
+    exercise.get_by_role("button", name="Yes", exact=True).tap()
+    expect(status).to_contain_text("Correct. The answer for this sample is yes.")
+    lesson.get_by_label("Answer explanation depth").select_option("technical")
+    expect(status).to_contain_text('status === "paused" and !locked')
+    for width in (320, 390):
+        page.set_viewport_size({"width": width, "height": 820})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    exercise.screenshot(path=output / "prediction-held-out-mobile.png")
 
 
 def main():
@@ -162,7 +196,7 @@ def main():
         source.unlink(missing_ok=True)
         route.rmdir()
     print(
-        "Prediction cases, feedback, depth, citation handoff and mobile verified without inference."
+        "Original and held-out prediction cases, feedback, depth, citation handoff and mobile verified without inference."
     )
 
 
