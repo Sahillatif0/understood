@@ -10,7 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
 from app.retrieval.search import Excerpt
-from app.retrieval.teaching_visual import DIRECTOR, PREDICTION_PILOT, normalize_visual
+from app.retrieval.teaching_visual import (
+    DIRECTOR,
+    PRACTICE_PRIORITY,
+    PREDICTION_PILOT,
+    normalize_visual,
+)
 
 CONTEXT_CHARACTERS = 10_000
 logger = logging.getLogger(__name__)
@@ -130,6 +135,7 @@ def answer_question(
     version_id: UUID | None = None,
     director: bool = False,
     prediction_pilot: bool = False,
+    practice_requested: bool = False,
     depth: Literal["simple", "detailed", "technical"] | None = None,
 ) -> Answer:
     diagnostics = dict(diagnostics or {})
@@ -140,6 +146,8 @@ def answer_question(
         instructions = SYSTEM + DIRECTOR if director else SYSTEM
         if director and prediction_pilot:
             instructions += PREDICTION_PILOT
+            if practice_requested:
+                instructions += PRACTICE_PRIORITY
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -305,8 +313,9 @@ def answer_question(
                     if claim.citation_ids:
                         positions[index] = len(cited)
                         cited.append(claim)
+                raw_visual = raw.get("visual") if director else None
                 visual, rejected = normalize_visual(
-                    raw.get("visual") if director else None,
+                    raw_visual,
                     {
                         original: position
                         for original, position in positions.items()
@@ -316,6 +325,13 @@ def answer_question(
                 )
                 if rejected:
                     diagnostics["discarded_visual_parts"] = rejected
+                if director and prediction_pilot:
+                    if visual and "prediction" in visual:
+                        diagnostics["prediction_status"] = "accepted"
+                    elif isinstance(raw_visual, dict) and raw_visual.get("prediction") is not None:
+                        diagnostics["prediction_status"] = "rejected"
+                    else:
+                        diagnostics["prediction_status"] = "not_returned"
                 paragraphs = [
                     labels.get(claim.support or "", "")
                     + claim.text

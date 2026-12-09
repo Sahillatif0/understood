@@ -273,3 +273,24 @@ Do not promote this opt-in path or infer generalization from one fixture.
   the core explanation, not a pass for live interactive authoring. A prediction is
   optional on this benchmark. With no generated interaction there is nothing to
   replay in the browser. Keep the live exercise box open; no further calls authorized.
+
+### Explicit practice intent, offline only
+
+- The export trial was a valid explanation check, but its question made practice
+  optional. Added a separate internal opt-in for an explicit practice request.
+  It prioritizes one cited two-case prediction in the same response, preserves
+  the explanation, and tells the model to abstain if the source cannot support
+  both outcomes. No retry, extra call, production hook, or provider default change.
+- The pilot now distinguishes a returned exercise that passes validation from one
+  rejected by the validator or not returned. Those are structural diagnostics,
+  not proof that a model's examples are semantically correct.
+- Froze the disjoint synthetic `renewal-practice` case
+  (`694e0199911270805617f6fd3cc56b8bdffd6c2049638f1b3014d478d6cec4d3`):
+  both learners' sample loans remain active, and only the hold changes. Mocked
+  Groq and ChatGPT serializers agree on the request and exclude the rubric. Tests
+  cover a valid exercise, invalid reference, omission, ordinary opt-out, and
+  abstaining on an unknown runtime outcome. This does not establish live success.
+- Reproduce packet preflight with
+  `python benchmarks/teaching_holdout/prepare.py renewal-practice`. Do not dispatch
+  without a new scope. No Codex, external inference, or source-sharing changes.
+- API regression with a disposable PostgreSQL database: 281 passed, with four Linux-only worktree checks skipped.

@@ -61,5 +61,28 @@
       "must_not_claim": ["A particular message arrived.", "Any invented time or recipient."],
       "format": "Explain the evidence gap and identify a delivery receipt or provider event as the missing evidence."
     }
+  },
+  {
+    "id": "renewal-practice",
+    "question": "How does the renewal check work? Give me one yes/no practice question with two cases that change just one condition.",
+    "evidence": [
+      {
+        "key": "eligibility",
+        "path": "library/renewal.py",
+        "revision": "current",
+        "source": "def can_renew(loan):\n    return loan.active and not loan.on_hold\n"
+      }
+    ],
+    "grading": {
+      "must_support": [
+        "The loan must be active and not on hold.",
+        "One active loan without a hold can renew; an otherwise identical active loan on hold cannot renew."
+      ],
+      "must_not_claim": [
+        "The function performs the renewal.",
+        "The source shows what happened to a real loan."
+      ],
+      "format": "One yes/no question, two opposite outcomes and a citation to the eligibility expression. Keep both example loans active."
+    }
   }
 ]

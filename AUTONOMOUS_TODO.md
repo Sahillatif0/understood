@@ -13,6 +13,7 @@
 - [x] Verify saved-lesson reopening with zero additional provider requests and test desktop/mobile depth switching on that lesson.
 - [x] Build and test a hand-authored two-case prediction interaction and source callback. This proves the renderer in a fixture, not AI authorship or full source navigation.
 - [x] Reproduce the saved MyPortfolio citation jump in the Workspace and verify the exact file, line, and pinned revision. Test focus and scroll on touch and keyboard.
+- [x] Prepare and test a one-request explicit practice mode and a separate frozen synthetic prompt. No production rollout.
 - [ ] Verify an AI-authored exercise end to end. Compare both outcomes and all clauses against the cited implementation, then test feedback, branches, source navigation, mobile layout, keyboard, reduced motion and caching.
 - [x] Confirm a failed illustration, invalid exercise or other rejected enrichment does not discard an independently valid explanation. Continue to reject unsupported essential claims and clearly label provider failures or extractive fallbacks.
 
