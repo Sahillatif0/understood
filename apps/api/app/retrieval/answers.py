@@ -126,6 +126,53 @@ def answer_cache_schema() -> dict:
     return schema
 
 
+def _safe_schema_issues(error: ValidationError) -> list[dict[str, str]]:
+    """Report schema positions only; provider-defined keys and values stay private."""
+    fields = {
+        "insufficient_evidence",
+        "claims",
+        "limitation",
+        "teaching",
+        "text",
+        "citation_ids",
+        "support",
+        "simple",
+        "kind",
+        "claim_indices",
+        "illustrative_text",
+        "scene",
+    }
+    codes = {
+        "missing",
+        "extra_forbidden",
+        "model_type",
+        "dict_type",
+        "list_type",
+        "bool_type",
+        "bool_parsing",
+        "string_type",
+        "string_too_short",
+        "string_too_long",
+        "too_long",
+        "too_short",
+        "literal_error",
+        "uuid_type",
+        "uuid_parsing",
+        "int_type",
+        "int_parsing",
+        "value_error",
+    }
+    issues = []
+    for item in error.errors(include_url=False, include_context=False, include_input=False)[:5]:
+        parts = [
+            "[]" if isinstance(part, int) else part if part in fields else "*"
+            for part in item["loc"][:5]
+        ]
+        code = item["type"]
+        issues.append({"path": ".".join(parts) or "$", "type": code if code in codes else "other"})
+    return issues
+
+
 def answer_question(
     question: str,
     results: list[Excerpt],
@@ -370,7 +417,9 @@ def answer_question(
             diagnostics["provider_error"] = {"status": exc.status, "code": exc.code}
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "provider_failed"
-        except (ValidationError, ValueError):
+        except ValueError as exc:
+            if isinstance(exc, ValidationError):
+                diagnostics["schema_issues"] = _safe_schema_issues(exc)
             generation_error = "Model response did not match the required answer format."
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             diagnostics["usage"] = getattr(generator, "last_usage", None)

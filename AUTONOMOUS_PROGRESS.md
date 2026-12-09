@@ -307,3 +307,15 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - 1,084 input tokens (768 cached), 639 output (511 reasoning), 2.648 s adapter wall
   time. HTTP success alone is not a teaching pass. No raw invalid response was
   retained by this harness, so the exact offending field is unknown.
+
+### Redacted format diagnostics and UI/UX handoff
+
+- Invalid generated-answer schemas now record up to five known field paths and
+  error types. Unknown keys and array positions are masked; response values,
+  error messages, Pydantic context and raw provider output are not retained by
+  this path. The answer still falls back to the available source with no retry.
+- Focused API regression: 63 passed, 1 database-gated skip; Ruff passed. No
+  provider or Codex calls. This does not recover the old invalid reply.
+- Prepared [the Terra Medium UI/UX handoff](docs/UNDERSTOOD_UIUX_HANDOFF.md).
+  A model can be selected explicitly, but the checked launch commands do not
+  expose a hard inference quota. No Codex task was dispatched.
