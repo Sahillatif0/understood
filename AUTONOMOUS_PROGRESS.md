@@ -74,3 +74,19 @@ Do not promote this opt-in path or infer generalization from one fixture.
   (Playwright Chromium installed, or pass `--chromium PATH`).
 - Next: verify the real workspace citation jump and prepare a separately scoped authoring trial
   that compares generated contrasting cases against this manually grounded reference.
+
+## Next experiment: AI authors one contrasting pair
+- Keep the saved live explanation as the control and the hand-authored exercise as the reference.
+  Use a closed optional payload: one cited claim, two short case labels, opposite Boolean results,
+  and a yes/no question. No generated code or execution. A rejected exercise must not replace
+  or hide a valid explanation.
+- First test the authoring request offline against a synthetic conditional-UI example. Negative
+  checks: inverted result, same result twice, wrong claim or citation, unsupported guarantees, or
+  pretending the simulation ran the project. Treat schema checks and semantic grading separately.
+- If a live pilot is needed, preflight one request with only the two pinned windows previously used;
+  do not dispatch without a new scoped approval. Grade both outcomes independently against the
+  condition, then verify browser feedback, cited evidence and zero-work cache replay. Only after
+  that, test a held-out decision in a different repo with its own source scope.
+- Follow-up source check: the production workspace rendered and displayed the citation, but the
+  test did not observe the expected Advanced panel or source request on click. The fixture
+  verified the component's callback only. Do not mark real navigation as passing.
