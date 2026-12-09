@@ -14,11 +14,14 @@ Produce the first useful, independently source-graded live lesson through the V4
   validation, permissions, provider defaults, strict experiment, and frozen diagnostics stay intact.
 - The ordinary cache identity changed. The wire capture test checks that only the ordinary protocol
   changes, while original citation IDs and optional-presentation recovery remain intact.
-- Offline checks: 103 passed, 4 skipped across the compact adapter, retrieval, Teaching Director,
-  and repository facts suites; focused Ruff passed. Validation checks citation membership,
+- Offline checks: 240 passed, 22 skipped in the full API suite; focused Ruff passed. The Windows
+  cold-cache app route captured the exact approved source ranges without egress; the mock transport
+  deliberately returned 503 and the route fell back. Validation checks citation membership,
   not semantic entailment. No browser or live verification yet.
 - Live usage in this checkpoint: **0 / 3** new physical Groq requests; seven reserved slots
-  untouched. No configured Groq credential in this isolated checkout.
+  untouched. Windows has the existing Groq configuration. The live command was blocked before
+  dispatch because the egress review requires explicit chat authorization for the exact payload
+  and destination. Sharing was restored after the offline capture.
 
 ## Next
 Use the existing configured app and the prior cold-cache proposal path with only the two approved
