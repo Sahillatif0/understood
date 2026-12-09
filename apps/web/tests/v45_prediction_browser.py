@@ -15,7 +15,9 @@ from playwright.sync_api import expect, sync_playwright
 def verify(url, executable, output):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=executable)
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 900}, has_touch=True
+        )
         requests = []
 
         def local_only(route):
@@ -38,7 +40,15 @@ def verify(url, executable, output):
         expect(reading.get_by_text("The project row stays visible", exact=False)).to_be_visible()
         expect(reading.get_by_role("button", name="Step 2", exact=True)).not_to_be_visible()
         expect(reading.get_by_text("museum label", exact=False)).not_to_be_visible()
-        page.set_viewport_size({"width": 390, "height": 820})
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 820})
+            source = reading.get_by_role("button", name="ProjectIndex.tsx", exact=False)
+            assert source.bounding_box()["height"] >= 44, f"Citation tap target at {width}px"
+            expect(source).to_have_text("Source: ProjectIndex.tsx, line 38")
+            source.tap()
+            expect(page.get_by_label("Citation target")).to_have_text(
+                "src/components/ProjectIndex.tsx:38"
+            )
         page.screenshot(path=output / "lesson-initial-mobile.png")
         page.set_viewport_size({"width": 1280, "height": 900})
         reading.get_by_role("button", name="Next step").press("Enter")
@@ -70,7 +80,9 @@ def verify(url, executable, output):
         depth.select_option("technical")
         expect(status).to_contain_text("checks whether href has a value")
         expect(exercise.get_by_text("Sample 2 of 2 · Project without a URL")).to_be_visible()
-        exercise.get_by_role("button", name="ProjectIndex.tsx", exact=False).click()
+        exercise.get_by_role(
+            "button", name="src/components/ProjectIndex.tsx:38–46", exact=True
+        ).click()
         expect(page.get_by_label("Citation target")).to_have_text(
             "src/components/ProjectIndex.tsx:38"
         )

@@ -1889,6 +1889,15 @@
 .fg-reading-steps { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin-block: .6rem; }
 .fg-reading-steps span { font-size: .83rem; color: var(--fg-muted); }
 .fg-reading-steps button { min-block-size: 44px; }
+@media (max-width: 640px) {
+  .fg-lesson-reading .fg-claim-source {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    margin-block-start: 0;
+  }
+}
 .fg-prediction {
   border-top: 1px solid var(--fg-rule);
   margin-top: 8px;

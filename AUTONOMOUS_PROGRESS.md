@@ -129,3 +129,19 @@ Do not promote this opt-in path or infer generalization from one fixture.
   disclosure; their full environment-dependent scenarios were not rerun.
 - No live provider usage or deployment. The actual workspace citation click remains separate
   from this fixture's verified callback and the direct source API check.
+
+## Parallel verification checkpoint
+- **Evaluation:** frozen five synthetic questions across a handoff/misconception, state choice,
+  short lookup, historical comparison, and runtime evidence gap. The runnable preflight emits
+  the case and fingerprint only; it never includes the independent rubric or dispatches.
+  See `benchmarks/teaching_holdout`. Two preflight tests and 91 focused teaching/provider tests passed.
+- **Source jump:** the current Workspace passed a Chromium regression at 390px with a synthetic
+  cached lesson. A keyboard citation click opens Advanced and requests the exact pinned revision,
+  encoded file path and line 28, then displays the excerpt. No app fix was needed for this
+  reproduction. The earlier MyPortfolio run remains inconclusive, not a confirmed defect or pass.
+  Reproduce with `python apps/web/tests/v45_workspace_citation_browser.py`.
+- **Mobile reading:** in Simple depth, citations use a plain “Source” label, filename and line,
+  instead of a full implementation path. A previously failing 44px tap-target assertion now
+  passes at 320px and 390px using real touch emulation in the fixture. Technical depth retains
+  the exact path and full range. Grounded explanation and source callback are unchanged.
+  No provider requests in any lane.

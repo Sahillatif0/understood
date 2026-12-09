@@ -312,18 +312,28 @@ function ClaimSources({
       {claim.citation_ids.map((id) => {
         const ref = citations.get(id);
         if (!ref) return null;
-        const label = `${ref.path}:${ref.start_line}${depth === "technical" ? `–${ref.end_line}` : ""}`;
+        const fullLabel = `${ref.path}:${ref.start_line}`;
+        const filename = ref.path.split("/").at(-1) || ref.path;
+        const label =
+          depth === "simple"
+            ? `Source: ${filename}, line ${ref.start_line}`
+            : depth === "technical"
+              ? `${fullLabel}–${ref.end_line}`
+              : fullLabel;
         return open ? (
           <button
-            className="fg-source-link mr-3 break-all"
+            className="fg-source-link fg-claim-source"
             type="button"
+            title={fullLabel}
             key={id}
             onClick={() => open(ref.path, ref.start_line)}
           >
             {label}
           </button>
         ) : (
-          <small key={id}>{label}</small>
+          <small key={id} title={fullLabel}>
+            {label}
+          </small>
         );
       })}
     </div>
