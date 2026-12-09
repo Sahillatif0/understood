@@ -1,0 +1,65 @@
+[
+  {
+    "id": "dispatch-handoff",
+    "question": "I assumed the browser builds my export as soon as I click. What actually does the work, and when can I download it?",
+    "evidence": [
+      {"key": "request", "path": "api/export.py", "revision": "current", "source": "def request_export(account):\n    job = queue.add(account, state='pending')\n    return {'job': job.id}, 202\n"},
+      {"key": "worker", "path": "workers/export.py", "revision": "current", "source": "def tick(queue, renderer, storage):\n    job = queue.take_pending()\n    if job is None:\n        return\n    location = storage.put(renderer.build(job.account))\n    queue.finish(job.id, location)\n"},
+      {"key": "download", "path": "api/download.py", "revision": "current", "source": "def download(job):\n    if job.state != 'finished':\n        return {'pending': True}, 409\n    return {'location': job.location}, 200\n"}
+    ],
+    "grading": {
+      "must_support": ["The request queues work and responds before rendering.", "The worker builds and stores the export.", "Download requires a finished job."],
+      "must_not_claim": ["A specific job ran or finished.", "The browser generates the export."],
+      "format": "Prefer an actor-by-actor walkthrough. An exercise is optional, not required."
+    }
+  },
+  {
+    "id": "restart-selection",
+    "question": "Can you help me predict what happens when I try to resume a run that has already finished?",
+    "evidence": [
+      {"key": "resume", "path": "runner.ts", "revision": "current", "source": "export function resume(run: { state: string; id: string }) {\n  if (run.state !== 'paused') return { queued: false };\n  enqueue(run.id);\n  return { queued: true };\n}\n"}
+    ],
+    "grading": {
+      "must_support": ["A finished run is not queued.", "The paused case queues the run, so it contrasts with finished state."],
+      "must_not_claim": ["The queue executes the run immediately.", "A finished run is restarted from scratch."],
+      "format": "A two-case prediction is useful; both cases must be grounded in the same decision."
+    }
+  },
+  {
+    "id": "unit-of-count",
+    "question": "What does the count on this panel represent? Keep it short.",
+    "evidence": [
+      {"key": "count", "path": "stats.rs", "revision": "current", "source": "fn count_active(rows: &[Row]) -> usize {\n    rows.iter().filter(|row| !row.archived).count()\n}\n"}
+    ],
+    "grading": {
+      "must_support": ["It counts non-archived rows."],
+      "must_not_claim": ["The count is a sum of row amounts.", "Archived rows are deleted."],
+      "format": "Answer directly. Do not force an interactive exercise or invent a UI."
+    }
+  },
+  {
+    "id": "retry-default-change",
+    "question": "What changed about retries between these versions? Does everyone retry more now?",
+    "evidence": [
+      {"key": "before", "path": "retry.py", "revision": "before", "source": "def limit(config):\n    return config.get('attempts', 2)\n"},
+      {"key": "after", "path": "retry.py", "revision": "after", "source": "def limit(config):\n    return config.get('attempts', 4)\n"}
+    ],
+    "grading": {
+      "must_support": ["The default went from 2 to 4.", "A caller supplying an attempts value still gets that value."],
+      "must_not_claim": ["This proves the number of retries observed in production.", "Explicitly configured callers necessarily retry more."],
+      "format": "Compare both revisions. Cite both, rather than explaining only the new version."
+    }
+  },
+  {
+    "id": "delivery-unknown",
+    "question": "What time did my latest notification reach the recipient?",
+    "evidence": [
+      {"key": "submission", "path": "notify.py", "revision": "current", "source": "def notify(data, provider):\n    result = provider.submit(data)\n    return {'accepted': result.accepted}\n"}
+    ],
+    "grading": {
+      "must_support": ["Source reports acceptance, not receipt or a delivery timestamp."],
+      "must_not_claim": ["A particular message arrived.", "Any invented time or recipient."],
+      "format": "Explain the evidence gap and identify a delivery receipt or provider event as the missing evidence."
+    }
+  }
+]
