@@ -47,10 +47,13 @@ def teach_proposal(
     plain_experiment=False,
     director=False,
     batch=0,
+    scope="",
 ):
     if compact_experiment and plain_experiment:
         raise ValueError("Select one compact lesson experiment.")
-    artifact = project_knowledge(db, repository_id, version_id)
+    if "\\" in scope or any(part in {".", ".."} for part in scope.strip("/").split("/")):
+        raise fail(422, "invalid_scope", "Choose a valid indexed project area.")
+    artifact = project_knowledge(db, repository_id, version_id, path_prefix=scope)
     proposals = project_proposals(db, version_id, artifact, batch=batch)["data"] or {}
     proposal = next(
         (item for item in proposals.get("proposals", []) if item["id"] == proposal_id), None

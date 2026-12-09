@@ -1,5 +1,6 @@
 import ast
 import re
+from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -769,14 +770,43 @@ def walkthrough(
     )
 
 
+@router.get(VERSION_PATH + "/intelligence/areas")
+def intelligence_areas(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    """List indexed source directories without assuming they represent features or roles."""
+    get_version(db, repository_id, version_id)
+    paths = db.scalars(
+        select(SourceFile.path)
+        .where(SourceFile.version_id == version_id)
+        .order_by(SourceFile.path)
+        .limit(5001)
+    ).all()
+    counts: Counter[str] = Counter()
+    for path in paths[:5000]:
+        parts = path.split("/")
+        if any(
+            part.lower() in {"tests", "test", "__tests__", "fixtures", "examples"} for part in parts
+        ):
+            continue
+        if not path.lower().endswith((".py", ".js", ".jsx", ".ts", ".tsx")):
+            continue
+        for depth in range(1, min(len(parts), 6)):
+            counts["/".join(parts[:depth])] += 1
+    ordered = sorted(counts, key=lambda item: (-counts[item], item))
+    return {
+        "areas": [{"path": path, "files": counts[path]} for path in ordered[:150]],
+        "truncated": len(paths) > 5000 or len(ordered) > 150,
+    }
+
+
 @router.get(VERSION_PATH + "/intelligence/project")
 def intelligence_project(
     repository_id: UUID,
     version_id: UUID,
     db: Database,
     batch: Annotated[int, Query(ge=0, le=99)] = 0,
+    scope: Annotated[str, Query(max_length=512)] = "",
 ) -> dict:
-    return _intelligence_project(repository_id, version_id, db, batch=batch)
+    return _intelligence_project(repository_id, version_id, db, batch=batch, scope=scope)
 
 
 @router.post(VERSION_PATH + "/intelligence/project")
@@ -786,9 +816,16 @@ def annotate_project(
     db: Database,
     propose: bool = False,
     batch: Annotated[int, Query(ge=0, le=99)] = 0,
+    scope: Annotated[str, Query(max_length=512)] = "",
 ) -> dict:
     return _intelligence_project(
-        repository_id, version_id, db, annotate=not propose, propose=propose, batch=batch
+        repository_id,
+        version_id,
+        db,
+        annotate=not propose,
+        propose=propose,
+        batch=batch,
+        scope=scope,
     )
 
 
@@ -800,9 +837,12 @@ def _intelligence_project(
     annotate: bool = False,
     propose: bool = False,
     batch: int = 0,
+    scope: str = "",
 ) -> dict:
     get_version(db, repository_id, version_id)
-    result = project_knowledge(db, repository_id, version_id, annotate=annotate)
+    if "\\" in scope or any(part in {".", ".."} for part in scope.strip("/").split("/")):
+        raise fail(422, "invalid_scope", "Choose a valid indexed project area.")
+    result = project_knowledge(db, repository_id, version_id, annotate=annotate, path_prefix=scope)
     result["interpretation"] = project_proposals(
         db, version_id, result, request=propose, batch=batch
     )

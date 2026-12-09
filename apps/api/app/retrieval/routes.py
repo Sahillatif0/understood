@@ -70,10 +70,11 @@ def ask_about_proposal(
     proposal_id: str,
     director: bool = False,
     batch: int = Query(default=0, ge=0, le=99),
+    scope: str = Query(default="", max_length=512),
 ):
     get_version(db, repository_id, version_id)
     return teach_proposal(
-        db, repository_id, version_id, proposal_id, director=director, batch=batch
+        db, repository_id, version_id, proposal_id, director=director, batch=batch, scope=scope
     )
 
 
@@ -99,23 +100,28 @@ def ask_source(
     db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
 ) -> Answer:
     get_version(db, repository_id, version_id)
-    if request.context and not request.path_prefix and not request.language:
+    matched_symbol = None
+    if request.context and not request.language:
         name = request.context.casefold()
         label = func.lower(GraphNode.label)
-        matching = list(
-            db.scalars(
-                select(GraphNode.label)
-                .where(
-                    GraphNode.version_id == version_id,
-                    GraphNode.kind.in_(("function", "method", "class")),
-                    or_(label == name, label.endswith(f".{name}", autoescape=True)),
+        candidates = select(GraphNode).where(
+            GraphNode.version_id == version_id,
+            GraphNode.kind.in_(("function", "method", "class")),
+            or_(label == name, label.endswith(f".{name}", autoescape=True)),
+        )
+        if request.path_prefix:
+            prefix = request.path_prefix.rstrip("/")
+            candidates = candidates.where(
+                or_(
+                    GraphNode.path == prefix,
+                    GraphNode.path.startswith(prefix + "/", autoescape=True),
                 )
-                .order_by((label == name).desc(), GraphNode.id)
-                .limit(2)
             )
+        matching = list(
+            db.scalars(candidates.order_by((label == name).desc(), GraphNode.id).limit(2))
         )
         if len(matching) == 2 and (
-            matching[0].casefold() != name or matching[1].casefold() == name
+            matching[0].label.casefold() != name or matching[1].label.casefold() == name
         ):
             return Answer(
                 mode="extractive",
@@ -127,6 +133,8 @@ def ask_source(
                 evidence_status="insufficient",
                 diagnostics={"answerability": "ambiguous_symbol"},
             )
+        if matching:
+            matched_symbol = matching[0]
     question = (
         f"About {request.context}: {request.question}" if request.context else request.question
     )
@@ -142,15 +150,27 @@ def ask_source(
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
     # Explicit search filters must continue to constrain every supplied excerpt.
-    if request.context and not request.path_prefix and not request.language:
+    if matched_symbol is not None:
         package = compile_context(
-            db, repository_id, version_id, "repository_question", request.context
+            db,
+            repository_id,
+            version_id,
+            "repository_question",
+            matched_symbol.label,
+            {"seed_path": matched_symbol.path, "seed_symbol_id": matched_symbol.id},
         )
         if (
             package.evidence
-            and (package.evidence[0].symbol_name or "").casefold() == request.context.casefold()
+            and (package.evidence[0].symbol_name or "").casefold()
+            == matched_symbol.label.casefold()
         ):
-            compiled = [compiled_excerpt(version_id, item) for item in package.evidence]
+            prefix = request.path_prefix.rstrip("/") if request.path_prefix else None
+            allowed = [
+                item
+                for item in package.evidence
+                if prefix is None or item.path == prefix or item.path.startswith(prefix + "/")
+            ]
+            compiled = [compiled_excerpt(version_id, item) for item in allowed]
             results = compiled + [
                 item
                 for item in results
@@ -159,7 +179,16 @@ def ask_source(
                     for found in compiled
                 )
             ]
-            diagnostics["compiler"] = package.diagnostics
+            diagnostics["compiler"] = (
+                {
+                    "scope_filtered": True,
+                    "selected": [
+                        {"path": item.path, "start_line": item.start_line} for item in allowed
+                    ],
+                }
+                if prefix
+                else package.diagnostics
+            )
     key = None
     if request.director and results:
         identity = digest(

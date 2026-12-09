@@ -41,6 +41,7 @@ export function SearchPanel({
   context,
   proposal,
   proposalBatch = 0,
+  proposalScope = "",
   preferredDepth,
 }: {
   base: string;
@@ -50,6 +51,7 @@ export function SearchPanel({
   context?: string;
   proposal?: string;
   proposalBatch?: number;
+  proposalScope?: string;
   preferredDepth?: Depth;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
@@ -61,7 +63,7 @@ export function SearchPanel({
         const result = await api<
           Omit<Result, "results"> & { citations: Excerpt[] }
         >(
-          `${base}/questions/proposals/${proposal}?director=true&batch=${proposalBatch}`,
+          `${base}/questions/proposals/${proposal}?director=true&batch=${proposalBatch}&scope=${encodeURIComponent(proposalScope)}`,
           {
             method: "POST",
           },

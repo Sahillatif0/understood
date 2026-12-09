@@ -259,6 +259,8 @@ def project_proposals(db, version_id, artifact, *, request=False, batch=0):
 
         def proposal_id(item):
             identity = f"{version_id}:{item['name'].strip().casefold()}"
+            if artifact.get("scope"):
+                identity += f":scope:{artifact['scope'].strip('/')}"
             if batch:
                 identity += f":{batch}"
             return sha256(identity.encode()).hexdigest()

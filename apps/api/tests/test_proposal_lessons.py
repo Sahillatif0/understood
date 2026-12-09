@@ -19,17 +19,26 @@ def test_lesson_lookup_uses_requested_discovery_batch(monkeypatch):
 
     version = uuid4()
     calls = []
-    monkeypatch.setattr(proposal_lessons, "project_knowledge", lambda *_: {"revision": version})
+
+    def knowledge(*_, path_prefix):
+        return {"revision": version, "scope": path_prefix}
+
+    monkeypatch.setattr(proposal_lessons, "project_knowledge", knowledge)
 
     def proposals(_db, selected_version, artifact, *, batch):
-        calls.append((selected_version, artifact["revision"], batch))
+        calls.append((selected_version, artifact["revision"], artifact["scope"], batch))
         return {"data": {"proposals": []}}
 
     monkeypatch.setattr(proposal_lessons, "project_proposals", proposals)
     with pytest.raises(HTTPException) as error:
-        proposal_lessons.teach_proposal(None, uuid4(), version, "unknown", batch=3)
+        proposal_lessons.teach_proposal(
+            None, uuid4(), version, "unknown", batch=3, scope="ui/staff"
+        )
     assert error.value.status_code == 404
-    assert calls == [(version, version, 3)]
+    assert calls == [(version, version, "ui/staff", 3)]
+    with pytest.raises(HTTPException) as error:
+        proposal_lessons.teach_proposal(None, uuid4(), version, "unknown", scope="../private")
+    assert error.value.status_code == 422
 
 
 def test_exact_scope_keeps_the_data_input_and_filter_in_each_revision():

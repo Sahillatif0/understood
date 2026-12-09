@@ -171,4 +171,6 @@ def test_project_discovery_batch_keeps_proposals_tied_to_selected_evidence(monke
     assert first["coverage"]["batches"] == 2
     assert set(first["coverage"]["paths"]).isdisjoint(second["coverage"]["paths"])
     assert first["data"]["proposals"][0]["id"] != second["data"]["proposals"][0]["id"]
+    scoped = module.project_proposals(None, version, artifact | {"scope": "area0"}, batch=0)
+    assert scoped["data"]["proposals"][0]["id"] != first["data"]["proposals"][0]["id"]
     assert module.project_proposals(None, version, artifact, batch=2)["status"] == "unavailable"

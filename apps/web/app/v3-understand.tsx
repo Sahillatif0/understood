@@ -302,6 +302,7 @@ function ProposedBehavior({
   open,
   subordinate = false,
   batch,
+  scope,
 }: {
   base: string;
   item: Proposal;
@@ -309,6 +310,7 @@ function ProposedBehavior({
   open: OpenSource;
   subordinate?: boolean;
   batch: number;
+  scope: string;
 }) {
   const supporting = evidence.filter((source) =>
     item.evidence_ids.includes(source.id),
@@ -327,6 +329,7 @@ function ProposedBehavior({
         base={base}
         proposal={item.id}
         proposalBatch={batch}
+        proposalScope={scope}
         open={open}
       />
       {primary && (
@@ -383,43 +386,68 @@ export function V3Understanding({
   defaultDepth?: Depth;
 }) {
   const path = `${base}/intelligence/project`;
-  const [area, setArea] = useState({ base, batch: 0 });
+  const [area, setArea] = useState({ base, batch: 0, scope: "" });
   const batch = area.base === base ? area.batch : 0;
-  const queryKey = [path, batch];
+  const scope = area.base === base ? area.scope : "";
+  const queryKey = [path, scope, batch];
   const client = useQueryClient();
+  const areas = useQuery({
+    queryKey: [base, "source-areas"],
+    queryFn: () =>
+      api<{ areas: { path: string; files: number }[]; truncated: boolean }>(
+        `${base}/intelligence/areas`,
+      ),
+    staleTime: Infinity,
+  });
+  const root = useQuery({
+    queryKey: [path, "", 0],
+    queryFn: () => api<Artifact>(`${path}?batch=0`),
+    staleTime: Infinity,
+  });
   const project = useQuery({
     queryKey,
-    queryFn: () => api<Artifact>(`${path}?batch=${batch}`),
+    queryFn: () =>
+      api<Artifact>(
+        `${path}?${new URLSearchParams({ batch: String(batch), scope })}`,
+      ),
     staleTime: Infinity,
   });
   const annotate = useMutation({
-    mutationFn: () =>
-      api<Artifact>(`${path}?batch=${batch}`, { method: "POST" }),
-    onSuccess: (result) => client.setQueryData(queryKey, result),
+    mutationFn: () => api<Artifact>(`${path}?batch=0`, { method: "POST" }),
+    onSuccess: (result) => client.setQueryData([path, "", 0], result),
   });
   const propose = useMutation({
     mutationFn: ({
       requestPath,
       sample,
+      sampleScope,
     }: {
       requestPath: string;
       sample: number;
+      sampleScope: string;
     }) =>
-      api<Artifact>(`${requestPath}?propose=true&batch=${sample}`, {
-        method: "POST",
-      }),
+      api<Artifact>(
+        `${requestPath}?${new URLSearchParams({ propose: "true", batch: String(sample), scope: sampleScope })}`,
+        {
+          method: "POST",
+        },
+      ),
     onSuccess: (result, request) =>
-      client.setQueryData([request.requestPath, request.sample], result),
+      client.setQueryData(
+        [request.requestPath, request.sampleScope, request.sample],
+        result,
+      ),
   });
-  if (project.isPending)
+  if (root.isPending)
     return <p role="status">Reading indexed project evidence…</p>;
-  if (project.error)
+  if (root.error)
     return (
       <p role="alert" className="text-warn">
-        {project.error.message}
+        {root.error.message}
       </p>
     );
-  const artifact = project.data;
+  const artifact = root.data;
+  const discovery = project.data;
   if (!artifact?.data)
     return (
       <Limitations
@@ -432,16 +460,19 @@ export function V3Understanding({
   const earlierSamples = client
     .getQueriesData<Artifact>({ queryKey: [path] })
     .flatMap(([key, value]) => {
-      const index = key[1];
+      const priorScope = key[1];
+      const index = key[2];
       if (
+        typeof priorScope !== "string" ||
         typeof index !== "number" ||
-        index === batch ||
+        (index === batch && priorScope === scope) ||
         !value?.interpretation?.data
       )
         return [];
       return [
         {
           index,
+          scope: priorScope,
           artifact: value,
           proposals: value.interpretation.data.proposals,
         },
@@ -542,15 +573,55 @@ export function V3Understanding({
           choose one to learn how it works. The list may be incomplete, and each
           suggestion needs source review.
         </p>
-        {artifact.interpretation?.coverage && (
+        {Boolean(areas.data?.areas.length) && (
+          <label className="field">
+            Part of the project
+            <select
+              value={scope}
+              disabled={propose.isPending || annotate.isPending}
+              onChange={(event) =>
+                setArea({ base, scope: event.target.value, batch: 0 })
+              }
+            >
+              <option value="">Whole project</option>
+              {areas.data?.areas.map((item) => (
+                <option key={item.path} value={item.path}>
+                  {item.path} ({item.files} files)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {areas.data?.truncated && (
           <p className="text-sm text-muted">
-            This look samples {artifact.interpretation.coverage.selected_files}{" "}
-            of {artifact.interpretation.coverage.indexed_files} indexed files.
-            It cannot list everything the project can do.
+            Some indexed areas are not shown in this list.
           </p>
         )}
-        {artifact.interpretation?.coverage &&
-          artifact.interpretation.coverage.batches > 1 && (
+        {project.isPending && (
+          <p role="status">Reading this part of the project…</p>
+        )}
+        {project.error && (
+          <p role="alert" className="text-warn">
+            Could not read this project area: {project.error.message}
+          </p>
+        )}
+        {discovery?.interpretation?.status === "unavailable" && (
+          <p className="text-sm text-muted">
+            Feature suggestions are unavailable for this source area. Check the
+            provider, source-sharing settings and available request limits. You
+            can still open indexed source and technical capabilities.
+          </p>
+        )}
+        {discovery?.interpretation?.coverage && (
+          <p className="text-sm text-muted">
+            This look samples{" "}
+            {discovery?.interpretation.coverage.selected_files} of{" "}
+            {discovery?.interpretation.coverage.indexed_files} indexed files. It
+            cannot list everything the project can do.
+          </p>
+        )}
+        {discovery?.interpretation?.coverage &&
+          discovery?.interpretation.coverage.batches > 1 && (
             <div>
               <label className="field">
                 Explore another part of the source
@@ -558,11 +629,11 @@ export function V3Understanding({
                   value={batch}
                   disabled={propose.isPending || annotate.isPending}
                   onChange={(event) =>
-                    setArea({ base, batch: Number(event.target.value) })
+                    setArea({ base, scope, batch: Number(event.target.value) })
                   }
                 >
                   {Array.from(
-                    { length: artifact.interpretation.coverage.batches },
+                    { length: discovery?.interpretation.coverage.batches },
                     (_, index) => `Source sample ${index + 1}`,
                   ).map((label, index) => (
                     <option value={index} key={label}>
@@ -577,19 +648,25 @@ export function V3Understanding({
               <details>
                 <summary>Files in this sample</summary>
                 <ul>
-                  {artifact.interpretation.coverage.paths.map((file) => (
+                  {discovery?.interpretation.coverage.paths.map((file) => (
                     <li key={file}>{file}</li>
                   ))}
                 </ul>
               </details>
             </div>
           )}
-        {!artifact.interpretation?.data && (
+        {discovery && !discovery.interpretation?.data && (
           <button
             type="button"
             className="action"
             disabled={propose.isPending}
-            onClick={() => propose.mutate({ requestPath: path, sample: batch })}
+            onClick={() =>
+              propose.mutate({
+                requestPath: path,
+                sample: batch,
+                sampleScope: scope,
+              })
+            }
           >
             {propose.isPending
               ? "Looking for features…"
@@ -598,35 +675,38 @@ export function V3Understanding({
         )}
         {propose.error &&
           propose.variables?.requestPath === path &&
+          propose.variables.sampleScope === scope &&
           propose.variables.sample === batch && (
             <p role="alert">{propose.error.message}</p>
           )}
-        {!artifact.interpretation?.data &&
+        {!discovery?.interpretation?.data &&
           propose.isSuccess &&
           propose.variables?.requestPath === path &&
+          propose.variables.sampleScope === scope &&
           propose.variables.sample === batch && (
             <p role="status">
-              Suggestions are {artifact.interpretation?.status ?? "unavailable"}
-              .
+              Suggestions are{" "}
+              {discovery?.interpretation?.status ?? "unavailable"}.
             </p>
           )}
-        {artifact.interpretation?.data && (
+        {discovery?.interpretation?.data && (
           <>
             <p>
               <strong>AI proposals · Review against source</strong>
             </p>
-            {artifact.interpretation.data.purpose && (
+            {discovery?.interpretation.data.purpose && (
               <>
-                <p>{artifact.interpretation.data.purpose}</p>
+                <p>{discovery?.interpretation.data.purpose}</p>
                 <EvidenceLinks
-                  evidence={evidence}
-                  ids={artifact.interpretation.data.purpose_evidence_ids}
+                  evidence={discovery.evidence}
+                  ids={discovery?.interpretation.data.purpose_evidence_ids}
                   open={open}
                 />
               </>
             )}
-            {artifact.interpretation.data.groups.map((group) => {
-              const proposals = artifact.interpretation?.data?.proposals ?? [];
+            {discovery?.interpretation.data.groups.map((group) => {
+              const proposals =
+                discovery?.interpretation?.data?.proposals ?? [];
               const item = proposals.find(
                 (proposal) => proposal.id === group.proposal_id,
               );
@@ -636,8 +716,9 @@ export function V3Understanding({
                   <ProposedBehavior
                     base={base}
                     batch={batch}
+                    scope={scope}
                     item={item}
-                    evidence={evidence}
+                    evidence={discovery.evidence}
                     open={open}
                   />
                   {group.behaviors.length > 0 && (
@@ -652,8 +733,9 @@ export function V3Understanding({
                             key={behavior.id}
                             base={base}
                             batch={batch}
+                            scope={scope}
                             item={behavior}
-                            evidence={evidence}
+                            evidence={discovery.evidence}
                             open={open}
                             subordinate
                           />
@@ -671,21 +753,32 @@ export function V3Understanding({
             <p className="text-sm text-muted">
               These suggestions also need source review.
             </p>
-            {earlierSamples.map(({ index, artifact: earlier, proposals }) => (
-              <section key={index}>
-                <h3>Source sample {index + 1}</h3>
-                {proposals.map((item) => (
-                  <ProposedBehavior
-                    key={item.id}
-                    base={base}
-                    batch={index}
-                    item={item}
-                    evidence={earlier.evidence}
-                    open={open}
-                  />
-                ))}
-              </section>
-            ))}
+            {earlierSamples.map(
+              ({
+                index,
+                scope: earlierScope,
+                artifact: earlier,
+                proposals,
+              }) => (
+                <section key={`${earlierScope}:${index}`}>
+                  <h3>
+                    {earlierScope || "Whole project"} · Source sample{" "}
+                    {index + 1}
+                  </h3>
+                  {proposals.map((item) => (
+                    <ProposedBehavior
+                      key={item.id}
+                      base={base}
+                      batch={index}
+                      scope={earlierScope}
+                      item={item}
+                      evidence={earlier.evidence}
+                      open={open}
+                    />
+                  ))}
+                </section>
+              ),
+            )}
           </details>
         )}
       </section>
