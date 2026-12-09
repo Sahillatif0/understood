@@ -169,64 +169,62 @@ export function SourcePrediction({
   const [active, select] = useState(0);
   const [guess, predict] = useState<boolean | null>(null);
   const current = prediction.cases[active];
-  if (!current) return null;
+  const other = prediction.cases[1 - active];
+  if (!current || !other) return null;
   return (
-    <section
-      className="fg-lesson-section fg-director-experiment"
-      aria-label={prediction.title}
-    >
-      <h3>{prediction.title}</h3>
-      <p>
-        Try these sample cases. The exercise illustrates the rule in the cited
-        code; it does not run the project.
-      </p>
-      <fieldset className="fg-director-controls">
-        <legend>Choose a sample case</legend>
-        {prediction.cases.map((item, index) => (
+    <details className="fg-teaching-check fg-prediction">
+      <summary>Try a prediction</summary>
+      <section className="fg-prediction-body" aria-label={prediction.title}>
+        <h3>{prediction.title}</h3>
+        <p className="fg-prediction-sample">
+          Sample {active + 1} of 2 · {current.label}
+        </p>
+        <fieldset>
+          <legend>{prediction.question}</legend>
+          <div className="fg-prediction-answers">
+            {[true, false].map((answer) => (
+              <button
+                key={answer ? "yes" : "no"}
+                type="button"
+                className="action"
+                aria-pressed={guess === answer}
+                onClick={() => predict(answer)}
+              >
+                {answer ? "Yes" : "No"}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="fg-prediction-feedback" role="status">
+          {guess !== null && (
+            <>
+              <p>
+                <strong>
+                  {guess === current.outcome ? "Correct." : "Not quite."}
+                </strong>{" "}
+                The answer for this sample is {current.outcome ? "yes" : "no"}.
+              </p>
+              <p>{explanation}</p>
+            </>
+          )}
+        </div>
+        {guess !== null && sources}
+        <footer className="fg-prediction-footer">
+          <p>Illustrates the cited rule. Does not run the project.</p>
           <button
-            key={item.label}
             type="button"
-            className="action"
-            aria-pressed={active === index}
+            className="fg-source-link"
+            aria-label={`Switch to ${other.label}`}
             onClick={() => {
-              if (active !== index) {
-                select(index);
-                predict(null);
-              }
+              select(1 - active);
+              predict(null);
             }}
           >
-            {item.label}
+            Switch sample
           </button>
-        ))}
-      </fieldset>
-      <fieldset className="fg-director-controls">
-        <legend>{prediction.question}</legend>
-        {[true, false].map((answer) => (
-          <button
-            key={answer ? "yes" : "no"}
-            type="button"
-            className="action"
-            aria-pressed={guess === answer}
-            onClick={() => predict(answer)}
-          >
-            {answer ? "Yes" : "No"}
-          </button>
-        ))}
-      </fieldset>
-      <div role="status" className="fg-director-result">
-        {guess !== null && (
-          <>
-            <p>
-              {guess === current.outcome ? "Correct." : "Not quite."} The answer
-              for this sample is{" "}
-              <strong>{current.outcome ? "yes" : "no"}</strong>.
-            </p>
-            <p>{explanation}</p>
-          </>
-        )}
-      </div>
-      {guess !== null && sources}
-    </section>
+        </footer>
+      </section>
+    </details>
   );
 }
 

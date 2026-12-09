@@ -106,3 +106,15 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - 247 API tests passed, 22 skipped, including transfer and default-off checks. Independent
   focused lanes passed: 87 provider/consent/compact checks and 18 teaching/transfer checks.
   These runs made no provider calls. No live authoring, shipping or general teaching claims yet.
+
+## First low-clutter UI pass
+- Practice is collapsed until chosen. It presents one sample and one decision at a time;
+  the alternative is a secondary action. Feedback and a source link appear after the answer,
+  and the explanation depth control preserves progress. Preserved Field Guide colors and type.
+- Chromium covered collapsed-first behavior, keyboard opening/answering, both samples,
+  feedback, depth persistence, citation callback, and no overflow at 320px and 390px.
+  Web typecheck and focused Biome passed. No inference.
+- The workspace's source API resolved the expected file and revision and returned the
+  excerpt starting at line 28 with the rendering condition. This confirms the backend lookup.
+  The full click-to-inspector interaction is still open. Next UX pass: check the long
+  explanation and inspector together, then validate content load with learners.

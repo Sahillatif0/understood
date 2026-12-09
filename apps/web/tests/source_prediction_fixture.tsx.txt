@@ -11,7 +11,7 @@ export default function PredictionCheck() {
   useEffect(() => setReady(true), []);
   return (
     <QueryClientProvider client={client}>
-      <main className="mx-auto max-w-4xl p-4" data-hydrated={ready}>
+      <main className="field-guide mx-auto max-w-4xl p-4" data-hydrated={ready}>
         <QuestionTeaching
           blocks={[]}
           identity="portfolio-conditional-link"
@@ -26,7 +26,7 @@ export default function PredictionCheck() {
           uncertainties={[]}
           visual={{
             prediction: {
-              title: "Will this project get a link?",
+              title: "Project links",
               question: "Will a link appear on the project row?",
               claim: 0,
               cases: [

@@ -34,12 +34,15 @@ def verify(url, executable, output):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url + "/prediction-check", wait_until="domcontentloaded")
         expect(page.get_by_role("main")).to_have_attribute("data-hydrated", "true")
-        exercise = page.get_by_role("region", name="Will this project get a link?")
+        exercise = page.get_by_role("region", name="Project links")
+        expect(exercise).not_to_be_visible()
+        page.get_by_text("Try a prediction", exact=True).press("Enter")
+        expect(exercise).to_be_visible()
         status = exercise.get_by_role("status")
         expect(status).to_have_text("")
         exercise.get_by_role("button", name="No", exact=True).press("Enter")
         expect(status).to_contain_text("Not quite. The answer for this sample is yes.")
-        exercise.get_by_role("button", name="Project without a URL").click()
+        exercise.get_by_role("button", name="Switch to Project without a URL").click()
         expect(status).to_have_text("")
         exercise.get_by_role("button", name="No", exact=True).click()
         expect(status).to_contain_text("Correct. The answer for this sample is no.")
@@ -47,9 +50,7 @@ def verify(url, executable, output):
         depth = region.get_by_label("Answer explanation depth")
         depth.select_option("technical")
         expect(status).to_contain_text("checks whether href has a value")
-        expect(
-            exercise.get_by_role("button", name="Project without a URL")
-        ).to_have_attribute("aria-pressed", "true")
+        expect(exercise.get_by_text("Sample 2 of 2 · Project without a URL")).to_be_visible()
         exercise.get_by_role("button", name="ProjectIndex.tsx", exact=False).click()
         expect(page.get_by_label("Citation target")).to_have_text(
             "src/components/ProjectIndex.tsx:38"
@@ -59,11 +60,13 @@ def verify(url, executable, output):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         depth.select_option("simple")
         expect(status).to_contain_text("only gets a link if there is an address")
-        exercise.get_by_role("button", name="Project with a URL").click()
+        exercise.get_by_role("button", name="Switch to Project with a URL").click()
         expect(status).to_have_text("")
         exercise.get_by_role("button", name="Yes", exact=True).click()
         expect(status).to_contain_text("Correct. The answer for this sample is yes.")
         exercise.screenshot(path=output / "prediction-mobile.png")
+        page.set_viewport_size({"width": 320, "height": 820})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not requests, requests
         assert not errors, errors
         browser.close()
