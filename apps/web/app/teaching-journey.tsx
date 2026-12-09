@@ -15,7 +15,11 @@ export type JourneyStep = {
   simple: string;
   detailed: string;
   technical: string;
-  basis: "Indexed source" | "Static relationship" | "Evidence incomplete";
+  basis:
+    | "Indexed source"
+    | "Static relationship"
+    | "Evidence incomplete"
+    | "Documented workflow · not verified at runtime";
   source?: { path: string; start_line: number };
   target?: string;
   experiment?: "string-normalization" | "number-total";

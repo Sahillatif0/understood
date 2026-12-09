@@ -368,8 +368,9 @@ def main():
                     overview.get_by_text("Normalizes incoming labels.", exact=False)
                 ).to_be_visible()
             page.screenshot(path=args.output / "project-overview.png")
-            overview.get_by_role("button", name="At /dispatch", exact=True).click()
-            overview.get_by_role("button", name="Follow this feature").click()
+            page.get_by_role("combobox", name="Explore a capability").select_option(
+                label="HTTP operations under /dispatch"
+            )
             journey = page.get_by_role("region", name="Follow this feature")
             expect(
                 journey.get_by_role("button", name="Clean up the label", exact=True)

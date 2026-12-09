@@ -93,6 +93,7 @@ type Artifact = {
   data: {
     project: {
       purpose: { text: string; evidence: Evidence } | null;
+      documented_journey?: { steps: string[]; evidence: Evidence } | null;
       repository_summary: {
         file_count: number;
         languages: Record<string, number>;
@@ -334,7 +335,11 @@ export function V3Understanding({
       />
     );
   }
-  const { purpose, repository_summary: inventory } = data.project;
+  const {
+    purpose,
+    documented_journey: journey,
+    repository_summary: inventory,
+  } = data.project;
   const projectStops: JourneyStep[] = [
     {
       id: "purpose",
@@ -352,63 +357,30 @@ export function V3Understanding({
         : undefined,
     },
   ];
-  for (const item of data.features.slice(0, 4)) {
-    const route = artifact.fact_layer.facts.find(
-      (fact) =>
-        fact.kind === "route" &&
-        fact.route &&
-        fact.symbol_id &&
-        item.entry_point_symbol_ids?.includes(fact.symbol_id),
-    );
-    const entry = evidence.find((source) =>
-      item.evidence_ids.includes(source.id),
-    );
-    projectStops.push({
-      id: item.id,
-      title: route?.route ? `At ${route.route}` : item.name,
-      simple: route?.route
-        ? `This is an entry point for requests at ${route.route}. Follow the feature to see what the source says happens next.`
-        : item.description,
-      detailed: route?.route
-        ? `The source declares ${route.method ?? "a request at"} ${route.route}. The journey distinguishes the handler from any calls it makes.`
-        : item.description,
-      technical: item.description,
-      basis: entry ? "Indexed source" : "Evidence incomplete",
-      source: entry,
-      target: item.id,
-    });
+  if (journey) {
+    for (const [index, step] of journey.steps.entries()) {
+      projectStops.push({
+        id: `workflow-${index}`,
+        title: step.replace(/\s*\(.*$/, "").slice(0, 44),
+        simple: step,
+        detailed: step,
+        technical: step,
+        basis: "Documented workflow · not verified at runtime",
+        source: {
+          path: journey.evidence.path,
+          start_line: journey.evidence.start,
+        },
+      });
+    }
   }
-  const exampleConnection = data.architecture.relationships.find(
-    (item) => item.target_id && ["resolved", "inferred"].includes(item.status),
-  );
-  if (data.architecture.components.length)
-    projectStops.push({
-      id: "connections",
-      title: "Find the working parts",
-      simple: data.architecture.components
-        .map((component) => component.responsibility)
-        .join(" "),
-      detailed: exampleConnection
-        ? exampleConnection.detail
-        : "The indexed components are available, but this guide cannot establish a connection between them.",
-      technical: exampleConnection
-        ? `${exampleConnection.status}: ${exampleConnection.detail}`
-        : "See the architecture for unavailable or unresolved endpoints.",
-      basis: "Static relationship",
-      source: evidence.find((item) =>
-        exampleConnection?.evidence_ids.includes(item.id),
-      ),
-    });
   return (
     <div className="fg-understand-overview space-y-8">
-      <CapabilityPicker features={data.features} select={select} />
       <GuidedJourney
         title="Learn this project"
-        id={`${base}:${artifact.evidence_hash ?? "project"}`}
+        id={`${base}:${artifact.evidence_hash ?? "project"}:workflow-1`}
         steps={projectStops}
         defaultDepth={defaultDepth}
         open={open}
-        choose={select}
         investigate={() => {
           const details = document.getElementById("project-technical");
           if (details instanceof HTMLDetailsElement) {
@@ -417,6 +389,14 @@ export function V3Understanding({
           }
         }}
       />
+      {!journey && (
+        <p className="text-sm text-muted">
+          The index has not found a documented, ordered workflow. The feature
+          and route inventory below is available for investigation, but it is
+          not a project lesson.
+        </p>
+      )}
+      <CapabilityPicker features={data.features} select={select} />
       <details className="fg-project-notes">
         <summary>Explore possible features with AI</summary>
         <p>

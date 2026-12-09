@@ -323,3 +323,11 @@ Do not promote this opt-in path or infer generalization from one fixture.
 ### 2026-12-09: Phone learning journey (offline fixture)
 
 Cloud Chromium passed the Workspace flow from the engineering briefing to a saved sourced explanation, optional prediction, both outcomes with feedback, a depth change, and the pinned file at line 28. Checked touch, keyboard, focus, and horizontal overflow at widths of 320 and 390 pixels. API responses use a fixed fixture; no model, provider, or external requests. This covers one Workspace path, not a new import, AI-authored practice, or a learner usability trial.
+
+### 2026-12-09: Haqdaar first-lesson acceptance
+
+A fresh mobile browser replay of the actual indexed Haqdaar snapshot f0a3069e failed the beginner acceptance test: Today had the correct README summary, but the walkthrough repeated it, then presented route inventory without connecting the user's application to a review.
+
+First correction: use an explicitly ordered README workflow, cite its pinned line, and label it as documentation, not runtime behavior. Move indexed routes out of the lesson steps. When no documented path qualifies, do not present routes as a substitute lesson. The extractor does not send extra excerpts to a provider.
+
+Nine focused API tests, lint and the web production build passed. Cloud Chromium replayed the actual index response plus the walkthrough extracted from the pinned README and reached application, document checks, policy evaluation and officer review. This was a recorded-response browser replay, not a fresh import or runtime case. The walkthrough still repeats unexplained domain terms and does not verify individual handoffs against implementation. Beginner acceptance remains open; do not resume visual polish or claim learning success on this evidence.
