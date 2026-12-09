@@ -11,15 +11,24 @@ export default function PredictionCheck() {
   useEffect(() => setReady(true), []);
   return (
     <QueryClientProvider client={client}>
-      <main className="field-guide mx-auto max-w-4xl p-4" data-hydrated={ready}>
+      <main className="field-guide mx-auto max-w-4xl p-4"
+        style={{ background: "var(--fg-paper)", color: "var(--fg-ink)" }}
+        data-hydrated={ready}>
         <QuestionTeaching
-          blocks={[]}
+          blocks={[
+            { kind: "decision", claim_indices: [0, 1] },
+            { kind: "analogy", claim_indices: [0, 1], illustrative_text: "Think of a museum label with an optional address." },
+          ]}
           identity="portfolio-conditional-link"
           base=""
           open={(path, line) => setOpened(`${path}:${line}`)}
           claims={[{
             text: "The renderer checks whether href has a value before inserting the anchor.",
             simple: "The project row stays visible. It only gets a link if there is an address.",
+            citation_ids: ["render"],
+          }, {
+            text: "The anchor uses the address stored in href.",
+            simple: "A link takes the visitor to the listed address.",
             citation_ids: ["render"],
           }]}
           references={[{ id: "render", path: "src/components/ProjectIndex.tsx", start_line: 38, end_line: 46 }]}

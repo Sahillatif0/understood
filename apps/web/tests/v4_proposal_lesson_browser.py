@@ -82,6 +82,7 @@ def main():
         expect(lesson.get_by_text("The website keeps a list of work", exact=False).first).to_be_visible()
         lesson.screenshot(path=OUT / "lesson-simple.png")
         decision = lesson.get_by_role("region", name="Explore the conditions")
+        decision.get_by_text("See all steps", exact=True).first.click()
         decision.get_by_role("button", name="Step 2", exact=True).focus()
         page.keyboard.press("Enter")
         expect(decision.get_by_text("A row gets an open link", exact=False)).to_be_visible()

@@ -234,37 +234,64 @@ function ReadingBlock({
   return (
     <section className="fg-lesson-section" aria-label={titles[block.kind]}>
       <h3>{titles[block.kind]}</h3>
-      {(analogy || block.illustrative_text) && (
-        <p className="fg-lesson-analogy">
-          <strong>Mental model</strong>
-          <br />
-          {analogy || block.illustrative_text}
-        </p>
-      )}
       <div className="fg-lesson-current" aria-live="polite">
         {claim.support === "inferred" && <small>Static inference</small>}
         <p>{depth === "simple" ? (claim.simple ?? claim.text) : claim.text}</p>
       </div>
-      {block.claim_indices.length > 1 && (
-        <LessonMap
-          stops={block.claim_indices.map((index, position) => ({
-            id: String(index),
-            label: `Step ${position + 1}`,
-            object: objectFor(
-              claims[index]?.simple ?? claims[index]?.text ?? "",
-            ),
-            boundary: claims[index]?.support === "inferred",
-          }))}
-          active={active}
-          select={setActive}
-        />
-      )}
       <ClaimSources
         claim={claim}
         citations={citations}
         depth={depth}
         open={open}
       />
+      {block.claim_indices.length > 1 && (
+        <>
+          <nav className="fg-reading-steps" aria-label="Lesson steps">
+            <button
+              type="button"
+              className="action"
+              disabled={active === 0}
+              onClick={() => setActive(active - 1)}
+            >
+              Previous step
+            </button>
+            <span>
+              Step {active + 1} of {block.claim_indices.length}
+            </span>
+            <button
+              type="button"
+              className="action"
+              disabled={active === block.claim_indices.length - 1}
+              onClick={() => setActive(active + 1)}
+            >
+              Next step
+            </button>
+          </nav>
+          <details className="fg-teaching-check">
+            <summary>See all steps</summary>
+            <LessonMap
+              stops={block.claim_indices.map((index, position) => ({
+                id: String(index),
+                label: `Step ${position + 1}`,
+                object: objectFor(
+                  claims[index]?.simple ?? claims[index]?.text ?? "",
+                ),
+                boundary: claims[index]?.support === "inferred",
+              }))}
+              active={active}
+              select={setActive}
+            />
+          </details>
+        </>
+      )}
+      {(analogy || block.illustrative_text) && (
+        <details className="fg-teaching-check">
+          <summary>See the analogy</summary>
+          <p className="fg-lesson-analogy">
+            {analogy || block.illustrative_text}
+          </p>
+        </details>
+      )}
     </section>
   );
 }

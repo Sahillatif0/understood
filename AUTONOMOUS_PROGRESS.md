@@ -118,3 +118,14 @@ Do not promote this opt-in path or infer generalization from one fixture.
   excerpt starting at line 28 with the rendering condition. This confirms the backend lookup.
   The full click-to-inspector interaction is still open. Next UX pass: check the long
   explanation and inspector together, then validate content load with learners.
+
+## Short-first answer view
+- Standard reading blocks show one explanation and its citation first. Previous/Next reveal one
+  idea at a time; the full step map and analogy are optional. Existing authored storyboards
+  remain unchanged, and the source and depth control stay available.
+- Offline Chromium verified the initial mobile view, keyboard Next, Previous, direct step
+  selection, opening the analogy, prediction feedback and citation handoff. Screenshots reviewed.
+  Focused Biome and web typecheck passed. Legacy browser scripts were adjusted for the new
+  disclosure; their full environment-dependent scenarios were not rerun.
+- No live provider usage or deployment. The actual workspace citation click remains separate
+  from this fixture's verified callback and the direct source API check.

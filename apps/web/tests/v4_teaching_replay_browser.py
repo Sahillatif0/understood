@@ -151,6 +151,7 @@ def main():
         lesson = panel.get_by_role("region", name="Teaching from this answer")
         decision = lesson.get_by_role("region", name="Explore the conditions")
         count = len(posts)
+        decision.get_by_text("See all steps", exact=True).first.click()
         decision.get_by_role("button", name="Step 2").focus()
         page.keyboard.press("Enter")
         expect(decision.get_by_text("timeout", exact=False)).to_be_visible()

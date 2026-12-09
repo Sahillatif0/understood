@@ -1886,6 +1886,9 @@
   background: var(--fg-light);
   animation: fg-ink-in var(--fg-fast) var(--fg-ease) both;
 }
+.fg-reading-steps { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; margin-block: .6rem; }
+.fg-reading-steps span { font-size: .83rem; color: var(--fg-muted); }
+.fg-reading-steps button { min-block-size: 44px; }
 .fg-prediction {
   border-top: 1px solid var(--fg-rule);
   margin-top: 8px;

@@ -119,6 +119,7 @@ def main():
                     proposal_panel.get_by_role("button", name="Teach me how it works").click()
                     lesson = proposal_panel.get_by_role("region", name="Teaching from this answer")
                     expect(lesson).to_be_visible()
+                    lesson.get_by_text("See all steps", exact=True).first.click()
                     lesson.get_by_role("button", name="Step 2", exact=True).first.focus()
                     page.keyboard.press("Enter")
                     expect(lesson.get_by_role("button", name="Step 2", exact=True).first).to_have_attribute("aria-current", "step")
