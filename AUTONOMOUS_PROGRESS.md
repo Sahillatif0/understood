@@ -230,3 +230,12 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - [Pilot protocol and exit criteria](docs/ALPHA_PILOT.md) is ready. UX validation still needs
   real learners; generation quality still needs a narrowly authorized new run. Public
   release remains blocked. No Codex, provider calls, source uploads, pushes, or deployment.
+
+### Linux worktree follow-up
+
+- Re-ran the worktree snapshot suite in Ubuntu with the same frozen dependencies:
+  **14 passed, zero skipped**, including the four previously skipped on Windows.
+  The package install was confined to a temporary environment; the test itself ran
+  with offline dependency resolution. Together with the Windows PostgreSQL suite,
+  all 277 API tests have passed at least once. The end-to-end browser/operator
+  publication sequence remains a separate gate.
