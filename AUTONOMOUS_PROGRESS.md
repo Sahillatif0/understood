@@ -161,3 +161,18 @@ Do not promote this opt-in path or infer generalization from one fixture.
   keyboard/touch at 320px and 390px, including opposite outcomes, feedback reset, depth
   switching and the source callback. The original exercise still passes. This is author-written
   synthetic UI evidence, not proof of live AI authorship or an actual source server.
+
+## Held-out live prediction checkpoint
+- Approved scope was one Groq call on the synthetic paused-job case and one ChatGPT call
+  only if Groq failed the exercise. The transport verified exact input. No real repo source
+  was sent, no retries, and no provider defaults changed.
+- Groq JSON-object mode returned HTTP 200, finish `stop`, 1,029 input and 388 output tokens,
+  2,592 ms elapsed. It accurately explained the finished-run branch and cited it; it omitted
+  the interactive prediction and the contrasting paused case. Pass for the factual statement,
+  fail for the exercise milestone.
+- The authorized conditional ChatGPT Responses call requested Terra, returned HTTP 200 at the
+  transport, then a terminal error without a model lesson. The app fell back to source excerpts.
+  Served model and usage are unknown. 7,224 ms elapsed. This is a provider failure, not a
+  teaching-quality comparison. Exactly two inference dispatches total for this held-out run.
+- No live AI-authored exercise was verified. Do not retry on the same case without new scope.
+  Keep independent offline work separate from transport diagnosis.
