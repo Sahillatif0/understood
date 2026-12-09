@@ -35,6 +35,18 @@ DIRECTOR = (
 )
 
 
+PREDICTION_PILOT = (
+    " Optional prediction is {title,question,claim,cases}. Use it only for a decision "
+    "whose contrasting outcomes are established by the cited source, not for a static lookup "
+    "or a runtime outcome the source cannot confirm. Ask one yes/no question. Use exactly "
+    "two contrasting sample cases, each {label,outcome}, with Boolean outcomes. Keep cases "
+    "the same except for the detail that changes the result. Claim is the zero-based index "
+    "of a cited non-unresolved rule that entails both outcomes. Sample cases illustrate "
+    "the rule without running the project. Omit the entire prediction if the evidence is "
+    "ambiguous or predicts only one outcome. Do not include code, URLs or external actions."
+)
+
+
 class VisualPart(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -136,7 +148,9 @@ class Illustration(VisualPart):
     alt: Sentence
 
 
-def normalize_visual(raw, positions: dict[int, int]) -> tuple[dict | None, int]:
+def normalize_visual(
+    raw, positions: dict[int, int], *, allow_prediction: bool = False
+) -> tuple[dict | None, int]:
     if raw is None:
         return None, 0
     if not isinstance(raw, dict):
@@ -144,9 +158,10 @@ def normalize_visual(raw, positions: dict[int, int]) -> tuple[dict | None, int]:
     parts = {
         "story": Story,
         "experiment": Experiment,
-        "prediction": Prediction,
         "illustration": Illustration,
     }
+    if allow_prediction:
+        parts["prediction"] = Prediction
     discarded = len(raw.keys() - parts.keys())
     visual = {}
     for name, schema in parts.items():

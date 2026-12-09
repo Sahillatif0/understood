@@ -67,7 +67,8 @@ def test_prediction_transfer_and_abstention(path, source, question, claim, cases
         score=1,
     )
 
-    def reply(_instructions, payload):
+    def reply(instructions, payload):
+        assert "two contrasting sample cases" in instructions
         reference = payload["evidence"][0]["id"]
         return {
             "insufficient_evidence": False,
@@ -96,7 +97,7 @@ def test_prediction_transfer_and_abstention(path, source, question, claim, cases
         }
 
     provider = SimpleNamespace(generate_structured=reply)
-    answer = answer_question(question, [evidence], provider, director=True)
+    answer = answer_question(question, [evidence], provider, director=True, prediction_pilot=True)
     if not direct:
         assert answer.insufficient_evidence and answer.claims == []
         assert answer.visual is None

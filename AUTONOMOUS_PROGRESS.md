@@ -1,5 +1,7 @@
 # Understood autonomous progress
 
+[Project checklist](AUTONOMOUS_TODO.md)
+
 ## Current objective
 Produce the first useful, independently source-graded live lesson through the V4.5 workspace.
 
@@ -95,3 +97,12 @@ Do not promote this opt-in path or infer generalization from one fixture.
   the expected Advanced inspector in the test. The component callback passed in the fixture;
   the full workspace result remains unverified. A direct source endpoint check was interrupted
   by the local computer reconnecting.
+
+## Offline authoring path
+- Added a default-off prediction authoring flag at the existing answer pipeline. It requests
+  an exercise in the same generation call, only when the cited rule supports both outcomes.
+  Normal requests do not ask for this and drop unsolicited predictions while preserving the
+  explanation. No production route enables the flag. No prompt, provider or cache default changed.
+- 247 API tests passed, 22 skipped, including transfer and default-off checks. Independent
+  focused lanes passed: 87 provider/consent/compact checks and 18 teaching/transfer checks.
+  These runs made no provider calls. No live authoring, shipping or general teaching claims yet.

@@ -75,6 +75,7 @@ def test_director_uses_current_citations_and_quarantines_optional_parts():
         provider,
         version_id=revision,
         director=True,
+        prediction_pilot=True,
         depth="simple",
     )
     assert answer.mode == "generated"
@@ -85,6 +86,18 @@ def test_director_uses_current_citations_and_quarantines_optional_parts():
     assert answer.evidence_status == "partial"
     assert answer.diagnostics["discarded_visual_parts"] == 2
     assert "visual" not in answer_cache_schema()["properties"]
+
+    normal = answer_question(
+        "How do I find an entry?",
+        [excerpt],
+        provider,
+        version_id=revision,
+        director=True,
+        depth="simple",
+    )
+    assert normal.claims == answer.claims
+    assert "prediction" not in normal.visual
+    assert normal.diagnostics["discarded_visual_parts"] == 3
 
 
 def test_director_drops_links_to_unknown_nodes_and_unresolved_claims():
@@ -209,11 +222,12 @@ def test_source_prediction_reuses_surviving_claim_and_rejects_invalid_optional_d
             {"label": "Project without an address", "outcome": False},
         ],
     }
-    assert normalize_visual({"prediction": prediction}, {1: 0}) == (
+    assert normalize_visual({"prediction": prediction}, {1: 0}) == (None, 1)
+    assert normalize_visual({"prediction": prediction}, {1: 0}, allow_prediction=True) == (
         {"prediction": prediction | {"claim": 0}},
         0,
     )
-    assert normalize_visual({"prediction": prediction}, {}) == (None, 1)
+    assert normalize_visual({"prediction": prediction}, {}, allow_prediction=True) == (None, 1)
     first, second = prediction["cases"]
     for bad in (
         {"claim": True},
@@ -224,4 +238,6 @@ def test_source_prediction_reuses_surviving_claim_and_rejects_invalid_optional_d
         {"cases": [first, second, second]},
         {"code": "untrusted"},
     ):
-        assert normalize_visual({"prediction": prediction | bad}, {1: 0}) == (None, 1)
+        assert normalize_visual(
+            {"prediction": prediction | bad}, {1: 0}, allow_prediction=True
+        ) == (None, 1)

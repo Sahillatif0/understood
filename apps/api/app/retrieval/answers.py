@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
 from app.retrieval.search import Excerpt
-from app.retrieval.teaching_visual import DIRECTOR, normalize_visual
+from app.retrieval.teaching_visual import DIRECTOR, PREDICTION_PILOT, normalize_visual
 
 CONTEXT_CHARACTERS = 10_000
 logger = logging.getLogger(__name__)
@@ -129,6 +129,7 @@ def answer_question(
     diagnostics: dict | None = None,
     version_id: UUID | None = None,
     director: bool = False,
+    prediction_pilot: bool = False,
     depth: Literal["simple", "detailed", "technical"] | None = None,
 ) -> Answer:
     diagnostics = dict(diagnostics or {})
@@ -137,6 +138,8 @@ def answer_question(
     generation_error = None
     if generator is not None:
         instructions = SYSTEM + DIRECTOR if director else SYSTEM
+        if director and prediction_pilot:
+            instructions += PREDICTION_PILOT
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -309,6 +312,7 @@ def answer_question(
                         for original, position in positions.items()
                         if cited[position].support != "unresolved"
                     },
+                    allow_prediction=director and prediction_pilot,
                 )
                 if rejected:
                     diagnostics["discarded_visual_parts"] = rejected
