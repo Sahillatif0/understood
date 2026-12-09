@@ -28,8 +28,11 @@ Produce the first useful, independently source-graded live lesson through the V4
   interaction remain unverified in this run.
 
 ## Next
-Separate claims about declarations from claims about rendered or executed behavior, or require
-the cited excerpts to collectively establish all clauses. Keep the prior grading case as a
-regression and keep confidence about citation membership separate from source sufficiency.
-Do not use a second live call without separate scoped authorization. When source grading passes,
-verify the rendered UI, depth switching, citations and cache without another provider call.
+The follow-up candidate now asks for clause-by-clause support and requires the implementation
+excerpt for behavior, alongside any declaration needed to support the same fact. The transport
+test verifies both references survive into a single claim. Full API suite: 241 passed, 22 skipped;
+focused Ruff passed. This tests the request and mapping, not model compliance.
+Repeat only the same two-excerpt case after separate scoped approval. Grade both plain and
+technical text against the cited ranges, checking conditional links and avoiding claims about
+destination safety. If source grading passes, verify desktop/mobile rendering, depth switching,
+source navigation and cache without another provider call.

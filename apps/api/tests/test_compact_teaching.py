@@ -286,3 +286,17 @@ def test_ordinary_completion_preserves_the_citation_boundary(monkeypatch, compac
     monkeypatch.setattr(groq, "generate_plain_completion", lambda *_a, **_kw: json.dumps(compact))
     with pytest.raises(ValueError):
         PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})
+
+
+def test_ordinary_keeps_both_citations_for_a_fact_spanning_excerpts(monkeypatch, compact, groq):
+    compact["facts"][0]["refs"] = ["excerpt-2", "excerpt-1"]
+    compact["facts"][1]["refs"] = ["excerpt-1"]
+
+    def complete(system, _payload, **_options):
+        assert "Check every clause in both plain and detail" in system
+        assert "data declaration" in system
+        return json.dumps(compact)
+
+    monkeypatch.setattr(groq, "generate_plain_completion", complete)
+    result = PlainCompactTeaching(groq).generate_structured("", {"evidence": EVIDENCE})
+    assert result["claims"][0]["citation_ids"] == [EVIDENCE[1]["id"], EVIDENCE[0]["id"]]
