@@ -254,3 +254,22 @@ Do not promote this opt-in path or infer generalization from one fixture.
   This closes the browser/API lifecycle check for the fixture-backed repository path.
   The Linux safe local worktree tests passed separately; no production import, provider
   request, or learner session was claimed.
+
+### One-request synthetic export pilot
+
+- Exactly one authorized Groq dispatch: the frozen `dispatch-handoff` packet
+  (`d04fdcde63fed2867cf3d6ec0e296244ae3e6c1dbb6399420af33781efd8cc9f`).
+  The offline preflight checked all three synthetic excerpts. The exact match guard
+  excluded the grading rubric, repository source, retries, fallback, and Codex.
+- Requested `openai/gpt-oss-120b`; HTTP 200, finish `stop`, schema-valid with three
+  cited claims. 1,199 input and 555 output tokens (328 reasoning); 9.189 s end to end.
+  The served model identity was not captured independently.
+- Source check: `api/export.py:1–3` queues a pending job and returns the ID;
+  `workers/export.py:1–6` takes pending work, builds, stores, and marks it finished;
+  `api/download.py:1–4` returns a location only for a finished job. All three core
+  facts are supported. The snippets do not establish the wiring of a browser button
+  or the scheduling/repetition of the worker. The answer did not claim a real job ran.
+- No teaching block, visual or prediction was returned. This is useful evidence for
+  the core explanation, not a pass for live interactive authoring. A prediction is
+  optional on this benchmark. With no generated interaction there is nothing to
+  replay in the browser. Keep the live exercise box open; no further calls authorized.
