@@ -409,9 +409,13 @@ export function V3Understanding({
         defaultDepth={defaultDepth}
         open={open}
         choose={select}
-        investigate={() =>
-          document.getElementById("project-technical")?.focus()
-        }
+        investigate={() => {
+          const details = document.getElementById("project-technical");
+          if (details instanceof HTMLDetailsElement) {
+            details.open = true;
+            details.querySelector("summary")?.focus();
+          }
+        }}
       />
       <details className="fg-project-notes">
         <summary>Explore possible features with AI</summary>
@@ -508,7 +512,7 @@ export function V3Understanding({
           </div>
         </details>
       )}
-      <section className="space-y-3" id="project-technical" tabIndex={-1}>
+      <section className="space-y-3">
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (
           <>
@@ -617,40 +621,45 @@ export function V3Understanding({
           ))}
         </ul>
       </section>
-      <Architecture
-        artifact={artifact}
-        open={open}
-        select={select}
-        base={base}
-      />
-      <section>
-        <h2 className="text-xl font-semibold">Technology and source</h2>
-        <p className="mt-2 text-sm text-muted">
-          Indexed component responsibilities come from the implementation.
-          Dependency manifests show declared technology.
-        </p>
-        {inventory.manifests.length > 0 && (
-          <ul className="mt-2 space-y-1">
-            {inventory.manifests.map((path) => (
-              <li key={path}>
-                <button
-                  type="button"
-                  className="text-sm text-accent underline"
-                  onClick={() => open(path, 1)}
-                >
-                  {path}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <details className="mt-3">
-          <summary className="cursor-pointer text-sm">
-            All project evidence
-          </summary>
-          <EvidenceLinks evidence={evidence} open={open} />
-        </details>
-      </section>
+      <details className="fg-reading-disclosure" id="project-technical">
+        <summary>Architecture and source</summary>
+        <div className="space-y-6">
+          <Architecture
+            artifact={artifact}
+            open={open}
+            select={select}
+            base={base}
+          />
+          <section>
+            <h2 className="text-xl font-semibold">Technology and source</h2>
+            <p className="mt-2 text-sm text-muted">
+              Indexed component responsibilities come from the implementation.
+              Dependency manifests show declared technology.
+            </p>
+            {inventory.manifests.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {inventory.manifests.map((path) => (
+                  <li key={path}>
+                    <button
+                      type="button"
+                      className="text-sm text-accent underline"
+                      onClick={() => open(path, 1)}
+                    >
+                      {path}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <details className="mt-3">
+              <summary className="cursor-pointer text-sm">
+                All project evidence
+              </summary>
+              <EvidenceLinks evidence={evidence} open={open} />
+            </details>
+          </section>
+        </div>
+      </details>
       <Limitations
         items={[...artifact.limitations, ...data.project.limitations]}
       />

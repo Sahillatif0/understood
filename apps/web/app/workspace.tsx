@@ -227,7 +227,7 @@ function Explorer() {
 
   return (
     <div
-      className="field-guide"
+      className="field-guide fg-workspace"
       data-tab={tab.toLowerCase()}
       data-theme={dark ? "dark" : "light"}
     >
@@ -242,7 +242,7 @@ function Explorer() {
           Understood.
         </div>
         <p className="fg-breadcrumb">
-          Understood <span aria-hidden="true">/</span>{" "}
+          Field Guide <span aria-hidden="true">/</span>{" "}
           <strong>{importOpen || !version ? "Projects" : tab}</strong>
         </p>
         <div className="fg-header-tools">
@@ -267,7 +267,7 @@ function Explorer() {
                   </option>
                 ))}
               </select>
-              <span>Engineering workspace</span>
+              <span>Current project</span>
             </label>
           )}
           <GuideCommands
@@ -333,7 +333,7 @@ function Explorer() {
           )}
           {repository && (
             <details
-              className="relative"
+              className="fg-workspace-settings relative"
               onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
             >
               <summary className="action cursor-pointer">Settings</summary>
@@ -460,13 +460,13 @@ function Explorer() {
           </div>
         )}
         {(importOpen || (repositories.isSuccess && !repository)) && (
-          <section className="mx-auto max-w-3xl px-6 py-12">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              You built it. Now understand it.
-            </h1>
+          <section className="fg-import-panel" aria-label="Add a project">
+            <p className="fg-kicker">Your project library</p>
+            <h1>You built it. Now understand it.</h1>
             <p className="mt-3 max-w-xl leading-7 text-muted">
-              Import a public GitHub project to get a plain-language briefing
-              and guided walkthroughs linked to its source.
+              Add a public GitHub repository to get a plain-language overview
+              and lessons linked to the code. Already have it locally? Use an
+              approved folder below.
             </p>
             <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
               <label className="field">
@@ -738,6 +738,12 @@ function Explorer() {
 }
 
 const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
+const guideSections = {
+  Today: { detail: "Start here", label: "Project briefing" },
+  Understand: { detail: "Explore a feature", label: "Learn from your code" },
+  Changes: { detail: "Compare revisions", label: "Project history" },
+  Knowledge: { detail: "Revisit a concept", label: "Your learning library" },
+};
 
 function ProjectExperience({
   repository,
@@ -874,20 +880,17 @@ function ProjectExperience({
             className="fg-nav-item"
           >
             <GuideIcon name={item} />
-            {item}
+            <span className="fg-nav-copy">
+              <span>{item}</span>
+              <small aria-hidden="true">{guideSections[item].detail}</small>
+            </span>
           </button>
         ))}
       </nav>
       <article className={`fg-page fg-${tab.toLowerCase()}`} key={tab}>
         {tab !== "Changes" && (
           <div className="fg-page-heading">
-            <p className="fg-kicker">
-              {tab === "Knowledge"
-                ? "Engineering Field Guide"
-                : tab === "Today"
-                  ? "Today"
-                  : ""}
-            </p>
+            <p className="fg-kicker">{guideSections[tab].label}</p>
             <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
             <p>
               {tab === "Today"
@@ -954,6 +957,7 @@ function ProjectExperience({
           (!showIntent || Boolean(suggestedLesson)) &&
           (!suggestedLesson || lessonFinished(suggestedLesson)) && (
             <section className="fg-editorial-entry">
+              <p className="fg-section-marker">Recommended next step</p>
               <h2>Start with one useful idea</h2>
               <p>
                 {dueReview
@@ -965,7 +969,7 @@ function ProjectExperience({
               </p>
               <button
                 type="button"
-                className="action"
+                className="action fg-primary"
                 onClick={() => {
                   if (dueReview)
                     study(target, {
@@ -1207,8 +1211,11 @@ function ProjectExperience({
         className="fg-advanced border-y border-line"
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
-        <summary className="cursor-pointer px-6 py-4 text-sm text-muted">
-          Advanced · files, dependency graph and search
+        <summary className="fg-engineering-entry">
+          <span>
+            <strong>Engineering workspace</strong>
+            <small>Files, dependencies, search and code</small>
+          </span>
         </summary>
         <AdvancedExplorer
           base={base}

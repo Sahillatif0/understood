@@ -1,0 +1,331 @@
+/* Workspace edition: parchment is a reading surface, not a decoration. */
+.fg-workspace {
+  --fg-paper: #f7efdf;
+  --fg-light: #fff8ea;
+  --fg-rule: #cec0a4;
+  --fg-gutter: clamp(24px, 4vw, 72px);
+}
+
+.fg-workspace[data-theme="dark"] {
+  --fg-paper: #1a2b23;
+  --fg-light: #23392c;
+  --fg-rule: #536b58;
+}
+
+.fg-workspace .fg-mountain,
+.fg-workspace .fg-canopy {
+  opacity: 0.42;
+}
+
+.fg-workspace .fg-header {
+  position: relative;
+  z-index: 7;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-rule) 60%, transparent);
+}
+
+.fg-workspace .fg-breadcrumb {
+  min-width: 0;
+  font-size: 0.79rem;
+  letter-spacing: 0.025em;
+  color: var(--fg-muted);
+}
+
+.fg-workspace .fg-breadcrumb strong {
+  color: var(--fg-ink);
+}
+
+.fg-workspace .fg-command-trigger,
+.fg-workspace .fg-theme,
+.fg-workspace .fg-header-tools > .action,
+.fg-workspace .fg-workspace-settings > summary {
+  min-block-size: 44px;
+  border-radius: 0.5rem;
+}
+
+.fg-workspace .fg-theme {
+  inline-size: 44px;
+}
+
+.fg-workspace .fg-project-picker {
+  border-radius: 0.6rem;
+  grid-template-rows: auto auto;
+}
+
+.fg-workspace .fg-project-picker .action {
+  inline-size: 100%;
+  min-block-size: 44px;
+  font-size: 0.8rem;
+}
+
+.fg-workspace .fg-navigation {
+  top: 161px;
+  gap: 0.35rem;
+}
+
+.fg-workspace .fg-nav-item {
+  gap: 0.6rem;
+  min-block-size: 53px;
+  padding-inline: 0.75rem;
+  border-radius: 0.6rem;
+}
+
+.fg-workspace .fg-nav-item::before {
+  inset: 0;
+  border: 1px solid #c49b6459;
+  border-radius: 0.6rem;
+  background: #345443;
+  mask: none;
+  transform: none;
+  animation: none;
+}
+
+.fg-workspace .fg-nav-item[aria-current="page"] {
+  box-shadow: inset 3px 0 #eda965;
+}
+
+.fg-nav-copy {
+  display: grid;
+  gap: 0.08rem;
+  line-height: 1.2;
+}
+
+.fg-nav-copy small {
+  color: #dbd7bd;
+  font-size: 0.69rem;
+  font-weight: 400;
+}
+
+.fg-workspace .fg-page {
+  padding-block: clamp(1rem, 2vw, 2.2rem) 2.2rem;
+}
+
+.fg-workspace .fg-page-heading {
+  max-inline-size: 66ch;
+  margin-block-end: clamp(1.1rem, 3vw, 2.1rem);
+}
+
+.fg-workspace .fg-page-heading > p:last-child {
+  max-inline-size: 51ch;
+  color: var(--fg-muted);
+  line-height: 1.58;
+}
+
+.fg-workspace .fg-editorial-entry,
+.fg-import-panel {
+  background: var(--fg-light);
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.8rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.fg-workspace .fg-editorial-entry h2 {
+  text-wrap: balance;
+}
+
+.fg-workspace .fg-editorial-entry .fg-primary {
+  min-block-size: 44px;
+  margin-block-start: 0.35rem;
+}
+
+.fg-section-marker {
+  color: var(--fg-rust);
+  font-family: var(--fg-mono);
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.105em;
+  text-transform: uppercase;
+}
+
+.fg-import-panel {
+  max-inline-size: 70ch;
+  margin-block: clamp(1.5rem, 5vw, 5rem) 2.2rem;
+  margin-inline-end: min(5vw, 4rem);
+}
+
+.fg-import-panel h1 {
+  font: 650 clamp(2rem, 5vw, 3.7rem) / 1.05 var(--fg-serif);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.fg-import-panel input,
+.fg-import-panel select {
+  min-block-size: 44px;
+}
+
+.fg-import-panel input[type="checkbox"] {
+  min-block-size: auto;
+  flex: none;
+}
+
+.fg-workspace .fg-visual-lesson {
+  border-color: var(--fg-rule);
+  background: var(--fg-light);
+  border-radius: 0.8rem;
+  padding: clamp(0.9rem, 3vw, 2rem);
+  min-inline-size: 0;
+}
+
+.fg-workspace .fg-visual-lesson .fg-teaching-bar {
+  align-items: start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.fg-workspace .fg-visual-lesson .fg-teaching-bar h2 {
+  text-wrap: balance;
+}
+
+.fg-workspace .fg-advanced {
+  margin-block-end: 2.2rem;
+  background: var(--fg-light);
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.65rem;
+}
+
+.fg-engineering-entry {
+  cursor: pointer;
+  padding: 0.8rem 1rem;
+  min-block-size: 44px;
+}
+
+.fg-engineering-entry > span {
+  display: inline-grid;
+  gap: 0.15rem;
+  margin-inline-start: 0.35rem;
+  vertical-align: middle;
+}
+
+.fg-engineering-entry small {
+  color: var(--fg-muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 700px) {
+  .fg-workspace {
+    --fg-gutter: clamp(12px, 4vw, 20px);
+  }
+
+  .fg-workspace .fg-header {
+    padding: 0.6rem var(--fg-gutter) 0.4rem;
+    border-bottom: 0;
+  }
+
+  .fg-workspace .fg-header-tools {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, auto));
+    justify-content: stretch;
+    gap: 0.45rem;
+  }
+
+  .fg-workspace .fg-header-tools > .action {
+    order: 0;
+    justify-content: center;
+  }
+
+  .fg-workspace .fg-project-picker {
+    grid-column: 1 / -1;
+    grid-template-rows: auto;
+    inline-size: 100%;
+    padding: 0 0.55rem;
+  }
+
+  .fg-workspace .fg-project-picker svg {
+    grid-row: auto;
+  }
+
+  .fg-workspace .fg-command-trigger {
+    justify-content: center;
+  }
+
+  .fg-workspace .fg-header-tools > :is(.action, details) {
+    min-inline-size: 0;
+  }
+
+  .fg-workspace .fg-workspace-settings > summary {
+    inline-size: 100%;
+    justify-content: center;
+  }
+
+  .fg-workspace .fg-navigation {
+    padding: 0.2rem var(--fg-gutter) 0.6rem;
+    gap: 0.25rem;
+  }
+
+  .fg-workspace .fg-nav-item {
+    min-block-size: 48px;
+    gap: 0.25rem;
+    padding: 0.3rem 0.12rem;
+    font-size: clamp(0.65rem, 2.9vw, 0.8rem);
+  }
+
+  .fg-workspace .fg-nav-item[aria-current="page"] {
+    box-shadow: inset 0 -2px #eda965;
+  }
+
+  .fg-nav-copy small {
+    display: none;
+  }
+
+  .fg-workspace .fg-page,
+  .fg-workspace .fg-advanced,
+  .fg-import-panel {
+    margin-inline-end: var(--fg-gutter);
+  }
+
+  .fg-workspace .fg-page {
+    padding-inline-end: 0;
+  }
+
+  .fg-workspace .fg-page h1 {
+    font-size: clamp(2rem, 9vw, 2.8rem);
+    text-wrap: balance;
+  }
+
+  .fg-workspace .fg-page .fg-section-marker {
+    line-height: 1.5;
+  }
+}
+
+.fg-workspace .fg-reading-disclosure {
+  border-block-start: 1px solid var(--fg-rule);
+}
+
+.fg-workspace .fg-reading-disclosure > summary {
+  cursor: pointer;
+  min-block-size: 44px;
+  padding-block: 0.65rem;
+  color: var(--fg-ink);
+  font-weight: 650;
+}
+
+.fg-workspace .fg-reading-disclosure[open] > div {
+  padding-block: 0.4rem 0.85rem;
+}
+
+.fg-workspace .fg-workspace-settings > summary {
+  background: #182d24;
+  color: var(--fg-cream);
+  border-color: #87907899;
+}
+
+.fg-workspace .fg-workspace-settings[open] > summary {
+  background: var(--fg-light);
+  color: var(--fg-ink);
+}
+
+.fg-workspace .fg-reading-disclosure .file-row {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .fg-workspace .fg-workspace-settings {
+    position: static;
+  }
+
+  .fg-workspace .fg-workspace-settings > div {
+    inset-inline-end: var(--fg-gutter);
+    max-inline-size: calc(100vw - 2 * var(--fg-gutter));
+  }
+}

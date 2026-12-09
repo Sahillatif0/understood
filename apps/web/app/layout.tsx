@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import "./field-guide.css";
+import "./workspace-refresh.css";
 
 export const metadata: Metadata = {
   title: "Understood",

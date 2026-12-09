@@ -34,6 +34,7 @@ with sync_playwright() as playwright:
     page.screenshot(path=artifacts / "today-desktop.png", full_page=True)
     page.get_by_role("button", name="Understand", exact=True).click()
     expect(page.get_by_role("heading", name="Project overview")).to_be_visible(timeout=30_000)
+    page.get_by_text("Architecture and source", exact=True).click()
     expect(page.get_by_role("heading", name="Logical architecture")).to_be_visible()
     page.get_by_role("button", name="Core implementation", exact=True).click()
     expect(page.get_by_role("heading", name="Core implementation", exact=True)).to_be_visible()

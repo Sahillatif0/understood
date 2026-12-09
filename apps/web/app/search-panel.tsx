@@ -213,34 +213,59 @@ export function SearchPanel({
               {search.data.cached && " · Saved answer"}
             </p>
           )}
-          <p className="text-xs text-muted" role="status">
-            {search.data.results.length} excerpts · {search.data.mode}
-          </p>
-          {search.data.results.map((item) => (
-            <article
-              key={item.id}
-              className="overflow-hidden rounded-md border border-line"
-            >
-              {open ? (
-                <button
-                  type="button"
-                  className="file-row w-full bg-panel px-4 py-2"
-                  onClick={() => open(item.path, item.start_line)}
-                >
-                  {item.path}:{item.start_line}–{item.end_line}
-                </button>
-              ) : (
-                <p className="break-all bg-panel px-4 py-2 font-mono text-xs">
-                  {item.path}:{item.start_line}–{item.end_line}
-                </p>
-              )}
-              <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
-                <code>{item.text}</code>
-              </pre>
-            </article>
-          ))}
+          {!hasGroundedLesson && (
+            <p className="text-xs text-muted" role="status">
+              {search.data.results.length} source excerpts
+            </p>
+          )}
+          {hasGroundedLesson && search.data.results.length > 0 ? (
+            <details className="fg-reading-disclosure">
+              <summary>
+                Review all source excerpts ({search.data.results.length})
+              </summary>
+              <ExcerptList results={search.data.results} open={open} />
+            </details>
+          ) : (
+            <ExcerptList results={search.data.results} open={open} />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+function ExcerptList({
+  results,
+  open,
+}: {
+  results: Excerpt[];
+  open?: (path: string, line: number) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {results.map((item) => (
+        <article
+          key={item.id}
+          className="overflow-hidden rounded-md border border-line"
+        >
+          {open ? (
+            <button
+              type="button"
+              className="file-row w-full bg-panel px-4 py-2"
+              onClick={() => open(item.path, item.start_line)}
+            >
+              {item.path}:{item.start_line}–{item.end_line}
+            </button>
+          ) : (
+            <p className="break-all bg-panel px-4 py-2 font-mono text-xs">
+              {item.path}:{item.start_line}–{item.end_line}
+            </p>
+          )}
+          <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
+            <code>{item.text}</code>
+          </pre>
+        </article>
+      ))}
+    </div>
   );
 }
