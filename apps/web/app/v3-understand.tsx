@@ -489,20 +489,15 @@ export function V3Understanding({
           document.getElementById("project-technical")?.focus()
         }
       />
-      <DocumentedWalkthrough base={base} open={open} />
-      <details className="fg-project-notes">
-        <summary>Explore technical capabilities</summary>
+      <section
+        className="fg-project-notes space-y-4"
+        aria-label="Explore what this project can do"
+      >
+        <h2>Explore what this project can do</h2>
         <p>
-          These entries describe parts found in the code. Some names are
-          technical.
-        </p>
-        <CapabilityPicker features={data.features} select={select} />
-      </details>
-      <details className="fg-project-notes">
-        <summary>Explore possible features with AI</summary>
-        <p>
-          AI can suggest features and lessons from the index. Each suggestion
-          needs source review.
+          Discover possible features from the indexed implementation, then
+          choose one to learn how it works. The list may be incomplete, and each
+          suggestion needs source review.
         </p>
         {!artifact.interpretation?.data && (
           <button
@@ -575,24 +570,16 @@ export function V3Understanding({
             })}
           </>
         )}
+      </section>
+      <DocumentedWalkthrough base={base} open={open} />
+      <details className="fg-project-notes">
+        <summary>Explore technical capabilities</summary>
+        <p>
+          These entries describe parts found in the code. Some names are
+          technical.
+        </p>
+        <CapabilityPicker features={data.features} select={select} />
       </details>
-      {data.features.length > 0 && (
-        <details className="fg-project-notes">
-          <summary>Start with a question about your project</summary>
-          <div className="fg-teaching-options">
-            {data.features.slice(0, 3).map((item) => (
-              <button
-                type="button"
-                className="action"
-                key={item.id}
-                onClick={() => select(item.id)}
-              >
-                How does {item.name} work?
-              </button>
-            ))}
-          </div>
-        </details>
-      )}
       <section className="space-y-3" id="project-technical" tabIndex={-1}>
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (
