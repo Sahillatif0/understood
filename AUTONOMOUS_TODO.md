@@ -27,6 +27,8 @@
 - [ ] Test the same subject across Simple, Detailed and Technical without changing the facts, revision, learning position or interaction state. Cover all three scales: whole project, feature and specific implementation.
 - [ ] Keep architecture graphs, dependencies, traces, source, history and uncertainty immediately available for experienced users. Close the outstanding M8/M9 acceptance items and account for skipped tests.
 
+- [x] Verify browser indexing failure, retry and publication with the real API, worker and database using fixture source. Verify disabled autoplay and synchronized manual steps under reduced motion.
+
 ## 3. Raise teaching and design quality
 
 - [ ] Give each learning screen one clear next action. Start with the short explanation; reveal practice, source and technical depth on demand, without hiding them from experienced users.

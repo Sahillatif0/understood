@@ -239,3 +239,18 @@ Do not promote this opt-in path or infer generalization from one fixture.
   with offline dependency resolution. Together with the Windows PostgreSQL suite,
   all 277 API tests have passed at least once. The end-to-end browser/operator
   publication sequence remains a separate gate.
+
+### Browser indexing and recovery follow-up
+
+- Chromium at 390px used the actual Workspace, loopback FastAPI, worker and a fresh
+  migrated PostgreSQL database. Only Git source transport was a controlled fixture.
+- The UI showed queued and fetching while the first snapshot and its source remained
+  usable. A controlled read failure preserved the same revision. The next re-index
+  completed as unchanged; the following one published the new revision only after
+  the worker finished. Both historical and new source contents were verified through
+  the API. Browser network and mutation guards rejected unrelated calls.
+- Reproduce using `apps/web/tests/field_guide_index_browser.py` against a new disposable
+  database named `understood_dot_browser_*`, with both source-sharing gates disabled.
+  This closes the browser/API lifecycle check for the fixture-backed repository path.
+  The Linux safe local worktree tests passed separately; no production import, provider
+  request, or learner session was claimed.
