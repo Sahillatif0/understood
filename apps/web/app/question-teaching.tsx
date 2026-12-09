@@ -6,6 +6,7 @@ import {
   ComposedExperiment,
   DirectedStory,
   LessonIllustration,
+  SourcePrediction,
   type TeachingVisual,
 } from "./teaching-director";
 import { Experiment } from "./teaching-experiment";
@@ -69,6 +70,8 @@ export function QuestionTeaching({
   initialDepth?: Depth;
 }) {
   const [depth, setDepth] = useState<Depth>(initialDepth);
+  const prediction = visual?.prediction;
+  const predictionClaim = prediction && claims[prediction.claim];
   const citations = new Map(references.map((item) => [item.id, item]));
   const storyAnalogy =
     visual?.story && blocks.find((block) => block.kind === "analogy");
@@ -138,6 +141,25 @@ export function QuestionTeaching({
           />
         );
       })}
+      {prediction && predictionClaim && (
+        <SourcePrediction
+          key={identity + JSON.stringify(prediction)}
+          prediction={prediction}
+          explanation={
+            depth === "simple"
+              ? (predictionClaim.simple ?? predictionClaim.text)
+              : predictionClaim.text
+          }
+          sources={
+            <ClaimSources
+              claim={predictionClaim}
+              citations={citations}
+              depth={depth}
+              open={open}
+            />
+          }
+        />
+      )}
       {visual?.experiment && (
         <ComposedExperiment experiment={visual.experiment} />
       )}

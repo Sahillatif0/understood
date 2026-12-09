@@ -54,6 +54,15 @@ def test_director_uses_current_citations_and_quarantines_optional_parts():
                         {"id": "lookup", "label": "Look up a name", "object": "record", "claim": 1}
                     ],
                 },
+                "prediction": {
+                    "title": "Choose a catalog name",
+                    "question": "Does this sample have a matching entry?",
+                    "claim": 1,
+                    "cases": [
+                        {"label": "Name in the catalog", "outcome": True},
+                        {"label": "Unlisted name", "outcome": False},
+                    ],
+                },
                 "experiment": {"operation": "execute", "code": "anything"},
                 "illustration": {"subject": "An incomplete brief"},
             },
@@ -70,6 +79,7 @@ def test_director_uses_current_citations_and_quarantines_optional_parts():
     )
     assert answer.mode == "generated"
     assert answer.visual["story"]["nodes"][0]["claim"] == 0
+    assert answer.visual["prediction"]["claim"] == 0
     assert answer.citations[0].id == excerpt.id
     assert answer.citations[0].start_line == 1
     assert answer.evidence_status == "partial"
@@ -187,3 +197,31 @@ def test_image_transport_consent_payload_and_response_boundaries(monkeypatch):
             "code": "image_failed",
             "message": "The illustration could not be generated.",
         }
+
+
+def test_source_prediction_reuses_surviving_claim_and_rejects_invalid_optional_data():
+    prediction = {
+        "title": "Does a link appear?",
+        "question": "Does the sample project get a link?",
+        "claim": 1,
+        "cases": [
+            {"label": "Project with an address", "outcome": True},
+            {"label": "Project without an address", "outcome": False},
+        ],
+    }
+    assert normalize_visual({"prediction": prediction}, {1: 0}) == (
+        {"prediction": prediction | {"claim": 0}},
+        0,
+    )
+    assert normalize_visual({"prediction": prediction}, {}) == (None, 1)
+    first, second = prediction["cases"]
+    for bad in (
+        {"claim": True},
+        {"cases": [first, second | {"outcome": True}]},
+        {"cases": [first, second | {"outcome": "false"}]},
+        {"cases": [first, second | {"label": first["label"].upper()}]},
+        {"cases": [first]},
+        {"cases": [first, second, second]},
+        {"code": "untrusted"},
+    ):
+        assert normalize_visual({"prediction": prediction | bad}, {1: 0}) == (None, 1)

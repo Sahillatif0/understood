@@ -1,0 +1,136 @@
+"""Run the prediction UI against a disposable copy of a Next dev route; no inference."""
+
+import argparse
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def verify(url, executable, output):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=executable)
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        requests = []
+
+        def local_only(route):
+            if (
+                not route.request.url.startswith(url + "/")
+                or route.request.method != "GET"
+            ):
+                requests.append((route.request.method, route.request.url))
+                route.abort()
+            else:
+                route.continue_()
+
+        context.route("**/*", local_only)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url + "/prediction-check", wait_until="domcontentloaded")
+        expect(page.get_by_role("main")).to_have_attribute("data-hydrated", "true")
+        exercise = page.get_by_role("region", name="Will this project get a link?")
+        status = exercise.get_by_role("status")
+        expect(status).to_have_text("")
+        exercise.get_by_role("button", name="No", exact=True).press("Enter")
+        expect(status).to_contain_text("Not quite. The answer for this sample is yes.")
+        exercise.get_by_role("button", name="Project without a URL").click()
+        expect(status).to_have_text("")
+        exercise.get_by_role("button", name="No", exact=True).click()
+        expect(status).to_contain_text("Correct. The answer for this sample is no.")
+        region = page.get_by_role("region", name="Teaching from this answer")
+        depth = region.get_by_label("Answer explanation depth")
+        depth.select_option("technical")
+        expect(status).to_contain_text("checks whether href has a value")
+        expect(
+            exercise.get_by_role("button", name="Project without a URL")
+        ).to_have_attribute("aria-pressed", "true")
+        exercise.get_by_role("button", name="ProjectIndex.tsx", exact=False).click()
+        expect(page.get_by_label("Citation target")).to_have_text(
+            "src/components/ProjectIndex.tsx:38"
+        )
+        page.screenshot(path=output / "prediction-desktop.png")
+        page.set_viewport_size({"width": 390, "height": 820})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        depth.select_option("simple")
+        expect(status).to_contain_text("only gets a link if there is an address")
+        exercise.get_by_role("button", name="Project with a URL").click()
+        expect(status).to_have_text("")
+        exercise.get_by_role("button", name="Yes", exact=True).click()
+        expect(status).to_contain_text("Correct. The answer for this sample is yes.")
+        exercise.screenshot(path=output / "prediction-mobile.png")
+        assert not requests, requests
+        assert not errors, errors
+        browser.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--port", default=13161, type=int)
+    p.add_argument("--chromium")
+    p.add_argument("--output", required=True, type=Path)
+    args = p.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    web = Path(__file__).resolve().parents[1]
+    url = f"http://127.0.0.1:{args.port}"
+    # Run only from an isolated checkout. Never replace a pre-existing route.
+    route = web / "app" / "prediction-check"
+    route.mkdir()
+    source = route / "page.tsx"
+    try:
+        source.write_bytes(
+            Path(__file__).with_name("source_prediction_fixture.tsx.txt").read_bytes()
+        )
+        with tempfile.TemporaryFile() as log:
+            server = subprocess.Popen(
+                [
+                    "node",
+                    "node_modules/next/dist/bin/next",
+                    "dev",
+                    "--webpack",
+                    "--hostname",
+                    "127.0.0.1",
+                    "--port",
+                    str(args.port),
+                ],
+                cwd=web,
+                env=os.environ | {"NEXT_TELEMETRY_DISABLED": "1"},
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                for _ in range(40):
+                    if server.poll() is not None:
+                        break
+                    try:
+                        with urlopen(url + "/prediction-check", timeout=5) as response:
+                            if response.status == 200:
+                                break
+                    except (TimeoutError, URLError):
+                        time.sleep(0.25)
+                else:
+                    raise RuntimeError("The prediction fixture did not become ready.")
+                if server.poll() is not None:
+                    log.seek(0)
+                    raise RuntimeError(log.read().decode(errors="replace"))
+                verify(url, args.chromium, output)
+            finally:
+                if server.poll() is None:
+                    server.terminate()
+                    server.wait(timeout=15)
+    finally:
+        source.unlink(missing_ok=True)
+        route.rmdir()
+    print(
+        "Prediction cases, feedback, depth, citation handoff and mobile verified without inference."
+    )
+
+
+if __name__ == "__main__":
+    main()

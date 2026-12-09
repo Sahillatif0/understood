@@ -22,6 +22,13 @@ type Experiment = {
   samples: { label: string; value: number }[];
 };
 
+type Prediction = {
+  title: string;
+  question: string;
+  claim: number;
+  cases: { label: string; outcome: boolean }[];
+};
+
 type Brief = {
   subject: string;
   metaphor: string;
@@ -34,6 +41,7 @@ type Brief = {
 export type TeachingVisual = {
   story?: Story;
   experiment?: Experiment;
+  prediction?: Prediction;
   illustration?: Brief;
 };
 
@@ -145,6 +153,79 @@ export function DirectedStory({
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+export function SourcePrediction({
+  prediction,
+  explanation,
+  sources,
+}: {
+  prediction: Prediction;
+  explanation: string;
+  sources: React.ReactNode;
+}) {
+  const [active, select] = useState(0);
+  const [guess, predict] = useState<boolean | null>(null);
+  const current = prediction.cases[active];
+  if (!current) return null;
+  return (
+    <section
+      className="fg-lesson-section fg-director-experiment"
+      aria-label={prediction.title}
+    >
+      <h3>{prediction.title}</h3>
+      <p>
+        Try these sample cases. The exercise illustrates the rule in the cited
+        code; it does not run the project.
+      </p>
+      <fieldset className="fg-director-controls">
+        <legend>Choose a sample case</legend>
+        {prediction.cases.map((item, index) => (
+          <button
+            key={item.label}
+            type="button"
+            className="action"
+            aria-pressed={active === index}
+            onClick={() => {
+              if (active !== index) {
+                select(index);
+                predict(null);
+              }
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </fieldset>
+      <fieldset className="fg-director-controls">
+        <legend>{prediction.question}</legend>
+        {[true, false].map((answer) => (
+          <button
+            key={answer ? "yes" : "no"}
+            type="button"
+            className="action"
+            aria-pressed={guess === answer}
+            onClick={() => predict(answer)}
+          >
+            {answer ? "Yes" : "No"}
+          </button>
+        ))}
+      </fieldset>
+      <div role="status" className="fg-director-result">
+        {guess !== null && (
+          <>
+            <p>
+              {guess === current.outcome ? "Correct." : "Not quite."} The answer
+              for this sample is{" "}
+              <strong>{current.outcome ? "yes" : "no"}</strong>.
+            </p>
+            <p>{explanation}</p>
+          </>
+        )}
+      </div>
+      {guess !== null && sources}
     </section>
   );
 }

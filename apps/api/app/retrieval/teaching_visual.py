@@ -106,6 +106,27 @@ class Experiment(VisualPart):
         return self
 
 
+class PredictionCase(VisualPart):
+    label: Label
+    outcome: bool = Field(strict=True)
+
+
+class Prediction(VisualPart):
+    """A bounded illustration of a decision established by a surviving claim."""
+
+    title: Label
+    question: Sentence
+    claim: int = Field(strict=True, ge=0, le=7)
+    cases: tuple[PredictionCase, PredictionCase]
+
+    @model_validator(mode="after")
+    def contrasting_cases(self):
+        first, second = self.cases
+        if first.label.casefold() == second.label.casefold() or first.outcome == second.outcome:
+            raise ValueError("Prediction cases must be distinct and contrast.")
+        return self
+
+
 class Illustration(VisualPart):
     subject: Label
     metaphor: Sentence
@@ -120,7 +141,12 @@ def normalize_visual(raw, positions: dict[int, int]) -> tuple[dict | None, int]:
         return None, 0
     if not isinstance(raw, dict):
         return None, 1
-    parts = {"story": Story, "experiment": Experiment, "illustration": Illustration}
+    parts = {
+        "story": Story,
+        "experiment": Experiment,
+        "prediction": Prediction,
+        "illustration": Illustration,
+    }
     discarded = len(raw.keys() - parts.keys())
     visual = {}
     for name, schema in parts.items():
@@ -138,5 +164,10 @@ def normalize_visual(raw, positions: dict[int, int]) -> tuple[dict | None, int]:
                 continue
             for item in refs:
                 item.claim = positions[item.claim]
+        if isinstance(part, Prediction):
+            if part.claim not in positions:
+                discarded += 1
+                continue
+            part.claim = positions[part.claim]
         visual[name] = part.model_dump(mode="json")
     return visual or None, discarded

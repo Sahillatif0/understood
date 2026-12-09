@@ -56,3 +56,21 @@ Inspect the source navigation state change rather than requiring a network respo
 For the next teaching-quality experiment, require one interaction that explains a source-backed
 decision, such as toggling whether a project has a URL and predicting whether a link appears.
 Do not promote this opt-in path or infer generalization from one fixture.
+
+## Offline milestone: source-backed predictions
+- Added a reusable, structured yes/no exercise with two contrasting cases. Feedback reuses a cited
+  claim at the selected explanation depth. Changing the case clears the old answer; changing
+  depth preserves the case and answer. It is a simulation, not a project runtime execution.
+- Server normalization discards unknown or unresolved claim references, invalid cases and unknown
+  fields. It is not a semantic proof that an authored case follows from a claim.
+- Tested the conditional-link rule from MyPortfolio: a sample project row remains visible, while
+  the link only appears if it has an address. The fixture is author-written and sends no provider
+  calls. Provider prompts and production defaults are unchanged; automatic authoring is not enabled.
+- API: 242 passed, 22 skipped. Web typecheck and focused Biome passed. Chromium exercised the
+  actual teaching component: wrong and right predictions, both cases, keyboard input, feedback,
+  390px layout, depth persistence, and file/line handoff to the caller. Actual workspace source
+  inspector navigation remains a separate check. Reproduce after installing the web dependencies:
+  `python apps/web/tests/v45_prediction_browser.py --output /tmp/understood-prediction`
+  (Playwright Chromium installed, or pass `--chromium PATH`).
+- Next: verify the real workspace citation jump and prepare a separately scoped authoring trial
+  that compares generated contrasting cases against this manually grounded reference.

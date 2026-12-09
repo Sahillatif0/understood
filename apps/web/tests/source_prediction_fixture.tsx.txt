@@ -1,0 +1,43 @@
+"use client";
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { QuestionTeaching } from "../question-teaching";
+
+export default function PredictionCheck() {
+  const [client] = useState(() => new QueryClient());
+  const [opened, setOpened] = useState("");
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  return (
+    <QueryClientProvider client={client}>
+      <main className="mx-auto max-w-4xl p-4" data-hydrated={ready}>
+        <QuestionTeaching
+          blocks={[]}
+          identity="portfolio-conditional-link"
+          base=""
+          open={(path, line) => setOpened(`${path}:${line}`)}
+          claims={[{
+            text: "The renderer checks whether href has a value before inserting the anchor.",
+            simple: "The project row stays visible. It only gets a link if there is an address.",
+            citation_ids: ["render"],
+          }]}
+          references={[{ id: "render", path: "src/components/ProjectIndex.tsx", start_line: 38, end_line: 46 }]}
+          uncertainties={[]}
+          visual={{
+            prediction: {
+              title: "Will this project get a link?",
+              question: "Will a link appear on the project row?",
+              claim: 0,
+              cases: [
+                { label: "Project with a URL", outcome: true },
+                { label: "Project without a URL", outcome: false },
+              ],
+            },
+          }}
+        />
+        {opened && <aside aria-label="Citation target">{opened}</aside>}
+      </main>
+    </QueryClientProvider>
+  );
+}
