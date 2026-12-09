@@ -189,3 +189,25 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - No Codex tasks or live provider calls were launched. No production settings changed.
   The saved MyPortfolio lesson was located during the earlier handoff, but the
   click to the real indexed source inspector still needs an offline browser replay.
+
+## Saved MyPortfolio citation and phone audit
+
+- Replayed the saved three-claim MyPortfolio lesson in the actual Workspace UI, with
+  recorded read-only data from the local index and all upstream requests blocked.
+  Both citations match the indexed text and the pinned Git source at
+  `010aa3acbc35ac8e183b72e45b82fcfaea6d870e` (lines 1–26 and 28–53).
+- The existing UI requested the correct file, revision and line but initially scrolled to
+  the top of Advanced, leaving the code below the fold. Citation jumps now focus and
+  scroll to the loaded code section without animation. Ordinary file browsing still
+  does not steal focus.
+- Chromium passed a touch citation at 320px and a keyboard citation at 390px. The
+  selected file and line were correct, source focus and viewport position were checked,
+  and no page overflow occurred. Project overview and feature step position survived
+  depth changes in the replay. The independent hand-authored implementation fixtures
+  passed practice, feedback, source callback and depth preservation at both widths.
+- Reproduce with `python apps/web/tests/v45_saved_citation_browser.py <record.json> --output <dir>`.
+  The local record has `version`, `file` (including indexed `text`) and `lesson` (the
+  saved answer); it is not checked in. Ruff, Biome and TypeScript passed.
+- Real saved lesson/real indexed source in a browser replay; not a production API
+  acceptance run. Practice was verified with test fixtures, not a live-authored exercise.
+  No Codex, provider calls, source uploads, main changes, or deployment.

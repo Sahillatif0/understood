@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
   type Graph,
@@ -1241,6 +1241,11 @@ function AdvancedExplorer({
   );
   const [file, setFile] = useState<SourceFile>();
   const [start, setStart] = useState(1);
+  const codeRef = useRef<HTMLElement>(null);
+  const [sourceJump, setSourceJump] = useState<{
+    fileId: string;
+    line: number;
+  }>();
   const [node, setNode] = useState<GraphNode>();
   const [focus, setFocus] = useState<string>();
   const [kind, setKind] = useState("");
@@ -1274,7 +1279,10 @@ function AdvancedExplorer({
       ),
       line,
     }),
-    onSuccess: ({ match, line }) => open(match, line),
+    onSuccess: ({ match, line }) => {
+      open(match, line);
+      setSourceJump({ fileId: match.id, line });
+    },
   });
 
   useEffect(() => {
@@ -1298,6 +1306,22 @@ function AdvancedExplorer({
     window.addEventListener("understood:source", navigate);
     return () => window.removeEventListener("understood:source", navigate);
   }, [resolve]);
+
+  useEffect(() => {
+    if (
+      !sourceJump ||
+      view !== "source" ||
+      !source.data ||
+      sourceJump.fileId !== file?.id ||
+      sourceJump.line !== start
+    )
+      return;
+    const code = codeRef.current;
+    if (!code) return;
+    code.focus({ preventScroll: true });
+    code.scrollIntoView({ block: "start", behavior: "instant" });
+    setSourceJump(undefined);
+  }, [file?.id, source.data, sourceJump, start, view]);
 
   function open(selected: SourceFile, line = 1) {
     setFile(selected);
@@ -1489,28 +1513,35 @@ function AdvancedExplorer({
               <p className="p-5 text-sm text-muted">Loading source…</p>
             )}
             {source.data && (
-              <pre className="max-h-[70dvh] overflow-auto p-4 text-xs leading-6">
-                <code>
-                  {source.data.text
-                    .split("\n")
-                    .map((line, index) => ({
-                      line,
-                      number: source.data.start_line + index,
-                    }))
-                    .map(({ line, number }) => (
-                      <span className="block" key={number}>
-                        <span
-                          aria-hidden="true"
-                          className="mr-4 inline-block w-10 select-none text-right text-muted"
-                        >
-                          {number}
+              <section
+                ref={codeRef}
+                tabIndex={-1}
+                aria-label={`Source code, starting at line ${source.data.start_line}`}
+                className="scroll-mt-4"
+              >
+                <pre className="max-h-[70dvh] overflow-auto p-4 text-xs leading-6">
+                  <code>
+                    {source.data.text
+                      .split("\n")
+                      .map((line, index) => ({
+                        line,
+                        number: source.data.start_line + index,
+                      }))
+                      .map(({ line, number }) => (
+                        <span className="block" key={number}>
+                          <span
+                            aria-hidden="true"
+                            className="mr-4 inline-block w-10 select-none text-right text-muted"
+                          >
+                            {number}
+                          </span>
+                          {line}
+                          {"\n"}
                         </span>
-                        {line}
-                        {"\n"}
-                      </span>
-                    ))}
-                </code>
-              </pre>
+                      ))}
+                  </code>
+                </pre>
+              </section>
             )}
           </div>
         ) : (
