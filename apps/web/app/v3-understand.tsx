@@ -24,6 +24,110 @@ import {
 } from "./understand";
 
 type Citation = TraceCitation;
+
+// Documentation is presented as a project author's example, not a runtime trace.
+export function documentedJourney(text: string) {
+  const lines = text.split("\n");
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) {
+      inFence = !inFence;
+      continue;
+    }
+    if (
+      inFence ||
+      !/^#{1,4}\s+.*\b(follow|workflow|journey|how it works)\b/i.test(lines[i])
+    )
+      continue;
+    const steps: { text: string; line: number }[] = [];
+    for (let j = i + 1; j < lines.length && !/^#{1,4}\s/.test(lines[j]); j++) {
+      if (/^\s*(```|~~~)/.test(lines[j])) break;
+      const match = lines[j].match(/^\s*(\d+)\.\s+(.+)/);
+      if (!match) {
+        if (steps.length) break;
+        continue;
+      }
+      if (Number(match[1]) !== steps.length + 1) break;
+      const plain = match[2]
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/[*`]/g, "");
+      steps.push({ text: plain, line: j + 1 });
+      if (steps.length === 6) break;
+    }
+    if (steps.length >= 2)
+      return { title: lines[i].replace(/^#+\s*/, ""), steps };
+  }
+  return null;
+}
+
+function DocumentedWalkthrough({
+  base,
+  open,
+}: {
+  base: string;
+  open: (path: string, line: number) => void;
+}) {
+  const readme = useQuery({
+    queryKey: [base, "documented-walkthrough"],
+    queryFn: async () => {
+      const file = await api<{ id: string }>(`${base}/file-at?path=README.md`);
+      return api<{ text: string }>(
+        `${base}/files/${file.id}?start=1&lines=400`,
+      );
+    },
+    retry: false,
+  });
+  const journey = readme.data && documentedJourney(readme.data.text);
+  const caution = readme.data?.text
+    .split("\n")
+    .map((line, index) => ({ line, index }))
+    .find(
+      ({ line }) =>
+        /^>\s/.test(line) &&
+        /\b(prototype|simulat(?:ed|ion)|mock)\b/i.test(line),
+    );
+  if (!journey) return null;
+  return (
+    <section
+      className="fg-lesson-reading space-y-4"
+      aria-label="A journey from the project guide"
+    >
+      <h2>A journey through the project</h2>
+      <p>
+        The project guide describes this example. It is documentation, so the
+        actual behavior may differ.
+      </p>
+      {caution && (
+        <p>
+          {caution.line.replace(/^>\s*/, "").replace(/[*`]/g, "")}{" "}
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => open("README.md", caution.index + 1)}
+          >
+            Read this note in the project guide
+          </button>
+        </p>
+      )}
+      <h3>{journey.title}</h3>
+      <ol className="list-decimal space-y-4 pl-6">
+        {journey.steps.map((step) => (
+          <li key={step.line}>
+            <p>{step.text}</p>
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => open("README.md", step.line)}
+            >
+              Read this step in the project guide
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 type Feature = {
   id: string;
   name: string;
@@ -352,32 +456,6 @@ export function V3Understanding({
         : undefined,
     },
   ];
-  for (const item of data.features.slice(0, 4)) {
-    const route = artifact.fact_layer.facts.find(
-      (fact) =>
-        fact.kind === "route" &&
-        fact.route &&
-        fact.symbol_id &&
-        item.entry_point_symbol_ids?.includes(fact.symbol_id),
-    );
-    const entry = evidence.find((source) =>
-      item.evidence_ids.includes(source.id),
-    );
-    projectStops.push({
-      id: item.id,
-      title: route?.route ? `At ${route.route}` : item.name,
-      simple: route?.route
-        ? `This is an entry point for requests at ${route.route}. Follow the feature to see what the source says happens next.`
-        : item.description,
-      detailed: route?.route
-        ? `The source declares ${route.method ?? "a request at"} ${route.route}. The journey distinguishes the handler from any calls it makes.`
-        : item.description,
-      technical: item.description,
-      basis: entry ? "Indexed source" : "Evidence incomplete",
-      source: entry,
-      target: item.id,
-    });
-  }
   const exampleConnection = data.architecture.relationships.find(
     (item) => item.target_id && ["resolved", "inferred"].includes(item.status),
   );
@@ -385,9 +463,8 @@ export function V3Understanding({
     projectStops.push({
       id: "connections",
       title: "Find the working parts",
-      simple: data.architecture.components
-        .map((component) => component.responsibility)
-        .join(" "),
+      simple:
+        "The project has several working parts. Open the technical view to see what the available source connects, and where the connections are still unknown.",
       detailed: exampleConnection
         ? exampleConnection.detail
         : "The indexed components are available, but this guide cannot establish a connection between them.",
@@ -401,7 +478,6 @@ export function V3Understanding({
     });
   return (
     <div className="fg-understand-overview space-y-8">
-      <CapabilityPicker features={data.features} select={select} />
       <GuidedJourney
         title="Learn this project"
         id={`${base}:${artifact.evidence_hash ?? "project"}`}
@@ -413,6 +489,15 @@ export function V3Understanding({
           document.getElementById("project-technical")?.focus()
         }
       />
+      <DocumentedWalkthrough base={base} open={open} />
+      <details className="fg-project-notes">
+        <summary>Explore technical capabilities</summary>
+        <p>
+          These entries describe parts found in the code. Some names are
+          technical.
+        </p>
+        <CapabilityPicker features={data.features} select={select} />
+      </details>
       <details className="fg-project-notes">
         <summary>Explore possible features with AI</summary>
         <p>
