@@ -495,3 +495,24 @@ def test_same_file_javascript_routes_use_named_handlers(indexed):
         if item.path == file.path and item.kind == "route"
     }
     assert routes == {"/first": "first", "/second": "second", "/dynamic": None}
+
+
+def test_structural_entry_selection_preserves_routes_and_includes_screens():
+    from types import SimpleNamespace
+
+    from app.intelligence.repository_facts import _select_structural_entries
+
+    entries = [
+        (
+            priority,
+            SimpleNamespace(id=f"{priority}-{i}", path=f"{priority}/{i:03}", start_line=1),
+            1,
+        )
+        for priority, count in ((0, 100), (1, 3), (2, 35))
+        for i in range(count)
+    ]
+    selected = _select_structural_entries(entries)
+    assert sum(item[0] == 0 for item in selected) >= 80
+    assert sum(item[0] == 1 for item in selected) == 3
+    assert sum(item[0] == 2 for item in selected) == 30
+    assert len(selected) == 120

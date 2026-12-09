@@ -109,6 +109,17 @@ def route_matches(method: str, route: str, request_method: str, request: str) ->
     )
 
 
+def _select_structural_entries(structural, limit=120):
+    """Preserve route coverage and add bounded space for screens and workers."""
+    ordered = sorted(structural, key=lambda x: (x[0], x[1].path, x[1].start_line))
+    selected = []
+    for priority, quota in ((0, 80), (1, 10), (2, 30)):
+        selected.extend([item for item in ordered if item[0] == priority][:quota])
+    selected_ids = {item[1].id for item in selected}
+    selected.extend(item for item in ordered if item[1].id not in selected_ids)
+    return selected[:limit]
+
+
 def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryUnderstandingInput:
     evidence = package.evidence
     # Discover indexed entry points before choosing source excerpts. Evidence for
@@ -151,9 +162,7 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
         elif file.path.endswith((".tsx", ".jsx")) and re.search(r"<\w+", body):
             structural.append((2, node, node.start_line))
     added = False
-    for priority, node, start in sorted(
-        structural, key=lambda x: (x[0], x[1].path, x[1].start_line)
-    )[:80]:
+    for priority, node, start in _select_structural_entries(structural):
         if any(
             e.path == node.path
             and e.start_line <= start <= e.end_line
