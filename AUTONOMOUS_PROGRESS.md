@@ -75,18 +75,23 @@ Do not promote this opt-in path or infer generalization from one fixture.
 - Next: verify the real workspace citation jump and prepare a separately scoped authoring trial
   that compares generated contrasting cases against this manually grounded reference.
 
-## Next experiment: AI authors one contrasting pair
-- Keep the saved live explanation as the control and the hand-authored exercise as the reference.
-  Use a closed optional payload: one cited claim, two short case labels, opposite Boolean results,
-  and a yes/no question. No generated code or execution. A rejected exercise must not replace
-  or hide a valid explanation.
-- First test the authoring request offline against a synthetic conditional-UI example. Negative
-  checks: inverted result, same result twice, wrong claim or citation, unsupported guarantees, or
-  pretending the simulation ran the project. Treat schema checks and semantic grading separately.
-- If a live pilot is needed, preflight one request with only the two pinned windows previously used;
-  do not dispatch without a new scoped approval. Grade both outcomes independently against the
-  condition, then verify browser feedback, cited evidence and zero-work cache replay. Only after
-  that, test a held-out decision in a different repo with its own source scope.
-- Follow-up source check: the production workspace rendered and displayed the citation, but the
-  test did not observe the expected Advanced panel or source request on click. The fixture
-  verified the component's callback only. Do not mark real navigation as passing.
+## Next experiment: generalization before provider tuning
+- MyPortfolio is a regression only. Five new offline transfer/abstention cases pass against the
+  same answer pipeline: TypeScript lookup, Python job state, Rust aggregation, configuration,
+  and an unanswerable runtime-delivery question. These are authored doubles, not model quality
+  scores. Current API suite: 247 passed, 22 skipped. No inference for this milestone.
+- Freeze a held-out cross-project suite before any authoring run. Reuse the end-to-end form,
+  async handoff, misconception correction and runtime-unknown questions in
+  `apps/web/tests/V4_REAL_WORLD_PILOT.md`; add a revision comparison that cites both versions
+  independently. Keep exercise optional: two contrasting outcomes where code establishes a
+  decision, a plain explanation for simple lookups, and an explicit evidence gap for runtime
+  unknowns. Reject fabricated facts and simulations represented as observed behavior.
+- Start with an offline capture to verify exact source and prompt. Compare the configured
+  Groq and ChatGPT paths on the same frozen questions, evidence, output requirements and rubric
+  where their interfaces allow it. Separate transport failures, invalid artifacts, semantic
+  mistakes, and useful teaching. Record physical calls and costs independently. No automatic
+  fallback; no new live inference or sharing without a scoped approval.
+- Follow-up source check: the production workspace displayed the citation but did not open
+  the expected Advanced inspector in the test. The component callback passed in the fixture;
+  the full workspace result remains unverified. A direct source endpoint check was interrupted
+  by the local computer reconnecting.
