@@ -145,3 +145,15 @@ Do not promote this opt-in path or infer generalization from one fixture.
   passes at 320px and 390px using real touch emulation in the fixture. Technical depth retains
   the exact path and full range. Grounded explanation and source callback are unchanged.
   No provider requests in any lane.
+
+## Matched provider preflight
+- Replayed two frozen synthetic cases through both existing provider serializers using only
+  mock HTTP responses. The instruction, question, cited evidence and JSON-object request format
+  match; no rubric reaches either adapter. Checked a prediction and a case that should abstain.
+  These results prove request/response plumbing only, not teaching quality.
+- Provider differences stay visible: Groq's ordinary structured path uses a 650-token
+  completion limit and no explicit effort on the wire; ChatGPT requests low effort with no
+  server completion cap. A live comparison must report transport failures and usage separately.
+- Full API suite: 249 passed, 22 skipped. Zero outbound provider calls. Keep real-repo data
+  outside this pilot; if separately authorized, start with only the synthetic held-out exercise,
+  one request per approved provider, no retries or automatic switching.

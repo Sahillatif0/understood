@@ -21,6 +21,7 @@
 - [x] Verify offline that a prediction is optional and that abstention works in synthetic TypeScript, Python and Rust cases. These doubles do not measure model quality.
 - [ ] Freeze held-out questions before running providers. Reuse the existing cross-project pilot; cover a project overview, feature trace, individual implementation, failure diagnosis, historical comparison, and an unanswerable runtime premise.
 - [ ] Start with pinned cases from Field Notes, MyPortfolio, TuraVil, Understood, Workshop Ledger and Lantern Library where relevant. Add unfamiliar repositories unseen during iteration; don't change product rules to fit one fixture.
+- [x] Verify offline that both provider adapters receive the same synthetic evidence, question and instructions, with the grading rubric withheld.
 - [ ] Compare the existing Groq and ChatGPT paths against the same applicable source, question and rubric when a comparison is justified. Keep provider failures distinct from poor teaching. Do not enable automatic fallback.
 - [ ] Grade every key claim against its cited lines. Separately grade usefulness, plain-language opening, handling of uncertainty, source navigation and adaptation when the learner is confused.
 - [ ] Test the same subject across Simple, Detailed and Technical without changing the facts, revision, learning position or interaction state. Cover all three scales: whole project, feature and specific implementation.
