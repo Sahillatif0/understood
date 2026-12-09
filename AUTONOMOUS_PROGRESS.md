@@ -4,30 +4,32 @@
 Produce the first useful, independently source-graded live lesson through the V4.5 workspace.
 
 ## Citation checkpoint
-- Base: `ff86cab`; work on `dot/understood-autonomous`, not main.
-- The previous ordinary Groq result used integer `70` for all facts, outside the two valid positions.
-  The serialized contract combined positional source numbers with numeric line ranges and IDs not
-  named beside the excerpts. That is an ambiguity to remove, not proof of why the model chose 70.
-- The opt-in ordinary adapter now labels each excerpt with a request-local string key and lists
-  the accepted keys. The output contract rejects numeric, unknown, and duplicate references. Only
-  exact issued keys resolve to their original evidence IDs; no guessed remapping. Existing
-  validation, permissions, provider defaults, strict experiment, and frozen diagnostics stay intact.
-- The ordinary cache identity changed. The wire capture test checks that only the ordinary protocol
-  changes, while original citation IDs and optional-presentation recovery remain intact.
-- Offline checks: 240 passed, 22 skipped in the full API suite; focused Ruff passed. The Windows
-  cold-cache app route captured the exact approved source ranges without egress; the mock transport
-  deliberately returned 503 and the route fell back. Validation checks citation membership,
-  not semantic entailment. No browser or live verification yet.
-- Live usage in this checkpoint: **0 / 3** new physical Groq requests; seven reserved slots
-  untouched. Windows has the existing Groq configuration. The live command was blocked before
-  dispatch because the egress review requires explicit chat authorization for the exact payload
-  and destination. Sharing was restored after the offline capture.
+- Dedicated branch, based on `ff86cab`; main unchanged. The opt-in ordinary adapter gives each
+  excerpt an explicit request-local key and rejects numeric, unknown, and duplicate references.
+  Exact issued keys resolve to their original evidence IDs. No guessed remapping. Existing provider
+  defaults, transport and strict experiment are unchanged.
+- Full API suite: 240 passed, 22 skipped. The isolated cold route preflight verified the two
+  approved MyPortfolio windows against Git and the index, then captured the wire without egress.
+
+## Live result: citation keys passed; source grounding did not
+- One physical Groq GPT-OSS 120B Low request, no retries/fallback/embedding/image calls. HTTP 200,
+  finish `stop`; 1,429 input and 388 output tokens (81 reasoning), 2,757 ms adapter,
+  3,657 ms endpoint. The seven separate reserved requests were untouched. Remote source sharing
+  was reset and rechecked.
+- The app accepted two facts; every returned key belonged to the exact request. Independent
+  source review found the link-behavior fact supported. The list-rendering fact was true across
+  the two excerpts but its only citation points to the data declaration, not the rendering code.
+  Thus reference integrity passed, but citation sufficiency failed one of two facts.
+- The model added a bookshelf analogy and comparison structure. It supplied no experiment.
+  The analogy gets optional links across, though “genre” does not explain tools especially well.
+  This is not a verified interactive lesson or evidence of alpha readiness.
+- Cache-only API reopening returned identical facts and teaching, with zero new model calls.
+  Playwright/Chromium crashed before the isolated production page rendered; desktop, mobile and
+  interaction remain unverified in this run.
 
 ## Next
-Use the existing configured app and the prior cold-cache proposal path with only the two approved
-MyPortfolio excerpts at `010aa3ac`, and verify their exact bytes before sending. First send
-one guarded ordinary request to Groq GPT-OSS 120B Low (no retries, fallback, embeddings, or images).
-Restore temporary sharing permissions. Grade all claims against source before treating a valid
-response as a success. Only then verify the rendered lesson in desktop and mobile, including
-source navigation, interaction and cached reopening without new inference. Individual acceptance
-and personal-alpha readiness remain open.
+Separate claims about declarations from claims about rendered or executed behavior, or require
+the cited excerpts to collectively establish all clauses. Keep the prior grading case as a
+regression and keep confidence about citation membership separate from source sufficiency.
+Do not use a second live call without separate scoped authorization. When source grading passes,
+verify the rendered UI, depth switching, citations and cache without another provider call.
