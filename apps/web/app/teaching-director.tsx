@@ -168,6 +168,14 @@ export function SourcePrediction({
 }) {
   const [active, select] = useState(0);
   const [guess, predict] = useState<boolean | null>(null);
+  const focusSample = useRef(false);
+  const attachSample = useCallback((sample: HTMLParagraphElement | null) => {
+    if (!sample || !focusSample.current) return;
+    focusSample.current = false;
+    sample.focus({ preventScroll: true });
+    sample.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, []);
+
   const current = prediction.cases[active];
   const other = prediction.cases[1 - active];
   if (!current || !other) return null;
@@ -176,7 +184,12 @@ export function SourcePrediction({
       <summary>Try a prediction</summary>
       <section className="fg-prediction-body" aria-label={prediction.title}>
         <h3>{prediction.title}</h3>
-        <p className="fg-prediction-sample">
+        <p
+          className="fg-prediction-sample"
+          key={active}
+          ref={attachSample}
+          tabIndex={-1}
+        >
           Sample {active + 1} of 2 · {current.label}
         </p>
         <fieldset>
@@ -216,6 +229,7 @@ export function SourcePrediction({
             className="fg-source-link"
             aria-label={`Switch to ${other.label}`}
             onClick={() => {
+              focusSample.current = true;
               select(1 - active);
               predict(null);
             }}

@@ -47,6 +47,10 @@ def verify(url, executable, output):
         expect(reading.get_by_text("museum label", exact=False)).not_to_be_visible()
         for width in (320, 390):
             page.set_viewport_size({"width": width, "height": 820})
+            practice = page.get_by_text("Try a prediction", exact=True)
+            assert practice.bounding_box()["height"] >= 44, (
+                f"Practice tap target at {width}px"
+            )
             source = reading.get_by_role("button", name="ProjectIndex.tsx", exact=False)
             assert source.bounding_box()["height"] >= 44, (
                 f"Citation tap target at {width}px"
@@ -137,7 +141,15 @@ def verify_held_out(page, url, output):
     expect(status).to_contain_text("only after its lock is released")
     source.tap()
     expect(page.get_by_label("Citation target")).to_have_text("src/runner/resume.ts:12")
-    exercise.get_by_role("button", name="Switch to Paused run without a lock").tap()
+    page.set_viewport_size({"width": 320, "height": 540})
+    exercise.get_by_role("button", name="Switch to Paused run without a lock").press(
+        "Enter"
+    )
+    sample = exercise.get_by_text("Sample 2 of 2", exact=False)
+    expect(sample).to_be_focused()
+    assert sample.evaluate(
+        "(el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }"
+    )
     expect(status).to_have_text("")
     expect(source).not_to_be_visible()
     expect(
@@ -147,6 +159,11 @@ def verify_held_out(page, url, output):
     expect(status).to_contain_text("Correct. The answer for this sample is yes.")
     lesson.get_by_label("Answer explanation depth").select_option("technical")
     expect(status).to_contain_text('status === "paused" and !locked')
+    expect(sample).to_contain_text("Paused run without a lock")
+    exercise.get_by_role("button", name="Switch to Paused run with a lock").tap()
+    expect(exercise.get_by_text("Sample 1 of 2", exact=False)).to_be_focused()
+    expect(status).to_have_text("")
+    expect(source).not_to_be_visible()
     for width in (320, 390):
         page.set_viewport_size({"width": width, "height": 820})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

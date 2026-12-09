@@ -2555,10 +2555,23 @@
 .fg-director-links li { display: grid; gap: .15rem; justify-items: start; overflow-wrap: anywhere; }
 .fg-director-links button { text-align: start; }
 .fg-prediction { border-block-start: 1px solid var(--fg-rule); padding-block-start: .75rem; }
-.fg-prediction > summary { color: var(--fg-rust); padding-block: .35rem; }
+.fg-prediction > summary {
+  color: var(--fg-rust);
+  min-block-size: 44px;
+  padding-block: .65rem;
+}
 .fg-prediction-body { max-inline-size: 54ch; padding-block: .65rem; }
 .fg-prediction-body h3 { margin-block-end: .25rem; }
-.fg-prediction-sample { color: var(--fg-muted); font-size: .84rem; margin-block-end: .85rem; }
+.fg-prediction-sample {
+  color: var(--fg-muted);
+  font-size: .84rem;
+  margin-block-end: .85rem;
+  scroll-margin-block: .75rem;
+}
+.fg-prediction-sample:focus-visible {
+  outline: 2px solid var(--fg-rust);
+  outline-offset: 3px;
+}
 .fg-prediction-body legend { font-weight: 600; }
 .fg-prediction-answers { display: flex; gap: .55rem; margin-block-start: .35rem; }
 .fg-prediction-answers button { min-inline-size: 4rem; min-block-size: 44px; }
