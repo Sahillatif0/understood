@@ -114,7 +114,18 @@ def _select_structural_entries(structural, limit=120):
     ordered = sorted(structural, key=lambda x: (x[0], x[1].path, x[1].start_line))
     selected = []
     for priority, quota in ((0, 80), (1, 10), (2, 30)):
-        selected.extend([item for item in ordered if item[0] == priority][:quota])
+        matches = [item for item in ordered if item[0] == priority]
+        if priority == 2:
+            # Avoid exhausting the interface budget on a single directory or file.
+            groups = defaultdict(list)
+            for item in matches:
+                groups[str(PurePosixPath(item[1].path).parent)].append(item)
+            matches = []
+            while any(groups.values()):
+                for group in groups.values():
+                    if group:
+                        matches.append(group.pop(0))
+        selected.extend(matches[:quota])
     selected_ids = {item[1].id for item in selected}
     selected.extend(item for item in ordered if item[1].id not in selected_ids)
     return selected[:limit]

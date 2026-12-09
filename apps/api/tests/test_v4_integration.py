@@ -4,7 +4,11 @@ import pytest
 
 from app.intelligence.form_actions import form_actions
 from app.intelligence.generation import _validate_schema
-from app.intelligence.project_proposals import proposal_schema, validate_proposals
+from app.intelligence.project_proposals import (
+    _diverse_evidence,
+    proposal_schema,
+    validate_proposals,
+)
 
 
 def files(client, server):
@@ -74,3 +78,23 @@ def test_model_proposal_references_must_be_implementation_bound():
         raw["proposals"] = [item | {"evidence_ids": [ref]}]
         with pytest.raises(ValueError):
             validate_proposals(raw, {"E1", "E2"}, {"S1": {"E1"}})
+
+
+def test_project_evidence_samples_distinct_files_before_repeating():
+    rows = [
+        {"id": "one", "path": "screen.tsx", "content": "form"},
+        {"id": "two", "path": "screen.tsx", "content": "button"},
+        {"id": "three", "path": "worker.py", "content": "worker"},
+    ]
+    assert list(_diverse_evidence(rows, item_limit=2)) == ["one", "three"]
+    assert list(_diverse_evidence(rows, item_limit=3)) == ["one", "three", "two"]
+    assert not _diverse_evidence(rows, byte_limit=1)
+
+
+def test_project_evidence_samples_directories_before_repeating_one_area():
+    rows = [
+        {"id": "one", "path": "ui/citizen/a.tsx", "content": "one"},
+        {"id": "two", "path": "ui/citizen/b.tsx", "content": "two"},
+        {"id": "three", "path": "ui/staff/a.tsx", "content": "three"},
+    ]
+    assert list(_diverse_evidence(rows, item_limit=2)) == ["one", "three"]

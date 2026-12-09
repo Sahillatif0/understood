@@ -516,3 +516,19 @@ def test_structural_entry_selection_preserves_routes_and_includes_screens():
     assert sum(item[0] == 1 for item in selected) == 3
     assert sum(item[0] == 2 for item in selected) == 30
     assert len(selected) == 120
+
+
+def test_structural_entry_selection_shares_screen_budget_across_directories():
+    from types import SimpleNamespace
+
+    from app.intelligence.repository_facts import _select_structural_entries
+
+    entries = [
+        (2, SimpleNamespace(id=f"{folder}-{i}", path=f"{folder}/screen{i}.tsx", start_line=1), 1)
+        for folder in ("citizen", "officer", "shared")
+        for i in range(20)
+    ]
+    selected = _select_structural_entries(entries)[:30]
+    assert len(selected) == 30
+    assert {item[1].path.split("/")[0] for item in selected} == {"citizen", "officer", "shared"}
+    assert sum(item[1].path.startswith("officer/") for item in selected) == 10

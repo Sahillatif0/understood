@@ -172,6 +172,11 @@ type Artifact = {
   interpretation?: {
     status: string;
     cached?: boolean;
+    coverage?: {
+      selected_files: number;
+      indexed_files: number;
+      selected_excerpts: number;
+    };
     data?: {
       purpose: string;
       purpose_evidence_ids: string[];
@@ -499,6 +504,14 @@ export function V3Understanding({
           choose one to learn how it works. The list may be incomplete, and each
           suggestion needs source review.
         </p>
+        {artifact.interpretation?.coverage && (
+          <p className="text-sm text-muted">
+            This first look samples{" "}
+            {artifact.interpretation.coverage.selected_files} of{" "}
+            {artifact.interpretation.coverage.indexed_files} indexed files. It
+            cannot list everything the project can do.
+          </p>
+        )}
         {!artifact.interpretation?.data && (
           <button
             type="button"
