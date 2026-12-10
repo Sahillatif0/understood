@@ -20,6 +20,7 @@ from app.experience.models import Briefing
 from app.experience.visual_decisions import indexed_decisions
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
+from app.intelligence.legacy_screen_walkthrough import legacy_screen
 from app.intelligence.navigation_index import observed_navigation
 from app.intelligence.navigation_observations import (
     MAX_OBJECTS,
@@ -903,7 +904,36 @@ def intelligence_screen_walkthrough(
         return {"walkthrough": None}
     file = files[0]
     tree = root if file.path == path else parse_screen(file.path, file.text)
-    return {"walkthrough": screen_walkthrough(tree, file.path, name) if tree else None}
+    if not tree:
+        return {"walkthrough": None}
+
+    def lookup(paths: list[str]) -> tuple[str, str] | None:
+        if not paths:
+            return None
+        matches = db.scalars(
+            select(SourceFile)
+            .where(SourceFile.version_id == version_id, SourceFile.path.in_(paths))
+            .limit(2)
+        ).all()
+        return (matches[0].path, matches[0].text) if len(matches) == 1 else None
+
+    def state_lookup(token: str) -> list[tuple[str, str]]:
+        rows = db.execute(
+            select(SourceFile.path, SourceFile.text)
+            .where(
+                SourceFile.version_id == version_id,
+                SourceFile.language.in_(("javascript", "jsx", "typescript", "tsx")),
+                SourceFile.text.contains(f"case {token}", autoescape=True),
+            )
+            .order_by(SourceFile.path)
+            .limit(13)
+        ).all()
+        return [(row.path, row.text) for row in rows] if len(rows) <= 12 else []
+
+    return {
+        "walkthrough": screen_walkthrough(tree, file.path, name)
+        or legacy_screen(tree, file.path, name, lookup, state_lookup)
+    }
 
 
 @router.get(VERSION_PATH + "/intelligence/project")

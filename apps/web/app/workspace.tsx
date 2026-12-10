@@ -25,6 +25,7 @@ import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
+import { NavigationObservations } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
 import { SourcePreview } from "./source-preview";
@@ -894,6 +895,11 @@ function ProjectExperience({
                 {overview.data.data.project.purpose.text}
               </p>
             )}
+            <NavigationObservations
+              key={`navigation:${base}`}
+              base={base}
+              open={(path, line) => showAdvanced({ path, line })}
+            />
             <details className="fg-project-notes">
               <summary>Find the feature you came for</summary>
               <p>
@@ -909,7 +915,7 @@ function ProjectExperience({
             </details>
             <p className="fg-lesson-entry__label">Suggested starting point</p>
             <FeaturedCodeLesson
-              key={base}
+              key={`featured:${base}`}
               base={base}
               open={(path, line) => showAdvanced({ path, line })}
             />

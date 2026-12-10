@@ -5,6 +5,7 @@ from copy import deepcopy
 from hashlib import sha256
 from threading import RLock
 
+from app.intelligence.jsx_navigation import jsx_links
 from app.intelligence.navigation_observations import navigation_observations
 from app.intelligence.screen_observations import route_screens
 
@@ -21,7 +22,11 @@ def observed_navigation(repository_id, version_id, path: str, source: str) -> li
         if key in _cache:
             _cache.move_to_end(key)
             return deepcopy(_cache[key])
-    found = route_screens(path, source) + navigation_observations(path, source)
+    found = (
+        route_screens(path, source)
+        + jsx_links(path, source)
+        + navigation_observations(path, source)
+    )
     if len(found) > _MAX_CACHED_OBSERVATIONS:
         return found
     with _lock:

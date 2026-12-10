@@ -5,17 +5,27 @@ import { useState } from "react";
 import { api } from "./api";
 import { LinkedScreenDecision } from "./visual-decision";
 
+type RequestStep = {
+  method: string;
+  target: string;
+  line: number;
+  path?: string;
+  condition?: { label: string; when_present: boolean; line: number } | null;
+};
+
 type Walkthrough = {
   path: string;
   line: number;
   end: number;
+  error_display?: number | null;
   fields: { label: string; line: number }[];
   actions: {
     label: string;
     line: number;
     handler_line: number;
     disabled_when: string;
-    requests: { method: string; target: string; line: number }[];
+    requests: RequestStep[];
+    outcomes?: { label: string; detail: string; path: string; line: number }[];
   }[];
 };
 
@@ -53,11 +63,11 @@ export function ScreenWalkthrough({
       </p>
     );
   const action = lesson.actions[choice];
-  const source = (at: number, label: string) => (
+  const source = (at: number, label: string, filename = lesson.path) => (
     <button
       type="button"
       className="fg-source-link"
-      onClick={() => open(lesson.path, at)}
+      onClick={() => open(filename, at)}
     >
       {label}
     </button>
@@ -73,7 +83,7 @@ export function ScreenWalkthrough({
         </p>
       </div>
       <ol className="screen-walkthrough__rail">
-        {["Inputs", "Action", "Request"].map((title, index) => (
+        {["Inputs", "Action", "Request & result"].map((title, index) => (
           <li key={title}>
             <button
               type="button"
@@ -153,6 +163,7 @@ export function ScreenWalkthrough({
                     {source(
                       request.line,
                       `${request.method} ${request.target}`,
+                      request.path,
                     )}
                   </li>
                 ))}
@@ -160,9 +171,35 @@ export function ScreenWalkthrough({
             ) : (
               <p>No supported outgoing request was found for this action.</p>
             )}
+            {action && (
+              <RequestPrediction
+                key={action.handler_line}
+                requests={action.requests}
+                showSource={(at) => open(lesson.path, at)}
+              />
+            )}
+            {!!action?.outcomes?.length && (
+              <>
+                <h4>What the client does with the result</h4>
+                <ul className="screen-walkthrough__fields">
+                  {action.outcomes.map((item) => (
+                    <li key={`${item.path}:${item.line}`}>
+                      {source(item.line, item.label, item.path)}
+                      {item.detail && (
+                        <p>
+                          <code>{item.detail}</code>
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {lesson.error_display &&
+              source(lesson.error_display, "See where the screen shows errors")}
             <p>
-              Seeing a request in the code does not prove it succeeded or
-              changed stored data.
+              This traces the client code. It does not verify that the server
+              accepted or stored a change.
             </p>
           </>
         )}
@@ -174,6 +211,64 @@ export function ScreenWalkthrough({
         end={lesson.end}
         open={open}
       />
+    </section>
+  );
+}
+
+function RequestPrediction({
+  requests,
+  showSource,
+}: {
+  requests: RequestStep[];
+  showSource: (line: number) => void;
+}) {
+  const [answer, setAnswer] = useState<boolean>();
+  const [a, b] = requests;
+  if (
+    requests.length !== 2 ||
+    !a?.condition ||
+    !b?.condition ||
+    a.condition.line !== b.condition.line ||
+    a.condition.label !== b.condition.label ||
+    a.condition.when_present === b.condition.when_present
+  )
+    return null;
+  const correct = a.condition.when_present ? b : a;
+  const question = a.condition;
+  return (
+    <section className="fg-project-notes" aria-label="Predict the request">
+      <h4>Try a change</h4>
+      <p>
+        If there is no {question.label.toLowerCase()}, which request would the
+        client choose?
+      </p>
+      <div className="fg-teaching-options">
+        {[a, b].map((request) => (
+          <button
+            type="button"
+            className="action"
+            aria-pressed={answer === request.condition?.when_present}
+            key={request.method + request.target}
+            onClick={() => setAnswer(request.condition?.when_present)}
+          >
+            {request.method} {request.target}
+          </button>
+        ))}
+      </div>
+      {answer !== undefined && (
+        <p role="status">
+          {answer ? "Not this time." : "That’s right."} Without{" "}
+          {question.label.toLowerCase()}, the code chooses {correct.method}{" "}
+          {correct.target}.{" "}
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => showSource(question.line)}
+          >
+            See the choice in code
+          </button>
+        </p>
+      )}
     </section>
   );
 }

@@ -41,6 +41,11 @@ def component_binding(path: str, root: Node, name: str) -> tuple[list[str], str]
             child.type == "type" for child in statement.children
         ):
             specifier = _text(statement.child_by_field_name("source"))[1:-1]
+            clause = next((c for c in statement.named_children if c.type == "import_clause"), None)
+            if clause and any(
+                c.type == "identifier" and _text(c) == name for c in clause.named_children
+            ):
+                bindings.append((specifier, "default"))
             for node in walk(statement):
                 if node.type != "import_specifier" or any(c.type == "type" for c in node.children):
                     continue
@@ -65,16 +70,19 @@ def component_binding(path: str, root: Node, name: str) -> tuple[list[str], str]
     if len(bindings) != 1:
         return [], name
     specifier, exported = bindings[0]
+    paths = relative_paths(path, specifier)
+    return paths, exported if paths else name
+
+
+def relative_paths(path: str, specifier: str) -> list[str]:
     if not specifier.startswith(("./", "../")) or "\\" in specifier:
-        return [], name
+        return []
     target = normpath(str(PurePosixPath(path).parent / specifier))
     if target.startswith("../") or target in {"..", "."}:
-        return [], name
+        return []
     if PurePosixPath(target).suffix in SUFFIXES:
-        return [target], exported
-    return [target + ext for ext in SUFFIXES] + [
-        target + "/index" + ext for ext in SUFFIXES
-    ], exported
+        return [target]
+    return [target + ext for ext in SUFFIXES] + [target + "/index" + ext for ext in SUFFIXES]
 
 
 def _name(value: str) -> str:

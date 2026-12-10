@@ -12,7 +12,7 @@ from app.parsing.javascript import GRAMMARS
 
 def route_screens(path: str, source: str) -> list[dict]:
     """Record a route and directly named element, never claiming it rendered."""
-    if not path.lower().endswith((".jsx", ".tsx")) or SKIP.search(path):
+    if not path.lower().endswith((".js", ".jsx", ".tsx")) or SKIP.search(path):
         return []
     data = source.encode("utf-8")
     if len(data) > MAX_SOURCE_BYTES or b"react-router-dom" not in data:
@@ -92,7 +92,10 @@ def route_screens(path: str, source: str) -> list[dict]:
             else f"{parent_path.rstrip('/')}/{route}"
         )
         location = location or "/"
-        element = attributes.get("element")
+        if "element" in attributes and "component" in attributes:
+            continue
+        legacy = "component" in attributes
+        element = attributes.get("component" if legacy else "element")
         if (
             element is not None
             and element.type == "jsx_expression"
@@ -101,7 +104,9 @@ def route_screens(path: str, source: str) -> list[dict]:
             component = element.named_children[0]
             name = (
                 component.child_by_field_name("name")
-                if component.type == "jsx_self_closing_element"
+                if component.type == "jsx_self_closing_element" and not legacy
+                else component
+                if legacy and component.type == "identifier"
                 else None
             )
             component_name = _text(name)
