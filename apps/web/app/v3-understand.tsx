@@ -7,7 +7,7 @@ import type { LessonFocus } from "./contextual-lesson";
 import { FieldTrace, type TraceCitation, type TraceStep } from "./field-trace";
 import { GraphCanvas } from "./graph-canvas";
 import { useConcepts } from "./knowledge";
-import { NavigationObservations } from "./navigation-observations";
+import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { sweepDiscovery } from "./project-sweep";
 import { SearchPanel } from "./search-panel";
@@ -647,7 +647,7 @@ export function V3Understanding({
           }
         }}
       />
-      <NavigationObservations key={base} base={base} open={open} />
+      <CapabilityMap key={base} base={base} open={open} />
       <section
         className="fg-project-notes space-y-4"
         aria-label="Explore what this project can do"

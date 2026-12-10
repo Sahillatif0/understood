@@ -18,6 +18,12 @@ from app.core.http import Database, fail
 from app.experience.function_lesson import function_lesson
 from app.experience.models import Briefing
 from app.experience.visual_decisions import indexed_decisions
+from app.intelligence.capability_map import (
+    bounded_entries,
+    is_product_source,
+    python_entries,
+    source_entry,
+)
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
 from app.intelligence.legacy_screen_walkthrough import legacy_screen
@@ -866,6 +872,51 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
             "or runtime behavior.",
         ],
     }
+
+
+@router.get(VERSION_PATH + "/intelligence/capability-map")
+def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    """One snapshot map. A detected entry is not a verified capability."""
+    navigation = intelligence_navigation(repository_id, version_id, db)
+    navigation["items"] = [item for item in navigation["items"] if is_product_source(item["path"])]
+    files = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(SourceFile.version_id == version_id, SourceFile.language == "python")
+        .order_by(SourceFile.path)
+        .limit(501)
+    ).all()
+    entries = []
+    partial = navigation["truncated"] or bool(navigation["skipped_large_files"]) or len(files) > 500
+    anchors = {}
+    paths = {item["path"] for item in navigation["items"]}
+    if paths:
+        for path, source in db.execute(
+            select(SourceFile.path, SourceFile.text).where(
+                SourceFile.version_id == version_id, SourceFile.path.in_(paths)
+            )
+        ):
+            anchors[path] = source.splitlines()
+    for item in navigation["items"]:
+        path, line = item["path"], item["line"]
+        entries.append(
+            source_entry(
+                version_id,
+                "screen",
+                path,
+                anchors[path][line - 1],
+                line,
+                label=item["label"],
+                navigation=item,
+            )
+        )
+    for path, source in files[:500]:
+        if not is_product_source(path):
+            continue
+        if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+            partial = True
+            continue
+        entries.extend(python_entries(version_id, path, source))
+    return {"snapshot_id": str(version_id), **bounded_entries(entries, coverage_partial=partial)}
 
 
 @router.get(VERSION_PATH + "/visual-decisions")

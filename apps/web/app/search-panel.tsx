@@ -325,13 +325,13 @@ type FunctionLesson = {
   partial: boolean;
 };
 
-function FunctionWalkthrough({
+export function FunctionWalkthrough({
   base,
   item,
   open,
 }: {
   base: string;
-  item: Excerpt;
+  item: Pick<Excerpt, "path" | "start_line">;
   open?: (path: string, line: number) => void;
 }) {
   const result = useMutation({

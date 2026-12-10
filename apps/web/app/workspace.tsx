@@ -25,7 +25,7 @@ import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
-import { NavigationObservations } from "./navigation-observations";
+import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
 import { SourcePreview } from "./source-preview";
@@ -895,7 +895,7 @@ function ProjectExperience({
                 {overview.data.data.project.purpose.text}
               </p>
             )}
-            <NavigationObservations
+            <CapabilityMap
               key={`navigation:${base}`}
               base={base}
               open={(path, line) => showAdvanced({ path, line })}

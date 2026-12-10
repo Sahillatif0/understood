@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 import { ScreenWalkthrough } from "./screen-walkthrough";
-import { SearchPanel } from "./search-panel";
+import { FunctionWalkthrough, SearchPanel } from "./search-panel";
 
 type Observation = {
   id: string;
@@ -23,34 +23,198 @@ function displayName(item: Observation) {
   const spaced = item.label.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
   return spaced.replace(/\s+(?:Page|Screen|Route)$/, "") || spaced;
 }
-type Navigation = {
-  items: Observation[];
-  truncated: boolean;
-  skipped_large_files: number;
-  limitations: string[];
+type Entry = {
+  id: string;
+  path: string;
+  line: number;
+  label: string;
+  description?: string;
+  handler_line?: number;
+  inputs?: string[];
+  exported?: boolean;
+  navigation?: Observation;
+};
+const surfaces = [
+  ["screen", "Screens and links"],
+  ["api", "API endpoints"],
+  ["worker", "Background tasks"],
+  ["command", "Commands"],
+  ["function", "Callable functions"],
+] as const;
+type Surface = (typeof surfaces)[number][0];
+type MapResponse = {
+  entries: Record<Surface, Entry[]>;
+  coverage_partial: boolean;
 };
 
-/** Literal navigation labels are clues for exploration, not verified features. */
-export function NavigationObservations({
+export function CapabilityMap({
   base,
   open,
 }: {
   base: string;
   open: (path: string, line: number) => void;
 }) {
+  const [surface, setSurface] = useState<Surface>();
+  const [selected, setSelected] = useState<string>();
+  const [showAll, setShowAll] = useState(false);
+  const map = useQuery({
+    queryKey: [base, "source-capability-map"],
+    queryFn: () => api<MapResponse>(`${base}/intelligence/capability-map`),
+    staleTime: Infinity,
+  });
+  if (map.isPending)
+    return <p role="status">Finding ways into this project…</p>;
+  if (!map.data)
+    return (
+      <p>The project map didn’t load. You can still search the source below.</p>
+    );
+  const { entries, coverage_partial } = map.data;
+  const available = surfaces.filter(([kind]) => entries[kind].length > 0);
+  const active = surface ?? available[0]?.[0];
+  return (
+    <section
+      className="fg-project-notes space-y-3"
+      aria-label="Project capability map"
+    >
+      <h2>What can you do with this project?</h2>
+      {available.length === 0 ? (
+        <p>
+          No supported entry points were found in this snapshot. Try source
+          search below. This doesn’t mean the project has no features.
+        </p>
+      ) : (
+        <>
+          <p>
+            Pick a starting point found in the source. Undetected features and
+            behavior may be missing.
+          </p>
+          {available.length > 1 && (
+            <fieldset
+              className="flex flex-wrap gap-2"
+              aria-label="Ways to use the project"
+            >
+              {available.map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={active === kind ? "action" : "fg-source-link"}
+                  aria-pressed={active === kind}
+                  onClick={() => {
+                    setSurface(kind);
+                    setSelected(undefined);
+                    setShowAll(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {active === "screen" ? (
+            <ScreenEntries
+              base={base}
+              open={open}
+              items={entries.screen.flatMap((entry) =>
+                entry.navigation ? [entry.navigation] : [],
+              )}
+            />
+          ) : (
+            active && (
+              <>
+                <p className="text-sm text-muted">
+                  {active === "api"
+                    ? "These are declarations. The deployed URL and access rules may differ."
+                    : active === "worker"
+                      ? "Task declarations don’t tell us when the tasks run or what queues deliver them."
+                      : active === "command"
+                        ? "These commands or options are declared by the parser. They haven’t been run."
+                        : "These functions are documented or explicitly exported in source. Not all are public APIs."}
+                </p>
+                <ul className="space-y-2">
+                  {(showAll
+                    ? entries[active]
+                    : entries[active].slice(0, 8)
+                  ).map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        className="fg-source-link break-all text-left"
+                        aria-expanded={selected === entry.id}
+                        onClick={() =>
+                          setSelected(
+                            selected === entry.id ? undefined : entry.id,
+                          )
+                        }
+                      >
+                        {entry.label}
+                      </button>
+                      {selected === entry.id && (
+                        <div className="pl-3 space-y-2">
+                          {entry.description && (
+                            <p>Source description: {entry.description}</p>
+                          )}
+                          {Boolean(entry.inputs?.length) && (
+                            <p>Declared inputs: {entry.inputs?.join(", ")}.</p>
+                          )}
+                          <button
+                            type="button"
+                            className="action"
+                            onClick={() => open(entry.path, entry.line)}
+                          >
+                            Open its source
+                          </button>
+                          {entry.handler_line && (
+                            <FunctionWalkthrough
+                              base={base}
+                              item={{
+                                path: entry.path,
+                                start_line: entry.handler_line,
+                              }}
+                              open={open}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {entries[active].length > 8 && (
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => setShowAll(!showAll)}
+                  >
+                    {showAll
+                      ? "Show fewer entries"
+                      : `Show all ${entries[active].length} entries`}
+                  </button>
+                )}
+              </>
+            )
+          )}
+        </>
+      )}
+      {coverage_partial && (
+        <p className="text-sm text-muted">
+          Some source files or entries were not included in this bounded scan.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ScreenEntries({
+  base,
+  items,
+  open,
+}: {
+  base: string;
+  items: Observation[];
+  open: (path: string, line: number) => void;
+}) {
   const [selected, setSelected] = useState<string>();
   const [showAll, setShowAll] = useState(false);
   const [role, setRole] = useState("");
-  const navigation = useQuery({
-    queryKey: [base, "navigation-observations"],
-    queryFn: () => api<Navigation>(`${base}/intelligence/navigation`),
-    staleTime: Infinity,
-  });
-  if (navigation.isPending)
-    return <p role="status">Looking for named navigation in the source…</p>;
-  if (navigation.error || !navigation.data) return null;
-  const { items, truncated, skipped_large_files } = navigation.data;
-  if (!items.length) return null;
   const roleLabels = [...new Set(items.flatMap((item) => item.roles))].sort();
   const filtered = (
     role ? items.filter((item) => item.roles.includes(role)) : [...items]
@@ -78,10 +242,7 @@ export function NavigationObservations({
   const visible = showAll ? entries : entries.slice(0, 8);
   const chosen = items.find((item) => item.id === selected);
   return (
-    <section
-      className="fg-project-notes space-y-3"
-      aria-label="Navigation names found in source"
-    >
+    <div className="space-y-3">
       <h2>Pick a screen to learn</h2>
       {["no-current-user", "current-user"].map((audience) => {
         const labels = [
@@ -225,11 +386,6 @@ export function NavigationObservations({
           {showAll ? "Show fewer names" : `Show all ${entries.length} names`}
         </button>
       )}
-      {(truncated || skipped_large_files > 0) && (
-        <p className="text-sm text-muted">
-          Some source files or names were not included in this bounded scan.
-        </p>
-      )}
-    </section>
+    </div>
   );
 }
