@@ -25,3 +25,20 @@ argument reaching the built-in conversion is that it stops before the queue call
 
 - Flask/Celery at `5c66be55b203d5a5f0522c5f535f8af121ee753c`: original repository root.
 - FastAPI/Celery at `191ff138701777838c363772253f73a276c16d68`: `project/` indexed as root, matching the web and worker working directory. No README in the scoped index.
+
+## Opening brief without a README
+
+In Conduit at `ee72eba4056392c95a27bc48d385d3f54ba38a18`, the opening brief can
+quote “A place to share your knowledge.” from the uniquely linked landing-screen
+source (`src/components/Home/Banner.js:13`). No README, app name, file name,
+or phrase is required as an extraction rule. The map opens declared screen journeys
+from the current-user navigation groups when the destination resolves unambiguously.
+Those groups show what the navigation source declares, not who is authorized.
+
+The detector leaves the description blank on unsupported or ambiguous layouts.
+The same check returned no copy for Haqdaar or Portal; this remains a coverage gap,
+not evidence that either project lacks a purpose. Haqdaar’s existing simulated
+Apply Wizard flow was also rechecked independently on mobile and desktop: the
+retake blocks submission, then a passing flow shows Submitted and the
+“My Applications” reference backed by `frontend/src/e2e/golden_path.spec.ts:62`.
+No live application was submitted.

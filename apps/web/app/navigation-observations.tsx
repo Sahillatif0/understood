@@ -59,6 +59,7 @@ type Surface = (typeof surfaces)[number][0];
 type MapResponse = {
   entries: Record<Surface, Entry[]>;
   coverage_partial: boolean;
+  opening_copy?: { text: string; path: string; line: number } | null;
 };
 
 export function CapabilityMap({
@@ -82,7 +83,7 @@ export function CapabilityMap({
     return (
       <p>The project map didn’t load. You can still search the source below.</p>
     );
-  const { entries, coverage_partial } = map.data;
+  const { entries, coverage_partial, opening_copy } = map.data;
   const available = surfaces.filter(([kind]) => entries[kind].length > 0);
   const active = surface ?? available[0]?.[0];
   return (
@@ -91,6 +92,23 @@ export function CapabilityMap({
       aria-label="Project capability map"
     >
       <h2>What can you do with this project?</h2>
+      {opening_copy && (
+        <figure
+          aria-label="Description from the opening screen"
+          className="space-y-1"
+        >
+          <blockquote className="max-w-prose">{opening_copy.text}</blockquote>
+          <figcaption>
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => open(opening_copy.path, opening_copy.line)}
+            >
+              See how the opening screen describes the project
+            </button>
+          </figcaption>
+        </figure>
+      )}
       {available.length === 0 ? (
         <p>
           No supported entry points were found in this snapshot. Try source
@@ -260,29 +278,62 @@ function ScreenEntries({
     (a, b) =>
       Number(names.has(b.route ?? "")) - Number(names.has(a.route ?? "")),
   );
-  const visible = showAll ? entries : entries.slice(0, 8);
+  const visible = showAll
+    ? entries
+    : entries.filter((item, index) => index < 8 || item.id === selected);
   const chosen = items.find((item) => item.id === selected);
   return (
     <div className="space-y-3">
       <h2>Pick a screen to learn</h2>
       {["no-current-user", "current-user"].map((audience) => {
-        const labels = [
-          ...new Set(
-            items
-              .filter((item) => item.visibility === audience)
-              .map((item) => item.label),
-          ),
-        ].slice(0, 5);
-        return labels.length ? (
-          <p key={audience}>
-            <strong>
-              {audience === "current-user"
-                ? "With a current user"
-                : "Without a current user"}
-              :
-            </strong>{" "}
-            {labels.join(", ")}.
-          </p>
+        const byLabel = new Map(
+          items
+            .filter((item) => item.visibility === audience)
+            .map((item) => [item.label, item]),
+        );
+        const links = [...byLabel.values()].slice(0, 5);
+        return links.length ? (
+          <div key={audience}>
+            <p>
+              <strong>
+                {audience === "current-user"
+                  ? "With a current user"
+                  : "Without a current user"}
+              </strong>
+            </p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {links.map((link) => {
+                const targets = items.filter(
+                  (item) => item.kind === "screen" && item.route === link.route,
+                );
+                const target = targets.length === 1 ? targets[0] : link;
+                return (
+                  <li key={link.id}>
+                    <button
+                      type="button"
+                      className="fg-source-link"
+                      aria-label={`Start with ${link.label}`}
+                      aria-expanded={
+                        targets.length <= 1 ? selected === target.id : undefined
+                      }
+                      onClick={() => {
+                        if (targets.length > 1) {
+                          open(link.path, link.line);
+                          return;
+                        }
+                        setRole("");
+                        setSelected(
+                          selected === target.id ? undefined : target.id,
+                        );
+                      }}
+                    >
+                      {link.label}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : null;
       })}
       <p>
