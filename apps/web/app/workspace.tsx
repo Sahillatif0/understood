@@ -894,6 +894,20 @@ function ProjectExperience({
                 {overview.data.data.project.purpose.text}
               </p>
             )}
+            <details className="fg-project-notes">
+              <summary>Find the feature you came for</summary>
+              <p>
+                Search this snapshot and open the matching code. This does not
+                generate an AI answer.
+              </p>
+              <SearchPanel
+                key={base}
+                base={base}
+                sourceOnly
+                open={(path, line) => showAdvanced({ path, line })}
+              />
+            </details>
+            <p className="fg-lesson-entry__label">Suggested starting point</p>
             <FeaturedCodeLesson
               key={base}
               base={base}

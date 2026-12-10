@@ -41,6 +41,7 @@ export function SearchPanel({
   context,
   proposal,
   preferredDepth,
+  sourceOnly = false,
 }: {
   base: string;
   open?: (path: string, line: number) => void;
@@ -49,9 +50,11 @@ export function SearchPanel({
   context?: string;
   proposal?: string;
   preferredDepth?: Depth;
+  sourceOnly?: boolean;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
-  const [question, setQuestion] = useState(!!suggested);
+  const [questionEnabled, setQuestion] = useState(!!suggested);
+  const question = !sourceOnly && questionEnabled;
   const search = useMutation({
     retry: false,
     mutationFn: async (): Promise<Result> => {
@@ -74,7 +77,9 @@ export function SearchPanel({
                 director: true,
                 depth: preferredDepth,
               }
-            : { query },
+            : sourceOnly
+              ? { query, mode: "keyword" }
+              : { query },
         ),
       };
       if (question) {
@@ -102,7 +107,11 @@ export function SearchPanel({
       search.data?.teaching?.some((block) => block.kind !== "experiment"),
   );
   return (
-    <section className={proposal ? "my-3 space-y-3" : "space-y-5 p-5"}>
+    <section
+      className={
+        sourceOnly ? "space-y-4" : proposal ? "my-3 space-y-3" : "space-y-5 p-5"
+      }
+    >
       {proposal ? (
         <>
           {!search.data || retryLesson || search.isPending ? (
@@ -135,10 +144,10 @@ export function SearchPanel({
         </>
       ) : (
         <form className="grid max-w-2xl gap-3" onSubmit={submit}>
-          {!suggested && (
+          {!suggested && !sourceOnly && (
             <h2 className="text-lg font-semibold">Repository search</h2>
           )}
-          {!suggested && (
+          {!suggested && !sourceOnly && (
             <label className="flex items-center gap-2 text-sm text-muted">
               <input
                 type="checkbox"
@@ -149,7 +158,11 @@ export function SearchPanel({
             </label>
           )}
           <label className="field">
-            {question ? "Question" : "Search terms"}
+            {sourceOnly
+              ? "Feature, action, or function name"
+              : question
+                ? "Question"
+                : "Search terms"}
             <input
               className={question ? "fg-question-input" : undefined}
               required
@@ -167,7 +180,9 @@ export function SearchPanel({
               ? "Searching…"
               : question
                 ? "Find answer"
-                : "Search"}
+                : sourceOnly
+                  ? "Find in code"
+                  : "Search"}
           </button>
         </form>
       )}
@@ -215,7 +230,9 @@ export function SearchPanel({
           )}
           {!hasGroundedLesson && (
             <p className="text-xs text-muted" role="status">
-              {search.data.results.length} source excerpts
+              {sourceOnly && !search.data.results.length
+                ? "No matching code. Try a shorter phrase or a function name."
+                : `${search.data.results.length} source excerpts`}
             </p>
           )}
           {hasGroundedLesson && search.data.results.length > 0 ? (
@@ -251,7 +268,7 @@ function ExcerptList({
           {open ? (
             <button
               type="button"
-              className="file-row w-full bg-panel px-4 py-2"
+              className="file-row w-full break-all bg-panel px-4 py-2"
               onClick={() => open(item.path, item.start_line)}
             >
               {item.path}:{item.start_line}–{item.end_line}
