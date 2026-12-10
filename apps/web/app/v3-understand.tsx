@@ -22,6 +22,7 @@ import {
   type Project,
   SourceEvidence,
 } from "./understand";
+import { ProjectVisualDecisions } from "./visual-decision";
 
 type Citation = TraceCitation;
 type Feature = {
@@ -375,6 +376,7 @@ export function V3Understanding({
   }
   return (
     <div className="fg-understand-overview space-y-8">
+      <ProjectVisualDecisions key={base} base={base} open={open} />
       <GuidedJourney
         title="Learn this project"
         id={`${base}:${artifact.evidence_hash ?? "project"}:workflow-1`}

@@ -99,8 +99,7 @@ def proposal_groups(proposals, evidence):
         subjects[index] = {
             word.removesuffix("s")
             for word in words
-            if word.removesuffix("s") not in generic
-            and word.removesuffix("s") in source_words
+            if word.removesuffix("s") not in generic and word.removesuffix("s") in source_words
         }
     nested = {}
     for index, topics in subjects.items():

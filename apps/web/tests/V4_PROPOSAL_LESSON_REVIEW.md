@@ -11,10 +11,10 @@
 
 The frozen capture and the new scoped request both refer to MyPortfolio `010aa3acbc35ac8e183b72e45b82fcfaea6d870e`. This is a comparison of the old contextual question and the new proposal action on the same feature. Both followed their respective production request paths.
 
-| Pack | Excerpts | Source characters | Relevant `ProjectIndex.tsx` ranges |
-| --- | ---: | ---: | --- |
-| Frozen Case 2 | 6 across 6 files | 7,815 | 28–53, row rendering and conditional link |
-| Scoped proposal replay | 2 in 1 file | 2,658 | 1–26, local project records; 28–53, row rendering and conditional link |
+| Pack                   |         Excerpts | Source characters | Relevant `ProjectIndex.tsx` ranges                                     |
+| ---------------------- | ---------------: | ----------------: | ---------------------------------------------------------------------- |
+| Frozen Case 2          | 6 across 6 files |             7,815 | 28–53, row rendering and conditional link                              |
+| Scoped proposal replay |      2 in 1 file |             2,658 | 1–26, local project records; 28–53, row rendering and conditional link |
 
 No frozen evidence or counters were changed. The new scoped pack dropped the unrelated About, README, specification, mascot and separate story interaction excerpts. It shows where the project data comes from and how the URL controls output. It cannot establish whether an external destination is online. These are source-length measurements for one pinned case, with no claim about provider latency, token usage or general retrieval recall.
 

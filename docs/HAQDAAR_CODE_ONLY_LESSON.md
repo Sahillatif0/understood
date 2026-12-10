@@ -15,3 +15,78 @@ Pinned repository revision: `f0a3069e8f693fd45aa0a51928eb9f19ec20ad4f`. The exer
 ## Product decision
 
 Keep the default overview as orientation, not as evidence of workflow coverage. Reuse the existing Investigation service and its revision-scoped repository tools. Do not silently switch its provider or enable external source sharing. Before trying ChatGPT, evaluate a bounded run against the seven anchors in the companion code-only smoke test. The current one-action-per-planning-call interface cannot cover this scripted search/read sequence within its five-model-request cap; test bounded batched reads offline first. Keep the independent expected anchors out of the model's context. Report retrieved evidence, unsupported claims, request count and lesson quality separately. Seeing the anchors with scripted reads is not proof of autonomous discovery or a beginner pass.
+
+## Interactive visuals across repositories
+
+The hand-authored Haqdaar review is now a test fixture rather than a special case
+in the app. In **Explain from the beginning → Try a decision from the code**,
+the same interface builds examples on demand from an indexed repository version.
+There is no repository-name or commit allowlist, no provider call, and no
+execution of the source. The screen cites the guard and the next line separately.
+
+The supported subset is a direct Python guard with an explicit error and a
+following statement in the same function. The UI shows where execution continues
+but does not assume the entire workflow succeeded. If the parser cannot establish
+the supported shape, it leaves the overview unchanged and says no supported
+decision was found when the learner opens the panel. It does not draw a fake flow.
+For now this is not a whole-project walkthrough or a cross-language generator.
+
+Checked through the product UI using two real indexed repositories: Haqdaar
+`f0a3069` (required photo marked for retake) and Understood `ae2c634` (repository
+lookup present or missing). Both outcomes rendered, and the inspected source
+returned the exact path and start line. This demonstrates reuse, not broad
+language or workflow coverage.
+
+### Beginner-first copy
+
+The scenario now leads with the choices and consequence, not the Python
+expression. A literal status comparison can become a label such as “Needs
+retake”; a missing-value check becomes a choice about what is available. Unknown
+conditions stay generic rather than guessing their meaning. The exact condition
+is under **Show the code condition**, and each outcome still jumps to its own
+source line. This is deterministic and does not use a model.
+
+### Connected decision paths
+
+The decision player can now follow consecutive checks inside a single Python
+function. It can continue to a source-backed return or status assignment. A
+failed check offers no forward control. Unsupported control flow breaks the
+sequence rather than being glossed over. Local setup statements are not executed;
+the choices simulate what the checks see. This is deliberately not a full
+browser-to-worker simulation.
+
+On the pinned Haqdaar source the submit handler connects three checks (required
+details, required documents, and retakes) before setting Submitted. A different
+repository exercises a missing-or-found lookup and shows the return directly.
+
+### Screen to tracking preview
+
+A bounded source join can link a JSX control, its statically shaped client
+request, and a unique Python route with a literal router prefix. It only shows
+declared roles from explicit dependencies, not inferred permissions. If the
+request result feeds a visible reference and a matching browser assertion checks
+the same value after navigation, the player offers an illustrated tracking step.
+It does not run the app, claim that the source test passed, or simulate an
+approval. A draft save invoked by the same button cannot inherit the subsequent
+submit request's tracking evidence.
+
+This starts at Haqdaar's review screen, not the first page of application
+creation. Other routers, dynamic expressions, origin resolution, roles with
+complex policies, and CLI visual coverage are not established by this pilot. The
+role-labeled feature picker is intentionally partial. See
+`benchmarks/teaching_holdout/ONBOARDING_COMPARISON.md` for the learner study.
+
+### Guided demo and visual forms
+
+The confirmation test now contributes preparation evidence before review when the
+same test explicitly opens a route and identifies the matching submit control.
+The guide previews the tested stages without collecting real applicant data.
+The broader role explorer lists labeled declarations even for operations without
+a playable walkthrough. The terminal view reads literal argparse declarations;
+the input/output view illustrates a source-backed string operation on samples.
+Neither runs arbitrary repository code.
+
+The first-run briefing uses the user's reference as visual direction: big
+type, moving the engineering context to the left, and a layered source diagram
+on the right. The diagram uses documented step labels when available and is
+otherwise labeled as an exploration guide. It is not a runtime trace.

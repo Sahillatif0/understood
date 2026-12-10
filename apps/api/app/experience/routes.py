@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
 from app.experience.models import Briefing
+from app.experience.visual_decisions import indexed_decisions
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
 from app.intelligence.project_knowledge import project_knowledge
@@ -767,6 +768,14 @@ def walkthrough(
         Walkthrough,
         lambda: _walkthrough(db, version_id, selected, _files(db, version_id)),
     )
+
+
+@router.get(VERSION_PATH + "/visual-decisions")
+def visual_decisions(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    get_version(db, repository_id, version_id)
+    overview: dict = {}
+    examples = indexed_decisions(db, version_id, overview)
+    return {"examples": examples, **overview}
 
 
 @router.get(VERSION_PATH + "/intelligence/project")

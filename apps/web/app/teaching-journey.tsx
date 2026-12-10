@@ -159,7 +159,7 @@ export function GuidedJourney({
   );
 }
 
-function NormalizeExperiment() {
+export function NormalizeExperiment({ ascii = false }: { ascii?: boolean }) {
   const [input, setInput] = useState("  Send Today  ");
   return (
     <details className="fg-teaching-check">
@@ -169,7 +169,15 @@ function NormalizeExperiment() {
         <input
           value={input}
           maxLength={120}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) =>
+            setInput(
+              ascii
+                ? Array.from(event.target.value)
+                    .filter((char) => char >= " " && char <= "~")
+                    .join("")
+                : event.target.value,
+            )
+          }
         />
       </label>
       <div aria-live="polite">

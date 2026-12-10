@@ -1,0 +1,5 @@
+participant,order,arm,repo_label,pinned_revision,active_seconds,completed,purpose_user_pass,prediction_pass,source_pass,prompts_or_attempts,confidence_1_to_5,notes
+L1,1,Understood,A,,,,,,,,,
+L1,2,ChatGPT,B,,,,,,,,,
+L2,1,ChatGPT,A,,,,,,,,,
+L2,2,Understood,B,,,,,,,,,

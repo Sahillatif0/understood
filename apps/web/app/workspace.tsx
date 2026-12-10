@@ -22,12 +22,7 @@ import {
 } from "./api";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DevelopmentBrief, useDevelopment } from "./development";
-import {
-  fieldGuideAssets,
-  GuideCommands,
-  GuideIcon,
-  GuideScenery,
-} from "./field-guide";
+import { GuideCommands, GuideIcon } from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { PersonalTeacher } from "./personal-teacher";
@@ -46,6 +41,7 @@ import {
   type TeachingCitation,
 } from "./teaching";
 import { V3Understanding } from "./v3-understand";
+import { FeaturedCodeLesson } from "./visual-decision";
 
 const GraphCanvas = dynamic(
   () => import("./graph-canvas").then((module) => module.GraphCanvas),
@@ -99,7 +95,7 @@ function Explorer() {
         chat_model: string | null;
         embedding_model: string | null;
       }>("/experience/settings"),
-    enabled: settingsOpen || showIntent,
+    enabled: settingsOpen,
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
@@ -231,20 +227,36 @@ function Explorer() {
       data-tab={tab.toLowerCase()}
       data-theme={dark ? "dark" : "light"}
     >
-      <GuideScenery />
       <a className="fg-skip" href="#guide-main">
         Skip to content
       </a>
       <header className="fg-header">
         <div className="fg-brand">
-          {/* biome-ignore lint/performance/noImgElement: small decorative SVG served directly */}
-          <img src={`${fieldGuideAssets}/illustrations/leaf-mark.svg`} alt="" />
-          Understood.
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M2 4h7v13a7 7 0 0 0 14 0V4h7v13a14 14 0 0 1-28 0Z"
+            />
+            <path fill="currentColor" opacity=".48" d="M12 5h8v7h-8z" />
+          </svg>
+          Understood<span aria-hidden="true">.</span>
         </div>
-        <p className="fg-breadcrumb">
-          Field Guide <span aria-hidden="true">/</span>{" "}
-          <strong>{importOpen || !version ? "Projects" : tab}</strong>
-        </p>
+        {version && !importOpen && (
+          <nav aria-label="Project navigation" className="fg-navigation">
+            {navigation.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-current={tab === item ? "page" : undefined}
+                onClick={() => setTab(item)}
+                className="fg-nav-item"
+              >
+                <GuideIcon name={item} />
+                {item}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="fg-header-tools">
           {repository && (
             <label className="fg-project-picker">
@@ -423,24 +435,6 @@ function Explorer() {
           )}
         </div>
       </header>
-      <div className="fg-side-note">
-        <p>
-          You built it.
-          <br />
-          Now understand it.
-        </p>
-        {version && (
-          <small>
-            <span />{" "}
-            {version.id === latestVersion?.id
-              ? "Indexed snapshot"
-              : "Earlier snapshot"}{" "}
-            <code title={revisionLabel(version, true)}>
-              {revisionLabel(version)}
-            </code>
-          </small>
-        )}
-      </div>
       <main id="guide-main" tabIndex={-1}>
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
@@ -691,7 +685,6 @@ function Explorer() {
                 snapshots={snapshots.data ?? []}
                 defaultDepth={defaultDepth}
                 showIntent={showIntent}
-                sourceSharing={settings.data?.source_sharing}
                 finishIntent={(intent) => {
                   saveTeaching("understood:entry-intent", intent);
                   setShowIntent(false);
@@ -739,10 +732,10 @@ function Explorer() {
 
 const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
 const guideSections = {
-  Today: { detail: "Start here", label: "Project briefing" },
-  Understand: { detail: "Explore a feature", label: "Learn from your code" },
-  Changes: { detail: "Compare revisions", label: "Project history" },
-  Knowledge: { detail: "Revisit a concept", label: "Your learning library" },
+  Today: { label: "Project briefing" },
+  Understand: { label: "Learn from your code" },
+  Changes: { label: "Project history" },
+  Knowledge: { label: "Your learning library" },
 };
 
 function ProjectExperience({
@@ -751,7 +744,6 @@ function ProjectExperience({
   snapshots,
   defaultDepth,
   showIntent,
-  sourceSharing,
   finishIntent,
   tab,
   setTab,
@@ -765,7 +757,6 @@ function ProjectExperience({
   snapshots: Version[];
   defaultDepth: Depth;
   showIntent: boolean;
-  sourceSharing?: boolean;
   finishIntent: (intent: string) => void;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
@@ -829,7 +820,14 @@ function ProjectExperience({
       `/repositories/${repository.id}/versions/${target}/intelligence/project`,
     ],
     queryFn: () =>
-      api<{ data?: { project?: { purpose?: { text?: string } } } }>(
+      api<{
+        data?: {
+          project?: {
+            purpose?: { text?: string };
+            documented_journey?: { steps: string[] } | null;
+          };
+        };
+      }>(
         `/repositories/${repository.id}/versions/${target}/intelligence/project`,
       ),
     enabled: tab === "Today",
@@ -870,85 +868,47 @@ function ProjectExperience({
   };
   return (
     <>
-      <nav aria-label="Project navigation" className="fg-navigation">
-        {navigation.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-current={tab === item ? "page" : undefined}
-            onClick={() => setTab(item)}
-            className="fg-nav-item"
-          >
-            <GuideIcon name={item} />
-            <span className="fg-nav-copy">
-              <span>{item}</span>
-              <small aria-hidden="true">{guideSections[item].detail}</small>
-            </span>
-          </button>
-        ))}
-      </nav>
       <article className={`fg-page fg-${tab.toLowerCase()}`} key={tab}>
-        {tab !== "Changes" && (
-          <div className="fg-page-heading">
-            <p className="fg-kicker">{guideSections[tab].label}</p>
-            <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
-            <p>
-              {tab === "Today"
-                ? "See what changed and find one useful thing to learn."
-                : tab === "Understand"
-                  ? "See how your project works, then follow the code when you are ready."
-                  : "Study engineering concepts in your project’s code."}
-            </p>
-          </div>
-        )}
-        {tab === "Today" && showIntent && !suggestedLesson && (
-          <section
-            className="fg-editorial-entry"
-            aria-label="Choose how to explore"
-          >
-            <h2>Start with what your project does</h2>
-            <details>
-              <summary>Project settings</summary>
+        {tab !== "Changes" &&
+          !(tab === "Today" && showIntent && !suggestedLesson) && (
+            <div className="fg-page-heading">
+              <p className="fg-kicker">{guideSections[tab].label}</p>
+              <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
               <p>
-                {sourceSharing === undefined
-                  ? "See Settings for source-sharing status."
-                  : sourceSharing &&
-                      (repository.source_kind !== "local" ||
-                        repository.allow_remote_source)
-                    ? "Source sharing is enabled for this repository."
-                    : "Source sharing is off for this repository."}
+                {tab === "Today"
+                  ? "See what changed and find one useful thing to learn."
+                  : tab === "Understand"
+                    ? "See how your project works, then follow the code when you are ready."
+                    : "Study engineering concepts in your project’s code."}
               </p>
-            </details>
+            </div>
+          )}
+        {tab === "Today" && showIntent && !suggestedLesson && (
+          <section className="fg-lesson-entry" aria-label="Learn this project">
+            <p className="fg-lesson-entry__label">
+              Project guide / {repository.name}
+            </p>
+            <h1>Learn by following one feature</h1>
             {overview.data?.data?.project?.purpose?.text && (
-              <p>{overview.data.data.project.purpose.text}</p>
+              <p className="fg-lesson-entry__purpose">
+                {overview.data.data.project.purpose.text}
+              </p>
             )}
-            <div className="fg-teaching-options">
-              <button
-                type="button"
-                className="action fg-primary"
-                onClick={() => {
-                  finishIntent("beginning");
-                  open();
-                }}
-              >
-                Explain from the beginning
-              </button>
-              <button
-                type="button"
-                className="fg-source-link"
-                onClick={() => {
-                  finishIntent("technical");
-                  open();
-                }}
-              >
-                Investigate technically
+            <FeaturedCodeLesson
+              key={base}
+              base={base}
+              open={(path, line) => showAdvanced({ path, line })}
+            />
+            <div className="fg-lesson-entry__tools">
+              <button type="button" className="action" onClick={() => open()}>
+                Explore all features
               </button>
               <button
                 type="button"
                 className="fg-source-link"
                 onClick={() => finishIntent("skip")}
               >
-                Skip
+                Show project overview instead
               </button>
             </div>
           </section>
