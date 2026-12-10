@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
+from app.experience.function_lesson import function_lesson
 from app.experience.models import Briefing
 from app.experience.visual_decisions import indexed_decisions
 from app.intelligence.development import analyze_changes, explain_changes
@@ -34,6 +35,23 @@ from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
 _generation_error: ContextVar[str | None] = ContextVar("generation_error", default=None)
+
+
+@router.get(VERSION_PATH + "/function-lesson")
+def source_function_lesson(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    line: Annotated[int, Query(ge=1)],
+) -> dict:
+    get_version(db, repository_id, version_id)
+    file = db.scalar(
+        select(SourceFile).where(SourceFile.version_id == version_id, SourceFile.path == path)
+    )
+    if file is None:
+        raise fail(404, "source_missing", "That file is not indexed in this snapshot.")
+    return {"lesson": function_lesson(file.text, line) if file.language == "python" else None}
 
 
 @router.get(VERSION_PATH + "/development")

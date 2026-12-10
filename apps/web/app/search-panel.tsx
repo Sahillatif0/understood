@@ -243,7 +243,11 @@ export function SearchPanel({
               <ExcerptList results={search.data.results} open={open} />
             </details>
           ) : (
-            <ExcerptList results={search.data.results} open={open} />
+            <ExcerptList
+              results={search.data.results}
+              open={open}
+              lessonBase={sourceOnly ? base : undefined}
+            />
           )}
         </div>
       )}
@@ -254,8 +258,10 @@ export function SearchPanel({
 function ExcerptList({
   results,
   open,
+  lessonBase,
 }: {
   results: Excerpt[];
+  lessonBase?: string;
   open?: (path: string, line: number) => void;
 }) {
   return (
@@ -278,11 +284,152 @@ function ExcerptList({
               {item.path}:{item.start_line}–{item.end_line}
             </p>
           )}
+          {lessonBase && item.path.endsWith(".py") && (
+            <FunctionWalkthrough base={lessonBase} item={item} open={open} />
+          )}
           <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
             <code>{item.text}</code>
           </pre>
         </article>
       ))}
     </div>
+  );
+}
+
+type LessonStep = {
+  column: number;
+  line: number;
+  label: string;
+  excerpt: string;
+  note?: string;
+  yes?: LessonStep[];
+  no?: LessonStep[];
+};
+type FunctionLesson = {
+  name: string;
+  line: number;
+  purpose: string;
+  parameters: string[];
+  form_fields: string[];
+  steps: LessonStep[];
+  partial: boolean;
+};
+
+function FunctionWalkthrough({
+  base,
+  item,
+  open,
+}: {
+  base: string;
+  item: Excerpt;
+  open?: (path: string, line: number) => void;
+}) {
+  const result = useMutation({
+    retry: false,
+    mutationFn: () => {
+      const params = new URLSearchParams({
+        path: item.path,
+        line: String(item.start_line),
+      });
+      return api<{ lesson: FunctionLesson | null }>(
+        `${base}/function-lesson?${params}`,
+      );
+    },
+  });
+  const lesson = result.data?.lesson;
+  return (
+    <details
+      className="border-b border-line px-4 py-3"
+      onToggle={(event) => {
+        if (event.currentTarget.open && result.isIdle) result.mutate();
+      }}
+    >
+      <summary className="fg-source-link cursor-pointer">
+        Walk through this function
+      </summary>
+      {result.isPending && <p role="status">Reading the function…</p>}
+      {result.isError && (
+        <p role="alert">
+          The walkthrough didn’t load. You can still open the source.
+        </p>
+      )}
+      {result.isSuccess && !lesson && (
+        <p role="status">
+          No supported Python function starts or continues in this excerpt.
+        </p>
+      )}
+      {lesson && (
+        <section
+          className="mt-4 space-y-3 break-words"
+          aria-label={`Walkthrough: ${lesson.name}`}
+        >
+          <h3>{lesson.purpose || lesson.name}</h3>
+          {lesson.form_fields.length > 0 && (
+            <p>
+              Form fields read by the code: {lesson.form_fields.join(", ")}.
+            </p>
+          )}
+          {lesson.parameters.length > 0 && (
+            <p>Function inputs: {lesson.parameters.join(", ")}.</p>
+          )}
+          <p className="text-sm text-muted">
+            Follow the steps from top to bottom. This reads the code without
+            running it.
+          </p>
+          <LessonSteps
+            steps={lesson.steps}
+            onLine={open && ((line) => open(item.path, line))}
+          />
+          {lesson.partial && (
+            <p className="text-sm text-muted">
+              Some steps need a source read. This is not a complete execution
+              trace.
+            </p>
+          )}
+        </section>
+      )}
+    </details>
+  );
+}
+
+function LessonSteps({
+  steps,
+  onLine,
+}: {
+  steps: LessonStep[];
+  onLine?: (line: number) => void;
+}) {
+  return (
+    <ol className="space-y-2 border-l border-line pl-3">
+      {steps.map((step) => (
+        <li key={`${step.line}-${step.column}`} className="space-y-1">
+          <p>{step.label}</p>
+          {step.note && (
+            <p className="text-sm text-muted">Source comment: {step.note}</p>
+          )}
+          {step.yes && (
+            <details>
+              <summary className="cursor-pointer text-sm">If yes</summary>
+              <LessonSteps steps={step.yes} onLine={onLine} />
+            </details>
+          )}
+          {!!step.no?.length && (
+            <details>
+              <summary className="cursor-pointer text-sm">Otherwise</summary>
+              <LessonSteps steps={step.no} onLine={onLine} />
+            </details>
+          )}
+          {onLine && (
+            <button
+              className="fg-source-link text-xs"
+              type="button"
+              onClick={() => onLine(step.line)}
+            >
+              See line {step.line}
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
