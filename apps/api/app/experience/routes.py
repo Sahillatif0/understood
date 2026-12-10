@@ -43,6 +43,7 @@ from app.intelligence.providers import (
 from app.intelligence.screen_observations import route_screens
 from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
 from app.intelligence.state_screens import state_screens
+from app.intelligence.worker_trace import attach_worker_traces
 from app.learning.contextual import event_view
 from app.learning.grounded import digest
 from app.learning.models import ConceptEvidence, LearningEvent
@@ -922,13 +923,17 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
                 navigation=item,
             )
         )
+    indexed_python = {}
     for path, source in files[:500]:
         if not is_product_source(path):
             continue
         if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
             partial = True
             continue
+        indexed_python[path] = source
         entries.extend(python_entries(version_id, path, source))
+    if len(files) <= 500:
+        attach_worker_traces(entries, indexed_python)
     return {"snapshot_id": str(version_id), **bounded_entries(entries, coverage_partial=partial)}
 
 

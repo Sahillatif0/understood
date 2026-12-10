@@ -29,6 +29,13 @@ function displayName(item: Observation) {
   const spaced = item.label.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
   return spaced.replace(/\s+(?:Page|Screen|Route)$/, "") || spaced;
 }
+type TraceStep = { label: string; detail: string; path: string; line: number };
+type HandoffTrace = {
+  entry: string;
+  task: string;
+  steps: TraceStep[];
+  predict_conversion?: boolean;
+};
 type Entry = {
   id: string;
   path: string;
@@ -38,6 +45,7 @@ type Entry = {
   handler_line?: number;
   inputs?: string[];
   exported?: boolean;
+  traces?: HandoffTrace[];
   navigation?: Observation;
 };
 const surfaces = [
@@ -169,6 +177,13 @@ export function CapabilityMap({
                           >
                             Open its source
                           </button>
+                          {entry.traces?.map((trace) => (
+                            <WorkerHandoff
+                              key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
+                              trace={trace}
+                              open={open}
+                            />
+                          ))}
                           {entry.handler_line && (
                             <FunctionWalkthrough
                               base={base}
@@ -482,6 +497,113 @@ function StateScreen({
           </button>
         </div>
       </details>
+    </section>
+  );
+}
+
+function WorkerHandoff({
+  trace,
+  open,
+}: {
+  trace: HandoffTrace;
+  open: (path: string, line: number) => void;
+}) {
+  const [answer, setAnswer] = useState<"api" | "worker">();
+  const [prediction, setPrediction] = useState<"queue" | "stop">();
+  const canPractice =
+    trace.steps.some((s) => s.label === "Immediate API response") &&
+    trace.steps.some((s) => s.label === "Worker return");
+  return (
+    <section
+      className="screen-walkthrough space-y-3"
+      aria-label="Follow the background task"
+    >
+      <h3>Follow the background task</h3>
+      <p>
+        {trace.entry} hands work to <code>{trace.task}</code>. The API response
+        and the worker’s return are separate steps.
+      </p>
+      <ol className="space-y-2 border-l border-line pl-3">
+        {trace.steps.map((step) => (
+          <li key={step.label}>
+            <p>
+              <strong>{step.label}</strong>: {step.detail}
+            </p>
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => open(step.path, step.line)}
+            >
+              View source for {step.label.toLowerCase()}
+            </button>
+          </li>
+        ))}
+      </ol>
+      {canPractice && (
+        <details>
+          <summary>Check your understanding</summary>
+          <p>Where does the task ID appear in this example?</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="action"
+              type="button"
+              onClick={() => setAnswer("api")}
+            >
+              API response
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setAnswer("worker")}
+            >
+              Worker return
+            </button>
+          </div>
+          <p aria-live="polite">
+            {answer === "api"
+              ? "Right. The API handler reads the task ID from the queued task handle."
+              : answer === "worker"
+                ? "Not this time. The worker has its own return, separate from the task ID."
+                : ""}
+          </p>
+        </details>
+      )}
+      {trace.predict_conversion && (
+        <details>
+          <summary>Predict what changes</summary>
+          <p>
+            If <code>abc</code> reaches the number conversion, does this call
+            queue the task?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="action"
+              type="button"
+              onClick={() => setPrediction("queue")}
+            >
+              Queues the task
+            </button>
+            <button
+              className="action"
+              type="button"
+              onClick={() => setPrediction("stop")}
+            >
+              Stops before queuing
+            </button>
+          </div>
+          <p aria-live="polite">
+            {prediction === "stop"
+              ? "Right. Python has to convert the argument before calling the queue method."
+              : prediction === "queue"
+                ? "Not this time. The conversion fails before the queue method can run."
+                : ""}
+          </p>
+        </details>
+      )}
+      <p className="text-sm text-muted">
+        This follows source declarations. It does not verify delivery, retries,
+        or how another client displays the result.
+      </p>
     </section>
   );
 }
