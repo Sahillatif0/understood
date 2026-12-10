@@ -331,3 +331,17 @@ A fresh mobile browser replay of the actual indexed Haqdaar snapshot f0a3069e fa
 First correction: use an explicitly ordered README workflow, cite its pinned line, and label it as documentation, not runtime behavior. Move indexed routes out of the lesson steps. When no documented path qualifies, do not present routes as a substitute lesson. The extractor does not send extra excerpts to a provider.
 
 Nine focused API tests, lint and the web production build passed. Cloud Chromium replayed the actual index response plus the walkthrough extracted from the pinned README and reached application, document checks, policy evaluation and officer review. This was a recorded-response browser replay, not a fresh import or runtime case. The walkthrough still repeats unexplained domain terms and does not verify individual handoffs against implementation. Beginner acceptance remains open; do not resume visual polish or claim learning success on this evidence.
+
+### 2026-12-09: Bounded ChatGPT Haqdaar investigation
+
+Live verdict: **fail for beginner teaching; 0/7 implementation anchors and no usable lesson.** Pinned indexed Haqdaar revision f0a3069e; scoped in-memory source copy, no README, no answer key, no external embeddings. The connected ChatGPT-plan adapter served gpt-6.1-terra (requested Medium), HTTP 200 on all four of five permitted inference dispatches. No retries, fallback, publication, or configuration changes. Provider totals: 2,990 input and 779 output tokens including 49 reasoning tokens; 26.604 seconds end to end. The provider did not expose usable cache or allowance data for this comparison.
+
+The first action selected semantic search even though no embedder was supplied. Path listing then led to one batch of three frontend file reads starting at line 1. The citable ranges were ApplyWizard.tsx:1–3, CaseStatusPage.tsx:1–7 and CasesPage.tsx:1–17, mostly imports and a header comment. No backend, processing, or decision evidence was read. The local estimated input budget forced finalization at 4,252 estimated input tokens with terminal status partial. The answer accurately abstained and did not confuse tracking with approval. That is not proof that the teaching feature works.
+
+Do not repeat unchanged. Advertise only available tools, use local keyword/symbol search to return matching lines with usable context, and avoid spending model calls on directory enumeration. Rehearse the same seven anchors offline without the answer key before asking for new live usage.
+
+### 2026-12-09: Offline correction to the failed live investigation
+
+Investigation no longer advertises semantic search when embeddings are disabled, and a request for that disabled action is rejected before dispatch. Local case-insensitive fragment search supports a path prefix and returns the matching line with surrounding code on a shared budget. Forced finalization now charges the final prompt rather than the discarded exploration prompt.
+
+Ruff passed and the investigation suite passed 15/15. On the same read-only, pinned Haqdaar index, seven scripted keyword queries against code paths found 7/7 target references, without the README, embeddings or model calls. The queries were chosen by a human; this is retrieval regression evidence, not a live quality score or proof of blind discovery. No new inference usage or deployment.

@@ -21,6 +21,10 @@ class Query(Arguments):
     query: str = Field(min_length=1, max_length=200)
 
 
+class CodeSearch(Query):
+    path_prefix: str = Field(default="", max_length=512)
+
+
 class Files(Arguments):
     prefix: str = Field(default="", max_length=200)
 
@@ -43,7 +47,7 @@ class Dependency(Arguments):
 
 ARGUMENTS = {
     "list_files": Files,
-    "search_code": Query,
+    "search_code": CodeSearch,
     "semantic_search": Query,
     "read_file": Read,
     "find_symbol": Query,
@@ -159,19 +163,51 @@ class RepositoryTools:
                     file.text.splitlines()[args.start_line - 1 : args.end_line],
                 )
         elif name == "search_code":
-            files = self.db.scalars(
-                select(SourceFile)
-                .where(
-                    SourceFile.version_id == self.version_id,
-                    SourceFile.text.contains(args.query, autoescape=True),
-                )
-                .order_by(SourceFile.path)
-                .limit(20)
+            query = args.query.casefold()
+            statement = select(SourceFile).where(
+                SourceFile.version_id == self.version_id,
+                SourceFile.text.icontains(args.query, autoescape=True),
             )
+            prefix = args.path_prefix.rstrip("/")
+            if prefix:
+                statement = statement.where(
+                    (SourceFile.path == prefix)
+                    | SourceFile.path.startswith(prefix + "/", autoescape=True)
+                )
+            files = self.db.scalars(statement.order_by(SourceFile.path).limit(24))
+            matches: list[tuple[int, str, int, list[str]]] = []
             for file in files:
-                for number, line in enumerate(file.text.splitlines(), 1):
-                    if args.query in line:
-                        self._add_source(items, file.path, number, [line])
+                lines = file.text.splitlines()
+                for index, line in enumerate(lines):
+                    if query not in line.casefold():
+                        continue
+                    stripped = line.strip()
+                    structural = stripped.startswith(
+                        (
+                            "def ",
+                            "async def ",
+                            "function ",
+                            "export ",
+                            "@",
+                            "if ",
+                            "return ",
+                            "const ",
+                        )
+                    )
+                    shallow = stripped.startswith(("import ", "from ", "//", "#"))
+                    rank = 2 if structural else 0 if shallow else 1
+                    matches.append((-rank, file.path, index, lines))
+            used: set[str] = set()
+            # Keep one hit per file. Include the match first so the context budget cannot hide it.
+            per_hit = max(240, self.limit // 3 - 12)
+            for _, path, index, lines in sorted(matches, key=lambda item: item[:3]):
+                if path in used:
+                    continue
+                before = len(items)
+                self._add_source(items, path, index + 1, lines[index : index + 8], limit=per_hit)
+                if len(items) != before:
+                    used.add(path)
+                    if len(items) >= 3:
                         break
         elif name == "semantic_search":
             if self.embedder is None:
@@ -220,7 +256,15 @@ class RepositoryTools:
                 self.evidence[item["id"]] = Evidence.model_validate(item)
         return json.dumps(result, ensure_ascii=False)
 
-    def _add_source(self, items: list[dict], path: str, start: int, lines: list[str]) -> None:
+    def _add_source(
+        self,
+        items: list[dict],
+        path: str,
+        start: int,
+        lines: list[str],
+        *,
+        limit: int | None = None,
+    ) -> None:
         # Only complete lines are citable; never claim a line range we did not return.
         selected: list[str] = []
         for line in lines:
@@ -237,7 +281,7 @@ class RepositoryTools:
                         ensure_ascii=False,
                     )
                 )
-                > self.limit - 4
+                > (limit if limit is not None else self.limit) - 4
             ):
                 break
             selected.append(line)

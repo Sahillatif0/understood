@@ -243,3 +243,76 @@ def test_read_file_tool_documents_and_validates_its_range():
     )
     with pytest.raises(ValueError, match="at most 100 lines"):
         ARGUMENTS["read_file"].model_validate({"path": "api.py", "start_line": 2, "end_line": 102})
+
+
+def read(path):
+    return {"path": path, "start_line": 1, "end_line": 3}
+
+
+def test_batch_reads_both_files_before_next_turn(tools):
+    gen = Scripted([action("G", reads=[read("api.py"), read("service.py")]), action(), answer])
+    result = run_investigation("Trace the call", gen, tools, Limits(_env_file=None))
+    assert result.status == "complete"
+    assert result.model_requests == 3
+    assert [step.arguments["path"] for step in result.tool_history] == ["api.py", "service.py"]
+    assert len(gen.payloads[1]["latest_results"]) == 2
+    assert {row.path for row in tools.evidence.values()} == {"api.py", "service.py"}
+    assert len(json.dumps(gen.payloads[1]["latest_results"], ensure_ascii=False)) <= 3000
+
+
+def test_batch_preserves_scope_deduplication_and_limits(tools):
+    gen = Scripted(
+        [
+            action("G", reads=[read("api.py"), read("api.py"), read("secret.py")]),
+            answer,
+        ]
+    )
+    result = run_investigation("Trace the call", gen, tools, Limits(_env_file=None, tool_calls=2))
+    assert result.model_requests == 2
+    assert len(result.tool_history) == 2
+    assert "Duplicate" in str(gen.payloads[1]["latest_results"])
+    assert {row.path for row in tools.evidence.values()} == {"api.py"}
+
+
+def test_oversized_or_malformed_batch_cannot_read_any_source(tools):
+    gen = Scripted(
+        [
+            action("G", reads=[read("api.py")] * 4),
+            action(
+                "G", reads=[read("api.py"), {"path": "service.py", "start_line": 0, "end_line": 5}]
+            ),
+            action("E", **read("api.py")),
+            action(),
+            answer,
+        ]
+    )
+    result = run_investigation("Trace the call", gen, tools, Limits(_env_file=None))
+    assert result.status == "complete"
+    assert [step.arguments["path"] for step in result.tool_history] == ["api.py"]
+    assert "two or three" in str(gen.payloads[1]["latest_results"])
+    assert "two or three" in str(gen.payloads[2]["latest_results"])
+
+
+def test_disabled_semantic_search_is_not_offered_or_dispatched(tools):
+    class Record(Scripted):
+        def generate_structured(self, system, payload):
+            assert "C: search by meaning" not in system
+            return super().generate_structured(system, payload)
+
+    gen = Record([action("C", query="greet"), action("B", query="def endpoint"), action(), answer])
+    result = run_investigation("Explain", gen, tools, Limits(_env_file=None))
+    assert result.status == "complete"
+    assert "unavailable" in str(gen.payloads[1]["latest_results"])
+    assert all(
+        step.outcome != "executed" for step in result.tool_history if step.name == "semantic_search"
+    )
+
+
+def test_local_code_search_anchors_in_matching_body_and_scopes_paths(tools):
+    rows = json.loads(execute(tools, "search_code", query="DEF ENDPOINT", path_prefix="api.py"))
+    assert len(rows) == 1
+    assert rows[0]["path"] == "api.py"
+    assert (rows[0]["start_line"], rows[0]["end_line"]) == (2, 3)
+    assert "return greet" in rows[0]["text"]
+    assert execute(tools, "search_code", query="def endpoint", path_prefix="service.py") == "[]"
+    assert execute(tools, "search_code", query="private", path_prefix="secret.py") == "[]"
