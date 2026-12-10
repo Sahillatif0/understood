@@ -10,8 +10,8 @@ from sqlalchemy import select
 from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.assessments.models import Assessment, AssessmentAttempt
 from app.core.database import get_session_factory
-from app.ingestion.models import Language, Snapshot, SourceFile
 from app.experience.models import Briefing
+from app.ingestion.models import Language, Snapshot, SourceFile
 from app.learning.contextual import _saved_walkthrough, validate_lesson
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.routes import concepts, knowledge_map

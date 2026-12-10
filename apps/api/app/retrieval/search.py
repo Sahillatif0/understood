@@ -70,7 +70,11 @@ def search(
         base = base.where(
             (SourceFile.path == prefix) | SourceFile.path.startswith(prefix + "/", autoescape=True)
         )
-    keywords = _keyword(db, base, query)
+    keywords = (
+        _keyword(db, base, query, prefer_phrase=True)
+        if mode == "keyword"
+        else _keyword(db, base, query)
+    )
     semantic = []
     if mode != "keyword" and embedder is not None:
         try:
@@ -134,7 +138,7 @@ def search(
 type RankedChunk = tuple[CodeChunk, SourceFile, float]
 
 
-def _keyword(db: Session, base, query: str) -> list[RankedChunk]:
+def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> list[RankedChunk]:
     terms = query_terms(query)
     if not terms:
         return []
@@ -166,8 +170,15 @@ def _keyword(db: Session, base, query: str) -> list[RankedChunk]:
         ids = {chunk.id for chunk, _, _ in exact_rows}
         rows = exact_rows + [row for row in rows if row[0].id not in ids]
     normalized = query.casefold()
+    words = re.findall(r"\w+", normalized)
+    phrase = (
+        re.compile(r"\b" + r"\s+".join(map(re.escape, words)) + r"\b")
+        if prefer_phrase and 2 <= len(words) <= 6
+        else None
+    )
     rows.sort(
         key=lambda row: (
+            not bool(phrase and phrase.search(row[0].text.casefold())),
             not bool(
                 row[0].symbol and len(row[0].symbol) >= 4 and row[0].symbol.casefold() in normalized
             ),

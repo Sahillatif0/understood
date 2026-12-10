@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { FieldTrace } from "../field-trace";
 import { QuestionTeaching } from "../question-teaching";
 
 export default function PredictionCheck() {
@@ -9,8 +10,11 @@ export default function PredictionCheck() {
   const [opened, setOpened] = useState("");
   const [ready, setReady] = useState(false);
   const [heldOut, setHeldOut] = useState(false);
+  const [trace, setTrace] = useState(false);
+  const [technical, setTechnical] = useState(false);
   useEffect(() => {
     setHeldOut(new URLSearchParams(window.location.search).has("held-out"));
+    setTrace(new URLSearchParams(window.location.search).has("reduced-trace"));
     setReady(true);
   }, []);
   return (
@@ -18,7 +22,31 @@ export default function PredictionCheck() {
       <main className="field-guide mx-auto max-w-4xl p-4"
         style={{ background: "var(--fg-paper)", color: "var(--fg-ink)" }}
         data-hydrated={ready}>
-        {ready && (heldOut ? (
+        {ready && (trace ? (
+          <FieldTrace
+            title="Trace the store operation"
+            revision="fixture-pinned"
+            technical={technical}
+            setTechnical={setTechnical}
+            open={(path, line) => setOpened(`${path}:${line}`)}
+            relationship={() => "resolved"}
+            componentRole={() => "source"}
+            steps={["Validate input", "Store the record", "Report the result"].map((title, i) => ({
+              id: `step-${i}`, title,
+              simple: title + " using the current request.",
+              technical: `Implementation step ${i + 1}.`,
+              support: "Direct source evidence",
+              evidence: [{
+                id: `evidence-${i}`,
+                path: `src/step-${i + 1}.ts`,
+                start_line: 10 + i,
+                end_line: 10 + i,
+                content: `return step${i + 1}();`,
+                symbol_name: null,
+              }],
+            }))}
+          />
+        ) : heldOut ? (
           <QuestionTeaching
             blocks={[{ kind: "decision", claim_indices: [0] }]}
             identity="paused-run-resume"

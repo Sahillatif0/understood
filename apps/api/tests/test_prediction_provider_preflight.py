@@ -15,7 +15,7 @@ from app.retrieval.search import Excerpt
 CASES = Path(__file__).resolve().parents[3] / "benchmarks/teaching_holdout/cases.json"
 
 
-@pytest.mark.parametrize("case_id", ["restart-selection", "delivery-unknown"])
+@pytest.mark.parametrize("case_id", ["restart-selection", "delivery-unknown", "renewal-practice"])
 def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_id):
     case = next(case for case in json.loads(CASES.read_text()) if case["id"] == case_id)
     row = case["evidence"][0]
@@ -30,7 +30,8 @@ def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_i
         text=row["source"].rstrip("\n"),
         score=1,
     )
-    expected_prediction = case_id == "restart-selection"
+    explicit = case_id == "renewal-practice"
+    expected_prediction = case_id != "delivery-unknown"
     result = (
         {
             "insufficient_evidence": False,
@@ -60,6 +61,17 @@ def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_i
             "limitation": "The source records acceptance but not delivery time.",
         }
     )
+    if explicit:
+        result["claims"][0]["text"] = "Only active loans without a hold can renew."
+        result["visual"]["prediction"] = {
+            "title": "Renew the loan",
+            "question": "Can this loan renew?",
+            "claim": 0,
+            "cases": [
+                {"label": "Active, no hold", "outcome": True},
+                {"label": "Active, on hold", "outcome": False},
+            ],
+        }
     lesson = json.dumps(result)
     requests = {}
 
@@ -110,7 +122,12 @@ def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_i
     response = chatgpt.ChatGPTResponses("gpt-6.1-terra", source_authorized=True)
     for adapter in (groq, response):
         answer = answer_question(
-            case["question"], [evidence], adapter, director=True, prediction_pilot=True
+            case["question"],
+            [evidence],
+            adapter,
+            director=True,
+            prediction_pilot=True,
+            practice_requested=explicit,
         )
         assert answer.mode == "generated"
         assert answer.insufficient_evidence is not expected_prediction
@@ -121,6 +138,7 @@ def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_i
     groq_wire, chat_wire = requests["groq"], requests["chatgpt"]
     prompt = groq_wire["messages"][0]["content"]
     assert prompt == chat_wire["instructions"] and "two contrasting sample cases" in prompt
+    assert ("The learner explicitly requested practice" in prompt) is explicit
     payload = json.loads(groq_wire["messages"][1]["content"])
     assert payload == json.loads(chat_wire["input"][0]["content"])
     assert payload.keys() == {"question", "evidence"}

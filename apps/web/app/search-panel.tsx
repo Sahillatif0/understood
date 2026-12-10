@@ -44,6 +44,7 @@ export function SearchPanel({
   proposalScope = "",
   oneClick = false,
   preferredDepth,
+  sourceOnly = false,
 }: {
   base: string;
   open?: (path: string, line: number) => void;
@@ -55,9 +56,11 @@ export function SearchPanel({
   proposalScope?: string;
   oneClick?: boolean;
   preferredDepth?: Depth;
+  sourceOnly?: boolean;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
-  const [question, setQuestion] = useState(!!suggested);
+  const [questionEnabled, setQuestion] = useState(!!suggested);
+  const question = !sourceOnly && questionEnabled;
   const search = useMutation({
     retry: false,
     mutationFn: async (): Promise<Result> => {
@@ -83,7 +86,9 @@ export function SearchPanel({
                 director: true,
                 depth: preferredDepth,
               }
-            : { query },
+            : sourceOnly
+              ? { query, mode: "keyword" }
+              : { query },
         ),
       };
       if (question) {
@@ -112,7 +117,11 @@ export function SearchPanel({
       search.data?.teaching?.some((block) => block.kind !== "experiment"),
   );
   return (
-    <section className={direct ? "my-3 space-y-3" : "space-y-5 p-5"}>
+    <section
+      className={
+        sourceOnly ? "space-y-4" : direct ? "my-3 space-y-3" : "space-y-5 p-5"
+      }
+    >
       {direct ? (
         <>
           {!search.data || retryLesson || search.isPending ? (
@@ -145,10 +154,10 @@ export function SearchPanel({
         </>
       ) : (
         <form className="grid max-w-2xl gap-3" onSubmit={submit}>
-          {!suggested && (
+          {!suggested && !sourceOnly && (
             <h2 className="text-lg font-semibold">Repository search</h2>
           )}
-          {!suggested && (
+          {!suggested && !sourceOnly && (
             <label className="flex items-center gap-2 text-sm text-muted">
               <input
                 type="checkbox"
@@ -159,7 +168,11 @@ export function SearchPanel({
             </label>
           )}
           <label className="field">
-            {question ? "Question" : "Search terms"}
+            {sourceOnly
+              ? "Feature, action, or function name"
+              : question
+                ? "Question"
+                : "Search terms"}
             <input
               className={question ? "fg-question-input" : undefined}
               required
@@ -177,7 +190,9 @@ export function SearchPanel({
               ? "Searching…"
               : question
                 ? "Find answer"
-                : "Search"}
+                : sourceOnly
+                  ? "Find in code"
+                  : "Search"}
           </button>
         </form>
       )}
@@ -223,34 +238,208 @@ export function SearchPanel({
               {search.data.cached && " · Saved answer"}
             </p>
           )}
-          <p className="text-xs text-muted" role="status">
-            {search.data.results.length} excerpts · {search.data.mode}
-          </p>
-          {search.data.results.map((item) => (
-            <article
-              key={item.id}
-              className="overflow-hidden rounded-md border border-line"
-            >
-              {open ? (
-                <button
-                  type="button"
-                  className="file-row w-full bg-panel px-4 py-2"
-                  onClick={() => open(item.path, item.start_line)}
-                >
-                  {item.path}:{item.start_line}–{item.end_line}
-                </button>
-              ) : (
-                <p className="break-all bg-panel px-4 py-2 font-mono text-xs">
-                  {item.path}:{item.start_line}–{item.end_line}
-                </p>
-              )}
-              <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
-                <code>{item.text}</code>
-              </pre>
-            </article>
-          ))}
+          {!hasGroundedLesson && (
+            <p className="text-xs text-muted" role="status">
+              {sourceOnly && !search.data.results.length
+                ? "No matching code. Try a shorter phrase or a function name."
+                : `${search.data.results.length} source excerpts`}
+            </p>
+          )}
+          {hasGroundedLesson && search.data.results.length > 0 ? (
+            <details className="fg-reading-disclosure">
+              <summary>
+                Review all source excerpts ({search.data.results.length})
+              </summary>
+              <ExcerptList results={search.data.results} open={open} />
+            </details>
+          ) : (
+            <ExcerptList
+              results={search.data.results}
+              open={open}
+              lessonBase={sourceOnly ? base : undefined}
+            />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+function ExcerptList({
+  results,
+  open,
+  lessonBase,
+}: {
+  results: Excerpt[];
+  lessonBase?: string;
+  open?: (path: string, line: number) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {results.map((item) => (
+        <article
+          key={item.id}
+          className="overflow-hidden rounded-md border border-line"
+        >
+          {open ? (
+            <button
+              type="button"
+              className="file-row w-full break-all bg-panel px-4 py-2"
+              onClick={() => open(item.path, item.start_line)}
+            >
+              {item.path}:{item.start_line}–{item.end_line}
+            </button>
+          ) : (
+            <p className="break-all bg-panel px-4 py-2 font-mono text-xs">
+              {item.path}:{item.start_line}–{item.end_line}
+            </p>
+          )}
+          {lessonBase && item.path.endsWith(".py") && (
+            <FunctionWalkthrough base={lessonBase} item={item} open={open} />
+          )}
+          <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
+            <code>{item.text}</code>
+          </pre>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+type LessonStep = {
+  column: number;
+  line: number;
+  label: string;
+  excerpt: string;
+  note?: string;
+  yes?: LessonStep[];
+  no?: LessonStep[];
+};
+type FunctionLesson = {
+  name: string;
+  line: number;
+  purpose: string;
+  parameters: string[];
+  form_fields: string[];
+  steps: LessonStep[];
+  partial: boolean;
+};
+
+function FunctionWalkthrough({
+  base,
+  item,
+  open,
+}: {
+  base: string;
+  item: Excerpt;
+  open?: (path: string, line: number) => void;
+}) {
+  const result = useMutation({
+    retry: false,
+    mutationFn: () => {
+      const params = new URLSearchParams({
+        path: item.path,
+        line: String(item.start_line),
+      });
+      return api<{ lesson: FunctionLesson | null }>(
+        `${base}/function-lesson?${params}`,
+      );
+    },
+  });
+  const lesson = result.data?.lesson;
+  return (
+    <details
+      className="border-b border-line px-4 py-3"
+      onToggle={(event) => {
+        if (event.currentTarget.open && result.isIdle) result.mutate();
+      }}
+    >
+      <summary className="fg-source-link cursor-pointer">
+        Walk through this function
+      </summary>
+      {result.isPending && <p role="status">Reading the function…</p>}
+      {result.isError && (
+        <p role="alert">
+          The walkthrough didn’t load. You can still open the source.
+        </p>
+      )}
+      {result.isSuccess && !lesson && (
+        <p role="status">
+          No supported Python function starts or continues in this excerpt.
+        </p>
+      )}
+      {lesson && (
+        <section
+          className="mt-4 space-y-3 break-words"
+          aria-label={`Walkthrough: ${lesson.name}`}
+        >
+          <h3>{lesson.purpose || lesson.name}</h3>
+          {lesson.form_fields.length > 0 && (
+            <p>
+              Form fields read by the code: {lesson.form_fields.join(", ")}.
+            </p>
+          )}
+          {lesson.parameters.length > 0 && (
+            <p>Function inputs: {lesson.parameters.join(", ")}.</p>
+          )}
+          <p className="text-sm text-muted">
+            Follow the steps from top to bottom. This reads the code without
+            running it.
+          </p>
+          <LessonSteps
+            steps={lesson.steps}
+            onLine={open && ((line) => open(item.path, line))}
+          />
+          {lesson.partial && (
+            <p className="text-sm text-muted">
+              Some steps need a source read. This is not a complete execution
+              trace.
+            </p>
+          )}
+        </section>
+      )}
+    </details>
+  );
+}
+
+function LessonSteps({
+  steps,
+  onLine,
+}: {
+  steps: LessonStep[];
+  onLine?: (line: number) => void;
+}) {
+  return (
+    <ol className="space-y-2 border-l border-line pl-3">
+      {steps.map((step) => (
+        <li key={`${step.line}-${step.column}`} className="space-y-1">
+          <p>{step.label}</p>
+          {step.note && (
+            <p className="text-sm text-muted">Source comment: {step.note}</p>
+          )}
+          {step.yes && (
+            <details>
+              <summary className="cursor-pointer text-sm">If yes</summary>
+              <LessonSteps steps={step.yes} onLine={onLine} />
+            </details>
+          )}
+          {!!step.no?.length && (
+            <details>
+              <summary className="cursor-pointer text-sm">Otherwise</summary>
+              <LessonSteps steps={step.no} onLine={onLine} />
+            </details>
+          )}
+          {onLine && (
+            <button
+              className="fg-source-link text-xs"
+              type="button"
+              onClick={() => onLine(step.line)}
+            >
+              See line {step.line}
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }

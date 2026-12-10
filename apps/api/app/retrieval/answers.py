@@ -10,7 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
 from app.retrieval.search import Excerpt
-from app.retrieval.teaching_visual import DIRECTOR, PREDICTION_PILOT, normalize_visual
+from app.retrieval.teaching_visual import (
+    DIRECTOR,
+    PRACTICE_PRIORITY,
+    PREDICTION_PILOT,
+    normalize_visual,
+)
 
 CONTEXT_CHARACTERS = 10_000
 logger = logging.getLogger(__name__)
@@ -121,6 +126,53 @@ def answer_cache_schema() -> dict:
     return schema
 
 
+def _safe_schema_issues(error: ValidationError) -> list[dict[str, str]]:
+    """Report schema positions only; provider-defined keys and values stay private."""
+    fields = {
+        "insufficient_evidence",
+        "claims",
+        "limitation",
+        "teaching",
+        "text",
+        "citation_ids",
+        "support",
+        "simple",
+        "kind",
+        "claim_indices",
+        "illustrative_text",
+        "scene",
+    }
+    codes = {
+        "missing",
+        "extra_forbidden",
+        "model_type",
+        "dict_type",
+        "list_type",
+        "bool_type",
+        "bool_parsing",
+        "string_type",
+        "string_too_short",
+        "string_too_long",
+        "too_long",
+        "too_short",
+        "literal_error",
+        "uuid_type",
+        "uuid_parsing",
+        "int_type",
+        "int_parsing",
+        "value_error",
+    }
+    issues = []
+    for item in error.errors(include_url=False, include_context=False, include_input=False)[:5]:
+        parts = [
+            "[]" if isinstance(part, int) else part if part in fields else "*"
+            for part in item["loc"][:5]
+        ]
+        code = item["type"]
+        issues.append({"path": ".".join(parts) or "$", "type": code if code in codes else "other"})
+    return issues
+
+
 def answer_question(
     question: str,
     results: list[Excerpt],
@@ -130,6 +182,7 @@ def answer_question(
     version_id: UUID | None = None,
     director: bool = False,
     prediction_pilot: bool = False,
+    practice_requested: bool = False,
     depth: Literal["simple", "detailed", "technical"] | None = None,
 ) -> Answer:
     diagnostics = dict(diagnostics or {})
@@ -140,6 +193,8 @@ def answer_question(
         instructions = SYSTEM + DIRECTOR if director else SYSTEM
         if director and prediction_pilot:
             instructions += PREDICTION_PILOT
+            if practice_requested:
+                instructions += PRACTICE_PRIORITY
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -305,8 +360,9 @@ def answer_question(
                     if claim.citation_ids:
                         positions[index] = len(cited)
                         cited.append(claim)
+                raw_visual = raw.get("visual") if director else None
                 visual, rejected = normalize_visual(
-                    raw.get("visual") if director else None,
+                    raw_visual,
                     {
                         original: position
                         for original, position in positions.items()
@@ -316,6 +372,13 @@ def answer_question(
                 )
                 if rejected:
                     diagnostics["discarded_visual_parts"] = rejected
+                if director and prediction_pilot:
+                    if visual and "prediction" in visual:
+                        diagnostics["prediction_status"] = "accepted"
+                    elif isinstance(raw_visual, dict) and raw_visual.get("prediction") is not None:
+                        diagnostics["prediction_status"] = "rejected"
+                    else:
+                        diagnostics["prediction_status"] = "not_returned"
                 paragraphs = [
                     labels.get(claim.support or "", "")
                     + claim.text
@@ -354,7 +417,9 @@ def answer_question(
             diagnostics["provider_error"] = {"status": exc.status, "code": exc.code}
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "provider_failed"
-        except (ValidationError, ValueError):
+        except ValueError as exc:
+            if isinstance(exc, ValidationError):
+                diagnostics["schema_issues"] = _safe_schema_issues(exc)
             generation_error = "Model response did not match the required answer format."
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             diagnostics["usage"] = getattr(generator, "last_usage", None)

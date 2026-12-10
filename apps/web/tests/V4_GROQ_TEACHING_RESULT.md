@@ -8,15 +8,15 @@ Chromium opened the cached **Explore projects** proposal from the original MyPor
 
 The wire guard matched the approved 5,529-byte request and the frozen ChatGPT instructions, question, evidence order and citation IDs. The only source sent was `src/components/ProjectIndex.tsx:28–53` followed by `:1–26`. Both ranges matched the indexed text and pinned Git revision. The existing non-streaming Chat Completions adapter requested `openai/gpt-oss-120b`, JSON-object mode and `max_tokens:650`.
 
-| Measure | Observed |
-| --- | --- |
-| Physical requests | **1 Groq**, zero ChatGPT, retries, secondary model requests or remote embeddings |
-| Provider HTTP status and code | 400, `json_validate_failed` |
-| Provider request ID | `req_01m9b9arwbeja8j4mew5cg0477` |
-| Requested / served model | `openai/gpt-oss-120b` / unavailable |
-| Token usage / finish reason | Unavailable / unavailable |
-| Adapter / application endpoint elapsed | **3.423 s / 3.862 s** |
-| Application status | `provider_failed`, `lesson_status=failed`, cache miss |
+| Measure                                | Observed                                                                         |
+| -------------------------------------- | -------------------------------------------------------------------------------- |
+| Physical requests                      | **1 Groq**, zero ChatGPT, retries, secondary model requests or remote embeddings |
+| Provider HTTP status and code          | 400, `json_validate_failed`                                                      |
+| Provider request ID                    | `req_01m9b9arwbeja8j4mew5cg0477`                                                 |
+| Requested / served model               | `openai/gpt-oss-120b` / unavailable                                              |
+| Token usage / finish reason            | Unavailable / unavailable                                                        |
+| Adapter / application endpoint elapsed | **3.423 s / 3.862 s**                                                            |
+| Application status                     | `provider_failed`, `lesson_status=failed`, cache miss                            |
 
 Groq's sanitized error metadata indicated an empty failed generation. No model answer reached the application's teaching schema or citation checks. Source grounding, beginner language, analogy, visual strategy, interactive blocks and technical depth therefore remain ungraded. The packet establishes the hard-coded project list, the per-record rows and the conditional `href` rule. It supplies no evidence of current external link availability.
 

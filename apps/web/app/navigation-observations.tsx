@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import { ScreenWalkthrough } from "./screen-walkthrough";
 import { SearchPanel } from "./search-panel";
 
 type Observation = {
@@ -64,7 +65,7 @@ export function NavigationObservations({
       className="fg-project-notes space-y-3"
       aria-label="Navigation names found in source"
     >
-      <h2>Possible places to explore</h2>
+      <h2>Pick a screen to learn</h2>
       <p>
         These names come from link descriptions or screen component names in the
         source. They may not appear in the app, and other screens and actions
@@ -139,6 +140,14 @@ export function NavigationObservations({
                 >
                   Open its source
                 </button>
+                {item.kind === "screen" && (
+                  <ScreenWalkthrough
+                    base={base}
+                    path={item.path}
+                    line={item.line}
+                    open={open}
+                  />
+                )}
                 <SearchPanel
                   key={`${base}:${item.id}`}
                   base={base}

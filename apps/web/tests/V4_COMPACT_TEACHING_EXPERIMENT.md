@@ -4,14 +4,14 @@ Prepared offline from `1c5f5a3`. Neither previous provider failure establishes t
 
 ## Contract and request
 
-| | Previous Groq lesson | Compact experiment |
-| --- | --- | --- |
-| System instructions | 1,759 bytes | 748 bytes |
-| Provider format | JSON object, no schema sent | Strict JSON Schema, 833 compact bytes |
-| Serialized body for the same subject and source | 5,529 bytes | **5,460 bytes** |
-| Completion ceiling | 650 tokens | **3,072 tokens** |
-| Reasoning | Provider default | Explicit low |
-| Model | `openai/gpt-oss-120b` | Same |
+|                                                 | Previous Groq lesson        | Compact experiment                    |
+| ----------------------------------------------- | --------------------------- | ------------------------------------- |
+| System instructions                             | 1,759 bytes                 | 748 bytes                             |
+| Provider format                                 | JSON object, no schema sent | Strict JSON Schema, 833 compact bytes |
+| Serialized body for the same subject and source | 5,529 bytes                 | **5,460 bytes**                       |
+| Completion ceiling                              | 650 tokens                  | **3,072 tokens**                      |
+| Reasoning                                       | Provider default            | Explicit low                          |
+| Model                                           | `openai/gpt-oss-120b`       | Same                                  |
 
 The old model response included separate arrays of claims and teaching blocks. It repeated UUIDs and claim indices and could restate the same content across blocks. The compact output orders shared facts once. Each fact contains plain language, an optional technical elaboration, short excerpt numbers, and direct or inferred provenance. One technique selects how to present the steps. Analogy, catalog experiment, and limitation are nullable. An empty fact list with a limitation represents insufficient evidence, replacing the answerability Boolean. The existing frontend owns titles, navigation, structured steps, citations, prediction controls and layout.
 

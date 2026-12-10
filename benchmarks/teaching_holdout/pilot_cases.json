@@ -1,0 +1,107 @@
+[
+  {
+    "id": "pilot-01",
+    "repository": "MyPortfolio",
+    "question": "What will I see in the home page’s project list, and what can I open from a project with no link?",
+    "evidence": [
+      {
+        "key": "home",
+        "path": "src/app/page.tsx",
+        "first": 1,
+        "last": 30,
+        "revision": "010aa3acbc35ac8e183b72e45b82fcfaea6d870e"
+      },
+      {
+        "key": "list",
+        "path": "src/components/ProjectIndex.tsx",
+        "first": 28,
+        "last": 50,
+        "revision": "010aa3acbc35ac8e183b72e45b82fcfaea6d870e"
+      }
+    ]
+  },
+  {
+    "id": "pilot-02",
+    "repository": "TuraVil",
+    "question": "After I submit the inquiry form, what steps happen on the way to the email service?",
+    "evidence": [
+      {
+        "key": "form",
+        "path": "src/app/contact/inquiry-form.tsx",
+        "first": 15,
+        "last": 41,
+        "revision": "6e797542eb2601b477cf9cb0d9f52190512ccdd4"
+      },
+      {
+        "key": "action",
+        "path": "src/app/contact/actions.ts",
+        "first": 21,
+        "last": 57,
+        "revision": "6e797542eb2601b477cf9cb0d9f52190512ccdd4"
+      }
+    ]
+  },
+  {
+    "id": "pilot-03",
+    "repository": "TuraVil",
+    "question": "If both an expected email setting and some required form data are missing, which feedback appears first?",
+    "evidence": [
+      {
+        "key": "action",
+        "path": "src/app/contact/actions.ts",
+        "first": 21,
+        "last": 37,
+        "revision": "6e797542eb2601b477cf9cb0d9f52190512ccdd4"
+      }
+    ]
+  },
+  {
+    "id": "pilot-04",
+    "repository": "Understood",
+    "question": "If a worker wakes up with no import to process, does it try to download a snapshot anyway?",
+    "evidence": [
+      {
+        "key": "worker",
+        "path": "apps/api/app/ingestion/worker.py",
+        "first": 30,
+        "last": 55,
+        "revision": "c836bef32e66dd79543aafe3fcf36e15a6698da2"
+      }
+    ]
+  },
+  {
+    "id": "pilot-05",
+    "repository": "TuraVil",
+    "question": "Does the success state tell me when the message appeared in the recipient’s inbox?",
+    "evidence": [
+      {
+        "key": "action",
+        "path": "src/app/contact/actions.ts",
+        "first": 39,
+        "last": 57,
+        "revision": "6e797542eb2601b477cf9cb0d9f52190512ccdd4"
+      }
+    ]
+  },
+  {
+    "id": "pilot-06",
+    "repository": "Understood",
+    "question": "What extra input is supplied when building the change inventory in the newer revision?",
+    "evidence": [
+      {
+        "key": "older",
+        "path": "apps/api/app/ingestion/jobs.py",
+        "first": 314,
+        "last": 318,
+        "revision": "593226cfaf632616640f7afd22b8f7202b5d277c"
+      },
+      {
+        "key": "newer",
+        "path": "apps/api/app/ingestion/jobs.py",
+        "first": 314,
+        "last": 318,
+        "revision": "edc4ae54dd327a04f2e8c3254feeb0321e6381da"
+      }
+    ]
+  }
+]

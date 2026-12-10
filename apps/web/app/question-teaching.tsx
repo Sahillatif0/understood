@@ -92,7 +92,10 @@ export function QuestionTeaching({
       aria-label="Teaching from this answer"
     >
       <div className="fg-teaching-bar">
-        <h2>{visual?.story?.title ?? "Learn from this answer"}</h2>
+        <div>
+          <p className="fg-section-marker">Source-backed lesson</p>
+          <h2>{visual?.story?.title ?? "Learn from this answer"}</h2>
+        </div>
         <DepthSelect
           label="Answer explanation depth"
           value={depth}

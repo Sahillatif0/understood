@@ -67,10 +67,12 @@ PROJECT = {
 }
 
 
-def verify(url, executable):
+def verify(url, executable, output):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=executable)
-        context = browser.new_context(viewport={"width": 390, "height": 844})
+        context = browser.new_context(
+            viewport={"width": 320, "height": 640}, has_touch=True
+        )
         context.add_init_script(
             'localStorage.setItem("understood:entry-intent", "learn");'
         )
@@ -89,6 +91,15 @@ def verify(url, executable):
                 return
             calls.append((req.method, p.path, parse_qs(p.query)))
             answer = {
+                "/api/v1/experience/settings": {
+                    "source_sharing": False,
+                    "chat_model": None,
+                    "embedding_model": None,
+                },
+                "/api/v1/local-repository-access": {
+                    "supported": True,
+                    "approved_roots": [],
+                },
                 "/api/v1/repositories": [
                     {
                         "id": "fixture-repository",
@@ -102,6 +113,27 @@ def verify(url, executable):
                 ],
                 "/api/v1/repositories/fixture-repository/versions": [VERS],
                 BASE + "/intelligence/project": PROJECT,
+                BASE + "/development": {
+                    "baseline_id": None,
+                    "target_id": VERS["id"],
+                    "state": "first_use",
+                    "groups": [],
+                    "limitations": [],
+                    "stale_walkthroughs": [],
+                    "generation": {
+                        "status": "not_requested",
+                        "cache_hit": False,
+                        "annotations": {},
+                        "limitations": [],
+                    },
+                },
+                BASE + "/learning": {
+                    "states": {},
+                    "reviews": [],
+                    "attempts": [],
+                    "recent": [],
+                },
+                BASE + "/concepts": {"concepts": []},
                 BASE + "/questions/proposals/link-rule": {
                     "mode": "generated",
                     "lesson_status": "generated",
@@ -109,9 +141,21 @@ def verify(url, executable):
                     "citations": [CITATION],
                     "uncertainties": [],
                     "teaching": [{"kind": "decision", "claim_indices": [0]}],
+                    "visual": {
+                        "prediction": {
+                            "title": "Project links",
+                            "question": "Will this row show a link?",
+                            "claim": 0,
+                            "cases": [
+                                {"label": "Project with a URL", "outcome": True},
+                                {"label": "Project without a URL", "outcome": False},
+                            ],
+                        }
+                    },
                     "claims": [
                         {
                             "text": "The row has a link when an address is set.",
+                            "simple": "A project only gets a link if it has an address.",
                             "citation_ids": [CITATION["id"]],
                         }
                     ],
@@ -137,24 +181,108 @@ def verify(url, executable):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url, wait_until="networkidle")
-        page.get_by_role("navigation", name="Project navigation").get_by_role(
-            "button", name="Understand", exact=True
-        ).click()
+        page.goto(url, wait_until="domcontentloaded")
+        page.add_style_tag(content="nextjs-portal { display: none !important; }")
+        expect(page.get_by_role("heading", name="Your engineering briefing")).to_be_visible()
+
+        def fits_phone():
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        nav = page.get_by_role("navigation", name="Project navigation")
+        guide = page.locator(".fg-workspace")
+        for width in (320, 390, 701, 768, 1280, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            fits_phone()
+            for name in ("Today", "Understand", "Changes", "Knowledge"):
+                button = nav.get_by_role("button", name=name, exact=True)
+                box = button.bounding_box()
+                assert box and box["height"] >= 44, (width, name, box)
+                assert 0 <= box["x"] and box["x"] + box["width"] <= width + 1
+            for target in ("Project", "Search or run a command", "Use dark forest theme"):
+                control = page.get_by_label(target, exact=True).bounding_box()
+                assert control and control["height"] >= 44, (width, target, control)
+                assert 0 <= control["x"] and control["x"] + control["width"] <= width + 1
+            if output and width in (390, 1440):
+                page.screenshot(path=output / f"today-{width}.png")
+        page.get_by_role("button", name="Use dark forest theme").click()
+        expect(guide).to_have_attribute("data-theme", "dark")
+        for name in ("Changes", "Knowledge", "Today"):
+            nav.get_by_role("button", name=name, exact=True).press("Enter")
+            expect(nav.get_by_role("button", name=name, exact=True)).to_have_attribute(
+                "aria-current", "page"
+            )
+            fits_phone()
+            if output:
+                page.screenshot(path=output / f"{name.lower()}-dark-1440.png")
+        page.get_by_role("button", name="Use parchment theme").click()
+        expect(guide).to_have_attribute("data-theme", "light")
+        page.set_viewport_size({"width": 320, "height": 640})
+        page.get_by_text("Settings", exact=True).press("Enter")
+        expect(page.get_by_label("Default explanation depth")).to_be_visible()
+        settings = page.locator(".fg-workspace-settings > div").bounding_box()
+        assert settings and 0 <= settings["x"] and settings["x"] + settings["width"] <= 320
+        page.get_by_text("Settings", exact=True).press("Enter")
+        page.get_by_role("button", name="Import project", exact=True).tap()
+        expect(page.get_by_role("region", name="Add a project")).to_be_visible()
+        expect(page.get_by_label("GitHub URL")).to_be_visible()
+        fits_phone()
+        if output:
+            page.screenshot(path=output / "import-320.png")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.screenshot(path=output / "import-1440.png")
+        page.get_by_role("button", name="Close import", exact=True).click()
+        page.set_viewport_size({"width": 320, "height": 640})
+        nav.get_by_role("button", name="Understand", exact=True).tap()
+        expect(nav.get_by_role("button", name="Understand", exact=True)).to_have_attribute(
+            "aria-current", "page"
+        )
         page.get_by_text("Explore possible features with AI", exact=True).click()
         page.get_by_role("button", name="Teach me how it works").click()
         lesson = page.get_by_role("region", name="Teaching from this answer")
+        expect(lesson.get_by_text("A project only gets a link if it has an address.")).to_be_visible()
+        expect(page.get_by_text("Saved lesson", exact=True)).to_be_visible()
+        architecture = page.get_by_text("Architecture and source", exact=True)
+        expect(page.get_by_role("heading", name="Logical architecture")).not_to_be_visible()
+        architecture.press("Enter")
+        expect(page.get_by_role("heading", name="Logical architecture")).to_be_visible()
+        architecture.press("Enter")
+        expect(page.get_by_role("heading", name="Logical architecture")).not_to_be_visible()
+        excerpts = page.get_by_text("Review all source excerpts (1)", exact=True)
+        expect(page.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True)).not_to_be_visible()
+        excerpts.press("Enter")
+        expect(page.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True)).to_be_visible()
+        excerpts.press("Enter")
+        practice = lesson.get_by_text("Try a prediction", exact=True)
+        exercise = lesson.get_by_role("region", name="Project links")
+        expect(exercise).not_to_be_visible()
+        fits_phone()
+        practice.tap()
+        expect(exercise.get_by_text("Will this row show a link?")).to_be_visible()
+        expect(exercise.get_by_role("status")).to_have_text("")
+        exercise.get_by_role("button", name="Yes", exact=True).tap()
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
+        exercise.get_by_role("button", name="Switch to Project without a URL").tap()
+        expect(exercise.get_by_text("Sample 2 of 2", exact=False)).to_be_focused()
+        expect(exercise.get_by_role("status")).to_have_text("")
+        exercise.get_by_role("button", name="No", exact=True).press("Enter")
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
         lesson.get_by_label("Answer explanation depth").select_option("technical")
-        citation = lesson.get_by_role(
-            "button", name=f"{FILE['path']}:28–28", exact=True
-        )
-        citation.press("Enter")
+        expect(exercise.get_by_text("Sample 2 of 2", exact=False)).to_be_visible()
+        expect(exercise.get_by_role("status")).to_contain_text("Correct.")
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 640})
+            fits_phone()
+        citation = exercise.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True)
+        if output:
+            page.screenshot(path=output / "lesson-390.png", full_page=True)
+        citation.tap()
         panel = page.locator("#advanced")
         expect(panel).to_have_attribute("open", "")
         expect(
             panel.get_by_role("heading", name=FILE["path"], exact=True)
         ).to_be_visible()
         expect(panel.locator("code")).to_contain_text("Read more")
+        fits_phone()
         assert [
             (method, path, params)
             for method, path, params in calls
@@ -176,7 +304,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=13163, type=int)
     parser.add_argument("--chromium")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     web = Path(__file__).resolve().parents[1]
     url = f"http://127.0.0.1:{args.port}"
     with tempfile.TemporaryFile() as log:
@@ -211,13 +342,13 @@ def main():
             if server.poll() is not None:
                 log.seek(0)
                 raise RuntimeError(log.read().decode(errors="replace"))
-            verify(url, args.chromium)
+            verify(url, args.chromium, args.output)
         finally:
             if server.poll() is None:
                 server.terminate()
                 server.wait(timeout=15)
     print(
-        "Workspace citation reached the pinned revision, file and line without inference."
+        "Phone workspace reached a saved lesson, practice, feedback and pinned source without inference."
     )
 
 

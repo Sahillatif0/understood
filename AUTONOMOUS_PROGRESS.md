@@ -176,3 +176,172 @@ Do not promote this opt-in path or infer generalization from one fixture.
   teaching-quality comparison. Exactly two inference dispatches total for this held-out run.
 - No live AI-authored exercise was verified. Do not retry on the same case without new scope.
   Keep independent offline work separate from transport diagnosis.
+
+## Direct offline continuation after the Codex handoff
+
+- Reproduced all six frozen question packets from pinned MyPortfolio, TuraVil and
+  Understood Git objects. The four benchmark preflight tests passed. These hashes
+  establish reproducibility, not lesson quality.
+- Added six regressions to the real answer pipeline: malformed illustrations,
+  experiments and predictions are dropped without losing a valid cited explanation.
+  The same inputs with an invented citation still fall back to source excerpts.
+  Focused API suite: 102 passed, 1 skipped. Ruff passed for the changed test.
+- No Codex tasks or live provider calls were launched. No production settings changed.
+  The saved MyPortfolio lesson was located during the earlier handoff, but the
+  click to the real indexed source inspector still needs an offline browser replay.
+
+## Saved MyPortfolio citation and phone audit
+
+- Replayed the saved three-claim MyPortfolio lesson in the actual Workspace UI, with
+  recorded read-only data from the local index and all upstream requests blocked.
+  Both citations match the indexed text and the pinned Git source at
+  `010aa3acbc35ac8e183b72e45b82fcfaea6d870e` (lines 1–26 and 28–53).
+- The existing UI requested the correct file, revision and line but initially scrolled to
+  the top of Advanced, leaving the code below the fold. Citation jumps now focus and
+  scroll to the loaded code section without animation. Ordinary file browsing still
+  does not steal focus.
+- Chromium passed a touch citation at 320px and a keyboard citation at 390px. The
+  selected file and line were correct, source focus and viewport position were checked,
+  and no page overflow occurred. Project overview and feature step position survived
+  depth changes in the replay. The independent hand-authored implementation fixtures
+  passed practice, feedback, source callback and depth preservation at both widths.
+- Reproduce with `python apps/web/tests/v45_saved_citation_browser.py <record.json> --output <dir>`.
+  The local record has `version`, `file` (including indexed `text`) and `lesson` (the
+  saved answer); it is not checked in. Ruff, Biome and TypeScript passed.
+- Real saved lesson/real indexed source in a browser replay; not a production API
+  acceptance run. Practice was verified with test fixtures, not a live-authored exercise.
+  No Codex, provider calls, source uploads, main changes, or deployment.
+
+## Offline alpha readiness checkpoint
+
+- Fresh disposable local PostgreSQL, migrated to head: **273 API tests passed, 4 skipped**.
+  The skips are safe Linux worktree access checks on Windows. All 19 database-gated tests
+  that had previously been skipped passed. This covers worker lease fencing, retry,
+  failed projection rollback, prior snapshot preservation and publication at the API/DB
+  level. The separate browser/operator failure-and-retry sequence is still open.
+- Chromium passed both prediction fixtures and a new independent exercise of the actual
+  FieldTrace component: reduced motion hides autoplay; normal motion restores it; enabling
+  reduced motion while playing stops advancement; manual keyboard navigation still updates
+  the source inspector. No page overflow at 320px/390px. The source is a fixture, not
+  production trace provenance.
+- One additional local holdout is frozen on a separate repository (Haqdaar): Lite Mode
+  polling versus initial loading, plus an unanswerable runtime premise. Its evidence hash
+  reproduced from two pinned windows; questions and rubric are separate. No live scoring.
+- [Pilot protocol and exit criteria](docs/ALPHA_PILOT.md) is ready. UX validation still needs
+  real learners; generation quality still needs a narrowly authorized new run. Public
+  release remains blocked. No Codex, provider calls, source uploads, pushes, or deployment.
+
+### Linux worktree follow-up
+
+- Re-ran the worktree snapshot suite in Ubuntu with the same frozen dependencies:
+  **14 passed, zero skipped**, including the four previously skipped on Windows.
+  The package install was confined to a temporary environment; the test itself ran
+  with offline dependency resolution. Together with the Windows PostgreSQL suite,
+  all 277 API tests have passed at least once. The end-to-end browser/operator
+  publication sequence remains a separate gate.
+
+### Browser indexing and recovery follow-up
+
+- Chromium at 390px used the actual Workspace, loopback FastAPI, worker and a fresh
+  migrated PostgreSQL database. Only Git source transport was a controlled fixture.
+- The UI showed queued and fetching while the first snapshot and its source remained
+  usable. A controlled read failure preserved the same revision. The next re-index
+  completed as unchanged; the following one published the new revision only after
+  the worker finished. Both historical and new source contents were verified through
+  the API. Browser network and mutation guards rejected unrelated calls.
+- Reproduce using `apps/web/tests/field_guide_index_browser.py` against a new disposable
+  database named `understood_dot_browser_*`, with both source-sharing gates disabled.
+  This closes the browser/API lifecycle check for the fixture-backed repository path.
+  The Linux safe local worktree tests passed separately; no production import, provider
+  request, or learner session was claimed.
+
+### One-request synthetic export pilot
+
+- Exactly one authorized Groq dispatch: the frozen `dispatch-handoff` packet
+  (`d04fdcde63fed2867cf3d6ec0e296244ae3e6c1dbb6399420af33781efd8cc9f`).
+  The offline preflight checked all three synthetic excerpts. The exact match guard
+  excluded the grading rubric, repository source, retries, fallback, and Codex.
+- Requested `openai/gpt-oss-120b`; HTTP 200, finish `stop`, schema-valid with three
+  cited claims. 1,199 input and 555 output tokens (328 reasoning); 9.189 s end to end.
+  The served model identity was not captured independently.
+- Source check: `api/export.py:1–3` queues a pending job and returns the ID;
+  `workers/export.py:1–6` takes pending work, builds, stores, and marks it finished;
+  `api/download.py:1–4` returns a location only for a finished job. All three core
+  facts are supported. The snippets do not establish the wiring of a browser button
+  or the scheduling/repetition of the worker. The answer did not claim a real job ran.
+- No teaching block, visual or prediction was returned. This is useful evidence for
+  the core explanation, not a pass for live interactive authoring. A prediction is
+  optional on this benchmark. With no generated interaction there is nothing to
+  replay in the browser. Keep the live exercise box open; no further calls authorized.
+
+### Explicit practice intent, offline only
+
+- The export trial was a valid explanation check, but its question made practice
+  optional. Added a separate internal opt-in for an explicit practice request.
+  It prioritizes one cited two-case prediction in the same response, preserves
+  the explanation, and tells the model to abstain if the source cannot support
+  both outcomes. No retry, extra call, production hook, or provider default change.
+- The pilot now distinguishes a returned exercise that passes validation from one
+  rejected by the validator or not returned. Those are structural diagnostics,
+  not proof that a model's examples are semantically correct.
+- Froze the disjoint synthetic `renewal-practice` case
+  (`694e0199911270805617f6fd3cc56b8bdffd6c2049638f1b3014d478d6cec4d3`):
+  both learners' sample loans remain active, and only the hold changes. Mocked
+  Groq and ChatGPT serializers agree on the request and exclude the rubric. Tests
+  cover a valid exercise, invalid reference, omission, ordinary opt-out, and
+  abstaining on an unknown runtime outcome. This does not establish live success.
+- Reproduce packet preflight with
+  `python benchmarks/teaching_holdout/prepare.py renewal-practice`. Do not dispatch
+  without a new scope. No Codex, external inference, or source-sharing changes.
+- API regression with a disposable PostgreSQL database: 281 passed, with four Linux-only worktree checks skipped.
+
+### Explicit practice: one live synthetic request
+
+- Exactly one approved Groq call for `renewal-practice` at the frozen packet hash
+  `694e0199911270805617f6fd3cc56b8bdffd6c2049638f1b3014d478d6cec4d3`.
+  Guarded preflight matched the single two-line synthetic excerpt and question.
+  No repository source, retries, other providers, Codex, or configuration changes.
+- Requested `openai/gpt-oss-120b`. HTTP 200 and finish `stop`, but the application
+  reported `schema_invalid` and fell back to the cited excerpt. No accepted generated
+  explanation, no exercise to replay; explicit practice remains default-off.
+- 1,084 input tokens (768 cached), 639 output (511 reasoning), 2.648 s adapter wall
+  time. HTTP success alone is not a teaching pass. No raw invalid response was
+  retained by this harness, so the exact offending field is unknown.
+
+### Redacted format diagnostics and UI/UX handoff
+
+- Invalid generated-answer schemas now record up to five known field paths and
+  error types. Unknown keys and array positions are masked; response values,
+  error messages, Pydantic context and raw provider output are not retained by
+  this path. The answer still falls back to the available source with no retry.
+- Focused API regression: 63 passed, 1 database-gated skip; Ruff passed. No
+  provider or Codex calls. This does not recover the old invalid reply.
+- Prepared [the Terra Medium UI/UX handoff](docs/UNDERSTOOD_UIUX_HANDOFF.md).
+  A model can be selected explicitly, but the checked launch commands do not
+  expose a hard inference quota. No Codex task was dispatched.
+
+### 2026-12-09: Phone learning journey (offline fixture)
+
+Cloud Chromium passed the Workspace flow from the engineering briefing to a saved sourced explanation, optional prediction, both outcomes with feedback, a depth change, and the pinned file at line 28. Checked touch, keyboard, focus, and horizontal overflow at widths of 320 and 390 pixels. API responses use a fixed fixture; no model, provider, or external requests. This covers one Workspace path, not a new import, AI-authored practice, or a learner usability trial.
+
+### 2026-12-09: Haqdaar first-lesson acceptance
+
+A fresh mobile browser replay of the actual indexed Haqdaar snapshot f0a3069e failed the beginner acceptance test: Today had the correct README summary, but the walkthrough repeated it, then presented route inventory without connecting the user's application to a review.
+
+First correction: use an explicitly ordered README workflow, cite its pinned line, and label it as documentation, not runtime behavior. Move indexed routes out of the lesson steps. When no documented path qualifies, do not present routes as a substitute lesson. The extractor does not send extra excerpts to a provider.
+
+Nine focused API tests, lint and the web production build passed. Cloud Chromium replayed the actual index response plus the walkthrough extracted from the pinned README and reached application, document checks, policy evaluation and officer review. This was a recorded-response browser replay, not a fresh import or runtime case. The walkthrough still repeats unexplained domain terms and does not verify individual handoffs against implementation. Beginner acceptance remains open; do not resume visual polish or claim learning success on this evidence.
+
+### 2026-12-09: Bounded ChatGPT Haqdaar investigation
+
+Live verdict: **fail for beginner teaching; 0/7 implementation anchors and no usable lesson.** Pinned indexed Haqdaar revision f0a3069e; scoped in-memory source copy, no README, no answer key, no external embeddings. The connected ChatGPT-plan adapter served gpt-6.1-terra (requested Medium), HTTP 200 on all four of five permitted inference dispatches. No retries, fallback, publication, or configuration changes. Provider totals: 2,990 input and 779 output tokens including 49 reasoning tokens; 26.604 seconds end to end. The provider did not expose usable cache or allowance data for this comparison.
+
+The first action selected semantic search even though no embedder was supplied. Path listing then led to one batch of three frontend file reads starting at line 1. The citable ranges were ApplyWizard.tsx:1–3, CaseStatusPage.tsx:1–7 and CasesPage.tsx:1–17, mostly imports and a header comment. No backend, processing, or decision evidence was read. The local estimated input budget forced finalization at 4,252 estimated input tokens with terminal status partial. The answer accurately abstained and did not confuse tracking with approval. That is not proof that the teaching feature works.
+
+Do not repeat unchanged. Advertise only available tools, use local keyword/symbol search to return matching lines with usable context, and avoid spending model calls on directory enumeration. Rehearse the same seven anchors offline without the answer key before asking for new live usage.
+
+### 2026-12-09: Offline correction to the failed live investigation
+
+Investigation no longer advertises semantic search when embeddings are disabled, and a request for that disabled action is rejected before dispatch. Local case-insensitive fragment search supports a path prefix and returns the matching line with surrounding code on a shared budget. Forced finalization now charges the final prompt rather than the discarded exploration prompt.
+
+Ruff passed and the investigation suite passed 15/15. On the same read-only, pinned Haqdaar index, seven scripted keyword queries against code paths found 7/7 target references, without the README, embeddings or model calls. The queries were chosen by a human; this is retrieval regression evidence, not a live quality score or proof of blind discovery. No new inference usage or deployment.

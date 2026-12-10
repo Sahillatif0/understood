@@ -12,20 +12,23 @@
 - [x] Verify a live explanation on the pinned MyPortfolio regression. The follow-up cited both the data and the actual rendering code; keep the browser-tab wording caveat in the evidence log.
 - [x] Verify saved-lesson reopening with zero additional provider requests and test desktop/mobile depth switching on that lesson.
 - [x] Build and test a hand-authored two-case prediction interaction and source callback. This proves the renderer in a fixture, not AI authorship or full source navigation.
-- [ ] Reproduce the real workspace citation jump and verify the exact file, line and revision in the inspector; diagnose the current inconclusive click test before changing the app.
+- [x] Reproduce the saved MyPortfolio citation jump in the Workspace and verify the exact file, line, and pinned revision. Test focus and scroll on touch and keyboard.
+- [x] Prepare and test a one-request explicit practice mode and a separate frozen synthetic prompt. No production rollout.
 - [ ] Verify an AI-authored exercise end to end. Compare both outcomes and all clauses against the cited implementation, then test feedback, branches, source navigation, mobile layout, keyboard, reduced motion and caching.
-- [ ] Confirm a failed illustration, invalid exercise or other rejected enrichment does not discard an independently valid explanation. Continue to reject unsupported essential claims and clearly label provider failures or extractive fallbacks.
+- [x] Confirm a failed illustration, invalid exercise or other rejected enrichment does not discard an independently valid explanation. Continue to reject unsupported essential claims and clearly label provider failures or extractive fallbacks.
 
 ## 2. Generalize across projects, questions and learners
 
 - [x] Verify offline that a prediction is optional and that abstention works in synthetic TypeScript, Python and Rust cases. These doubles do not measure model quality.
-- [ ] Freeze held-out questions before running providers. Reuse the existing cross-project pilot; cover a project overview, feature trace, individual implementation, failure diagnosis, historical comparison, and an unanswerable runtime premise.
+- [x] Freeze held-out questions before running providers. Reuse the existing cross-project pilot; cover a project overview, feature trace, individual implementation, failure diagnosis, historical comparison, and an unanswerable runtime premise.
 - [ ] Start with pinned cases from Field Notes, MyPortfolio, TuraVil, Understood, Workshop Ledger and Lantern Library where relevant. Add unfamiliar repositories unseen during iteration; don't change product rules to fit one fixture.
 - [x] Verify offline that both provider adapters receive the same synthetic evidence, question and instructions, with the grading rubric withheld.
 - [ ] Compare the existing Groq and ChatGPT paths against the same applicable source, question and rubric when a comparison is justified. Keep provider failures distinct from poor teaching. Do not enable automatic fallback.
 - [ ] Grade every key claim against its cited lines. Separately grade usefulness, plain-language opening, handling of uncertainty, source navigation and adaptation when the learner is confused.
 - [ ] Test the same subject across Simple, Detailed and Technical without changing the facts, revision, learning position or interaction state. Cover all three scales: whole project, feature and specific implementation.
 - [ ] Keep architecture graphs, dependencies, traces, source, history and uncertainty immediately available for experienced users. Close the outstanding M8/M9 acceptance items and account for skipped tests.
+
+- [x] Verify browser indexing failure, retry and publication with the real API, worker and database using fixture source. Verify disabled autoplay and synchronized manual steps under reduced motion.
 
 ## 3. Raise teaching and design quality
 
@@ -52,6 +55,8 @@
 - [ ] Log the evidence, actual metrics, remaining work and next decision in [the handoff](AUTONOMOUS_PROGRESS.md). Commit narrowly on the dedicated branch. No merge, force push, data loss or public deployment without permission. Keep progress reports concise and factual.
 
 ## 5. Decide alpha, then public release
+
+- [x] Prepare the supervised learner script, scorecard, and measurable alpha gates. See [the offline pilot](docs/ALPHA_PILOT.md).
 
 - [ ] Show that someone can import a real repo, discover useful subjects, ask naturally, and receive reliable source-backed explanations without manually preparing each project.
 - [ ] Run a supervised pilot with beginners and experienced developers. Check that learners can explain a rule in their own words, predict fresh cases and locate the code behind their answer; track whether they can reconsider a misconception without being led.

@@ -1,0 +1,21 @@
+{
+  "id": "haqdaar-lite-list",
+  "repository": "Haqdaar",
+  "question": "Does Lite Mode stop the applications list from loading, or just change its automatic refresh? Can this component alone tell us when a particular application status changed on the server?",
+  "evidence": [
+    {
+      "key": "haqdaar-list-query",
+      "path": "frontend/src/citizen/CasesPage.tsx",
+      "revision": "0ed20c84faee50ca881b2ea54755cf9a9f840114",
+      "first": 22,
+      "last": 31
+    },
+    {
+      "key": "haqdaar-list-states",
+      "path": "frontend/src/citizen/CasesPage.tsx",
+      "revision": "0ed20c84faee50ca881b2ea54755cf9a9f840114",
+      "first": 39,
+      "last": 47
+    }
+  ]
+}

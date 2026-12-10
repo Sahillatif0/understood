@@ -15,7 +15,9 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import Database, fail
+from app.experience.function_lesson import function_lesson
 from app.experience.models import Briefing
+from app.experience.visual_decisions import indexed_decisions
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
 from app.intelligence.navigation_index import observed_navigation
@@ -31,6 +33,8 @@ from app.intelligence.providers import (
     configured_generator,
     provider_settings,
 )
+from app.intelligence.screen_observations import route_screens
+from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
 from app.learning.contextual import event_view
 from app.learning.grounded import digest
 from app.learning.models import ConceptEvidence, LearningEvent
@@ -39,6 +43,23 @@ from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
 _generation_error: ContextVar[str | None] = ContextVar("generation_error", default=None)
+
+
+@router.get(VERSION_PATH + "/function-lesson")
+def source_function_lesson(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    line: Annotated[int, Query(ge=1)],
+) -> dict:
+    get_version(db, repository_id, version_id)
+    file = db.scalar(
+        select(SourceFile).where(SourceFile.version_id == version_id, SourceFile.path == path)
+    )
+    if file is None:
+        raise fail(404, "source_missing", "That file is not indexed in this snapshot.")
+    return {"lesson": function_lesson(file.text, line) if file.language == "python" else None}
 
 
 @router.get(VERSION_PATH + "/development")
@@ -844,6 +865,45 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
             "or runtime behavior.",
         ],
     }
+
+
+@router.get(VERSION_PATH + "/visual-decisions")
+def visual_decisions(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    get_version(db, repository_id, version_id)
+    overview: dict = {}
+    examples = indexed_decisions(db, version_id, overview)
+    return {"examples": examples, **overview}
+
+
+@router.get(VERSION_PATH + "/intelligence/screen-walkthrough")
+def intelligence_screen_walkthrough(
+    repository_id: UUID,
+    version_id: UUID,
+    db: Database,
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    line: Annotated[int, Query(ge=1)],
+) -> dict:
+    get_version(db, repository_id, version_id)
+    source = db.scalar(
+        select(SourceFile).where(SourceFile.version_id == version_id, SourceFile.path == path)
+    )
+    if source is None:
+        raise fail(404, "source_missing", "That file is not indexed in this snapshot.")
+    matches = [item for item in route_screens(path, source.text) if item["line"] == line]
+    root = parse_screen(path, source.text) if len(matches) == 1 else None
+    if root is None:
+        return {"walkthrough": None}
+    candidates, name = component_binding(path, root, matches[0]["component"])
+    files = db.scalars(
+        select(SourceFile)
+        .where(SourceFile.version_id == version_id, SourceFile.path.in_(candidates))
+        .limit(2)
+    ).all()
+    if len(files) != 1:
+        return {"walkthrough": None}
+    file = files[0]
+    tree = root if file.path == path else parse_screen(file.path, file.text)
+    return {"walkthrough": screen_walkthrough(tree, file.path, name) if tree else None}
 
 
 @router.get(VERSION_PATH + "/intelligence/project")

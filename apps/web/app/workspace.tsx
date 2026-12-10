@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
   type Graph,
@@ -22,12 +22,7 @@ import {
 } from "./api";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DevelopmentBrief, useDevelopment } from "./development";
-import {
-  fieldGuideAssets,
-  GuideCommands,
-  GuideIcon,
-  GuideScenery,
-} from "./field-guide";
+import { GuideCommands, GuideIcon } from "./field-guide";
 import { Knowledge } from "./knowledge";
 import { LearningPanel } from "./learning-panel";
 import { PersonalTeacher } from "./personal-teacher";
@@ -46,6 +41,7 @@ import {
   type TeachingCitation,
 } from "./teaching";
 import { V3Understanding } from "./v3-understand";
+import { FeaturedCodeLesson } from "./visual-decision";
 
 const GraphCanvas = dynamic(
   () => import("./graph-canvas").then((module) => module.GraphCanvas),
@@ -99,7 +95,7 @@ function Explorer() {
         chat_model: string | null;
         embedding_model: string | null;
       }>("/experience/settings"),
-    enabled: settingsOpen || showIntent,
+    enabled: settingsOpen,
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
@@ -227,24 +223,40 @@ function Explorer() {
 
   return (
     <div
-      className="field-guide"
+      className="field-guide fg-workspace"
       data-tab={tab.toLowerCase()}
       data-theme={dark ? "dark" : "light"}
     >
-      <GuideScenery />
       <a className="fg-skip" href="#guide-main">
         Skip to content
       </a>
       <header className="fg-header">
         <div className="fg-brand">
-          {/* biome-ignore lint/performance/noImgElement: small decorative SVG served directly */}
-          <img src={`${fieldGuideAssets}/illustrations/leaf-mark.svg`} alt="" />
-          Understood.
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M2 4h7v13a7 7 0 0 0 14 0V4h7v13a14 14 0 0 1-28 0Z"
+            />
+            <path fill="currentColor" opacity=".48" d="M12 5h8v7h-8z" />
+          </svg>
+          Understood<span aria-hidden="true">.</span>
         </div>
-        <p className="fg-breadcrumb">
-          Understood <span aria-hidden="true">/</span>{" "}
-          <strong>{importOpen || !version ? "Projects" : tab}</strong>
-        </p>
+        {version && !importOpen && (
+          <nav aria-label="Project navigation" className="fg-navigation">
+            {navigation.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-current={tab === item ? "page" : undefined}
+                onClick={() => setTab(item)}
+                className="fg-nav-item"
+              >
+                <GuideIcon name={item} />
+                {item}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="fg-header-tools">
           {repository && (
             <label className="fg-project-picker">
@@ -267,7 +279,7 @@ function Explorer() {
                   </option>
                 ))}
               </select>
-              <span>Engineering workspace</span>
+              <span>Current project</span>
             </label>
           )}
           <GuideCommands
@@ -333,7 +345,7 @@ function Explorer() {
           )}
           {repository && (
             <details
-              className="relative"
+              className="fg-workspace-settings relative"
               onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
             >
               <summary className="action cursor-pointer">Settings</summary>
@@ -423,24 +435,6 @@ function Explorer() {
           )}
         </div>
       </header>
-      <div className="fg-side-note">
-        <p>
-          You built it.
-          <br />
-          Now understand it.
-        </p>
-        {version && (
-          <small>
-            <span />{" "}
-            {version.id === latestVersion?.id
-              ? "Indexed snapshot"
-              : "Earlier snapshot"}{" "}
-            <code title={revisionLabel(version, true)}>
-              {revisionLabel(version)}
-            </code>
-          </small>
-        )}
-      </div>
       <main id="guide-main" tabIndex={-1}>
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
@@ -460,13 +454,13 @@ function Explorer() {
           </div>
         )}
         {(importOpen || (repositories.isSuccess && !repository)) && (
-          <section className="mx-auto max-w-3xl px-6 py-12">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              You built it. Now understand it.
-            </h1>
+          <section className="fg-import-panel" aria-label="Add a project">
+            <p className="fg-kicker">Your project library</p>
+            <h1>You built it. Now understand it.</h1>
             <p className="mt-3 max-w-xl leading-7 text-muted">
-              Import a public GitHub project to get a plain-language briefing
-              and guided walkthroughs linked to its source.
+              Add a public GitHub repository to get a plain-language overview
+              and lessons linked to the code. Already have it locally? Use an
+              approved folder below.
             </p>
             <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
               <label className="field">
@@ -691,7 +685,6 @@ function Explorer() {
                 snapshots={snapshots.data ?? []}
                 defaultDepth={defaultDepth}
                 showIntent={showIntent}
-                sourceSharing={settings.data?.source_sharing}
                 finishIntent={(intent) => {
                   saveTeaching("understood:entry-intent", intent);
                   setShowIntent(false);
@@ -738,6 +731,12 @@ function Explorer() {
 }
 
 const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
+const guideSections = {
+  Today: { label: "Project briefing" },
+  Understand: { label: "Learn from your code" },
+  Changes: { label: "Project history" },
+  Knowledge: { label: "Your learning library" },
+};
 
 function ProjectExperience({
   repository,
@@ -745,7 +744,6 @@ function ProjectExperience({
   snapshots,
   defaultDepth,
   showIntent,
-  sourceSharing,
   finishIntent,
   tab,
   setTab,
@@ -759,7 +757,6 @@ function ProjectExperience({
   snapshots: Version[];
   defaultDepth: Depth;
   showIntent: boolean;
-  sourceSharing?: boolean;
   finishIntent: (intent: string) => void;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
@@ -823,7 +820,14 @@ function ProjectExperience({
       `/repositories/${repository.id}/versions/${target}/intelligence/project`,
     ],
     queryFn: () =>
-      api<{ data?: { project?: { purpose?: { text?: string } } } }>(
+      api<{
+        data?: {
+          project?: {
+            purpose?: { text?: string };
+            documented_journey?: { steps: string[] } | null;
+          };
+        };
+      }>(
         `/repositories/${repository.id}/versions/${target}/intelligence/project`,
       ),
     enabled: tab === "Today",
@@ -864,88 +868,61 @@ function ProjectExperience({
   };
   return (
     <>
-      <nav aria-label="Project navigation" className="fg-navigation">
-        {navigation.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-current={tab === item ? "page" : undefined}
-            onClick={() => setTab(item)}
-            className="fg-nav-item"
-          >
-            <GuideIcon name={item} />
-            {item}
-          </button>
-        ))}
-      </nav>
       <article className={`fg-page fg-${tab.toLowerCase()}`} key={tab}>
-        {tab !== "Changes" && (
-          <div className="fg-page-heading">
-            <p className="fg-kicker">
-              {tab === "Knowledge"
-                ? "Engineering Field Guide"
-                : tab === "Today"
-                  ? "Today"
-                  : ""}
-            </p>
-            <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
-            <p>
-              {tab === "Today"
-                ? "See what changed and find one useful thing to learn."
-                : tab === "Understand"
-                  ? "See how your project works, then follow the code when you are ready."
-                  : "Study engineering concepts in your project’s code."}
-            </p>
-          </div>
-        )}
-        {tab === "Today" && showIntent && !suggestedLesson && (
-          <section
-            className="fg-editorial-entry"
-            aria-label="Choose how to explore"
-          >
-            <h2>Start with what your project does</h2>
-            <details>
-              <summary>Project settings</summary>
+        {tab !== "Changes" &&
+          !(tab === "Today" && showIntent && !suggestedLesson) && (
+            <div className="fg-page-heading">
+              <p className="fg-kicker">{guideSections[tab].label}</p>
+              <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
               <p>
-                {sourceSharing === undefined
-                  ? "See Settings for source-sharing status."
-                  : sourceSharing &&
-                      (repository.source_kind !== "local" ||
-                        repository.allow_remote_source)
-                    ? "Source sharing is enabled for this repository."
-                    : "Source sharing is off for this repository."}
+                {tab === "Today"
+                  ? "See what changed and find one useful thing to learn."
+                  : tab === "Understand"
+                    ? "See how your project works, then follow the code when you are ready."
+                    : "Study engineering concepts in your project’s code."}
               </p>
-            </details>
+            </div>
+          )}
+        {tab === "Today" && showIntent && !suggestedLesson && (
+          <section className="fg-lesson-entry" aria-label="Learn this project">
+            <p className="fg-lesson-entry__label">
+              Project guide / {repository.name}
+            </p>
+            <h1>Learn by following one feature</h1>
             {overview.data?.data?.project?.purpose?.text && (
-              <p>{overview.data.data.project.purpose.text}</p>
+              <p className="fg-lesson-entry__purpose">
+                {overview.data.data.project.purpose.text}
+              </p>
             )}
-            <div className="fg-teaching-options">
-              <button
-                type="button"
-                className="action fg-primary"
-                onClick={() => {
-                  finishIntent("beginning");
-                  open();
-                }}
-              >
-                Explain from the beginning
-              </button>
-              <button
-                type="button"
-                className="fg-source-link"
-                onClick={() => {
-                  finishIntent("technical");
-                  open();
-                }}
-              >
-                Investigate technically
+            <details className="fg-project-notes">
+              <summary>Find the feature you came for</summary>
+              <p>
+                Search this snapshot and open the matching code. This does not
+                generate an AI answer.
+              </p>
+              <SearchPanel
+                key={base}
+                base={base}
+                sourceOnly
+                open={(path, line) => showAdvanced({ path, line })}
+              />
+            </details>
+            <p className="fg-lesson-entry__label">Suggested starting point</p>
+            <FeaturedCodeLesson
+              key={base}
+              base={base}
+              open={(path, line) => showAdvanced({ path, line })}
+            />
+            <div className="fg-lesson-entry__tools">
+              <button type="button" className="action" onClick={() => open()}>
+                Explore all features
               </button>
               <button
                 type="button"
                 className="fg-source-link"
                 onClick={() => finishIntent("skip")}
               >
-                Skip
+                Show project overview instead
               </button>
             </div>
           </section>
@@ -954,6 +931,7 @@ function ProjectExperience({
           (!showIntent || Boolean(suggestedLesson)) &&
           (!suggestedLesson || lessonFinished(suggestedLesson)) && (
             <section className="fg-editorial-entry">
+              <p className="fg-section-marker">Recommended next step</p>
               <h2>Start with one useful idea</h2>
               <p>
                 {dueReview
@@ -965,7 +943,7 @@ function ProjectExperience({
               </p>
               <button
                 type="button"
-                className="action"
+                className="action fg-primary"
                 onClick={() => {
                   if (dueReview)
                     study(target, {
@@ -1207,8 +1185,11 @@ function ProjectExperience({
         className="fg-advanced border-y border-line"
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
-        <summary className="cursor-pointer px-6 py-4 text-sm text-muted">
-          Advanced · files, dependency graph and search
+        <summary className="fg-engineering-entry">
+          <span>
+            <strong>Engineering workspace</strong>
+            <small>Files, dependencies, search and code</small>
+          </span>
         </summary>
         <AdvancedExplorer
           base={base}
@@ -1241,6 +1222,11 @@ function AdvancedExplorer({
   );
   const [file, setFile] = useState<SourceFile>();
   const [start, setStart] = useState(1);
+  const codeRef = useRef<HTMLElement>(null);
+  const [sourceJump, setSourceJump] = useState<{
+    fileId: string;
+    line: number;
+  }>();
   const [node, setNode] = useState<GraphNode>();
   const [focus, setFocus] = useState<string>();
   const [kind, setKind] = useState("");
@@ -1274,7 +1260,10 @@ function AdvancedExplorer({
       ),
       line,
     }),
-    onSuccess: ({ match, line }) => open(match, line),
+    onSuccess: ({ match, line }) => {
+      open(match, line);
+      setSourceJump({ fileId: match.id, line });
+    },
   });
 
   useEffect(() => {
@@ -1298,6 +1287,22 @@ function AdvancedExplorer({
     window.addEventListener("understood:source", navigate);
     return () => window.removeEventListener("understood:source", navigate);
   }, [resolve]);
+
+  useEffect(() => {
+    if (
+      !sourceJump ||
+      view !== "source" ||
+      !source.data ||
+      sourceJump.fileId !== file?.id ||
+      sourceJump.line !== start
+    )
+      return;
+    const code = codeRef.current;
+    if (!code) return;
+    code.focus({ preventScroll: true });
+    code.scrollIntoView({ block: "start", behavior: "instant" });
+    setSourceJump(undefined);
+  }, [file?.id, source.data, sourceJump, start, view]);
 
   function open(selected: SourceFile, line = 1) {
     setFile(selected);
@@ -1489,28 +1494,35 @@ function AdvancedExplorer({
               <p className="p-5 text-sm text-muted">Loading source…</p>
             )}
             {source.data && (
-              <pre className="max-h-[70dvh] overflow-auto p-4 text-xs leading-6">
-                <code>
-                  {source.data.text
-                    .split("\n")
-                    .map((line, index) => ({
-                      line,
-                      number: source.data.start_line + index,
-                    }))
-                    .map(({ line, number }) => (
-                      <span className="block" key={number}>
-                        <span
-                          aria-hidden="true"
-                          className="mr-4 inline-block w-10 select-none text-right text-muted"
-                        >
-                          {number}
+              <section
+                ref={codeRef}
+                tabIndex={-1}
+                aria-label={`Source code, starting at line ${source.data.start_line}`}
+                className="scroll-mt-4"
+              >
+                <pre className="max-h-[70dvh] overflow-auto p-4 text-xs leading-6">
+                  <code>
+                    {source.data.text
+                      .split("\n")
+                      .map((line, index) => ({
+                        line,
+                        number: source.data.start_line + index,
+                      }))
+                      .map(({ line, number }) => (
+                        <span className="block" key={number}>
+                          <span
+                            aria-hidden="true"
+                            className="mr-4 inline-block w-10 select-none text-right text-muted"
+                          >
+                            {number}
+                          </span>
+                          {line}
+                          {"\n"}
                         </span>
-                        {line}
-                        {"\n"}
-                      </span>
-                    ))}
-                </code>
-              </pre>
+                      ))}
+                  </code>
+                </pre>
+              </section>
             )}
           </div>
         ) : (

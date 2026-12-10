@@ -2,9 +2,9 @@
 
 ## Confirmed findings
 
-| Historical request | Provider result | Retained rejected-output diagnostics |
-| --- | --- | --- |
-| Groq JSON object, 5,529 bytes, 650-token ceiling | HTTP 400, `json_validate_failed`, `req_01m9b9arwbeja8j4mew5cg0477` | Zero characters, JSON parse failed. This mode transmitted no explicit field schema. |
+| Historical request                                                               | Provider result                                                    | Retained rejected-output diagnostics                                                                                                                    |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Groq JSON object, 5,529 bytes, 650-token ceiling                                 | HTTP 400, `json_validate_failed`, `req_01m9b9arwbeja8j4mew5cg0477` | Zero characters, JSON parse failed. This mode transmitted no explicit field schema.                                                                     |
 | Groq strict compact JSON Schema, 5,460 bytes, 3,072-token ceiling, low reasoning | HTTP 400, `json_validate_failed`, `req_01m9bn7rbpe2dtfs3tgdg6n7ya` | 1,424 characters, syntactically valid JSON. No body, structural signature, validation path, finish reason, usage or served-model identity was retained. |
 
 The frozen schema requires every declared property, closes both object types, and uses strings, enums, nullable unions and arrays. Groq documents strict mode for the requested GPT-OSS model. No retained output can be compared field by field, so missing fields, wrong types, unsupported constraints and provider-side inconsistency all remain undetermined. Parseable JSON alone does not establish schema conformance. The evidence does not establish a completion-limit failure. [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
@@ -21,10 +21,10 @@ Local parsing accepts a single bounded JSON object, including one in a Markdown 
 
 Both requests use the existing Groq Chat Completions adapter, `openai/gpt-oss-120b`, and low reasoning. Only a separate approval can enable dispatch.
 
-| Order | Request | Payload and completion ceiling | Serialized bytes and SHA-256 |
-| --- | --- | --- | --- |
-| 1 | Synthetic strict-schema check | Prompt asks for `{"ok":true}`. One closed object with a required Boolean `ok`, empty user data, and a 128-token completion ceiling. No repository data. | 435 bytes, `aec03ee0d556e89649d866f0ca356a78885c4aca607591c9d406c0c38d49c7e5` |
-| 2 | Frozen lesson in ordinary completion mode | Same MyPortfolio question, system message, citation IDs and ordered `ProjectIndex.tsx:28–53` and `:1–26` excerpts at `010aa3ac`. Same model, low reasoning and 3,072-token ceiling. Only `response_format` is removed. | 4,514 bytes, `720769d09ce948d8ee1947614bc7c0e884eb54e637a69b8f8bcb6ea2db144fb7` |
+| Order | Request                                   | Payload and completion ceiling                                                                                                                                                                                         | Serialized bytes and SHA-256                                                    |
+| ----- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1     | Synthetic strict-schema check             | Prompt asks for `{"ok":true}`. One closed object with a required Boolean `ok`, empty user data, and a 128-token completion ceiling. No repository data.                                                                | 435 bytes, `aec03ee0d556e89649d866f0ca356a78885c4aca607591c9d406c0c38d49c7e5`   |
+| 2     | Frozen lesson in ordinary completion mode | Same MyPortfolio question, system message, citation IDs and ordered `ProjectIndex.tsx:28–53` and `:1–26` excerpts at `010aa3ac`. Same model, low reasoning and 3,072-token ceiling. Only `response_format` is removed. | 4,514 bytes, `720769d09ce948d8ee1947614bc7c0e884eb54e637a69b8f8bcb6ea2db144fb7` |
 
 The offline capture used the real adapter serializer with an HTTPX mock as its only transport. It proved the strict baseline still serializes to 5,460 bytes with SHA-256 `79ba8de7b433fae48003e30bd4952fcd64ac4cfbb7f696e1b5fdfbcef30a12f9`. It then removed the strict request's response-format field and compared the resulting object with the ordinary request.
 

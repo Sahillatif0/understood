@@ -1,4 +1,4 @@
-﻿"""Isolate provider consent context when tests call route functions directly."""
+"""Isolate provider consent context when tests call route functions directly."""
 
 import pytest
 

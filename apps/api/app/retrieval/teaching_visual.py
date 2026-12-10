@@ -47,6 +47,16 @@ PREDICTION_PILOT = (
 )
 
 
+PRACTICE_PRIORITY = (
+    " The learner explicitly requested practice. If a cited direct claim establishes "
+    "both outcomes of a decision, prioritize one prediction as visual.prediction in "
+    "this same response over a story, illustration or numerical experiment. Still "
+    "answer the original question. If the source does not establish both outcomes, "
+    "leave the prediction out and state the relevant evidence gap. Never invent a case "
+    "or infer the outcome of a real incident from static code."
+)
+
+
 class VisualPart(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

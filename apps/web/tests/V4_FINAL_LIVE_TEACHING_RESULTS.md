@@ -32,10 +32,10 @@ Pinned revision `6e797542eb2601b477cf9cb0d9f52190512ccdd4`. Chromium selected th
 
 ## Usage and verdict
 
-| Case | Physical requests | Serialized input | Adapter / endpoint | Result |
-| --- | ---: | ---: | --- | --- |
-| MyPortfolio | 1 | 5,547 bytes | 5.205 s / 5.420 s | HTTP 200, terminal stream error, local source excerpts |
-| TuraVil | 0 | 11,023 bytes captured only | — | Withheld |
+| Case        | Physical requests |           Serialized input | Adapter / endpoint | Result                                                 |
+| ----------- | ----------------: | -------------------------: | ------------------ | ------------------------------------------------------ |
+| MyPortfolio |                 1 |                5,547 bytes | 5.205 s / 5.420 s  | HTTP 200, terminal stream error, local source excerpts |
+| TuraVil     |                 0 | 11,023 bytes captured only | —                  | Withheld                                               |
 
 Requested provider and model were ChatGPT Responses and `gpt-6.1-terra`, using JSON-object mode, low reasoning, `store:false` and `stream:true`. Token usage and served model are unavailable. There were zero inference retries, automatic fallback requests or remote embeddings. The local source excerpts involved no additional provider request. One integrated-pilot slot remains unused.
 

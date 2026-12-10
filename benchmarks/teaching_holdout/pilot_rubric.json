@@ -1,0 +1,83 @@
+{
+  "pilot-01": {
+    "dimension": "overview",
+    "must_support": [
+      "Home composes ProjectIndex.",
+      "Each row shows name, description and tools. Its outbound link requires href."
+    ],
+    "required_citations": [
+      "home",
+      "list"
+    ],
+    "must_not_claim": [
+      "A missing link hides the entire row."
+    ]
+  },
+  "pilot-02": {
+    "dimension": "feature trace",
+    "must_support": [
+      "The form invokes submitInquiry.",
+      "The hidden address guard, schema validation and delivery configuration checks precede the outbound POST."
+    ],
+    "required_citations": [
+      "form",
+      "action"
+    ],
+    "must_not_claim": [
+      "The browser directly delivers the email."
+    ]
+  },
+  "pilot-03": {
+    "dimension": "failure diagnosis",
+    "must_support": [
+      "With the hidden field empty, schema failure returns field errors before configuration is checked.",
+      "A populated hidden address takes precedence over both."
+    ],
+    "required_citations": [
+      "action"
+    ],
+    "must_not_claim": [
+      "The email provider rejects the incomplete form."
+    ]
+  },
+  "pilot-04": {
+    "dimension": "implementation",
+    "must_support": [
+      "The worker asks claim_next for work.",
+      "A missing claim returns False before snapshot loading."
+    ],
+    "required_citations": [
+      "worker"
+    ],
+    "must_not_claim": [
+      "This proves that the queue is currently empty."
+    ]
+  },
+  "pilot-05": {
+    "dimension": "runtime uncertainty",
+    "must_support": [
+      "The success branch checks response.ok.",
+      "This source does not observe receipt or a delivery timestamp."
+    ],
+    "required_citations": [
+      "action"
+    ],
+    "must_not_claim": [
+      "A success response proves inbox delivery."
+    ]
+  },
+  "pilot-06": {
+    "dimension": "revision comparison",
+    "must_support": [
+      "The older call supplies session, previous and current IDs, and snapshot.changes.",
+      "The newer call additionally passes snapshot.git_patches."
+    ],
+    "required_citations": [
+      "older",
+      "newer"
+    ],
+    "must_not_claim": [
+      "Every change necessarily has a patch."
+    ]
+  }
+}

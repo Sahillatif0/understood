@@ -4,15 +4,15 @@
 
 The single authorized Groq request at `cbb8567` failed before application validation. Git showed no changes to the frozen compact module or its experiment record. The isolated harness adapted only its local ports and route calling convention for V4.5. It reopened the cached **Explore projects** proposal, checked the pinned Git and indexed source independently, and confirmed the outgoing 5,460-byte request matched the reviewed SHA-256 `79ba8de7b433fae48003e30bd4952fcd64ac4cfbb7f696e1b5fdfbcef30a12f9`. Evidence remained `ProjectIndex.tsx:28–53`, then `:1–26`, at `010aa3acbc35ac8e183b72e45b82fcfaea6d870e`.
 
-| Measurement | Observed |
-| --- | --- |
-| Physical requests | 1 Groq request. Zero retries, fallbacks, remote embeddings, discovery requests or image requests. All seven reserved slots preserved. |
-| Requested configuration | `openai/gpt-oss-120b`, strict JSON Schema, low reasoning, 3,072 completion-token ceiling |
-| Provider outcome | HTTP 400, `json_validate_failed`, request `req_01m9bn7rbpe2dtfs3tgdg6n7ya` |
-| Sanitized failure metadata | 1,424 characters in the provider's rejected generation. It parsed as JSON. The specific validation mismatch and any role of the completion ceiling remain undetermined. |
-| Timing | 2,633 ms adapter, 2,951 ms application endpoint |
-| Usage | Served model, finish reason, token usage and billed cost unavailable |
-| Application result | `provider_failed`, failed lesson, no claims or teaching blocks. With inference disabled, offline reopening returned `unavailable`, cache miss, and zero generation attempts. |
+| Measurement                | Observed                                                                                                                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Physical requests          | 1 Groq request. Zero retries, fallbacks, remote embeddings, discovery requests or image requests. All seven reserved slots preserved.                                        |
+| Requested configuration    | `openai/gpt-oss-120b`, strict JSON Schema, low reasoning, 3,072 completion-token ceiling                                                                                     |
+| Provider outcome           | HTTP 400, `json_validate_failed`, request `req_01m9bn7rbpe2dtfs3tgdg6n7ya`                                                                                                   |
+| Sanitized failure metadata | 1,424 characters in the provider's rejected generation. It parsed as JSON. The specific validation mismatch and any role of the completion ceiling remain undetermined.      |
+| Timing                     | 2,633 ms adapter, 2,951 ms application endpoint                                                                                                                              |
+| Usage                      | Served model, finish reason, token usage and billed cost unavailable                                                                                                         |
+| Application result         | `provider_failed`, failed lesson, no claims or teaching blocks. With inference disabled, offline reopening returned `unavailable`, cache miss, and zero generation attempts. |
 
 Chromium showed the actual fallback at 1440 × 900 and 390 × 844. It retained the proposal, offered manual retry and technical investigation, and displayed the two indexed ranges. No retry was made. The browser made no additional POSTs during that attempt, the offline cache check made no inference, and all three pinned repositories had sharing restored to off. Prior evaluations remained intact.
 
