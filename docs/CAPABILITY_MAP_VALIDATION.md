@@ -37,3 +37,19 @@ test only; it does not trace job delivery or timing. Unsupported frameworks, dyn
 registrations, deeper cross-boundary traces, role completeness and independent learner
 comprehension remain open. The next work should use the same contract for state-selected
 screens and verify worker discovery on a pinned real repository.
+
+## Follow-up: state-selected screens
+
+Portal’s pinned snapshot now exposes eight source-linked screen entries through the same
+capability map. The detector requires an imported literal registry, a local lookup reaching
+a JSX return, and a directly resolvable component export. It does not require a README or a
+URL route. Dynamic registries and exports it cannot establish are left out; eight is not a
+complete inventory.
+
+On 390px and 1280px Chromium, opening **Sign in** showed the required **Email** field and
+linked to the exact `signin` context event in `src/components/pages/SigninPage.js:39`. The
+map also links the declaration in `src/pages.js` and the renderer in `PopupModal.js`. The
+lesson does not claim a request was sent, a login link arrived, or the action was authorized.
+The previous Conduit (including README withheld), Flask tutorial, Humanize, Installer and
+Haqdaar browser flows still passed, with no browser write or provider call. The API suite
+passed 314 tests with 22 environment-dependent skips; the production web build passed.

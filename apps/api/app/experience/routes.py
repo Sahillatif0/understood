@@ -42,6 +42,7 @@ from app.intelligence.providers import (
 )
 from app.intelligence.screen_observations import route_screens
 from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
+from app.intelligence.state_screens import state_screens
 from app.learning.contextual import event_view
 from app.learning.grounded import digest
 from app.learning.models import ConceptEvidence, LearningEvent
@@ -848,12 +849,24 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
     inspected = 0
     skipped_large = 0
     truncated = len(files) > 500
+    indexed = {file.path: file.text for file in files[:500] if is_product_source(file.path)}
+
+    def lookup(paths: list[str]) -> tuple[str, str] | None:
+        matches = [path for path in paths if path in indexed]
+        return (
+            (matches[0], indexed[matches[0]]) if len(matches) == 1 and len(files) <= 500 else None
+        )
+
+    state_items = {}
     for file in files[:500]:
         if len(file.text.encode("utf-8")) > MAX_SOURCE_BYTES:
             skipped_large += 1
             continue
         inspected += 1
         found = observed_navigation(repository_id, version_id, file.path, file.text)
+        if file.path in indexed:
+            for item in state_screens(file.path, file.text, lookup):
+                state_items.setdefault(item["id"], item)
         if len(found) == MAX_OBJECTS or len(items) + len(found) > MAX_OBJECTS:
             truncated = True
         items.extend(found[: max(0, MAX_OBJECTS - len(items))])
@@ -861,12 +874,12 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
             truncated = True
             break
     return {
-        "items": items,
+        "items": (items + list(state_items.values()))[:MAX_OBJECTS],
         "inspected_files": inspected,
         "skipped_large_files": skipped_large,
-        "truncated": truncated,
+        "truncated": truncated or len(items) + len(state_items) > MAX_OBJECTS,
         "limitations": [
-            "Only certain literal label pairs and React Router screen declarations are recognized; "
+            "Only certain literal labels, React Router and state-selected screens are recognized; "
             "other screens and actions may be missing.",
             "A source declaration does not establish visibility, authorization, "
             "or runtime behavior.",

@@ -11,6 +11,12 @@ type Observation = {
   label: string;
   kind?: "navigation" | "screen";
   component?: string;
+  heading?: string | null;
+  state_key?: string;
+  renderer?: { path: string; line: number };
+  implementation?: { path: string; line: number };
+  fields?: { label: string; required: boolean; line: number }[];
+  context_actions?: { event: string; line: number }[];
   route?: string;
   path: string;
   line: number;
@@ -19,7 +25,7 @@ type Observation = {
 };
 
 function displayName(item: Observation) {
-  if (item.kind !== "screen") return item.label;
+  if (item.kind !== "screen" || item.heading) return item.label;
   const spaced = item.label.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
   return spaced.replace(/\s+(?:Page|Screen|Route)$/, "") || spaced;
 }
@@ -265,7 +271,7 @@ function ScreenEntries({
         ) : null;
       })}
       <p>
-        These names come from link descriptions or screen component names in the
+        These names come from link labels, headings, or component names in the
         source. They may not appear in the app, and other screens and actions
         may be missing. Visibility and permissions have not been verified.
       </p>
@@ -309,7 +315,7 @@ function ScreenEntries({
             </button>
             {chosen?.id === item.id && (
               <div className="pl-3 space-y-2">
-                {item.kind === "screen" && (
+                {item.kind === "screen" && !item.state_key && (
                   <>
                     <p className="text-sm text-muted">
                       {names.has(item.route ?? "")
@@ -352,7 +358,10 @@ function ScreenEntries({
                 >
                   Open its source
                 </button>
-                {item.kind === "screen" && (
+                {item.state_key && item.implementation && item.renderer && (
+                  <StateScreen item={item} open={open} />
+                )}
+                {item.kind === "screen" && !item.state_key && (
                   <ScreenWalkthrough
                     base={base}
                     path={item.path}
@@ -387,5 +396,92 @@ function ScreenEntries({
         </button>
       )}
     </div>
+  );
+}
+
+function StateScreen({
+  item,
+  open,
+}: {
+  item: Observation;
+  open: (path: string, line: number) => void;
+}) {
+  const code = item.implementation;
+  const renderer = item.renderer;
+  if (!code || !renderer) return null;
+  return (
+    <section
+      className="screen-walkthrough space-y-2"
+      aria-label="Follow this state-selected screen"
+    >
+      <p>
+        The app chooses this screen from its current state, rather than a URL
+        path.
+      </p>
+      {Boolean(item.fields?.length) && (
+        <>
+          <h3>Inputs declared by the screen</h3>
+          <ul>
+            {item.fields?.map((field) => (
+              <li key={field.label}>
+                <button
+                  type="button"
+                  className="fg-source-link"
+                  onClick={() => open(code.path, field.line)}
+                >
+                  {field.label}
+                  {field.required ? " (required)" : ""}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {Boolean(item.context_actions?.length) && (
+        <>
+          <h3>What it hands off</h3>
+          <p>
+            These events go to another part of the app. This doesn’t verify a
+            request or its result.
+          </p>
+          <ul>
+            {item.context_actions?.map((action) => (
+              <li key={action.event}>
+                <button
+                  type="button"
+                  className="fg-source-link"
+                  onClick={() => open(code.path, action.line)}
+                >
+                  See the {action.event} event
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <details>
+        <summary>How the screen is selected</summary>
+        <p>
+          State key: <code>{item.state_key}</code>. Component:{" "}
+          <code>{item.component}</code>.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => open(renderer.path, renderer.line)}
+          >
+            Where the app displays it
+          </button>
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => open(code.path, code.line)}
+          >
+            What the screen contains
+          </button>
+        </div>
+      </details>
+    </section>
   );
 }
