@@ -29,6 +29,7 @@ export function NavigationObservations({
 }) {
   const [selected, setSelected] = useState<string>();
   const [showAll, setShowAll] = useState(false);
+  const [role, setRole] = useState("");
   const navigation = useQuery({
     queryKey: [base, "navigation-observations"],
     queryFn: () => api<Navigation>(`${base}/intelligence/navigation`),
@@ -39,7 +40,11 @@ export function NavigationObservations({
   if (navigation.error || !navigation.data) return null;
   const { items, truncated, skipped_large_files } = navigation.data;
   if (!items.length) return null;
-  const visible = showAll ? items : items.slice(0, 8);
+  const roleLabels = [...new Set(items.flatMap((item) => item.roles))].sort();
+  const filtered = role
+    ? items.filter((item) => item.roles.includes(role))
+    : items;
+  const visible = showAll ? filtered : filtered.slice(0, 8);
   const chosen = items.find((item) => item.id === selected);
   return (
     <section
@@ -52,6 +57,30 @@ export function NavigationObservations({
         appear in the app, and other screens and actions may be missing.
         Visibility and permissions have not been verified.
       </p>
+      {roleLabels.length > 0 && (
+        <label className="field">
+          Filter by a role label in the source
+          <select
+            value={role}
+            onChange={(event) => {
+              setRole(event.target.value);
+              setSelected(undefined);
+              setShowAll(false);
+            }}
+          >
+            <option value="">All named items</option>
+            {roleLabels.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm text-muted">
+            Some items have no role label. These labels do not prove access
+            permissions.
+          </span>
+        </label>
+      )}
       <ul className="space-y-2">
         {visible.map((item) => (
           <li key={item.id}>
@@ -93,13 +122,13 @@ export function NavigationObservations({
           </li>
         ))}
       </ul>
-      {items.length > 8 && (
+      {filtered.length > 8 && (
         <button
           type="button"
           className="action"
           onClick={() => setShowAll(!showAll)}
         >
-          {showAll ? "Show fewer names" : `Show all ${items.length} names`}
+          {showAll ? "Show fewer names" : `Show all ${filtered.length} names`}
         </button>
       )}
       {(truncated || skipped_large_files > 0) && (
