@@ -18,6 +18,11 @@ from app.core.http import Database, fail
 from app.experience.models import Briefing
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
+from app.intelligence.navigation_observations import (
+    MAX_OBJECTS,
+    MAX_SOURCE_BYTES,
+    navigation_observations,
+)
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
@@ -795,6 +800,49 @@ def intelligence_areas(repository_id: UUID, version_id: UUID, db: Database) -> d
     return {
         "areas": [{"path": path, "files": counts[path]} for path in ordered[:150]],
         "truncated": len(paths) > 5000 or len(ordered) > 150,
+    }
+
+
+@router.get(VERSION_PATH + "/intelligence/navigation")
+def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    """Expose only literal, indexed navigation labels as source observations."""
+    get_version(db, repository_id, version_id)
+    files = db.scalars(
+        select(SourceFile)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.language.in_(("javascript", "jsx", "typescript", "tsx")),
+        )
+        .order_by(SourceFile.path)
+        .limit(501)
+    ).all()
+    items = []
+    inspected = 0
+    skipped_large = 0
+    truncated = len(files) > 500
+    for file in files[:500]:
+        if len(file.text.encode("utf-8")) > MAX_SOURCE_BYTES:
+            skipped_large += 1
+            continue
+        inspected += 1
+        found = navigation_observations(file.path, file.text)
+        if len(found) == MAX_OBJECTS or len(items) + len(found) > MAX_OBJECTS:
+            truncated = True
+        items.extend(found[: max(0, MAX_OBJECTS - len(items))])
+        if len(items) >= MAX_OBJECTS:
+            truncated = True
+            break
+    return {
+        "items": items,
+        "inspected_files": inspected,
+        "skipped_large_files": skipped_large,
+        "truncated": truncated,
+        "limitations": [
+            "Only certain literal label and destination pairs are recognized; "
+            "other screens and actions may be missing.",
+            "A source declaration does not establish visibility, authorization, "
+            "or runtime behavior.",
+        ],
     }
 
 

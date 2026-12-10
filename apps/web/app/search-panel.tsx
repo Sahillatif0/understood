@@ -42,6 +42,7 @@ export function SearchPanel({
   proposal,
   proposalBatch = 0,
   proposalScope = "",
+  oneClick = false,
   preferredDepth,
 }: {
   base: string;
@@ -52,6 +53,7 @@ export function SearchPanel({
   proposal?: string;
   proposalBatch?: number;
   proposalScope?: string;
+  oneClick?: boolean;
   preferredDepth?: Depth;
 }) {
   const [query, setQuery] = useState(suggested ?? "");
@@ -100,6 +102,7 @@ export function SearchPanel({
   }
 
   const status = search.data?.lesson_status;
+  const direct = Boolean(proposal || (oneClick && suggested?.trim()));
   const retryLesson = status === "failed" || search.isError;
   const hasLesson = Boolean(
     search.data?.visual || search.data?.teaching?.length,
@@ -109,8 +112,8 @@ export function SearchPanel({
       search.data?.teaching?.some((block) => block.kind !== "experiment"),
   );
   return (
-    <section className={proposal ? "my-3 space-y-3" : "space-y-5 p-5"}>
-      {proposal ? (
+    <section className={direct ? "my-3 space-y-3" : "space-y-5 p-5"}>
+      {direct ? (
         <>
           {!search.data || retryLesson || search.isPending ? (
             <button
@@ -178,7 +181,7 @@ export function SearchPanel({
           </button>
         </form>
       )}
-      {!proposal && search.error && (
+      {!direct && search.error && (
         <p role="alert" className="text-sm text-warn">
           {search.error.message}
         </p>
