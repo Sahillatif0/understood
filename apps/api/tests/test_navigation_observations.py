@@ -13,12 +13,14 @@ def test_navigation_extracts_literal_labels_and_cites_the_declaration():
   {label: 'Review cases', to: '/review', roles: ['OFFICER']},
   {label: 'My account', href: '/account'},
   {label: 'Dynamic roles', to: '/x', roles: getRoles()},
+  {'label': 'Quoted keys', 'href': '/quoted'},
 ];"""
     items = navigation_observations("app/navigation.tsx", source)
     assert [(item["label"], item["line"], item["roles"]) for item in items] == [
         ("Review cases", 2, ["OFFICER"]),
         ("My account", 3, []),
         ("Dynamic roles", 4, []),
+        ("Quoted keys", 5, []),
     ]
     assert all(item["path"] == "app/navigation.tsx" for item in items)
 
@@ -58,9 +60,45 @@ def test_navigation_endpoint_is_revision_scoped(monkeypatch):
                     text=f"const menu = [{{label: '{label}', to: '/x'}}];",
                 )
             )
+        db.add(
+            SourceFile(
+                version_id=version,
+                path="app/routes.tsx",
+                language="tsx",
+                content_hash="y",
+                text=(
+                    "import {Route} from 'react-router-dom'; "
+                    "const App=()=> <Route path='/home' element={<HomePage/>}/>;"
+                ),
+            )
+        )
         db.flush()
         result = routes.intelligence_navigation(repository, version, db)
     assert checked == [(repository, version)]
-    assert [item["label"] for item in result["items"]] == ["Visible"]
-    assert result["items"][0]["path"] == "app/menu.tsx"
+    assert [(item["label"], item["path"]) for item in result["items"]] == [
+        ("Visible", "app/menu.tsx"),
+        ("HomePage", "app/routes.tsx"),
+    ]
     assert not result["truncated"]
+
+
+def test_navigation_cache_is_scoped_by_revision_and_actual_source(monkeypatch):
+    from app.intelligence import navigation_index
+
+    calls = []
+    monkeypatch.setattr(navigation_index, "route_screens", lambda path, text: [])
+    monkeypatch.setattr(
+        navigation_index,
+        "navigation_observations",
+        lambda path, text: calls.append((path, text)) or [{"label": text, "roles": ["reader"]}],
+    )
+    repo, version = uuid4(), uuid4()
+    first = navigation_index.observed_navigation(repo, version, "a.tsx", "first")
+    first[0]["roles"].append("mutated")
+    assert navigation_index.observed_navigation(repo, version, "a.tsx", "first")[0]["roles"] == [
+        "reader"
+    ]
+    navigation_index.observed_navigation(repo, version, "a.tsx", "changed")
+    navigation_index.observed_navigation(repo, uuid4(), "a.tsx", "first")
+    navigation_index.observed_navigation(uuid4(), version, "a.tsx", "first")
+    assert len(calls) == 4

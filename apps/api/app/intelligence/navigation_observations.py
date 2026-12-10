@@ -14,6 +14,7 @@ SKIP = re.compile(
     r"(^|/)(?:tests?|__tests__|fixtures|examples|node_modules)(?:/|$)|\.(?:test|spec|stories)\.",
     re.I,
 )
+LITERAL_DESTINATION = re.compile(r"(?:\b(?:to|href)|['\"](?:to|href)['\"])\s*:")
 
 
 def _literal(node):
@@ -35,6 +36,9 @@ def navigation_observations(path: str, source: str) -> list[dict]:
         "tsx": Language.TSX,
     }
     if extension not in languages or SKIP.search(path):
+        return []
+    # This is only a fast rejection. The syntax tree remains the authority.
+    if "label" not in source or not LITERAL_DESTINATION.search(source):
         return []
     data = source.encode("utf-8")
     if len(data) > MAX_SOURCE_BYTES:
@@ -85,5 +89,14 @@ def navigation_observations(path: str, source: str) -> list[dict]:
                 roles = entries
         line = node.start_point.row + 1
         identifier = sha256(f"{path}:{node.start_byte}:{label}".encode()).hexdigest()[:20]
-        out.append({"id": identifier, "label": label, "path": path, "line": line, "roles": roles})
+        out.append(
+            {
+                "id": identifier,
+                "label": label,
+                "kind": "navigation",
+                "path": path,
+                "line": line,
+                "roles": roles,
+            }
+        )
     return out

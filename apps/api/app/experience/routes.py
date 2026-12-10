@@ -18,10 +18,10 @@ from app.core.http import Database, fail
 from app.experience.models import Briefing
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.generation import trace_feature
+from app.intelligence.navigation_index import observed_navigation
 from app.intelligence.navigation_observations import (
     MAX_OBJECTS,
     MAX_SOURCE_BYTES,
-    navigation_observations,
 )
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.project_proposals import project_proposals
@@ -825,7 +825,7 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
             skipped_large += 1
             continue
         inspected += 1
-        found = navigation_observations(file.path, file.text)
+        found = observed_navigation(repository_id, version_id, file.path, file.text)
         if len(found) == MAX_OBJECTS or len(items) + len(found) > MAX_OBJECTS:
             truncated = True
         items.extend(found[: max(0, MAX_OBJECTS - len(items))])
@@ -838,7 +838,7 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
         "skipped_large_files": skipped_large,
         "truncated": truncated,
         "limitations": [
-            "Only certain literal label and destination pairs are recognized; "
+            "Only certain literal label pairs and React Router screen declarations are recognized; "
             "other screens and actions may be missing.",
             "A source declaration does not establish visibility, authorization, "
             "or runtime behavior.",
