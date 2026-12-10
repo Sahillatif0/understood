@@ -19,6 +19,7 @@ class Language(StrEnum):
     SQL = "sql"
     MARKDOWN = "markdown"
     TOML = "toml"
+    HTML = "html"
 
 
 @dataclass(frozen=True, slots=True)

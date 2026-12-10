@@ -42,7 +42,7 @@ from app.intelligence.providers import (
 )
 from app.intelligence.screen_observations import route_screens
 from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
-from app.intelligence.source_intro import opening_copy
+from app.intelligence.source_intro import html_opening_copy, opening_copy
 from app.intelligence.state_screens import state_screens
 from app.intelligence.worker_trace import attach_worker_traces
 from app.learning.contextual import event_view
@@ -936,9 +936,28 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
         entries.extend(python_entries(version_id, path, source))
     if len(files) <= 500:
         attach_worker_traces(entries, indexed_python)
+    intro = navigation["opening_copy"]
+    if not intro:
+        documents = db.execute(
+            select(SourceFile.path, SourceFile.text)
+            .where(SourceFile.version_id == version_id, SourceFile.language == "html")
+            .order_by(SourceFile.path)
+            .limit(21)
+        ).all()
+        if len(documents) <= 20:
+            intro = html_opening_copy(
+                [
+                    (path, source)
+                    for path, source in documents
+                    if is_product_source(path.lower())
+                    and not {"docs", "doc", "demo", "demos", "storybook"}.intersection(
+                        path.lower().split("/")[:-1]
+                    )
+                ]
+            )
     return {
         "snapshot_id": str(version_id),
-        "opening_copy": navigation["opening_copy"],
+        "opening_copy": intro,
         **bounded_entries(entries, coverage_partial=partial),
     }
 

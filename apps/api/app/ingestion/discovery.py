@@ -26,6 +26,7 @@ LANGUAGES = {
     ".md": Language.MARKDOWN,
     ".mdx": Language.MARKDOWN,
     ".toml": Language.TOML,
+    ".html": Language.HTML,
 }
 EXCLUDED_DIRS = frozenset(
     {
@@ -102,6 +103,9 @@ def candidate(path: str, size: int, limits: Limits) -> bool:
         or name.endswith((".min.js", ".lock.json"))
     ):
         return False
+    # Keep the source budget focused on entry documents, not generated HTML pages.
+    if PurePosixPath(name).suffix == ".html":
+        return name == "index.html"
     return path.rsplit("/", 1)[-1] == ".gitignore" or PurePosixPath(name).suffix in LANGUAGES
 
 

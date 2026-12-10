@@ -59,7 +59,12 @@ type Surface = (typeof surfaces)[number][0];
 type MapResponse = {
   entries: Record<Surface, Entry[]>;
   coverage_partial: boolean;
-  opening_copy?: { text: string; path: string; line: number } | null;
+  opening_copy?: {
+    text: string;
+    path: string;
+    line: number;
+    origin?: "html_metadata";
+  } | null;
 };
 
 export function CapabilityMap({
@@ -94,7 +99,11 @@ export function CapabilityMap({
       <h2>What can you do with this project?</h2>
       {opening_copy && (
         <figure
-          aria-label="Description from the opening screen"
+          aria-label={
+            opening_copy.origin === "html_metadata"
+              ? "Description from the project’s HTML"
+              : "Description from the opening screen"
+          }
           className="space-y-1"
         >
           <blockquote className="max-w-prose">{opening_copy.text}</blockquote>
@@ -104,7 +113,9 @@ export function CapabilityMap({
               className="fg-source-link"
               onClick={() => open(opening_copy.path, opening_copy.line)}
             >
-              See how the opening screen describes the project
+              {opening_copy.origin === "html_metadata"
+                ? "See the description in the source"
+                : "See how the opening screen describes the project"}
             </button>
           </figcaption>
         </figure>

@@ -42,3 +42,19 @@ Apply Wizard flow was also rechecked independently on mobile and desktop: the
 retake blocks submission, then a passing flow shows Submitted and the
 “My Applications” reference backed by `frontend/src/e2e/golden_path.spec.ts:62`.
 No live application was submitted.
+
+### Entry-document descriptions
+
+When there is no linked JSX introduction, the capability map can quote the
+description from a single eligible indexed `index.html`. It cites the metadata
+rather than presenting it as rendered app copy. Boilerplate Create React App
+descriptions, examples, documentation and ambiguous multi-entry snapshots do
+not provide an opening claim. Ingestion adds entry documents only; existing
+published snapshots are not rewritten when the same commit is refreshed.
+
+Haqdaar at `f0a3069e8f693fd45aa0a51928eb9f19ec20ad4f`, with all README
+files withheld: the map describes the voice-and-picture widow-support grant
+prototype, preserves the “Not an official government service” disclaimer,
+and links to `frontend/index.html:7`. Ghost Portal’s scaffold description
+remains withheld. This is a purpose claim from project source, not verification
+that a feature works, an entitlement decision, or a complete role inventory.

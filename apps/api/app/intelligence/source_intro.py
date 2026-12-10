@@ -1,6 +1,7 @@
 """Recover literal learner-facing copy from the declared entry screen."""
 
 from html import unescape
+from html.parser import HTMLParser
 
 from tree_sitter import Node
 
@@ -185,3 +186,78 @@ def opening_copy(entries: list[dict], files: dict[str, str]) -> dict | None:
         if route_tree:
             inspect(route_module, route_tree, tag, 1)
     return next(iter(candidates.values())) if len(candidates) == 1 else None
+
+
+class _PageDescription(HTMLParser):
+    """Read inert head metadata; never fetch URLs or interpret script."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.head = False
+        self.head_count = 0
+        self.head_children: list[str] = []
+        self.descriptions: list[tuple[str, int]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "head":
+            self.head_count += 1
+            self.head = True
+            return
+        if tag == "body":
+            self.head = False
+        if not self.head:
+            return
+        if tag not in {
+            "area",
+            "base",
+            "br",
+            "col",
+            "embed",
+            "hr",
+            "img",
+            "input",
+            "link",
+            "meta",
+            "param",
+            "source",
+            "track",
+            "wbr",
+        }:
+            self.head_children.append(tag)
+        if tag != "meta" or self.head_children:
+            return
+        if not any(
+            key == "name" and (value or "").strip().lower() == "description" for key, value in attrs
+        ):
+            return
+        names = [value for key, value in attrs if key == "name"]
+        values = [value for key, value in attrs if key == "content"]
+        value = values[0] if len(names) == len(values) == 1 else None
+        self.descriptions.append((" ".join((value or "").split()), self.getpos()[0]))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.head = False
+        elif self.head_children and self.head_children[-1] == tag:
+            self.head_children.pop()
+
+
+def html_opening_copy(files: list[tuple[str, str]]) -> dict | None:
+    """Use the one indexed entry document only, not a README or invented summary."""
+    if len(files) != 1:
+        return None
+    path, source = files[0]
+    if len(source.encode("utf-8")) > 128_000:
+        return None
+    parser = _PageDescription()
+    parser.feed(source)
+    parser.close()
+    if parser.head_count != 1 or len(parser.descriptions) != 1:
+        return None
+    description, line = parser.descriptions[0]
+    if (
+        not 24 <= len(description) <= 240
+        or description.casefold().rstrip(".") == "web site created using create-react-app"
+    ):
+        return None
+    return {"text": description, "path": path, "line": line, "origin": "html_metadata"}

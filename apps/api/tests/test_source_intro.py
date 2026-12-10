@@ -1,4 +1,8 @@
-from app.intelligence.source_intro import opening_copy
+import pytest
+
+from app.ingestion.discovery import candidate, discover
+from app.ingestion.models import Deadline, Language, Limits
+from app.intelligence.source_intro import html_opening_copy, opening_copy
 
 ROUTE = """
 import Home from './Home';
@@ -64,3 +68,47 @@ def test_nested_root_declarations_can_share_one_exact_source_description():
     ]
     files = _files(**{"src/index.jsx": "import {App} from './App';"})
     assert opening_copy(roots, files)["path"] == "src/Header.jsx"
+
+
+def test_can_index_and_quote_entry_metadata_without_readme():
+    limits = Limits()
+    path = "client/index.html"
+    source = """<!doctype html>
+<html><head>
+<title>Demo</title>
+<meta content="Track orders &amp; schedule collections." name="description">
+</head><body><div id="app"></div></body></html>
+"""
+    assert candidate(path, len(source), limits)
+    assert not candidate("client/dist/index.html", len(source), limits)
+    assert not candidate("client/entire-manual.html", len(source), limits)
+    files = discover([(path, source.encode())], limits, Deadline(limits.timeout_seconds))
+    assert files[0].language == Language.HTML
+    assert html_opening_copy([(file.path, file.text) for file in files]) == {
+        "text": "Track orders & schedule collections.",
+        "line": 4,
+        "path": path,
+        "origin": "html_metadata",
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '<head><!--<meta name="description" content="Unrelated commented text.">--></head>',
+        '<head><template><meta name="description" content="Not live metadata."></template></head>',
+        '<head></head><body><meta name="description" content="Not the document metadata."></body>',
+        '<head><meta name="description" content="Web site created using create-react-app"></head>',
+        '<head><meta name="description" content="An entry document needs one description.">'
+        '<meta name="description" content="A second description is ambiguous."></head>',
+    ],
+)
+def test_abstains_where_html_does_not_declare_one_useful_description(source):
+    assert html_opening_copy([("index.html", source)]) is None
+
+
+def test_two_candidate_documents_are_ambiguous_even_if_only_one_has_metadata():
+    source = (
+        '<head><meta name="description" content="Track orders and schedule collections."></head>'
+    )
+    assert html_opening_copy([("site/index.html", source), ("another/index.html", "")]) is None
