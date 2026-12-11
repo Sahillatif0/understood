@@ -1685,3 +1685,79 @@
     font-size: 15px;
   }
 }
+
+@media (min-width: 1150px) {
+  .fg-workspace .fg-lesson-entry .atlas-feature-layout[data-started="false"] {
+    grid-template-columns: 32% minmax(0, 1fr);
+    gap: 1.5rem;
+    padding-top: 2rem;
+  }
+  .fg-workspace .atlas-publishing svg {
+    max-height: 340px;
+  }
+  .fg-workspace .atlas-publishing__caption {
+    font-size: clamp(19px, 1.46vw, 24px);
+    max-width: 22ch;
+  }
+  .fg-workspace .atlas-publishing__caption span {
+    width: 1.7em;
+    height: 1.7em;
+  }
+  .fg-workspace .atlas-role-filter button {
+    font: 500 19px var(--fg-serif);
+    padding: 9px 22px;
+  }
+  .fg-workspace .fg-project-notes > figure > blockquote {
+    font: clamp(22px, 1.8vw, 30px) var(--fg-serif);
+  }
+  .fg-workspace .atlas-disclosure,
+  .fg-workspace .atlas-search {
+    display: inline-block;
+    vertical-align: top;
+    margin: 0 20px 12px 0;
+  }
+  .fg-workspace .atlas-feature-choice {
+    padding: 1.35rem 1.4rem;
+  }
+  .journey-practice
+    .visual-journey__map
+    > button:not(.visual-journey__branch, .visual-journey__revisit)
+    > svg {
+    width: min(100%, 232px);
+    height: clamp(107px, 9vw, 145px);
+  }
+  .journey-practice .visual-journey__map .visual-journey__branch svg {
+    width: 156px;
+    max-width: 100%;
+  }
+  .journey-practice .visual-journey__documents > svg {
+    max-width: 100%;
+  }
+}
+
+@media (min-width: 1150px) {
+  .fg-workspace .atlas-publishing__action {
+    max-width: none;
+  }
+  .fg-workspace .atlas-publishing svg {
+    max-height: min(30vh, 310px);
+  }
+  .fg-workspace .atlas-publishing {
+    margin-block: 0 12px;
+  }
+}
+
+@media (min-width: 1150px) and (max-height: 850px) {
+  .fg-workspace .fg-lesson-entry h1.fg-lesson-entry__title--long {
+    font-size: 2.25vw;
+  }
+  .fg-workspace .fg-lesson-entry .atlas-feature-layout[data-started="false"] {
+    padding-top: 1rem;
+  }
+  .fg-workspace .atlas-publishing__caption {
+    font-size: 17px;
+  }
+  .fg-workspace .fg-page.fg-today {
+    padding-top: 12px;
+  }
+}
