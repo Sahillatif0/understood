@@ -59,20 +59,23 @@ type Surface = (typeof surfaces)[number][0];
 type MapResponse = {
   entries: Record<Surface, Entry[]>;
   coverage_partial: boolean;
+  readme_path?: string | null;
   opening_copy?: {
     text: string;
     path: string;
     line: number;
-    origin?: "html_metadata";
+    origin?: "html_metadata" | "readme";
   } | null;
 };
 
 export function CapabilityMap({
   base,
   open,
+  findSource,
 }: {
   base: string;
   open: (path: string, line: number) => void;
+  findSource?: () => void;
 }) {
   const [surface, setSurface] = useState<Surface>();
   const map = useQuery({
@@ -84,9 +87,25 @@ export function CapabilityMap({
     return <p role="status">Finding ways into this project…</p>;
   if (!map.data)
     return (
-      <p>The project map didn’t load. You can still search the source below.</p>
+      <div className="atlas-start">
+        <p>
+          The project map didn’t load. You can still browse the indexed code.
+        </p>
+        {findSource && (
+          <button type="button" className="action" onClick={findSource}>
+            Search the source
+          </button>
+        )}
+        <button
+          type="button"
+          className="fg-source-link"
+          onClick={() => map.refetch()}
+        >
+          Retry project map
+        </button>
+      </div>
     );
-  const { entries, coverage_partial, opening_copy } = map.data;
+  const { entries, coverage_partial, opening_copy, readme_path } = map.data;
   const available = surfaces.filter(([kind]) => entries[kind].length > 0);
   const active = surface ?? available[0]?.[0];
   return (
@@ -100,7 +119,9 @@ export function CapabilityMap({
           aria-label={
             opening_copy.origin === "html_metadata"
               ? "Description from the project’s HTML"
-              : "Description from the opening screen"
+              : opening_copy.origin === "readme"
+                ? "Description from the project README"
+                : "Description from the opening screen"
           }
           className="space-y-1"
         >
@@ -113,38 +134,56 @@ export function CapabilityMap({
             >
               {opening_copy.origin === "html_metadata"
                 ? "See the description in the source"
-                : "See how the opening screen describes the project"}
+                : opening_copy.origin === "readme"
+                  ? "Read this in the project README"
+                  : "See how the opening screen describes the project"}
             </button>
           </figcaption>
         </figure>
       ) : (
         <p className="atlas-purpose">
-          Explore the functionality found in the indexed source.
+          Choose an entry point to see how the project works.
         </p>
       )}
       {available.length === 0 ? (
-        <p>
-          No supported entry points were found in this snapshot. Try source
-          search below. This doesn’t mean the project has no features.
-        </p>
+        <div className="atlas-start">
+          <h3>Start with the project files</h3>
+          <p>
+            This snapshot has no entry points Understood can identify. Open the
+            README or search for something you want to learn about.
+          </p>
+          {readme_path && (
+            <button
+              type="button"
+              className="action fg-primary"
+              onClick={() => open(readme_path, 1)}
+            >
+              Open README
+            </button>
+          )}
+          {findSource && (
+            <button type="button" className="action" onClick={findSource}>
+              Search the source
+            </button>
+          )}
+        </div>
       ) : (
         <>
           {available.length > 1 && (
             <fieldset
-              className="flex flex-wrap gap-2"
+              className="atlas-surfaces"
               aria-label="Ways to use the project"
             >
               {available.map(([kind, label]) => (
                 <button
                   key={kind}
                   type="button"
-                  className={active === kind ? "action" : "fg-source-link"}
                   aria-pressed={active === kind}
                   onClick={() => {
                     setSurface(kind);
                   }}
                 >
-                  {label}
+                  {label} <span aria-hidden="true">{entries[kind].length}</span>
                 </button>
               ))}
             </fieldset>

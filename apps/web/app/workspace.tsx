@@ -472,11 +472,11 @@ function Explorer() {
         {(importOpen || (repositories.isSuccess && !repository)) && (
           <section className="fg-import-panel" aria-label="Add a project">
             <p className="fg-kicker">Your project library</p>
-            <h1>You built it. Now understand it.</h1>
+            <h1>Understand a new project.</h1>
             <p className="mt-3 max-w-xl leading-7 text-muted">
-              Add a public GitHub repository to get a plain-language overview
-              and lessons linked to the code. Already have it locally? Use an
-              approved folder below.
+              Add a public GitHub repository to explore its screens, services,
+              or commands with lessons linked to the code. You can also open an
+              approved local repository below.
             </p>
             <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
               <label className="field">
@@ -864,6 +864,7 @@ function ProjectExperience({
     window.dispatchEvent(new CustomEvent("understood:source", { detail }));
     panel?.scrollIntoView({ block: "start" });
   }
+  const sourceSearch = useRef<HTMLDetailsElement>(null);
   const open = (id?: string) => {
     setGuided(undefined);
     setFeature(id);
@@ -921,9 +922,15 @@ function ProjectExperience({
               key={`navigation:${base}`}
               base={base}
               open={(path, line) => showAdvanced({ path, line })}
+              findSource={() => {
+                const panel = sourceSearch.current;
+                if (!panel) return;
+                panel.open = true;
+                panel.querySelector("input")?.focus();
+              }}
             />
-            <details className="fg-project-notes">
-              <summary>Find the feature you came for</summary>
+            <details className="fg-project-notes" ref={sourceSearch}>
+              <summary>Search this project’s code</summary>
               <p>
                 Search this snapshot and open the matching code. This does not
                 generate an AI answer.

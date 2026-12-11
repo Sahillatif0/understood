@@ -1864,3 +1864,57 @@
     align-content: start;
   }
 }
+
+.atlas-start {
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.75rem;
+  background: #f0efdf;
+}
+
+.atlas-start h3 {
+  font: 650 clamp(1.4rem, 2.6vw, 2rem) var(--fg-serif);
+}
+
+.atlas-start p {
+  max-width: 58ch;
+  margin-block: 0.35rem 1rem;
+}
+
+.atlas-start button {
+  min-height: 44px;
+  margin-inline-end: 0.65rem;
+}
+
+.atlas-surfaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.atlas-surfaces button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  padding-inline: 0.85rem;
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.5rem;
+  font: 600 1rem var(--fg-serif);
+}
+
+.atlas-surfaces button[aria-pressed="true"] {
+  border-color: #315b39;
+  color: #fffaf0;
+  background: #315b39;
+}
+
+.atlas-surfaces button span {
+  min-width: 1.5rem;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.3rem;
+  background: #e7ebdb;
+  color: #2c4d33;
+  font-size: 0.8rem;
+  text-align: center;
+}
