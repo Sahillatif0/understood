@@ -409,70 +409,66 @@ function ScreenEntries({
   return (
     <div className="space-y-3">
       <h2 className="sr-only">Pick a screen to learn</h2>
-      {items.some((item) => item.visibility) && (
-        <fieldset
-          className="atlas-role-filter"
-          aria-label="Navigation observed by sign-in state"
-        >
-          {(
-            [
-              ["", "All"],
-              ["no-current-user", "Signed out"],
-              ["current-user", "Signed in"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={audience === value}
-              onClick={() => {
-                setAudience(value);
+      <div className="atlas-toolbar">
+        {items.some((item) => item.visibility) && (
+          <fieldset
+            className="atlas-role-filter"
+            aria-label="Navigation observed by sign-in state"
+          >
+            {(
+              [
+                ["", "All"],
+                ["no-current-user", "Signed out"],
+                ["current-user", "Signed in"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                type="button"
+                key={label}
+                aria-pressed={audience === value}
+                onClick={() => {
+                  setAudience(value);
+                  setSelected(undefined);
+                  setStarted(false);
+                  setShowAll(false);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            <span className="sr-only">
+              Filters navigation labels observed in source; they do not establish
+              permissions.
+            </span>
+          </fieldset>
+        )}
+        <details className="atlas-disclosure">
+          <summary>About these results</summary>
+          <p>
+            These names come from link labels, headings, or component names in the
+            source. Other screens and actions may be missing. Visibility and
+            permissions have not been verified. The sign-in filters show links
+            associated with that state in the indexed navigation.
+          </p>
+        </details>
+        <details className="atlas-search">
+          <summary>Find a screen or feature</summary>
+          <label className="field">
+            <span className="sr-only">Find a screen or feature</span>
+            <input
+              type="search"
+              value={search}
+              placeholder="Search names or routes"
+              onChange={(event) => {
+                setSearch(event.target.value);
                 setSelected(undefined);
                 setStarted(false);
                 setShowAll(false);
               }}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="sr-only">
-            Filters navigation labels observed in source; they do not establish
-            permissions.
-          </span>
-        </fieldset>
-      )}
-      {audience && (
-        <p className="atlas-evidence-note">
-          Showing observed navigation for this state. Access to other screens is
-          unknown.
-        </p>
-      )}
-      <details className="atlas-disclosure">
-        <summary>About these results</summary>
-        <p>
-          These names come from link labels, headings, or component names in the
-          source. Other screens and actions may be missing. Visibility and
-          permissions have not been verified. The sign-in filters show links
-          associated with that state in the indexed navigation.
-        </p>
-      </details>
-      <details className="atlas-search">
-        <summary>Find a screen or feature</summary>
-        <label className="field">
-          <span className="sr-only">Find a screen or feature</span>
-          <input
-            type="search"
-            value={search}
-            placeholder="Search names or routes"
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setSelected(undefined);
-              setStarted(false);
-              setShowAll(false);
-            }}
-          />
-        </label>
-      </details>
+            />
+          </label>
+        </details>
+      </div>
       {(search.trim() || audience || role) && entries.length === 0 && (
         <p role="status">
           No matching screens were found in the indexed entries. Other features
@@ -917,6 +913,14 @@ function PublishingIllustration({ action }: { action: string }) {
         <span>3</span> The response supplies the article page address.
       </div>
       <svg viewBox="0 0 800 320" aria-hidden="true">
+        <path
+          d="M101 4q-21 14-22 42m-8-9 8 9 8-9M742 5q9 25-11 45m0-11v11l11-2M395 299q16-22 21-59m-10 9 10-9 7 12"
+          fill="none"
+          stroke="#b88320"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
         <g stroke="#334637" strokeWidth="2.4" strokeLinejoin="round">
           <path d="M31 74 220 55l23 219-191 18Z" fill="#e9ddc2" stroke="none" />
           <path d="M20 61 216 39l23 217-32 25-164 16Z" fill="#fff9ec" />

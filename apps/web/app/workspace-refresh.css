@@ -1685,3 +1685,32 @@
     font-size: 15px;
   }
 }
+
+.atlas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1rem;
+  row-gap: 0.5rem;
+}
+
+.atlas-toolbar .atlas-role-filter button {
+  min-block-size: 44px;
+  font: 550 1rem var(--fg-serif);
+}
+
+@media (min-width: 1000px) {
+  .atlas-feature-layout:has(.atlas-publishing) {
+    grid-template-columns: minmax(230px, 0.69fr) minmax(0, 1.45fr);
+    padding-top: 2rem;
+  }
+
+  .atlas-feature-preview:has(.atlas-publishing) {
+    padding-inline: 1.35rem 0;
+  }
+
+  .atlas-publishing .atlas-publishing__caption {
+    font-size: clamp(16px, 1.45vw, 23px);
+    line-height: 1.12;
+  }
+}

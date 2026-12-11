@@ -53,6 +53,13 @@ const GraphCanvas = dynamic(
   },
 );
 
+function projectDisplayName(repository: Repository) {
+  return repository.source_key ===
+    "github:gothinkster/react-redux-realworld-example-app"
+    ? "Conduit"
+    : repository.name;
+}
+
 export function Workspace() {
   const [client] = useState(
     () =>
@@ -255,7 +262,9 @@ function Explorer() {
               data-expanded={menuOpen}
             >
               {repository && (
-                <span className="fg-project-rail-title">{repository.name}</span>
+                <span className="fg-project-rail-title">
+                  {projectDisplayName(repository)}
+                </span>
               )}
               {navigation.map((item) => (
                 <button
@@ -897,16 +906,16 @@ function ProjectExperience({
         {tab === "Today" && showIntent && (
           <section className="fg-lesson-entry" aria-label="Learn this project">
             <p className="fg-lesson-entry__label">
-              {repository.name} / Feature Atlas
+              {projectDisplayName(repository)} / Feature Atlas
             </p>
             <h1
               className={
-                repository.name.length > 24
+                projectDisplayName(repository).length > 24
                   ? "fg-lesson-entry__title--long"
                   : undefined
               }
             >
-              What can you do in {repository.name}?
+              What can you do in {projectDisplayName(repository)}?
             </h1>
             <CapabilityMap
               key={`navigation:${base}`}
