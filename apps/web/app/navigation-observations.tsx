@@ -437,16 +437,16 @@ function ScreenEntries({
               </button>
             ))}
             <span className="sr-only">
-              Filters navigation labels observed in source; they do not establish
-              permissions.
+              Filters navigation labels observed in source; they do not
+              establish permissions.
             </span>
           </fieldset>
         )}
         <details className="atlas-disclosure">
           <summary>About these results</summary>
           <p>
-            These names come from link labels, headings, or component names in the
-            source. Other screens and actions may be missing. Visibility and
+            These names come from link labels, headings, or component names in
+            the source. Other screens and actions may be missing. Visibility and
             permissions have not been verified. The sign-in filters show links
             associated with that state in the indexed navigation.
           </p>

@@ -1850,3 +1850,17 @@
     font-size: 1.6rem;
   }
 }
+
+@media (min-width: 1000px) {
+  .atlas-publishing svg {
+    max-height: 350px;
+  }
+
+  .atlas-feature-preview .fg-primary {
+    min-width: 16rem;
+  }
+
+  .byte-lab__progress {
+    align-content: start;
+  }
+}
