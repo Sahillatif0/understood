@@ -1098,3 +1098,38 @@
     transform: translateX(14%);
   }
 }
+
+.visual-journey__document-source {
+  margin-block-start: 1rem;
+  color: var(--fg-muted);
+  font-size: 0.85rem;
+}
+
+.visual-journey__document-source summary {
+  cursor: pointer;
+}
+
+.visual-journey__documents > .fg-primary {
+  display: inline-flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+@media (min-width: 1150px) {
+  .journey-practice .visual-journey[data-documents="true"] {
+    grid-template-columns: 14% minmax(0, 1fr) 24%;
+  }
+
+  .journey-practice .visual-journey > .visual-journey__map {
+    height: clamp(480px, 40vw, 640px);
+  }
+
+  .journey-practice
+    .visual-journey__map
+    > button:not(.visual-journey__branch, .visual-journey__revisit)
+    > svg {
+    width: min(100%, 166px);
+    height: 150px;
+  }
+}

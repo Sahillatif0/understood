@@ -10,6 +10,15 @@
       <path d="M-3-13c-10 3-13-4-6-8-8-6-1-11 5-6 3-10 12-7 11 1 8 0 9 8 1 9 0 7-8 9-11 4Z" fill="#e8bd57"/>
       <circle cx="-2" cy="-20" r="2" fill="#9b7334"/>
     </g>
+    <g id="sprig" fill="currentColor">
+      <path d="M0 0Q-7-30 3-60" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M-2-12q-20-1-23-17 17-2 23 17m-2-11q15-17 30-11-7 14-30 11m3-12q-17-6-16-20 16 4 16 20m2-13q6-16 19-17-2 13-19 17m2-10q-9-10-3-19 9 7 3 19"/>
+    </g>
+    <pattern id="canopy-detail" width="43" height="29" patternUnits="userSpaceOnUse">
+      <path d="M7 22Q-1 11 9 6q8 8-2 16" fill="#637b48"/>
+      <path d="M21 24q0-15 13-15-1 13-13 15" fill="#b6c180"/>
+      <path d="M31 8q5-9 12-5-5 8-12 5" fill="#a4b576"/>
+    </pattern>
   </defs>
   <path d="M0 363q117-32 235-15 126 20 237-2 135-25 328 5v39H0Z" fill="#e5e8c6"/>
   <path d="M800 376q-164-36-276-11-128 31-251 8-105-21-273 2v15h800Z" fill="#cbd6aa"/>
@@ -22,5 +31,26 @@
   <g color="#b6bd7d"><use href="#leaves" transform="translate(22 44) scale(1.13)"/><use href="#leaves" transform="translate(72 40) scale(1.24)"/><use href="#leaves" transform="translate(122 31) scale(1.14)"/><use href="#leaves" transform="translate(171 21) scale(.8)"/></g>
   <g color="#899b62"><use href="#leaves" transform="translate(18 25) scale(1.08)"/><use href="#leaves" transform="translate(63 10) scale(1.02)"/><use href="#leaves" transform="translate(117 8) scale(1.04)"/><use href="#leaves" transform="translate(159 7) scale(.91)"/></g>
   <g color="#a5b57e"><use href="#leaves" transform="translate(802 75) scale(1.12)"/><use href="#leaves" transform="translate(774 97) scale(.65)"/><use href="#leaves" transform="translate(799 117) scale(.72)"/></g>
+  <path d="M0 0h228c-5 15-29 17-44 15-6 19-34 22-53 17-12 15-35 22-49 15-16 18-51 26-82 14Z" fill="url(#canopy-detail)"/>
+  <g color="#8b9e5b">
+    <use href="#sprig" transform="translate(20 340) rotate(-17) scale(1.1)"/>
+    <use href="#sprig" transform="translate(765 344) rotate(9) scale(.9)"/>
+    <use href="#sprig" transform="translate(198 373) rotate(23) scale(.55)"/>
+    <use href="#sprig" transform="translate(565 357) rotate(-15) scale(.58)"/>
+  </g>
+  <g color="#637e49">
+    <use href="#sprig" transform="translate(16 389) rotate(-25) scale(1.35)"/>
+    <use href="#sprig" transform="translate(44 390) rotate(17) scale(1.07)"/>
+    <use href="#sprig" transform="translate(115 389) rotate(44) scale(.62)"/>
+    <use href="#sprig" transform="translate(796 392) rotate(18) scale(1.3)"/>
+    <use href="#sprig" transform="translate(755 389) rotate(-30) scale(.84)"/>
+  </g>
+  <g transform="translate(592 330) rotate(-3)" stroke="#59704e" stroke-width="2.5" stroke-linejoin="round">
+    <ellipse cx="44" cy="46" rx="56" ry="5" fill="#6e8558" opacity=".22" stroke="none"/>
+    <path d="M8 27 5 45m74-19 1 19M17 7l-6 24m68-24 4 24" fill="none" stroke-linecap="round"/>
+    <path d="M18 9h61l2 6H16Zm-3 9h66l2 6H13ZM9 28h76l6 5H3Z" fill="#dfd2a3"/>
+  </g>
+  <use href="#flowers" transform="translate(164 378) scale(.62)"/>
+  <use href="#flowers" transform="translate(699 356) scale(.6)"/>
   <use href="#flowers" transform="translate(65 361) scale(.95)"/><use href="#flowers" transform="translate(93 373) scale(.68)"/><use href="#flowers" transform="translate(743 366) scale(.91)"/><use href="#flowers" transform="translate(766 349) scale(.7)"/>
 </svg>

@@ -467,6 +467,7 @@ function JourneyPlayer({
       className={lessonFirst ? "visual-journey lesson-first" : "visual-journey"}
       aria-label={`${journey.title} journey`}
       data-trial={position === trial && trial >= 0 && practiceOpen}
+      data-documents={showDocuments}
     >
       <header className="visual-journey__masthead">
         <div>
@@ -636,19 +637,6 @@ function JourneyPlayer({
             The indexed browser test adds these documents before reviewing the
             form.
           </p>
-          <ul>
-            {documents.map((item) => (
-              <li key={item.line}>
-                <button
-                  type="button"
-                  className="fg-source-link"
-                  onClick={() => open(item.path, item.line)}
-                >
-                  {item.title}
-                </button>
-              </li>
-            ))}
-          </ul>
           <button
             type="button"
             className="action fg-primary"
@@ -657,8 +645,24 @@ function JourneyPlayer({
               setPracticeOpen(true);
             }}
           >
-            Try this step
+            Try this step <span aria-hidden="true">→</span>
           </button>
+          <details className="visual-journey__document-source">
+            <summary>Document inputs in the source</summary>
+            <ul>
+              {documents.map((item) => (
+                <li key={item.line}>
+                  <button
+                    type="button"
+                    className="fg-source-link"
+                    onClick={() => open(item.path, item.line)}
+                  >
+                    {item.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         </section>
       ) : position === -2 && preparation.length ? (
         <div className="visual-decision visual-journey__stage">
@@ -901,10 +905,8 @@ function JourneyIcon({
   return (
     <svg viewBox="0 0 90 80" aria-hidden="true">
       <path
-        d="M10 65c6-14 14-15 20-12-3 8-9 12-20 12m70 0c-6-14-14-15-20-12 3 8 9 12 20 12"
-        fill="#dbe6c8"
-        stroke="#718b5f"
-        strokeWidth="2"
+        d="M15 68q-13-2-14-8 10-3 18 3-14-8-13-17 10 0 18 13-7-12-3-22 10 6 8 24l32 2q-2-18 8-24 4 10-3 21 9-14 19-14 1 9-13 17 8-6 18-3-1 6-14 8Z"
+        fill="#a8b87d"
       />
       {kind === "screen" ? (
         <>
@@ -954,6 +956,11 @@ function JourneyIcon({
           <circle cx="32" cy="31" r="4" fill="#78886e" stroke="none" />
           <path d="M26 39q5-8 12 0v3H26Z" fill="#78886e" stroke="none" />
           <path d="M37 20v-7q0-5 5-5t5 5v10q0 4-4 4t-4-4v-8" fill="none" />
+          <path
+            d="m58 8 2-6m4 9 5-5m1 9 7-3"
+            stroke="#b9831b"
+            strokeLinecap="round"
+          />
         </g>
       ) : kind === "camera" ? (
         <>
