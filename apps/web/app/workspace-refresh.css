@@ -1918,3 +1918,44 @@
   font-size: 0.8rem;
   text-align: center;
 }
+
+.atlas-entry-intro {
+  max-width: 65ch;
+  color: var(--fg-muted);
+  font: 1.12rem / 1.55 var(--fg-serif);
+}
+
+.atlas-entry-art {
+  display: block;
+  width: min(100%, 44rem);
+  margin-block: 1.4rem 0.85rem;
+  color: #244832;
+}
+
+.atlas-entry-art text {
+  fill: currentColor;
+  font: 600 18px var(--fg-serif);
+}
+
+.atlas-general-lesson {
+  display: grid;
+  gap: 0.85rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.75rem;
+  scroll-margin-block-start: 95px;
+}
+
+.atlas-general-lesson > h3 {
+  overflow-wrap: anywhere;
+  font: 650 clamp(1.55rem, 3vw, 2.5rem) var(--fg-serif);
+}
+
+.atlas-general-lesson > button {
+  justify-self: start;
+}
+
+.atlas-feature-preview h3,
+.atlas-feature-choice {
+  overflow-wrap: anywhere;
+}

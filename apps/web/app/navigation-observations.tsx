@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { IndexedStepSource } from "./indexed-step-source";
 import { ScreenWalkthrough } from "./screen-walkthrough";
 import { FunctionWalkthrough, SearchPanel } from "./search-panel";
 
@@ -199,18 +200,10 @@ export function CapabilityMap({
           ) : (
             active && (
               <>
-                <p className="text-sm text-muted">
-                  {active === "api"
-                    ? "These are declarations. The deployed URL and access rules may differ."
-                    : active === "worker"
-                      ? "Task declarations don’t tell us when the tasks run or what queues deliver them."
-                      : active === "command"
-                        ? "These commands or options are declared by the parser. They haven’t been run."
-                        : "These functions are documented or explicitly exported in source. Not all are public APIs."}
-                </p>
                 <GeneralEntries
                   key={active}
                   base={base}
+                  kind={active}
                   items={entries[active]}
                   open={open}
                 />
@@ -228,22 +221,57 @@ export function CapabilityMap({
   );
 }
 
+const entryGuides = {
+  api: {
+    name: "API route",
+    introduction:
+      "An API route accepts a request from another program. Pick a route to see where it is declared and follow its handler when available.",
+  },
+  worker: {
+    name: "Background task",
+    introduction:
+      "A background task does work outside the main request. Pick a task to find its code and any calls Understood can trace to it.",
+  },
+  command: {
+    name: "Command",
+    introduction:
+      "A command starts work from a terminal. Pick one to see the options it declares in the code.",
+  },
+  function: {
+    name: "Function",
+    introduction:
+      "A function takes inputs and performs a focused job. Pick one to see how it is documented in the code. Not all are public APIs.",
+  },
+} satisfies Record<
+  Exclude<Surface, "screen">,
+  { name: string; introduction: string }
+>;
+
 function GeneralEntries({
   base,
+  kind,
   items,
   open,
 }: {
   base: string;
+  kind: Exclude<Surface, "screen">;
   items: Entry[];
   open: (path: string, line: number) => void;
 }) {
   const [selected, setSelected] = useState<string>();
   const [started, setStarted] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const lesson = useRef<HTMLElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
   const chosen = items.find((item) => item.id === selected) ?? items[0];
+  const guide = entryGuides[kind];
+  useEffect(() => {
+    if (started) lesson.current?.focus();
+  }, [started]);
   if (!chosen) return null;
   return (
     <>
+      <p className="atlas-entry-intro">{guide.introduction}</p>
       <div className="atlas-feature-layout" data-started={started}>
         <ul className="atlas-feature-list">
           {(showAll ? items : items.slice(0, 8)).map((item) => (
@@ -266,49 +294,25 @@ function GeneralEntries({
           className="atlas-feature-preview"
           aria-label="Selected feature preview"
         >
-          <p className="atlas-eyebrow">Selected from the project</p>
+          <p className="atlas-eyebrow">{guide.name}</p>
           <h3>{chosen.label}</h3>
-          <svg
-            className="atlas-illustration"
-            viewBox="0 0 600 200"
-            role="img"
-            aria-label="An indexed entry and its implementation"
-          >
-            <path
-              d="M55 25h175v125H55zM55 52h175M75 74h120M75 94h100M75 114h110"
-              fill="#fffaf0"
-              stroke="#31543b"
-              strokeWidth="3"
-            />
-            <path
-              d="M245 90h90m-12-9 12 9-12 9"
-              fill="none"
-              stroke="#b68220"
-              strokeWidth="3"
-            />
-            <path
-              d="M365 25h155v125H365zM385 53h115m-115 22h100m-100 22h110m-110 22h80"
-              fill="#e8ecd9"
-              stroke="#31543b"
-              strokeWidth="3"
-            />
-            <text x="142" y="180" textAnchor="middle">
-              Indexed entry
-            </text>
-            <text x="442" y="180" textAnchor="middle">
-              Source
-            </text>
-          </svg>
+          <EntryIllustration
+            kind={kind}
+            handler={Boolean(chosen.handler_line)}
+          />
           <p>
             {chosen.description ||
-              "Follow this source-backed entry to see what is established about its behavior."}
+              "Start at the declaration to see how this entry point is defined."}
           </p>
           <button
             type="button"
             className="action fg-primary"
+            ref={startButton}
             onClick={() => setStarted(true)}
           >
-            Start walkthrough
+            {chosen.handler_line || chosen.traces?.length
+              ? "Start walkthrough"
+              : "Explore declaration"}
           </button>{" "}
           <button
             type="button"
@@ -329,11 +333,20 @@ function GeneralEntries({
         </button>
       )}
       {started && (
-        <section className="atlas-general-lesson" key={chosen.id}>
+        <section
+          className="atlas-general-lesson"
+          key={chosen.id}
+          ref={lesson}
+          tabIndex={-1}
+          aria-label={`${guide.name} lesson`}
+        >
           <button
             type="button"
             className="fg-source-link"
-            onClick={() => setStarted(false)}
+            onClick={() => {
+              setStarted(false);
+              requestAnimationFrame(() => startButton.current?.focus());
+            }}
           >
             ← Back to feature atlas
           </button>
@@ -342,13 +355,12 @@ function GeneralEntries({
           {!!chosen.inputs?.length && (
             <p>Declared inputs: {chosen.inputs.join(", ")}.</p>
           )}
-          <button
-            type="button"
-            className="action"
-            onClick={() => open(chosen.path, chosen.line)}
-          >
-            Open its source
-          </button>
+          <IndexedStepSource
+            base={base}
+            path={chosen.path}
+            line={chosen.line}
+            open={open}
+          />
           {chosen.traces?.map((trace) => (
             <WorkerHandoff
               key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
@@ -366,6 +378,57 @@ function GeneralEntries({
         </section>
       )}
     </>
+  );
+}
+
+function EntryIllustration({
+  kind,
+  handler,
+}: {
+  kind: Exclude<Surface, "screen">;
+  handler: boolean;
+}) {
+  const drawing = {
+    api: "M78 55h121v73H78zM78 75h121M91 65h4m7 0h4m7 0h4m10 31-12 9 12 9m19-18 12 9-12 9",
+    worker:
+      "M84 59h96v23H84zm0 29h96v23H84zm0 29h96v23H84zm9-46h8m-8 28h8m-8 29h8m90-51 13 12-13 12m-7-12h20",
+    command: "M78 55h121v79H78zM78 76h121M96 96l13 11-13 11m22 0h26",
+    function:
+      "M88 55h101v79H88zm27 25-12 14 12 14m47-28 12 14-12 14m-17-31-13 34",
+  };
+  return (
+    <svg className="atlas-entry-art" viewBox="0 0 600 184" aria-hidden="true">
+      <rect x="33" y="16" width="214" height="140" rx="18" fill="#eee5cd" />
+      <rect x="356" y="16" width="211" height="140" rx="18" fill="#e8ecd9" />
+      <path
+        d={drawing[kind]}
+        fill="#fff9e9"
+        stroke="#31543b"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M264 86h76m-14-10 14 10-14 10"
+        fill="none"
+        stroke="#ad791b"
+        strokeWidth="3"
+      />
+      <path
+        d="M410 44h105v84H410zm15 19h73m-73 14h54m-54 14h73m-73 14h44"
+        fill="#fff9e9"
+        stroke="#31543b"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <text x="140" y="179" textAnchor="middle">
+        {entryGuides[kind].name}
+      </text>
+      <text x="462" y="179" textAnchor="middle">
+        {handler ? "Implementation" : "Source declaration"}
+      </text>
+    </svg>
   );
 }
 
