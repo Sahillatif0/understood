@@ -261,3 +261,45 @@ def html_opening_copy(files: list[tuple[str, str]]) -> dict | None:
     ):
         return None
     return {"text": description, "path": path, "line": line, "origin": "html_metadata"}
+
+
+def readme_opening_copy(path: str, lines: list[str]) -> dict | None:
+    """Read a short opening paragraph without turning setup examples into a description."""
+    fence = ""
+    for index, raw in enumerate(lines[:80]):
+        line = raw.strip()
+        if line.startswith(("```", "~~~")):
+            marker = line[:3]
+            if not fence or fence == marker:
+                fence = "" if fence else marker
+            continue
+        if fence or raw.startswith(("    ", "\t")):
+            continue
+        if line.startswith("#") and line.lstrip("# ").casefold() in {
+            "installation",
+            "setup",
+            "getting started",
+            "quick start",
+            "usage",
+        }:
+            break
+        if (
+            len(line) < 24
+            or not line[0].isalpha()
+            or line.endswith(":")
+            or line.casefold().startswith(("copyright ", "license ", "all rights reserved"))
+        ):
+            continue
+        paragraph = [line]
+        for continuation in lines[index + 1 : index + 5]:
+            text = continuation.strip()
+            if not text or not text[0].isalpha():
+                break
+            paragraph.append(text)
+        return {
+            "text": " ".join(paragraph)[:360],
+            "path": path,
+            "line": index + 1,
+            "origin": "readme",
+        }
+    return None

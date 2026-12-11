@@ -42,7 +42,7 @@ from app.intelligence.providers import (
 )
 from app.intelligence.screen_observations import route_screens
 from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
-from app.intelligence.source_intro import html_opening_copy, opening_copy
+from app.intelligence.source_intro import html_opening_copy, opening_copy, readme_opening_copy
 from app.intelligence.state_screens import state_screens
 from app.intelligence.worker_trace import attach_worker_traces
 from app.learning.contextual import event_view
@@ -955,9 +955,21 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
                     )
                 ]
             )
+    readme = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.path.in_(("README.md", "readme.md", "Readme.md", "README.mdx")),
+        )
+        .order_by(SourceFile.path)
+        .limit(1)
+    ).first()
+    if not intro and readme:
+        intro = readme_opening_copy(readme.path, readme.text.splitlines())
     return {
         "snapshot_id": str(version_id),
         "opening_copy": intro,
+        "readme_path": readme.path if readme else None,
         **bounded_entries(entries, coverage_partial=partial),
     }
 

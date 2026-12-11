@@ -112,3 +112,27 @@ def test_two_candidate_documents_are_ambiguous_even_if_only_one_has_metadata():
         '<head><meta name="description" content="Track orders and schedule collections."></head>'
     )
     assert html_opening_copy([("site/index.html", source), ("another/index.html", "")]) is None
+
+
+def test_readme_opening_uses_prose_and_preserves_the_first_source_line():
+    from app.intelligence.source_intro import readme_opening_copy
+
+    lines = [
+        "# Notes",
+        "[![Build](badge.svg)](ci)",
+        "```sh",
+        "this sample command should never count as an introduction",
+        "```",
+        "",
+        "Notes keeps a shared record of team decisions.",
+        "It groups related decisions into a searchable journal.",
+        "",
+        "## Installation",
+    ]
+    assert readme_opening_copy("README.md", lines) == {
+        "text": f"{lines[6]} {lines[7]}",
+        "path": "README.md",
+        "line": 7,
+        "origin": "readme",
+    }
+    assert readme_opening_copy("README.md", lines[-1:] + lines[6:8]) is None
