@@ -1761,3 +1761,20 @@
     padding-top: 12px;
   }
 }
+
+.screen-walkthrough--journey > .waypoint-reading {
+  grid-column: 1 / -1;
+  grid-row: 6;
+  display: grid;
+  gap: 1rem;
+  border-block: 1px solid var(--fg-rule);
+  padding-block: 1rem;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1000px) {
+  .screen-walkthrough--journey:has(.journey-practice[hidden])
+    > .waypoint-reading {
+    grid-row: 4;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}

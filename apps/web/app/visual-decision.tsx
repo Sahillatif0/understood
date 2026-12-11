@@ -6,6 +6,12 @@ import { api } from "./api";
 import { NormalizeExperiment } from "./teaching-journey";
 import "./visual-decision.css";
 
+type SelectEvidence = (point?: {
+  path: string;
+  line: number;
+  title: string;
+}) => void;
+
 type DecisionJourney = {
   id: string;
   title: string;
@@ -151,7 +157,9 @@ function PhotoPrediction({
   example,
   open,
   next,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   example: DecisionExample;
   open: (path: string, line: number) => void;
   next: () => void;
@@ -196,6 +204,7 @@ function PhotoPrediction({
               type="button"
               aria-pressed={picked === item.id}
               onClick={() => {
+                selectEvidence?.({ ...item.source, title: item.choice });
                 pick(item.id);
                 predict("");
                 check(false);
@@ -209,6 +218,14 @@ function PhotoPrediction({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          const initialComparison = example.cases.find(
+            (item) => item.visual === "ready" || item.visual === "continue",
+          );
+          if (initialComparison)
+            selectEvidence?.({
+              ...initialComparison.source,
+              title: initialComparison.choice,
+            });
           check(true);
         }}
       >
@@ -279,7 +296,13 @@ function PhotoPrediction({
           </button>
         ))}
       </details>
-      {checked && <PhotoComparison example={example} open={open} />}
+      {checked && (
+        <PhotoComparison
+          selectEvidence={selectEvidence}
+          example={example}
+          open={open}
+        />
+      )}
     </section>
   );
 }
@@ -287,7 +310,9 @@ function PhotoPrediction({
 function PhotoComparison({
   example,
   open,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   example: DecisionExample;
   open: (path: string, line: number) => void;
 }) {
@@ -299,6 +324,11 @@ function PhotoComparison({
     (item) => item.visual === "ready" || item.visual === "continue",
   );
   if (!before || !after) return null;
+  function compare(value: number) {
+    setComparison(value);
+    const sample = value < 50 ? before : after;
+    if (sample) selectEvidence?.({ ...sample.source, title: sample.choice });
+  }
   return (
     <section className="photo-comparison" aria-label="Compare outcomes">
       <p className="visual-journey__eyebrow">
@@ -384,23 +414,15 @@ function PhotoComparison({
                 ? "Before: Retake needed"
                 : "After: Ready to review"
             }
-            onChange={(event) => setComparison(Number(event.target.value))}
+            onChange={(event) => compare(Number(event.target.value))}
           />
         </label>
       </div>
       <div className="photo-comparison__buttons">
-        <button
-          type="button"
-          className="action"
-          onClick={() => setComparison(0)}
-        >
+        <button type="button" className="action" onClick={() => compare(0)}>
           Focus on before
         </button>
-        <button
-          type="button"
-          className="action"
-          onClick={() => setComparison(100)}
-        >
+        <button type="button" className="action" onClick={() => compare(100)}>
           Focus on after
         </button>
       </div>
@@ -433,7 +455,9 @@ function JourneyPlayer({
   journey,
   open,
   lessonFirst = false,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   examples: DecisionExample[];
   lessonFirst?: boolean;
   journey: DecisionJourney;
@@ -445,6 +469,27 @@ function JourneyPlayer({
   const [practiceOpen, setPracticeOpen] = useState(false);
   const [showDocuments, setShowDocuments] = useState(false);
   function move(next: number) {
+    const target =
+      next === -2
+        ? preparation[0]
+        : next === -1
+          ? journey.entry
+          : next === examples.length
+            ? journey.end?.source
+            : examples[next]?.cases[0]?.source;
+    const title =
+      next === -2
+        ? preparation[0]?.title
+        : next === -1
+          ? journey.entry?.title
+          : next === examples.length
+            ? journey.end?.title
+            : examples[next]?.title;
+    selectEvidence?.(
+      target && title
+        ? { path: target.path, line: target.line, title }
+        : undefined,
+    );
     setPosition(next);
     setPracticeOpen(false);
     setShowDocuments(false);
@@ -461,6 +506,7 @@ function JourneyPlayer({
   function openDocuments() {
     move(first);
     setShowDocuments(true);
+    selectEvidence?.({ ...documents[0], title: "Add documents" });
   }
   return (
     <section
@@ -766,6 +812,7 @@ function JourneyPlayer({
         step.presentation === "document-retake" &&
         practiceOpen ? (
         <PhotoPrediction
+          selectEvidence={selectEvidence}
           key={step.id}
           example={step}
           open={open}
@@ -1490,7 +1537,9 @@ export function LinkedScreenDecision({
   end,
   open,
   autoStart = false,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   base: string;
   path: string;
   start: number;
@@ -1536,7 +1585,10 @@ export function LinkedScreenDecision({
           Which action do you want to try?
           <select
             value={journey?.id}
-            onChange={(event) => setSelected(event.target.value)}
+            onChange={(event) => {
+              selectEvidence?.();
+              setSelected(event.target.value);
+            }}
           >
             {matches.map((item) => (
               <option value={item.id} key={item.id}>
@@ -1552,6 +1604,7 @@ export function LinkedScreenDecision({
       steps.length > 0 &&
       steps.length === journey.steps.length ? (
         <JourneyPlayer
+          selectEvidence={selectEvidence}
           key={journey.id}
           journey={journey}
           examples={steps}
