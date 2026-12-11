@@ -49,6 +49,11 @@ with sync_playwright() as playwright:
         page.on("request", lambda request: inference.append(request.url) if request.method == "POST" and ("/questions" in request.url or "/embeddings" in request.url) else None)
 
         select(page, CONDUIT)
+        if width == 390:
+            menu = page.get_by_role("button", name="Menu", exact=True)
+            menu.press("Enter")
+            assert page.get_by_label("Project navigation").is_visible()
+            menu.press("Enter")
         page.get_by_role("button", name="Signed in", exact=True).click()
         assert page.get_by_role("button", name="Sign in", exact=True).count() == 0
         page.get_by_role("button", name="New Post", exact=True).click()
@@ -60,8 +65,8 @@ with sync_playwright() as playwright:
         capture(page, "atlas", width)
         preview.get_by_role("button", name="View source", exact=True).click()
         source_panel = page.locator("#advanced")
-        source_panel.get_by_text("src/components/Editor.js", exact=True).wait_for(timeout=30000)
-        source_panel.get_by_text("class Editor extends React.Component", exact=False).wait_for()
+        source_panel.get_by_role("heading", name="src/components/Editor.js", exact=True).wait_for(timeout=30000)
+        source_panel.get_by_label("Source code, starting at line 33").locator("pre").filter(has_text="class Editor extends React.Component").wait_for()
 
         select(page, HAQDAAR)
         page.get_by_role("button", name="Apply Wizard", exact=True).click()
@@ -138,8 +143,11 @@ with sync_playwright() as playwright:
         source.locator("code[data-active=true]").wait_for()
         first = source.locator("code[data-active=true]").inner_text()
         trace.get_by_role("button", name="Next", exact=True).click()
-        page.wait_for_timeout(500)
+        source.locator("code[data-active=true]").filter(has_text="request.form").wait_for()
         assert source.locator("code[data-active=true]").inner_text() != first
+        for level in ["Simple","Detailed","Technical"]:
+            trace.get_by_role("button", name=level, exact=True).click()
+        source.locator("code[data-active=true]").filter(has_text="request.form").wait_for()
         source.get_by_role("button", name="Open exact source").click()
         page.get_by_label("Source code, starting at line 65").wait_for(timeout=30000)
         trace.evaluate("element => element.scrollIntoView({block: 'start'})")

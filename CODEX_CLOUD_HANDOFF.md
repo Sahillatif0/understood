@@ -59,13 +59,12 @@ npm run typecheck
 node --experimental-strip-types --test tests/byte-prediction.test.mjs tests/field-guide-evidence.test.mjs tests/project-sweep.test.mjs
 ```
 
-The browser smoke's source-navigation assertion was changed to assert the visible indexed Flask/Conduit path and source text, rather than matching an internal ARIA label. Re-run it in Cloud; do not treat the earlier timeout as a product defect without reproducing it.
+## Review notes
 
-## Known review state
+The production build, typecheck, lint at error level and 14 focused frontend tests passed locally. The source check now requires both the indexed Editor.js heading and its class declaration at line 33. Flask tests verify the form read, depth changes, full source jump and database insert. A mobile failure showed the inline inspector collapsed after switching depth. It now stays mounted during depth changes.
 
-- Earlier smoke runs passed the five flows at all three sizes, with keyboard controls, source synchronization, and zero inference requests.
-- Lint, typecheck, and 14 focused frontend tests passed after the recent UI edits.
-- A later smoke run timed out on a source-label selector; the selector now checks rendered file path and source text. Re-run browser verification and inspect final screenshots before accepting.
-- A production build has not yet been rerun after the final edits.
+The five reference PNGs are tracked. The indexed database is local. Cloud needs its own database and worker with the revisions in apps/web/tests/REFERENCE_DESIGN_REVIEW.md. The repository picker accepts the GitHub URLs for those repositories. Inspect the latest captured views at the reference width alongside the PNGs. Compare the actual desktop and mobile layouts separately.
 
-Preserve existing user files, especially `TEACHING_DIRECTION_PLAN.md` and `apps/web/AGENTS.md`; they are not part of this handoff. Keep changes on this branch and report any remaining visual differences honestly.
+Remaining differences include the repository slug and observed menu labels in the Atlas, simpler vector landscaping in the Journey Map, a linear ruler with the answer withheld, synthetic specimens and explicit keyboard controls in Compare Outcomes, and a source-order outline with actual conditional branches in Technical. Preserve the distinction between a static code reading and runtime observations. Leave main and deployment untouched.
+
+Chromium passed the five flows at 1586, 1280 and 390 pixels after the source fix. The last spacing adjustment targets labels and synthetic photos on small displays.

@@ -67,7 +67,7 @@ export function BytePredictionLab({
         <li aria-current={checked ? "step" : undefined}>Review</li>
       </ol>
       <p className="atlas-eyebrow">Prediction lab · Illustrative example</p>
-      <h3>When do 1,024 bytes count as 1 KiB?</h3>
+      <h3>How will {bytes.toLocaleString("en-US")} bytes appear?</h3>
       <p>
         Move the marker around the threshold, then predict which label appears.
         The example is based on the indexed conversion; it does not run the
@@ -84,6 +84,28 @@ export function BytePredictionLab({
         />
       </label>
       <div className="byte-lab__ruler">
+        <span
+          className="ruler-note"
+          aria-hidden="true"
+          style={{
+            left: "clamp(48px, " + (bytes / 2048) * 100 + "%, 100% - 48px)",
+          }}
+        >
+          Drag me
+          <svg viewBox="0 0 88 48" aria-hidden="true">
+            <path
+              d="M77 1Q70 29 35 36l10-10m-10 10 13 3"
+              stroke="#243745"
+              fill="none"
+              strokeWidth="2"
+            />
+            <path
+              stroke="#d89423"
+              strokeWidth="3"
+              d="M7 31l-5-10m14 8V14m9 17 6-10"
+            />
+          </svg>
+        </span>
         <svg
           viewBox="0 0 1024 85"
           preserveAspectRatio="none"
@@ -138,7 +160,7 @@ export function BytePredictionLab({
         />
       </div>
       <fieldset>
-        <legend>What would the example show?</legend>
+        <legend>Binary units are on. Which label fits?</legend>
         <div className="byte-lab__answers">
           {(["answer", "alternative"] as const).map((key) => (
             <label key={key} data-selected={selection === key}>

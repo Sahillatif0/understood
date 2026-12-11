@@ -77,6 +77,7 @@ function Explorer() {
     capability?: string;
     lesson?: LessonFocus;
   }>();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [defaultDepth, setDefaultDepth] = useState<Depth>("simple");
@@ -237,30 +238,47 @@ function Explorer() {
           A personal software engineering teacher for any unfamiliar repository.
         </p>
         {version && !importOpen && (
-          <nav aria-label="Project navigation" className="fg-navigation">
-            {repository && (
-              <span className="fg-project-rail-title">{repository.name}</span>
-            )}
-            {navigation.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-current={tab === item ? "page" : undefined}
-                onClick={() => {
-                  if (item === "Today") setShowIntent(true);
-                  setTab(item);
-                }}
-                className="fg-nav-item"
-              >
-                <GuideIcon name={item} />
-                {item === "Today"
-                  ? "Feature Atlas"
-                  : item === "Understand"
-                    ? "Code Guide"
-                    : item}
-              </button>
-            ))}
-          </nav>
+          <>
+            <button
+              type="button"
+              className="guide-menu action"
+              aria-expanded={menuOpen}
+              aria-controls="guide-nav"
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              Menu
+            </button>
+            <nav
+              id="guide-nav"
+              aria-label="Project navigation"
+              className="fg-navigation"
+              data-expanded={menuOpen}
+            >
+              {repository && (
+                <span className="fg-project-rail-title">{repository.name}</span>
+              )}
+              {navigation.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-current={tab === item ? "page" : undefined}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    if (item === "Today") setShowIntent(true);
+                    setTab(item);
+                  }}
+                  className="fg-nav-item"
+                >
+                  <GuideIcon name={item} />
+                  {item === "Today"
+                    ? "Feature Atlas"
+                    : item === "Understand"
+                      ? "Code Guide"
+                      : item}
+                </button>
+              ))}
+            </nav>
+          </>
         )}
         <div className="fg-header-tools">
           {repository && (
@@ -271,6 +289,7 @@ function Explorer() {
                 className="action"
                 value={repository.id}
                 onChange={(event) => {
+                  setMenuOpen(false);
                   selectRepository(event.target.value);
                   setImportOpen(false);
                   setShowIntent(true);
@@ -878,7 +897,7 @@ function ProjectExperience({
         {tab === "Today" && showIntent && (
           <section className="fg-lesson-entry" aria-label="Learn this project">
             <p className="fg-lesson-entry__label">
-              Project guide / {repository.name}
+              {repository.name} / Feature Atlas
             </p>
             <h1
               className={

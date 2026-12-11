@@ -437,6 +437,7 @@ function FunctionTrace({
   open?: (path: string, line: number) => void;
 }) {
   const [active, setActive] = useState(0);
+  const [depth, setDepth] = useState<Depth>("technical");
   const ordered: { step: LessonStep; branch: string }[] = [];
   function collect(items: LessonStep[], branch: string) {
     for (const step of items) {
@@ -493,15 +494,28 @@ function FunctionTrace({
   return (
     <section className="function-trace" aria-label="Follow the implementation">
       <header>
-        <p className="atlas-eyebrow">Technical · Static source</p>
+        <fieldset className="journey-depth" aria-label="Trace depth">
+          {(["simple", "detailed", "technical"] as const).map((level) => (
+            <button
+              key={level}
+              type="button"
+              aria-pressed={depth === level}
+              onClick={() => setDepth(level)}
+            >
+              {level[0].toUpperCase() + level.slice(1)}
+            </button>
+          ))}
+        </fieldset>
+        <p className="atlas-eyebrow">Static source</p>
         <h4>
           {requestLandmarks
             ? "Follow the request"
             : "Follow the implementation"}
         </h4>
         <p>
-          Choose a source step. Branch labels show conditions; the order below
-          is not a recording of runtime execution.
+          {requestLandmarks
+            ? "See how a submitted form reaches a database write when its checks pass."
+            : "Follow the code one step at a time. Branches show alternatives."}
         </p>
       </header>
       <div className="function-trace__layout">
@@ -528,12 +542,112 @@ function FunctionTrace({
                       aria-current={selected === index ? "step" : undefined}
                       onClick={() => setActive(index)}
                     >
-                      <TraceStepIcon excerpt={ordered[index].step.excerpt} />
+                      <svg
+                        className="function-trace__icon"
+                        viewBox="0 0 148 156"
+                        aria-hidden="true"
+                        stroke="#354933"
+                        strokeWidth="2.6"
+                        fill="#fffaf0"
+                      >
+                        {index === insert ? (
+                          <>
+                            <path d="M32 38v79c0 30 84 30 84 0V38" />
+                            <ellipse cx="74" cy="38" rx="42" ry="16" />
+                            <path
+                              fill="none"
+                              d="M32 65c0 21 84 21 84 0M32 92c0 21 84 21 84 0"
+                            />
+                            <path stroke="#c28a19" d="M110 16l6-12m4 17 14-9" />
+                          </>
+                        ) : (
+                          <>
+                            <rect
+                              x="9"
+                              y={index === post ? 35 : 6}
+                              width="130"
+                              height={index === post ? 100 : 144}
+                              rx="7"
+                            />
+                            {index === post ? (
+                              <>
+                                <path d="M9 72h130" />
+                                <text
+                                  x="74"
+                                  y="60"
+                                  textAnchor="middle"
+                                  fill="#234130"
+                                  stroke="none"
+                                  fontSize="17"
+                                  fontFamily="monospace"
+                                >
+                                  POST
+                                </text>
+                                <circle
+                                  cx="74"
+                                  cy="104"
+                                  r="19"
+                                  strokeWidth="8"
+                                  strokeDasharray="8 7"
+                                />
+                                <circle cx="74" cy="104" r="8" />
+                                <path
+                                  stroke="#ce931a"
+                                  d="M73 24V6m-11 19-9-13m32 13 8-13"
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <path d="M9 25h130M20 16h5m5 0h5m5 0h5" />
+                                {formFields.slice(0, 2).map((field, i) => (
+                                  <g
+                                    key={field}
+                                    transform={"translate(0 " + i * 40 + ")"}
+                                  >
+                                    <text
+                                      x="24"
+                                      y="42"
+                                      fill="#234130"
+                                      stroke="none"
+                                      fontSize="12"
+                                    >
+                                      {field.slice(0, 14)}
+                                    </text>
+                                    <rect
+                                      x="24"
+                                      y="47"
+                                      width="100"
+                                      height="18"
+                                      rx="4"
+                                      strokeWidth="1"
+                                    />
+                                  </g>
+                                ))}
+                                <rect
+                                  x="44"
+                                  y="116"
+                                  width="60"
+                                  height="22"
+                                  rx="5"
+                                  fill="#325b38"
+                                />
+                                <path
+                                  d="M63 127h22m-6-6 6 6-6 6"
+                                  fill="none"
+                                  stroke="white"
+                                />
+                              </>
+                            )}
+                          </>
+                        )}
+                      </svg>
                       <strong>{label}</strong>
                       <small>
                         {label === "Form data"
                           ? formFields.join(", ")
-                          : ordered[index].step.label}
+                          : index === post
+                            ? "Check the request method."
+                            : "Write a row on the valid branch."}
                       </small>
                     </button>
                   </li>
@@ -558,7 +672,21 @@ function FunctionTrace({
           </ol>
           {requestLandmarks && (
             <div className="function-trace__form-data">
-              <h5>Form fields read by the handler</h5>
+              <h5>
+                {selected === post
+                  ? "Which requests enter?"
+                  : selected === insert
+                    ? "What gets written?"
+                    : "Form data"}
+              </h5>
+              <p aria-live="polite">
+                {selected === post
+                  ? "Only POST enters this branch."
+                  : selected === insert
+                    ? "The insert asks the database to store a row. Success is unknown."
+                    : current.step.label}
+              </p>
+              {depth !== "simple" && <code>{current.step.excerpt}</code>}
               <ul>
                 {formFields.map((field) => (
                   <li key={field}>
@@ -573,13 +701,31 @@ function FunctionTrace({
           )}
         </div>
         <div className="function-trace__source">
-          <IndexedStepSource
-            base={base}
-            path={path}
-            line={current.step.line}
-            open={open}
-          />
-          {current.branch && <p>{current.branch}</p>}
+          {depth !== "technical" && (
+            <>
+              <h4>
+                {depth === "simple" ? "What happens here" : "Implementation"}
+              </h4>
+              <p>{current.step.label}</p>
+              {depth === "detailed" && <code>{current.step.excerpt}</code>}
+              <button
+                className="fg-source-link"
+                type="button"
+                onClick={() => setDepth("technical")}
+              >
+                Show indexed source
+              </button>
+            </>
+          )}
+          <div hidden={depth !== "technical"}>
+            <IndexedStepSource
+              base={base}
+              path={path}
+              line={current.step.line}
+              open={open}
+            />
+          </div>
+          {depth !== "simple" && current.branch && <p>{current.branch}</p>}
           {!requestLandmarks && formFields.length > 0 && (
             <p>
               Form fields read in this function: {formFields.join(", ")}. Values

@@ -344,6 +344,7 @@ function PhotoComparison({
               </text>
               <path
                 d="m51 65 96-7m-97 18 89-5m-90 17 61-5m-62 18 98-5m-99 18 47-3m-48 16 35-2m33-12 32-3 1 14-33 2Z"
+                fill="none"
                 stroke="#75816b"
                 strokeWidth="3"
               />
@@ -404,7 +405,9 @@ function PhotoComparison({
         </button>
       </div>
       <p role="status">
-        {comparison < 50 ? before.explanation : after.explanation}
+        {comparison < 50
+          ? "A flagged photo stops this step for a retake."
+          : "Replacing the flagged sample clears this check."}
       </p>
       <details>
         <summary>Explore the check</summary>
