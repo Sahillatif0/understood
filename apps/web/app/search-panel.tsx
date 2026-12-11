@@ -3,6 +3,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api } from "./api";
+import { BytePredictionLab } from "./byte-prediction";
+import { IndexedStepSource } from "./indexed-step-source";
 import {
   type QuestionBlock,
   QuestionTeaching,
@@ -297,9 +299,12 @@ function ExcerptList({
           {lessonBase && item.path.endsWith(".py") && (
             <FunctionWalkthrough base={lessonBase} item={item} open={open} />
           )}
-          <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
-            <code>{item.text}</code>
-          </pre>
+          <details className="retrieved-excerpt">
+            <summary>Open the complete retrieved excerpt</summary>
+            <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
+              <code>{item.text}</code>
+            </pre>
+          </details>
         </article>
       ))}
     </div>
@@ -382,14 +387,30 @@ export function FunctionWalkthrough({
           {lesson.parameters.length > 0 && (
             <p>Function inputs: {lesson.parameters.join(", ")}.</p>
           )}
-          <p className="text-sm text-muted">
-            Follow the steps from top to bottom. This reads the code without
-            running it.
-          </p>
-          <LessonSteps
-            steps={lesson.steps}
-            onLine={open && ((line) => open(item.path, line))}
+          <BytePredictionLab
+            base={base}
+            path={item.path}
+            parameters={lesson.parameters}
+            open={open}
           />
+          <p className="text-sm text-muted">
+            Explore the source steps below. Branches show alternatives; this
+            does not run the code.
+          </p>
+          <FunctionTrace
+            base={base}
+            steps={lesson.steps}
+            path={item.path}
+            formFields={lesson.form_fields}
+            open={open}
+          />
+          <details className="function-trace__branch-details">
+            <summary>Inspect conditional branches and source notes</summary>
+            <LessonSteps
+              steps={lesson.steps}
+              onLine={open && ((line) => open(item.path, line))}
+            />
+          </details>
           {lesson.partial && (
             <p className="text-sm text-muted">
               Some steps need a source read. This is not a complete execution
@@ -399,6 +420,261 @@ export function FunctionWalkthrough({
         </section>
       )}
     </details>
+  );
+}
+
+function FunctionTrace({
+  base,
+  steps,
+  path,
+  formFields,
+  open,
+}: {
+  base: string;
+  steps: LessonStep[];
+  path: string;
+  formFields: string[];
+  open?: (path: string, line: number) => void;
+}) {
+  const [active, setActive] = useState(0);
+  const ordered: { step: LessonStep; branch: string }[] = [];
+  function collect(items: LessonStep[], branch: string) {
+    for (const step of items) {
+      ordered.push({ step, branch });
+      if (step.yes?.length)
+        collect(step.yes, `${branch ? `${branch} → ` : ""}If ${step.excerpt}`);
+      if (step.no?.length)
+        collect(
+          step.no,
+          `${branch ? `${branch} → ` : ""}Otherwise (${step.excerpt})`,
+        );
+    }
+  }
+  collect(steps, "");
+  if (!ordered.length) return null;
+  const selected = Math.min(active, ordered.length - 1);
+  const current = ordered[selected];
+  const post = ordered.findIndex(({ step }) =>
+    /request\.method\s*==\s*["']POST["']/.test(step.excerpt),
+  );
+  const formRead = ordered.findIndex(
+    ({ step, branch }) =>
+      /request\.form\[/.test(step.excerpt) &&
+      /request\.method\s*==\s*["']POST["']/.test(branch),
+  );
+  const insert = ordered.findIndex(
+    ({ step, branch }) =>
+      /\bexecute\s*\(\s*["']INSERT INTO\b/i.test(step.excerpt) &&
+      /request\.method\s*==\s*["']POST["']/.test(branch),
+  );
+  const requestLandmarks =
+    formFields.length > 0 && post >= 0 && formRead >= 0 && insert >= 0
+      ? [
+          { index: formRead, label: "Form data" },
+          { index: post, label: "POST handler" },
+          { index: insert, label: "Database insert" },
+        ]
+      : null;
+  const outline = (
+    <ol>
+      {ordered.map(({ step }, index) => (
+        <li key={`${step.line}-${step.column}`}>
+          <button
+            type="button"
+            aria-current={selected === index ? "step" : undefined}
+            onClick={() => setActive(index)}
+          >
+            {index + 1}. {step.label}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <section className="function-trace" aria-label="Follow the implementation">
+      <header>
+        <p className="atlas-eyebrow">Technical · Static source</p>
+        <h4>
+          {requestLandmarks
+            ? "Follow the request"
+            : "Follow the implementation"}
+        </h4>
+        <p>
+          Choose a source step. Branch labels show conditions; the order below
+          is not a recording of runtime execution.
+        </p>
+      </header>
+      <div className="function-trace__layout">
+        <nav
+          className="function-trace__outline"
+          aria-label="Source step outline"
+        >
+          {outline}
+        </nav>
+        <details className="function-trace__mobile-outline">
+          <summary>Choose a source step</summary>
+          {outline}
+        </details>
+        <div className="function-trace__scene">
+          <ol
+            className="function-trace__path"
+            data-request={Boolean(requestLandmarks)}
+          >
+            {requestLandmarks
+              ? requestLandmarks.map(({ index, label }) => (
+                  <li key={label}>
+                    <button
+                      type="button"
+                      aria-current={selected === index ? "step" : undefined}
+                      onClick={() => setActive(index)}
+                    >
+                      <TraceStepIcon excerpt={ordered[index].step.excerpt} />
+                      <strong>{label}</strong>
+                      <small>
+                        {label === "Form data"
+                          ? formFields.join(", ")
+                          : ordered[index].step.label}
+                      </small>
+                    </button>
+                  </li>
+                ))
+              : ordered.map(
+                  ({ step, branch }, index) =>
+                    Math.abs(index - selected) <= 1 && (
+                      <li key={`${step.line}-${step.column}`}>
+                        <button
+                          type="button"
+                          aria-current={selected === index ? "step" : undefined}
+                          onClick={() => setActive(index)}
+                        >
+                          <span>{index + 1}</span>
+                          <TraceStepIcon excerpt={step.excerpt} />
+                          {step.label}
+                          {branch && <small>{branch}</small>}
+                        </button>
+                      </li>
+                    ),
+                )}
+          </ol>
+          {requestLandmarks && (
+            <div className="function-trace__form-data">
+              <h5>Form fields read by the handler</h5>
+              <ul>
+                {formFields.map((field) => (
+                  <li key={field}>
+                    <code>{field}</code>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                The actual value of each field depends on the submitted form.
+              </p>
+            </div>
+          )}
+        </div>
+        <div className="function-trace__source">
+          <IndexedStepSource
+            base={base}
+            path={path}
+            line={current.step.line}
+            open={open}
+          />
+          {current.branch && <p>{current.branch}</p>}
+          {!requestLandmarks && formFields.length > 0 && (
+            <p>
+              Form fields read in this function: {formFields.join(", ")}. Values
+              are not shown or sent.
+            </p>
+          )}
+        </div>
+      </div>
+      <footer>
+        <button
+          type="button"
+          className="action"
+          disabled={selected === 0}
+          onClick={() => setActive(selected - 1)}
+        >
+          Previous
+        </button>
+        <span>
+          Source step {selected + 1} of {ordered.length}
+        </span>
+        <button
+          type="button"
+          className="action"
+          disabled={selected === ordered.length - 1}
+          onClick={() => setActive(selected + 1)}
+        >
+          Next
+        </button>
+      </footer>
+    </section>
+  );
+}
+
+function TraceStepIcon({ excerpt }: { excerpt: string }) {
+  const storage = /\b(?:execute|commit|insert|save)\b/i.test(excerpt);
+  const decision = /\b(?:if|not|==|!=|method)\b/.test(excerpt);
+  return (
+    <svg
+      className="function-trace__icon"
+      viewBox="0 0 72 72"
+      aria-hidden="true"
+    >
+      {storage ? (
+        <>
+          <ellipse
+            cx="36"
+            cy="18"
+            rx="23"
+            ry="8"
+            fill="#e7ecd9"
+            stroke="#31543b"
+            strokeWidth="2"
+          />
+          <path
+            d="M13 18v34c0 11 46 11 46 0V18M13 35c0 11 46 11 46 0"
+            fill="none"
+            stroke="#31543b"
+            strokeWidth="2"
+          />
+        </>
+      ) : decision ? (
+        <>
+          <path
+            d="M36 7 62 34 36 61 10 34Z"
+            fill="#f3ead4"
+            stroke="#31543b"
+            strokeWidth="2"
+          />
+          <path
+            d="M36 20v18m0 7v2"
+            stroke="#ad7b21"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </>
+      ) : (
+        <>
+          <rect
+            x="12"
+            y="8"
+            width="48"
+            height="55"
+            rx="3"
+            fill="#fffaf0"
+            stroke="#31543b"
+            strokeWidth="2"
+          />
+          <path
+            d="M21 22h30M21 31h25M21 40h30M21 49h20"
+            stroke="#819276"
+            strokeWidth="2"
+          />
+        </>
+      )}
+    </svg>
   );
 }
 

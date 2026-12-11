@@ -3113,3 +3113,188 @@
     animation: none;
   }
 }
+.atlas-feature-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.5fr);
+  gap: 2rem;
+  border-top: 1px solid #d8d0bf;
+  padding-top: 1.5rem;
+}
+.atlas-feature-list {
+  min-width: 0;
+}
+.atlas-feature-choice {
+  display: block;
+  width: 100%;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid transparent;
+  color: #173625;
+  font-family: Georgia, serif;
+  font-size: clamp(1.3rem, 1.8vw, 1.8rem);
+  font-weight: 700;
+}
+.atlas-feature-choice[aria-pressed="true"] {
+  background: #ebeddd;
+  border-left-color: #315d3c;
+}
+.atlas-feature-preview {
+  min-width: 0;
+  border-left: 1px solid #ddd5c6;
+  padding: 0 1.5rem;
+  color: #173625;
+}
+.atlas-feature-preview h3 {
+  font-family: Georgia, serif;
+  font-size: 2rem;
+}
+.atlas-feature-preview p {
+  max-width: 48ch;
+}
+.atlas-eyebrow {
+  color: #997329;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.75rem;
+}
+.atlas-illustration {
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  margin: 1rem 0;
+}
+.atlas-illustration text {
+  fill: #294a32;
+  font:
+    16px Georgia,
+    serif;
+}
+.atlas-illustration text.atlas-illustration__detail {
+  font:
+    12px "Field Sans",
+    sans-serif;
+}
+@media (max-width: 700px) {
+  .atlas-feature-layout {
+    grid-template-columns: 1fr;
+  }
+  .atlas-feature-preview {
+    border-left: 0;
+    border-top: 1px solid #ddd5c6;
+    padding: 1rem 0;
+  }
+}
+.journey-depth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1rem 0;
+}
+.journey-depth button {
+  border: 1px solid #cfc6b5;
+  border-radius: 999px;
+  padding: 0.4rem 0.9rem;
+}
+.journey-depth button[aria-pressed="true"] {
+  color: #fff;
+  background: #315b39;
+}
+.journey-map {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 1.5rem;
+  background: #f5f1e5;
+  border: 1px solid #ded5c5;
+}
+.journey-node {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.4rem;
+  text-align: center;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+}
+.journey-node[aria-current="step"] {
+  background: #e2e9d6;
+}
+.journey-node svg {
+  width: 72px;
+  max-width: 100%;
+}
+.journey-node svg path {
+  fill: none;
+  stroke: #31543b;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.journey-node strong {
+  font-family: Georgia, serif;
+  color: #173625;
+}
+.journey-node span {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 500px) {
+  .journey-map {
+    gap: 0.2rem;
+    padding: 0.5rem;
+  }
+  .journey-node {
+    padding: 0.4rem 0.15rem;
+  }
+}
+.atlas-illustration .atlas-annotation circle {
+  fill: #fbf3df;
+  stroke: #bf841a;
+  stroke-width: 2;
+}
+.atlas-illustration .atlas-annotation text {
+  fill: #735018;
+  font:
+    15px "Field Sans",
+    sans-serif;
+}
+.atlas-publishing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem 1rem;
+  margin-block: 0.75rem 1rem;
+}
+.atlas-publishing svg {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-height: 280px;
+}
+.atlas-publishing__caption {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+  max-width: 29ch;
+  font: clamp(0.83rem, 1.4vw, 1.2rem) / 1.2 var(--fg-serif);
+}
+.atlas-publishing__caption:nth-child(2) {
+  justify-self: end;
+}
+.atlas-publishing__caption span {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.4em;
+  height: 1.4em;
+  border: 1.5px solid #b88023;
+  border-radius: 50%;
+  color: #87580f;
+}
+.atlas-publishing__action {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.atlas-publishing__draft {
+  font: 650 25px var(--fg-serif);
+}
+.atlas-publishing__stamp {
+  font: 700 15px var(--fg-serif);
+}

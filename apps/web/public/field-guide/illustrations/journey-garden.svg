@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 390" preserveAspectRatio="none">
+  <defs>
+    <g id="leaves">
+      <path d="M0 3C-24 17-39 7-39-8c-10-8-2-24 11-23 1-15 18-21 27-9 12-13 30-4 27 9 21 1 27 20 12 25C35 7 16 12 0 3Z" fill="currentColor"/>
+      <path d="M-22-13q6-9 13-3m12-12q10-6 15 1m1 20q7-8 16-6" fill="none" stroke="#f9f1d9" stroke-opacity=".38" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    <g id="flowers">
+      <path d="M0 22Q2 0-3-13M0 20l14-12" fill="none" stroke="#6f814d" stroke-width="1.6"/>
+      <path d="M-1 11c-9 0-15-6-15-12C-5 0-1 5-1 11m7 4c1-7 7-11 15-9-3 6-9 9-15 9" fill="#859153"/>
+      <path d="M-3-13c-10 3-13-4-6-8-8-6-1-11 5-6 3-10 12-7 11 1 8 0 9 8 1 9 0 7-8 9-11 4Z" fill="#e8bd57"/>
+      <circle cx="-2" cy="-20" r="2" fill="#9b7334"/>
+    </g>
+  </defs>
+  <path d="M0 363q117-32 235-15 126 20 237-2 135-25 328 5v39H0Z" fill="#e5e8c6"/>
+  <path d="M800 376q-164-36-276-11-128 31-251 8-105-21-273 2v15h800Z" fill="#cbd6aa"/>
+  <path d="M301 350q42-5 86 3c-39 7-39 13 5 17 54 3 63 8 55 20H331c31-9 19-15-14-20-36-5-40-13-16-20Z" fill="#f8efd8"/>
+  <path d="M0 325c29 4 46-6 62-16 22-13 39-1 53 15 22-6 42-1 54 21-46 8-121 15-169 23Zm800-18c-36 7-47 4-64-7-29-20-51-7-63 13-23-6-49 5-63 26 55-4 137 4 190 17Z" fill="#aebd8e"/>
+  <g color="#a4ad74"><use href="#leaves" transform="translate(52 338) scale(.9)"/><use href="#leaves" transform="translate(139 355) scale(.52)"/><use href="#leaves" transform="translate(747 337) scale(.95)"/><use href="#leaves" transform="translate(671 352) scale(.65)"/></g>
+  <g color="#829760"><use href="#leaves" transform="translate(24 372) scale(1.15)"/><use href="#leaves" transform="translate(104 379) scale(.69)"/><use href="#leaves" transform="translate(785 377) scale(1.23)"/><use href="#leaves" transform="translate(708 380) scale(.68)"/></g>
+  <path d="M17 233q19-53 17-102c-1-29-13-46-34-53V41q29 9 46 40C61 49 88 26 135 7l12 11C97 43 70 67 57 120q-12 58-34 113Z" fill="#9e8861"/>
+  <path d="M29 194q21-86 15-110m8 36q15-68 65-95M34 110Q20 79 0 73" fill="none" stroke="#6e6049" stroke-opacity=".67" stroke-width="3" stroke-linecap="round"/>
+  <g color="#b6bd7d"><use href="#leaves" transform="translate(22 44) scale(1.13)"/><use href="#leaves" transform="translate(72 40) scale(1.24)"/><use href="#leaves" transform="translate(122 31) scale(1.14)"/><use href="#leaves" transform="translate(171 21) scale(.8)"/></g>
+  <g color="#899b62"><use href="#leaves" transform="translate(18 25) scale(1.08)"/><use href="#leaves" transform="translate(63 10) scale(1.02)"/><use href="#leaves" transform="translate(117 8) scale(1.04)"/><use href="#leaves" transform="translate(159 7) scale(.91)"/></g>
+  <g color="#a5b57e"><use href="#leaves" transform="translate(802 75) scale(1.12)"/><use href="#leaves" transform="translate(774 97) scale(.65)"/><use href="#leaves" transform="translate(799 117) scale(.72)"/></g>
+  <use href="#flowers" transform="translate(65 361) scale(.95)"/><use href="#flowers" transform="translate(93 373) scale(.68)"/><use href="#flowers" transform="translate(743 366) scale(.91)"/><use href="#flowers" transform="translate(766 349) scale(.7)"/>
+</svg>

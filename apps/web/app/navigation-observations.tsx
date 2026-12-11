@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { ScreenWalkthrough } from "./screen-walkthrough";
 import { FunctionWalkthrough, SearchPanel } from "./search-panel";
@@ -75,8 +75,6 @@ export function CapabilityMap({
   open: (path: string, line: number) => void;
 }) {
   const [surface, setSurface] = useState<Surface>();
-  const [selected, setSelected] = useState<string>();
-  const [showAll, setShowAll] = useState(false);
   const map = useQuery({
     queryKey: [base, "source-capability-map"],
     queryFn: () => api<MapResponse>(`${base}/intelligence/capability-map`),
@@ -96,8 +94,8 @@ export function CapabilityMap({
       className="fg-project-notes space-y-3"
       aria-label="Project capability map"
     >
-      <h2>What can you do with this project?</h2>
-      {opening_copy && (
+      <h2 className="sr-only">What can you do with this project?</h2>
+      {opening_copy ? (
         <figure
           aria-label={
             opening_copy.origin === "html_metadata"
@@ -119,6 +117,10 @@ export function CapabilityMap({
             </button>
           </figcaption>
         </figure>
+      ) : (
+        <p className="atlas-purpose">
+          Explore the functionality found in the indexed source.
+        </p>
       )}
       {available.length === 0 ? (
         <p>
@@ -127,10 +129,6 @@ export function CapabilityMap({
         </p>
       ) : (
         <>
-          <p>
-            Pick a starting point found in the source. Undetected features and
-            behavior may be missing.
-          </p>
           {available.length > 1 && (
             <fieldset
               className="flex flex-wrap gap-2"
@@ -144,8 +142,6 @@ export function CapabilityMap({
                   aria-pressed={active === kind}
                   onClick={() => {
                     setSurface(kind);
-                    setSelected(undefined);
-                    setShowAll(false);
                   }}
                 >
                   {label}
@@ -173,72 +169,12 @@ export function CapabilityMap({
                         ? "These commands or options are declared by the parser. They haven’t been run."
                         : "These functions are documented or explicitly exported in source. Not all are public APIs."}
                 </p>
-                <ul className="space-y-2">
-                  {(showAll
-                    ? entries[active]
-                    : entries[active].slice(0, 8)
-                  ).map((entry) => (
-                    <li key={entry.id}>
-                      <button
-                        type="button"
-                        className="fg-source-link break-all text-left"
-                        aria-expanded={selected === entry.id}
-                        onClick={() =>
-                          setSelected(
-                            selected === entry.id ? undefined : entry.id,
-                          )
-                        }
-                      >
-                        {entry.label}
-                      </button>
-                      {selected === entry.id && (
-                        <div className="pl-3 space-y-2">
-                          {entry.description && (
-                            <p>Source description: {entry.description}</p>
-                          )}
-                          {Boolean(entry.inputs?.length) && (
-                            <p>Declared inputs: {entry.inputs?.join(", ")}.</p>
-                          )}
-                          <button
-                            type="button"
-                            className="action"
-                            onClick={() => open(entry.path, entry.line)}
-                          >
-                            Open its source
-                          </button>
-                          {entry.traces?.map((trace) => (
-                            <WorkerHandoff
-                              key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
-                              trace={trace}
-                              open={open}
-                            />
-                          ))}
-                          {entry.handler_line && (
-                            <FunctionWalkthrough
-                              base={base}
-                              item={{
-                                path: entry.path,
-                                start_line: entry.handler_line,
-                              }}
-                              open={open}
-                            />
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {entries[active].length > 8 && (
-                  <button
-                    type="button"
-                    className="action"
-                    onClick={() => setShowAll(!showAll)}
-                  >
-                    {showAll
-                      ? "Show fewer entries"
-                      : `Show all ${entries[active].length} entries`}
-                  </button>
-                )}
+                <GeneralEntries
+                  key={active}
+                  base={base}
+                  items={entries[active]}
+                  open={open}
+                />
               </>
             )
           )}
@@ -250,6 +186,147 @@ export function CapabilityMap({
         </p>
       )}
     </section>
+  );
+}
+
+function GeneralEntries({
+  base,
+  items,
+  open,
+}: {
+  base: string;
+  items: Entry[];
+  open: (path: string, line: number) => void;
+}) {
+  const [selected, setSelected] = useState<string>();
+  const [started, setStarted] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const chosen = items.find((item) => item.id === selected) ?? items[0];
+  if (!chosen) return null;
+  return (
+    <>
+      <div className="atlas-feature-layout" data-started={started}>
+        <ul className="atlas-feature-list">
+          {(showAll ? items : items.slice(0, 8)).map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="atlas-feature-choice"
+                aria-pressed={chosen.id === item.id}
+                onClick={() => {
+                  setSelected(item.id);
+                  setStarted(false);
+                }}
+              >
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <aside
+          className="atlas-feature-preview"
+          aria-label="Selected feature preview"
+        >
+          <p className="atlas-eyebrow">Selected from the project</p>
+          <h3>{chosen.label}</h3>
+          <svg
+            className="atlas-illustration"
+            viewBox="0 0 600 200"
+            role="img"
+            aria-label="An indexed entry and its implementation"
+          >
+            <path
+              d="M55 25h175v125H55zM55 52h175M75 74h120M75 94h100M75 114h110"
+              fill="#fffaf0"
+              stroke="#31543b"
+              strokeWidth="3"
+            />
+            <path
+              d="M245 90h90m-12-9 12 9-12 9"
+              fill="none"
+              stroke="#b68220"
+              strokeWidth="3"
+            />
+            <path
+              d="M365 25h155v125H365zM385 53h115m-115 22h100m-100 22h110m-110 22h80"
+              fill="#e8ecd9"
+              stroke="#31543b"
+              strokeWidth="3"
+            />
+            <text x="142" y="180" textAnchor="middle">
+              Indexed entry
+            </text>
+            <text x="442" y="180" textAnchor="middle">
+              Source
+            </text>
+          </svg>
+          <p>
+            {chosen.description ||
+              "Follow this source-backed entry to see what is established about its behavior."}
+          </p>
+          <button
+            type="button"
+            className="action fg-primary"
+            onClick={() => setStarted(true)}
+          >
+            Start walkthrough
+          </button>{" "}
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => open(chosen.path, chosen.line)}
+          >
+            View source
+          </button>
+        </aside>
+      </div>
+      {!started && items.length > 8 && (
+        <button
+          type="button"
+          className="action"
+          onClick={() => setShowAll(!showAll)}
+        >
+          {showAll ? "Show fewer entries" : `Show all ${items.length} entries`}
+        </button>
+      )}
+      {started && (
+        <section className="atlas-general-lesson" key={chosen.id}>
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => setStarted(false)}
+          >
+            ← Back to feature atlas
+          </button>
+          <h3>{chosen.label}</h3>
+          {chosen.description && <p>{chosen.description}</p>}
+          {!!chosen.inputs?.length && (
+            <p>Declared inputs: {chosen.inputs.join(", ")}.</p>
+          )}
+          <button
+            type="button"
+            className="action"
+            onClick={() => open(chosen.path, chosen.line)}
+          >
+            Open its source
+          </button>
+          {chosen.traces?.map((trace) => (
+            <WorkerHandoff
+              key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
+              trace={trace}
+              open={open}
+            />
+          ))}
+          {chosen.handler_line && (
+            <FunctionWalkthrough
+              base={base}
+              item={{ path: chosen.path, start_line: chosen.handler_line }}
+              open={open}
+            />
+          )}
+        </section>
+      )}
+    </>
   );
 }
 
@@ -265,6 +342,21 @@ function ScreenEntries({
   const [selected, setSelected] = useState<string>();
   const [showAll, setShowAll] = useState(false);
   const [role, setRole] = useState("");
+  const [audience, setAudience] = useState<
+    "" | "current-user" | "no-current-user"
+  >("");
+  const [search, setSearch] = useState("");
+  const [started, setStarted] = useState(false);
+  const walkthrough = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (started) {
+      walkthrough.current?.focus({ preventScroll: true });
+      walkthrough.current?.scrollIntoView({
+        block: "start",
+        behavior: "instant",
+      });
+    }
+  }, [started]);
   const roleLabels = [...new Set(items.flatMap((item) => item.roles))].sort();
   const filtered = (
     role ? items.filter((item) => item.roles.includes(role)) : [...items]
@@ -282,9 +374,30 @@ function ScreenEntries({
   const screenRoutes = new Set(
     filtered.filter((item) => item.kind === "screen").map((item) => item.route),
   );
-  const entries = filtered.filter(
-    (item) => !(item.kind === "navigation" && screenRoutes.has(item.route)),
+  const audienceRoutes = new Set(
+    items
+      .filter((item) => item.visibility === audience && item.route)
+      .map((item) => item.route),
   );
+  const entries = filtered
+    .filter(
+      (item) => !(item.kind === "navigation" && screenRoutes.has(item.route)),
+    )
+    .filter(
+      (item) => !audience || (item.route && audienceRoutes.has(item.route)),
+    )
+    .filter((item) => {
+      const query = search.trim().toLocaleLowerCase();
+      return (
+        !query ||
+        [
+          displayName(item),
+          item.label,
+          names.get(item.route ?? "")?.label,
+          item.route,
+        ].some((value) => value?.toLocaleLowerCase().includes(query))
+      );
+    });
   entries.sort(
     (a, b) =>
       Number(names.has(b.route ?? "")) - Number(names.has(a.route ?? "")),
@@ -292,177 +405,228 @@ function ScreenEntries({
   const visible = showAll
     ? entries
     : entries.filter((item, index) => index < 8 || item.id === selected);
-  const chosen = items.find((item) => item.id === selected);
+  const chosen = entries.find((item) => item.id === selected) ?? entries[0];
   return (
     <div className="space-y-3">
-      <h2>Pick a screen to learn</h2>
-      {["no-current-user", "current-user"].map((audience) => {
-        const byLabel = new Map(
-          items
-            .filter((item) => item.visibility === audience)
-            .map((item) => [item.label, item]),
-        );
-        const links = [...byLabel.values()].slice(0, 5);
-        return links.length ? (
-          <div key={audience}>
-            <p>
-              <strong>
-                {audience === "current-user"
-                  ? "With a current user"
-                  : "Without a current user"}
-              </strong>
-            </p>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1">
-              {links.map((link) => {
-                const targets = items.filter(
-                  (item) => item.kind === "screen" && item.route === link.route,
-                );
-                const target = targets.length === 1 ? targets[0] : link;
-                return (
-                  <li key={link.id}>
-                    <button
-                      type="button"
-                      className="fg-source-link"
-                      aria-label={`Start with ${link.label}`}
-                      aria-expanded={
-                        targets.length <= 1 ? selected === target.id : undefined
-                      }
-                      onClick={() => {
-                        if (targets.length > 1) {
-                          open(link.path, link.line);
-                          return;
-                        }
-                        setRole("");
-                        setSelected(
-                          selected === target.id ? undefined : target.id,
-                        );
-                      }}
-                    >
-                      {link.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null;
-      })}
-      <p>
-        These names come from link labels, headings, or component names in the
-        source. They may not appear in the app, and other screens and actions
-        may be missing. Visibility and permissions have not been verified.
-      </p>
-      {roleLabels.length > 0 && (
+      <h2 className="sr-only">Pick a screen to learn</h2>
+      {items.some((item) => item.visibility) && (
+        <fieldset
+          className="atlas-role-filter"
+          aria-label="Navigation observed by sign-in state"
+        >
+          {(
+            [
+              ["", "All"],
+              ["no-current-user", "Signed out"],
+              ["current-user", "Signed in"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={audience === value}
+              onClick={() => {
+                setAudience(value);
+                setSelected(undefined);
+                setStarted(false);
+                setShowAll(false);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="sr-only">
+            Filters navigation labels observed in source; they do not establish
+            permissions.
+          </span>
+        </fieldset>
+      )}
+      {audience && (
+        <p className="atlas-evidence-note">
+          Showing observed navigation for this state. Access to other screens is
+          unknown.
+        </p>
+      )}
+      <details className="atlas-disclosure">
+        <summary>About these results</summary>
+        <p>
+          These names come from link labels, headings, or component names in the
+          source. Other screens and actions may be missing. Visibility and
+          permissions have not been verified. The sign-in filters show links
+          associated with that state in the indexed navigation.
+        </p>
+      </details>
+      <details className="atlas-search">
+        <summary>Find a screen or feature</summary>
         <label className="field">
-          Filter by a role label in the source
-          <select
-            value={role}
+          <span className="sr-only">Find a screen or feature</span>
+          <input
+            type="search"
+            value={search}
+            placeholder="Search names or routes"
             onChange={(event) => {
-              setRole(event.target.value);
+              setSearch(event.target.value);
               setSelected(undefined);
+              setStarted(false);
               setShowAll(false);
             }}
-          >
-            <option value="">All named items</option>
-            {roleLabels.map((label) => (
-              <option key={label} value={label}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <span className="text-sm text-muted">
+          />
+        </label>
+      </details>
+      {(search.trim() || audience || role) && entries.length === 0 && (
+        <p role="status">
+          No matching screens were found in the indexed entries. Other features
+          may still exist.
+        </p>
+      )}
+      {roleLabels.length > 0 && (
+        <fieldset
+          className="atlas-role-filter"
+          aria-label="Filter by role labels found in source"
+        >
+          {["", ...roleLabels].map((label) => (
+            <button
+              key={label || "all"}
+              type="button"
+              aria-pressed={role === label}
+              onClick={() => {
+                setRole(label);
+                setSelected(undefined);
+                setStarted(false);
+                setShowAll(false);
+              }}
+            >
+              {label || "All"}
+            </button>
+          ))}
+          <span className="sr-only">
             Some items have no role label. These labels do not prove access
             permissions.
           </span>
-        </label>
+        </fieldset>
       )}
-      <ul className="space-y-2">
-        {visible.map((item) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              className="fg-source-link text-left"
-              aria-expanded={chosen?.id === item.id}
-              onClick={() =>
-                setSelected(chosen?.id === item.id ? undefined : item.id)
-              }
-            >
-              {(item.kind === "screen" && names.get(item.route ?? "")?.label) ||
-                displayName(item)}
-            </button>
-            {chosen?.id === item.id && (
-              <div className="pl-3 space-y-2">
-                {item.kind === "screen" && !item.state_key && (
-                  <>
-                    <p className="text-sm text-muted">
-                      {names.has(item.route ?? "")
-                        ? "This label links to the same path declared by the screen."
-                        : "This screen name is formatted from a component name in the code."}
-                    </p>
-                    {names.has(item.route ?? "") && (
-                      <button
-                        className="fg-source-link"
-                        type="button"
-                        onClick={() => {
-                          const label = names.get(item.route ?? "");
-                          if (label) open(label.path, label.line);
-                        }}
-                      >
-                        See where this appears in navigation
-                      </button>
-                    )}
-                    <details>
-                      <summary>Technical details</summary>
-                      <p>
-                        Component: {item.component}. Route pattern from nested
-                        declarations: {item.route}. Runtime behavior is not
-                        verified.
+      <div className="atlas-feature-layout" data-started={started}>
+        <ul className="atlas-feature-list space-y-2">
+          {visible.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="atlas-feature-choice text-left"
+                aria-pressed={chosen?.id === item.id}
+                onClick={() => {
+                  setSelected(item.id);
+                  setStarted(false);
+                }}
+              >
+                {(item.kind === "screen" &&
+                  names.get(item.route ?? "")?.label) ||
+                  displayName(item)}
+              </button>
+              {started && chosen?.id === item.id && (
+                <div ref={walkthrough} tabIndex={-1} className="pl-3 space-y-2">
+                  <button
+                    type="button"
+                    className="fg-source-link"
+                    onClick={() => setStarted(false)}
+                  >
+                    ← Back to feature atlas
+                  </button>
+                  {item.kind === "screen" && !item.state_key && (
+                    <>
+                      <p className="text-sm text-muted">
+                        {names.has(item.route ?? "")
+                          ? "This label links to the same path declared by the screen."
+                          : "This screen name is formatted from a component name in the code."}
                       </p>
-                    </details>
-                  </>
-                )}
-                {item.roles.length > 0 && (
-                  <p className="text-sm text-muted">
-                    Role labels listed alongside this item:{" "}
-                    {item.roles.join(", ")}. This does not establish access
-                    rules.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="action"
-                  onClick={() => open(item.path, item.line)}
-                >
-                  Open its source
-                </button>
-                {item.state_key && item.implementation && item.renderer && (
-                  <StateScreen item={item} open={open} />
-                )}
-                {item.kind === "screen" && !item.state_key && (
-                  <ScreenWalkthrough
+                      {names.has(item.route ?? "") && (
+                        <button
+                          className="fg-source-link"
+                          type="button"
+                          onClick={() => {
+                            const label = names.get(item.route ?? "");
+                            if (label) open(label.path, label.line);
+                          }}
+                        >
+                          See where this appears in navigation
+                        </button>
+                      )}
+                      <details>
+                        <summary>Technical details</summary>
+                        <p>
+                          Component: {item.component}. Route pattern from nested
+                          declarations: {item.route}. Runtime behavior is not
+                          verified.
+                        </p>
+                      </details>
+                    </>
+                  )}
+                  {item.roles.length > 0 && (
+                    <p className="text-sm text-muted">
+                      Role labels listed alongside this item:{" "}
+                      {item.roles.join(", ")}. This does not establish access
+                      rules.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => open(item.path, item.line)}
+                  >
+                    Open its source
+                  </button>
+                  {item.state_key && item.implementation && item.renderer && (
+                    <StateScreen item={item} open={open} />
+                  )}
+                  {item.kind === "screen" && !item.state_key && (
+                    <ScreenWalkthrough
+                      base={base}
+                      path={item.path}
+                      line={item.line}
+                      title={
+                        names.get(item.route ?? "")?.label || displayName(item)
+                      }
+                      open={open}
+                    />
+                  )}
+                  <SearchPanel
+                    key={`${base}:${item.id}`}
                     base={base}
-                    path={item.path}
-                    line={item.line}
                     open={open}
+                    oneClick
+                    context={item.component}
+                    suggested={
+                      item.kind === "screen"
+                        ? `Explain what the ${item.component} screen lets someone do, what information it needs and what happens next. Use only the indexed source and say what remains unknown.`
+                        : `What does the navigation item ${JSON.stringify(item.label)} do? Explain its purpose, inputs and outcomes only where the indexed source establishes them.`
+                    }
                   />
-                )}
-                <SearchPanel
-                  key={`${base}:${item.id}`}
-                  base={base}
-                  open={open}
-                  oneClick
-                  context={item.component}
-                  suggested={
-                    item.kind === "screen"
-                      ? `Explain what the ${item.component} screen lets someone do, what information it needs and what happens next. Use only the indexed source and say what remains unknown.`
-                      : `What does the navigation item ${JSON.stringify(item.label)} do? Explain its purpose, inputs and outcomes only where the indexed source establishes them.`
-                  }
-                />
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        <aside
+          className="atlas-feature-preview"
+          aria-label="Selected feature preview"
+        >
+          {chosen ? (
+            <>
+              <p className="atlas-eyebrow">Selected from the project</p>
+              <h3>
+                {names.get(chosen.route ?? "")?.label || displayName(chosen)}
+              </h3>
+              <AtlasIllustration
+                base={base}
+                item={chosen}
+                open={open}
+                start={() => setStarted(true)}
+              />
+            </>
+          ) : (
+            <p>Choose a screen to see its learning path.</p>
+          )}
+        </aside>
+      </div>
       {entries.length > 8 && (
         <button
           type="button"
@@ -473,6 +637,392 @@ function ScreenEntries({
         </button>
       )}
     </div>
+  );
+}
+
+function AtlasIllustration({
+  base,
+  item,
+  open,
+  start,
+}: {
+  base: string;
+  item: Observation;
+  open: (path: string, line: number) => void;
+  start: () => void;
+}) {
+  const query = useQuery({
+    queryKey: [base, "screen-walkthrough", item.path, item.line],
+    queryFn: () =>
+      api<{
+        walkthrough: {
+          path: string;
+          line: number;
+          fields: { label: string }[];
+          actions: {
+            label: string;
+            outcomes?: { label: string; detail?: string }[];
+          }[];
+        } | null;
+      }>(
+        `${base}/intelligence/screen-walkthrough?${new URLSearchParams({ path: item.path, line: String(item.line) })}`,
+      ),
+    enabled: item.kind === "screen" && !item.state_key,
+    staleTime: Infinity,
+  });
+  const walkthrough = query.data?.walkthrough;
+  const publishAction = walkthrough?.actions.find((action) =>
+    /\bpublish\b/i.test(action.label),
+  );
+  const displayAction = publishAction ?? walkthrough?.actions[0];
+  const articleRedirect = publishAction?.outcomes?.some((outcome) =>
+    outcome.detail?.startsWith("/article/"),
+  );
+  return (
+    <>
+      {articleRedirect && publishAction ? (
+        <PublishingIllustration action={publishAction.label} />
+      ) : (
+        <svg
+          className="atlas-illustration"
+          viewBox="0 -38 800 278"
+          role="img"
+          aria-label="An illustrated screen and its indexed implementation"
+        >
+          <g className="atlas-annotation">
+            <circle cx="40" cy="-16" r="15" />
+            <text x="40" y="-11" textAnchor="middle">
+              1
+            </text>
+            <text x="65" y="-11">
+              Information
+            </text>
+            <circle cx="355" cy="-16" r="15" />
+            <text x="355" y="-11" textAnchor="middle">
+              2
+            </text>
+            <text x="380" y="-11">
+              Action
+            </text>
+            {!!displayAction?.outcomes?.length && (
+              <>
+                <circle cx="620" cy="-16" r="15" />
+                <text x="620" y="-11" textAnchor="middle">
+                  3
+                </text>
+                <text x="645" y="-11">
+                  Client result
+                </text>
+              </>
+            )}
+          </g>
+          <path
+            d="M45 47Q37 47 37 58v115q0 10 10 10h175q10 0 10-10V58q0-11-10-11Z"
+            fill="#fffaf0"
+            stroke="#294a32"
+            strokeWidth="3"
+          />
+          <path
+            d="M38 74h193M54 60h5m9 0h5m9 0h5"
+            fill="none"
+            stroke="#6b7e62"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M49 203c9-34 26-44 35-47-1 16-6 31-18 47m7 0c15-27 33-29 44-27-9 15-20 24-36 27m410 0c-8-32-23-41-32-45 1 16 7 32 18 45m-5 0c-14-25-30-29-40-26 8 14 18 23 32 26"
+            fill="#dce6cd"
+            stroke="#73885f"
+            strokeWidth="2"
+          />
+          {walkthrough?.fields.slice(0, 2).map((field, index) => (
+            <g key={field.label}>
+              <rect
+                x="58"
+                y={88 + index * 32}
+                width="150"
+                height="23"
+                rx="3"
+                fill="#f8f3e9"
+                stroke="#b4bca7"
+              />
+              <text
+                x="65"
+                y={104 + index * 32}
+                className="atlas-illustration__detail"
+              >
+                {field.label.length > 20
+                  ? `${field.label.slice(0, 19)}…`
+                  : field.label}
+              </text>
+            </g>
+          ))}
+          <path
+            d="M245 112h85m-12-9 12 9-12 9"
+            fill="none"
+            stroke="#bd861c"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          {publishAction ? (
+            <g>
+              <path
+                d="M405 95c12-14 25-18 25-33a22 22 0 1 1 42 0c0 15 13 19 25 33l-3 13h-86z"
+                fill="#bd925d"
+                stroke="#294a32"
+                strokeWidth="3"
+              />
+              <path
+                d="M385 111h130l12 39H373z"
+                fill="#e3ca98"
+                stroke="#294a32"
+                strokeWidth="3"
+              />
+              <path
+                d="M373 150h154v12H373z"
+                fill="#69825b"
+                stroke="#294a32"
+                strokeWidth="3"
+              />
+              <path d="M398 120h104" stroke="#b18248" strokeWidth="2" />
+            </g>
+          ) : (
+            <g>
+              <path
+                d="M355 55h180v120H355z"
+                fill="#e8ecd9"
+                stroke="#294a32"
+                strokeWidth="3"
+              />
+              <circle
+                cx="445"
+                cy="94"
+                r="20"
+                fill="#f8f3e9"
+                stroke="#294a32"
+                strokeWidth="2"
+              />
+              <path
+                d="M435 94h20m-7-7 7 7-7 7"
+                fill="none"
+                stroke="#294a32"
+                strokeWidth="2"
+              />
+            </g>
+          )}
+          {displayAction && (
+            <text
+              x="445"
+              y="143"
+              textAnchor="middle"
+              className="atlas-illustration__detail"
+            >
+              {displayAction.label.length > 20
+                ? `${displayAction.label.slice(0, 19)}…`
+                : displayAction.label}
+            </text>
+          )}
+          {!!displayAction?.outcomes?.length && (
+            <g>
+              <path
+                d="M545 112h55m-10-8 10 8-10 8"
+                fill="none"
+                stroke="#bd861c"
+                strokeWidth="3"
+              />
+              <rect
+                x="620"
+                y="45"
+                width="145"
+                height="135"
+                rx="6"
+                fill="#fffaf0"
+                stroke="#294a32"
+                strokeWidth="3"
+              />
+              <path
+                d="M620 68h145M638 93h108m-108 17h94m-94 17h101m-101 17h72"
+                fill="none"
+                stroke="#92a184"
+                strokeWidth="2"
+              />
+              <text x="692" y="215" textAnchor="middle">
+                Client outcome
+              </text>
+            </g>
+          )}
+          <text x="135" y="215" textAnchor="middle">
+            Indexed screen
+          </text>
+          <text x="445" y="215" textAnchor="middle">
+            {walkthrough?.actions.length
+              ? "Action in the code"
+              : "Implementation"}
+          </text>
+        </svg>
+      )}
+      {query.isFetching ? (
+        <p role="status">Reading the indexed screen…</p>
+      ) : articleRedirect ? null : walkthrough ? (
+        <p>
+          {walkthrough.fields.length
+            ? `Information includes ${walkthrough.fields
+                .slice(0, 3)
+                .map((field) => field.label)
+                .join(", ")}. `
+            : "No inputs were established. "}
+          {walkthrough.actions.length
+            ? `Available actions include ${walkthrough.actions
+                .slice(0, 2)
+                .map((action) => action.label)
+                .join(" and ")}.`
+            : "No linked action was established."}
+        </p>
+      ) : (
+        <p>
+          Follow the indexed source to see what this screen does. A complete
+          behavior may not be available.
+        </p>
+      )}
+      <button type="button" className="action fg-primary" onClick={start}>
+        Start walkthrough
+      </button>{" "}
+      <button
+        type="button"
+        className="fg-source-link"
+        disabled={query.isFetching}
+        onClick={() =>
+          open(
+            walkthrough?.path ?? item.implementation?.path ?? item.path,
+            walkthrough?.line ?? item.implementation?.line ?? item.line,
+          )
+        }
+      >
+        View source
+      </button>
+    </>
+  );
+}
+
+function PublishingIllustration({ action }: { action: string }) {
+  return (
+    <figure
+      className="atlas-publishing"
+      aria-label="Draft, publish action, and the client redirect"
+    >
+      <div className="atlas-publishing__caption">
+        <span>1</span> Write a draft in the editor.
+      </div>
+      <div className="atlas-publishing__caption">
+        <span>3</span> The response supplies the article page address.
+      </div>
+      <svg viewBox="0 0 800 320" aria-hidden="true">
+        <g stroke="#334637" strokeWidth="2.4" strokeLinejoin="round">
+          <path d="M31 74 220 55l23 219-191 18Z" fill="#e9ddc2" stroke="none" />
+          <path d="M20 61 216 39l23 217-32 25-164 16Z" fill="#fff9ec" />
+          <path d="m207 281 2-29 30 4" fill="#e8ddc3" />
+          <g transform="rotate(-7 120 105)">
+            <rect
+              x="65"
+              y="83"
+              width="109"
+              height="42"
+              rx="6"
+              fill="none"
+              stroke="#b56f53"
+            />
+            <text
+              x="119"
+              y="112"
+              textAnchor="middle"
+              fill="#9e5038"
+              stroke="none"
+              className="atlas-publishing__draft"
+            >
+              Draft
+            </text>
+          </g>
+          <path
+            d="m61 156 134-15m-133 32 130-14m-127 32 112-12m-110 29 136-13m-134 30 109-11m-107 28 71-7"
+            stroke="#9e9b88"
+            strokeLinecap="round"
+          />
+          <path
+            d="M254 169h59m-11-8 11 8-11 8M493 169h58m-10-8 10 8-10 8"
+            fill="none"
+            strokeDasharray="7 6"
+            strokeLinecap="round"
+          />
+          <path d="m339 188 140-23 19 54-141 24-25-13Z" fill="#986639" />
+          <path d="m342 178 133-23 13 47-137 24Z" fill="#d6a266" />
+          <path d="m349 187 120-21 7 29-120 21Z" fill="#f2dfaf" />
+          <path
+            d="M383 155c0-10 9-19 9-37 0-14-15-28-16-44-2-24 16-40 36-39 21 0 36 18 33 41-2 16-19 30-19 44s10 22 11 33c-17 10-38 11-54 2Z"
+            fill="#ba854d"
+          />
+          <path
+            d="M389 72c1-12 7-19 18-22m-12 98c10 4 21 3 30-1"
+            stroke="#e8bb7b"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="m475 86 14-21m-3 32 24-12m-20 26 22-1"
+            fill="none"
+            stroke="#b88320"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <text
+            x="412"
+            y="196"
+            textAnchor="middle"
+            transform="rotate(-10 412 196)"
+            fill="#213b29"
+            stroke="none"
+            className="atlas-publishing__stamp"
+          >
+            {action}
+          </text>
+          <path d="M577 57 786 67l-4 221-211-1Z" stroke="none" fill="#e9ddc2" />
+          <path d="M571 45q101 0 204 9l-5 223-207-1Z" fill="#fff9ec" />
+          <path d="M571 67q103-1 203 8" fill="none" />
+          <circle cx="584" cy="57" r="3.5" fill="#dca64d" />
+          <circle cx="596" cy="57" r="3.5" fill="#9baa7d" />
+          <circle cx="608" cy="58" r="3.5" fill="#9baa7d" />
+          <text
+            x="669"
+            y="111"
+            textAnchor="middle"
+            fill="#213b29"
+            stroke="none"
+            className="atlas-publishing__draft"
+          >
+            Article page
+          </text>
+          <path d="M588 129h158v69H588Z" fill="#dce8e3" stroke="none" />
+          <path
+            d="M588 174q30-26 59-22 23 4 47 23l52-19v42H588Z"
+            stroke="none"
+            fill="#a7b398"
+          />
+          <path
+            d="M588 183q35-19 72-10t86 5v20H588Z"
+            stroke="none"
+            fill="#718760"
+          />
+          <path
+            d="m588 217 149 2m-149 12 149 2m-149 11 104 3"
+            fill="none"
+            stroke="#9e9b88"
+            strokeLinecap="round"
+          />
+        </g>
+      </svg>
+      <div className="atlas-publishing__caption atlas-publishing__action">
+        <span>2</span> Choose {action}.
+      </div>
+    </figure>
   );
 }
 

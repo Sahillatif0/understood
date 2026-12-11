@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import { api } from "./api";
 import { NormalizeExperiment } from "./teaching-journey";
 import "./visual-decision.css";
@@ -279,6 +279,148 @@ function PhotoPrediction({
           </button>
         ))}
       </details>
+      {checked && <PhotoComparison example={example} open={open} />}
+    </section>
+  );
+}
+
+function PhotoComparison({
+  example,
+  open,
+}: {
+  example: DecisionExample;
+  open: (path: string, line: number) => void;
+}) {
+  const [comparison, setComparison] = useState(50);
+  const before = example.cases.find(
+    (item) => item.visual === "retake" || item.visual === "stop",
+  );
+  const after = example.cases.find(
+    (item) => item.visual === "ready" || item.visual === "continue",
+  );
+  if (!before || !after) return null;
+  return (
+    <section className="photo-comparison" aria-label="Compare outcomes">
+      <p className="visual-journey__eyebrow">
+        The side-by-side experiment · Learning simulation
+      </p>
+      <h3>What changes when you replace the photo?</h3>
+      <p>
+        These are synthetic examples. No photo is uploaded and no application is
+        submitted. “Ready to review” refers only to this photo check; other
+        checks may still apply.
+      </p>
+      <div
+        className="photo-comparison__scene"
+        style={{ "--compare-position": comparison / 100 } as CSSProperties}
+      >
+        {[before, after].map((sample, index) => (
+          <div
+            className="photo-comparison__sample"
+            data-emphasis={index === (comparison < 50 ? 0 : 1)}
+            key={sample.id}
+          >
+            <strong>{index === 0 ? "Before" : "After"}</strong>
+            <span>{index === 0 ? "Retake needed" : "Ready to review"}</span>
+            <svg
+              viewBox="0 0 200 165"
+              aria-label={`Synthetic ${index === 0 ? "first" : "replacement"} document`}
+              role="img"
+            >
+              <path
+                d="M31 23 166 14l4 138-143 3q8-63 4-132Z"
+                fill="#fffaf0"
+                stroke="#31543b"
+                strokeWidth="3"
+              />
+              <text
+                x="100"
+                y="45"
+                textAnchor="middle"
+                fill="#31543b"
+                fontSize="18"
+              >
+                SAMPLE
+              </text>
+              <path
+                d="m51 65 96-7m-97 18 89-5m-90 17 61-5m-62 18 98-5m-99 18 47-3m-48 16 35-2m33-12 32-3 1 14-33 2Z"
+                stroke="#75816b"
+                strokeWidth="3"
+              />
+            </svg>
+            <p>{sample.choice}</p>
+          </div>
+        ))}
+        <div className="photo-comparison__check" aria-hidden="true">
+          <svg viewBox="0 0 48 40" aria-hidden="true">
+            <path
+              d="M3 11h9l4-6h15l4 6h10v25H3z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="24"
+              cy="23"
+              r="7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            />
+          </svg>
+          <strong>Photo check</strong>
+        </div>
+        <div className="photo-comparison__divider" aria-hidden="true" />
+        <label className="photo-comparison__control">
+          <span className="sr-only">Compare the samples</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={comparison}
+            aria-valuetext={
+              comparison < 50
+                ? "Before: Retake needed"
+                : "After: Ready to review"
+            }
+            onChange={(event) => setComparison(Number(event.target.value))}
+          />
+        </label>
+      </div>
+      <div className="photo-comparison__buttons">
+        <button
+          type="button"
+          className="action"
+          onClick={() => setComparison(0)}
+        >
+          Focus on before
+        </button>
+        <button
+          type="button"
+          className="action"
+          onClick={() => setComparison(100)}
+        >
+          Focus on after
+        </button>
+      </div>
+      <p role="status">
+        {comparison < 50 ? before.explanation : after.explanation}
+      </p>
+      <details>
+        <summary>Explore the check</summary>
+        <button
+          type="button"
+          className="fg-source-link"
+          onClick={() =>
+            open(
+              (comparison < 50 ? before : after).source.path,
+              (comparison < 50 ? before : after).source.line,
+            )
+          }
+        >
+          Open the source for this outcome
+        </button>
+      </details>
     </section>
   );
 }
@@ -296,7 +438,14 @@ function JourneyPlayer({
 }) {
   const preparation = journey.preparation ?? [];
   const first = preparation.length ? -2 : journey.entry ? -1 : 0;
-  const [position, move] = useState(first);
+  const [position, setPosition] = useState(first);
+  const [practiceOpen, setPracticeOpen] = useState(false);
+  const [showDocuments, setShowDocuments] = useState(false);
+  function move(next: number) {
+    setPosition(next);
+    setPracticeOpen(false);
+    setShowDocuments(false);
+  }
   const [showTracking, revealTracking] = useState(false);
   const step = examples[position];
   const entry = journey.entry;
@@ -304,14 +453,21 @@ function JourneyPlayer({
   const trial = examples.findIndex(
     (item) => item.presentation === "document-retake",
   );
+  const documents = preparation.filter((item) => /\bdoc/i.test(item.title));
+  const canRevisitDocuments = trial >= 0 && documents.length > 0;
+  function openDocuments() {
+    move(first);
+    setShowDocuments(true);
+  }
   return (
     <section
       className={lessonFirst ? "visual-journey lesson-first" : "visual-journey"}
       aria-label={`${journey.title} journey`}
+      data-trial={position === trial && trial >= 0 && practiceOpen}
     >
       <header className="visual-journey__masthead">
         <div>
-          <p className="visual-journey__eyebrow">Guided demo</p>
+          <p className="visual-journey__eyebrow">Learning map</p>
           <h3>
             {journey.title}
             {lessonFirst && tracking ? ` → ${tracking.title}` : ""}
@@ -330,14 +486,18 @@ function JourneyPlayer({
       <ol className="visual-journey__steps" aria-label="Journey steps">
         {preparation.length > 0 && (
           <li aria-current={position === -2 ? "step" : undefined}>
-            <strong>Prepare</strong>
-            <span>Start and fill in the form</span>
+            <button type="button" onClick={() => move(-2)}>
+              <strong>Prepare</strong>
+              <span>Start and fill in the form</span>
+            </button>
           </li>
         )}
         {entry && (
           <li aria-current={position === -1 ? "step" : undefined}>
-            <strong>Start on the screen</strong>
-            <span>{entry.title}</span>
+            <button type="button" onClick={() => move(-1)}>
+              <strong>Start on the screen</strong>
+              <span>{entry.title}</span>
+            </button>
           </li>
         )}
         {examples.map((item, index) => (
@@ -345,23 +505,159 @@ function JourneyPlayer({
             key={item.id}
             aria-current={position === index ? "step" : undefined}
           >
-            <strong>{index + 1}. Check</strong>
-            <span>{item.title}</span>
+            <button type="button" onClick={() => move(index)}>
+              <strong>{index + 1}. Check</strong>
+              <span>{item.title}</span>
+            </button>
           </li>
         ))}
         <li aria-current={position === examples.length ? "step" : undefined}>
-          <strong>{examples.length + 1}. Result</strong>
-          <span>What the code does next</span>
+          <button type="button" onClick={() => move(examples.length)}>
+            <strong>{examples.length + 1}. Result</strong>
+            <span>What the code does next</span>
+          </button>
         </li>
       </ol>
+      <section
+        className="visual-journey__map"
+        aria-label="Illustrated learning path"
+      >
+        <svg
+          viewBox="0 0 600 390"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M97 152 C169 150 196 196 278 158 S395 156 440 172Q487 183 504 152"
+            fill="none"
+            stroke="#c9911c"
+            strokeWidth="3"
+          />
+          <path
+            d="m190 172 12-3-8-8m243 11 12-3-7-8"
+            fill="none"
+            stroke="#c9911c"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          {canRevisitDocuments && (
+            <path
+              d="M268 185c-85 23-80 105-6 106m-9-8 10 8-10 6m82-24c21-16 19-58-16-81m2 12-3-13 13 2"
+              fill="none"
+              stroke="#c9911c"
+              strokeWidth="2.5"
+            />
+          )}
+        </svg>
+        <button
+          type="button"
+          aria-current={
+            position === first && !showDocuments ? "step" : undefined
+          }
+          onClick={() => move(first)}
+        >
+          <JourneyIcon kind="screen" />
+          <strong>{entry?.title ?? "Start with the source"}</strong>
+        </button>
+        <button
+          type="button"
+          aria-current={
+            showDocuments ||
+            (!canRevisitDocuments && position === Math.max(trial, 0))
+              ? "step"
+              : undefined
+          }
+          onClick={
+            canRevisitDocuments ? openDocuments : () => move(Math.max(trial, 0))
+          }
+        >
+          <JourneyIcon
+            kind={
+              canRevisitDocuments
+                ? "documents"
+                : trial >= 0
+                  ? "camera"
+                  : "check"
+            }
+          />
+          <strong>
+            {canRevisitDocuments
+              ? "Add documents"
+              : (examples[Math.max(trial, 0)]?.title ?? "Follow the check")}
+          </strong>
+        </button>
+        <button
+          type="button"
+          aria-current={position === examples.length ? "step" : undefined}
+          onClick={() => move(examples.length)}
+        >
+          <JourneyIcon kind="check" />
+          <strong>{journey.end?.title ?? "Known boundary"}</strong>
+        </button>
+        {trial >= 0 && (
+          <button
+            type="button"
+            className="visual-journey__branch"
+            aria-current={position === trial ? "step" : undefined}
+            onClick={() => move(trial)}
+          >
+            <JourneyIcon kind="camera" />
+            Retake a photo
+          </button>
+        )}
+        {canRevisitDocuments && (
+          <button
+            type="button"
+            className="visual-journey__revisit"
+            onClick={openDocuments}
+          >
+            Revisit document inputs <span>(learning navigation)</span>
+          </button>
+        )}
+      </section>
       <p role="status">
-        {step
-          ? `Check ${position + 1} of ${examples.length}`
-          : position < 0
-            ? "Start on the screen"
-            : "End of this example"}
+        {showDocuments
+          ? "Document inputs"
+          : step
+            ? `Check ${position + 1} of ${examples.length}`
+            : position < 0
+              ? "Start on the screen"
+              : "End of this example"}
       </p>
-      {position === -2 && preparation.length ? (
+      {showDocuments ? (
+        <section className="visual-decision visual-journey__stage visual-journey__documents">
+          <p className="fg-kicker">Lesson</p>
+          <h2>Add documents</h2>
+          <JourneyIcon kind="documents" />
+          <p>
+            The indexed browser test adds these documents before reviewing the
+            form.
+          </p>
+          <ul>
+            {documents.map((item) => (
+              <li key={item.line}>
+                <button
+                  type="button"
+                  className="fg-source-link"
+                  onClick={() => open(item.path, item.line)}
+                >
+                  {item.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="action fg-primary"
+            onClick={() => {
+              move(trial);
+              setPracticeOpen(true);
+            }}
+          >
+            Try this step
+          </button>
+        </section>
+      ) : position === -2 && preparation.length ? (
         <div className="visual-decision visual-journey__stage">
           <p className="fg-kicker">Before you submit</p>
           <h2>Start and fill in the form</h2>
@@ -398,7 +694,10 @@ function JourneyPlayer({
             <button
               className="fg-text-action lesson-first__shortcut"
               type="button"
-              onClick={() => move(trial)}
+              onClick={() => {
+                move(trial);
+                setPracticeOpen(true);
+              }}
             >
               Try the photo check with a complete form
             </button>
@@ -459,13 +758,46 @@ function JourneyPlayer({
             </div>
           </details>
         </div>
-      ) : step && lessonFirst && step.presentation === "document-retake" ? (
+      ) : step &&
+        lessonFirst &&
+        step.presentation === "document-retake" &&
+        practiceOpen ? (
         <PhotoPrediction
           key={step.id}
           example={step}
           open={open}
           next={() => move(position + 1)}
         />
+      ) : step && lessonFirst && step.presentation === "document-retake" ? (
+        <section className="visual-decision visual-journey__stage">
+          <p className="fg-kicker">Selected step</p>
+          <h2>{step.title}</h2>
+          <p>See how a document flagged for retake affects this check.</p>
+          <p>
+            This example follows a condition found in the indexed source. It
+            does not upload or inspect a photo.
+          </p>
+          <button
+            type="button"
+            className="action fg-primary"
+            onClick={() => setPracticeOpen(true)}
+          >
+            Try this step
+          </button>
+          <details>
+            <summary>View supporting source</summary>
+            {step.cases.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="fg-source-link"
+                onClick={() => open(item.source.path, item.source.line)}
+              >
+                {item.source.label}
+              </button>
+            ))}
+          </details>
+        </section>
       ) : step ? (
         <VisualDecision
           key={step.id}
@@ -555,6 +887,109 @@ function JourneyPlayer({
         </button>
       )}
     </section>
+  );
+}
+
+function JourneyIcon({
+  kind,
+}: {
+  kind: "screen" | "camera" | "check" | "documents";
+}) {
+  return (
+    <svg viewBox="0 0 90 80" aria-hidden="true">
+      <path
+        d="M10 65c6-14 14-15 20-12-3 8-9 12-20 12m70 0c-6-14-14-15-20-12 3 8 9 12 20 12"
+        fill="#dbe6c8"
+        stroke="#718b5f"
+        strokeWidth="2"
+      />
+      {kind === "screen" ? (
+        <>
+          <rect
+            x="15"
+            y="8"
+            width="60"
+            height="45"
+            rx="4"
+            fill="#f7f1e5"
+            stroke="#31543b"
+            strokeWidth="3"
+          />
+          <path
+            d="M15 19h60M24 29h40M24 36h32M24 43h37"
+            fill="none"
+            stroke="#718b5f"
+            strokeWidth="2"
+          />
+        </>
+      ) : kind === "documents" ? (
+        <g stroke="#31543b" strokeWidth="2">
+          <rect
+            x="36"
+            y="12"
+            width="37"
+            height="53"
+            rx="3"
+            transform="rotate(12 54 38)"
+            fill="#e5cfa6"
+          />
+          <path d="m44 22 21 6m-23 0 20 7m-22 0 19 6" stroke="#ac9270" />
+          <rect
+            x="19"
+            y="16"
+            width="44"
+            height="49"
+            rx="3"
+            transform="rotate(-6 42 42)"
+            fill="#fff9e9"
+          />
+          <path
+            d="m41 28 15-1m-14 8 15-1m-30 12 29-3m-28 9 23-2m-22 8 24-3"
+            stroke="#9d8e75"
+            strokeLinecap="round"
+          />
+          <circle cx="32" cy="31" r="4" fill="#78886e" stroke="none" />
+          <path d="M26 39q5-8 12 0v3H26Z" fill="#78886e" stroke="none" />
+          <path d="M37 20v-7q0-5 5-5t5 5v10q0 4-4 4t-4-4v-8" fill="none" />
+        </g>
+      ) : kind === "camera" ? (
+        <>
+          <path
+            d="M14 25h13l5-8h22l5 8h16v34H14z"
+            fill="#f7f1e5"
+            stroke="#31543b"
+            strokeWidth="3"
+          />
+          <circle
+            cx="45"
+            cy="42"
+            r="11"
+            fill="#dce6cd"
+            stroke="#31543b"
+            strokeWidth="3"
+          />
+        </>
+      ) : (
+        <>
+          <rect
+            x="23"
+            y="8"
+            width="44"
+            height="54"
+            rx="3"
+            fill="#f7f1e5"
+            stroke="#31543b"
+            strokeWidth="3"
+          />
+          <path
+            d="m32 26 5 5 9-11m-14 22 5 5 9-11m6-10h8m-8 16h8"
+            fill="none"
+            stroke="#718b5f"
+            strokeWidth="3"
+          />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -1001,14 +1436,16 @@ export function LinkedScreenDecision({
   start,
   end,
   open,
+  autoStart = false,
 }: {
   base: string;
   path: string;
   start: number;
   end: number;
   open: (path: string, line: number) => void;
+  autoStart?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(autoStart);
   const [selected, setSelected] = useState<string>();
   const query = useCodeExamples(base, expanded);
   const examples = query.data?.examples ?? [];
@@ -1032,6 +1469,7 @@ export function LinkedScreenDecision({
     ) ?? [];
   return (
     <details
+      open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
       className="fg-project-notes"
     >

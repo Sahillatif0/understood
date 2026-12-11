@@ -70,7 +70,6 @@ export function Workspace() {
 function Explorer() {
   const client = useQueryClient();
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
-  const [dark, setDark] = useState(false);
   const [selectedId, selectRepository] = useState<string>();
   const [selectedSnapshot, selectSnapshot] = useState<{
     repositoryId: string;
@@ -81,12 +80,11 @@ function Explorer() {
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [defaultDepth, setDefaultDepth] = useState<Depth>("simple");
-  const [showIntent, setShowIntent] = useState(false);
+  const [showIntent, setShowIntent] = useState(true);
   useEffect(() => {
     const saved = readTeaching("understood:default-depth");
     if (saved && depths.includes(saved as Depth))
       setDefaultDepth(saved as Depth);
-    setShowIntent(readTeaching("understood:entry-intent") === null);
   }, []);
   const settings = useQuery({
     queryKey: ["experience-settings"],
@@ -212,13 +210,6 @@ function Explorer() {
     enqueue.mutate();
   }
   useEffect(() => {
-    try {
-      setDark(localStorage.getItem("understood-field-theme") === "dark");
-    } catch {
-      // Some browser privacy modes disable local storage.
-    }
-  }, []);
-  useEffect(() => {
     if (tab) window.scrollTo({ top: 0, behavior: "instant" });
   }, [tab]);
 
@@ -226,7 +217,7 @@ function Explorer() {
     <div
       className="field-guide fg-workspace"
       data-tab={tab.toLowerCase()}
-      data-theme={dark ? "dark" : "light"}
+      data-theme="light"
     >
       <a className="fg-skip" href="#guide-main">
         Skip to content
@@ -242,18 +233,31 @@ function Explorer() {
           </svg>
           Understood<span aria-hidden="true">.</span>
         </div>
+        <p className="fg-header-tagline">
+          A personal software engineering teacher for any unfamiliar repository.
+        </p>
         {version && !importOpen && (
           <nav aria-label="Project navigation" className="fg-navigation">
+            {repository && (
+              <span className="fg-project-rail-title">{repository.name}</span>
+            )}
             {navigation.map((item) => (
               <button
                 key={item}
                 type="button"
                 aria-current={tab === item ? "page" : undefined}
-                onClick={() => setTab(item)}
+                onClick={() => {
+                  if (item === "Today") setShowIntent(true);
+                  setTab(item);
+                }}
                 className="fg-nav-item"
               >
                 <GuideIcon name={item} />
-                {item}
+                {item === "Today"
+                  ? "Feature Atlas"
+                  : item === "Understand"
+                    ? "Code Guide"
+                    : item}
               </button>
             ))}
           </nav>
@@ -269,6 +273,7 @@ function Explorer() {
                 onChange={(event) => {
                   selectRepository(event.target.value);
                   setImportOpen(false);
+                  setShowIntent(true);
                   setTab("Today");
                 }}
               >
@@ -317,24 +322,6 @@ function Explorer() {
               { label: "Import project", action: () => setImportOpen(true) },
             ]}
           />
-          <button
-            className="fg-theme"
-            type="button"
-            aria-label={dark ? "Use parchment theme" : "Use dark forest theme"}
-            onClick={() => {
-              try {
-                localStorage.setItem(
-                  "understood-field-theme",
-                  dark ? "light" : "dark",
-                );
-              } catch {
-                // Theme selection still works for this session.
-              }
-              setDark(!dark);
-            }}
-          >
-            <GuideIcon name="Moon" />
-          </button>
           {repository && (
             <button
               type="button"
@@ -831,7 +818,7 @@ function ProjectExperience({
       }>(
         `/repositories/${repository.id}/versions/${target}/intelligence/project`,
       ),
-    enabled: tab === "Today",
+    enabled: tab === "Today" && !showIntent,
     staleTime: Infinity,
   });
   const recentAttempt = reviews.data?.attempts.find(
@@ -869,32 +856,39 @@ function ProjectExperience({
   };
   return (
     <>
-      <article className={`fg-page fg-${tab.toLowerCase()}`} key={tab}>
-        {tab !== "Changes" &&
-          !(tab === "Today" && showIntent && !suggestedLesson) && (
-            <div className="fg-page-heading">
-              <p className="fg-kicker">{guideSections[tab].label}</p>
-              <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
-              <p>
-                {tab === "Today"
-                  ? "See what changed and find one useful thing to learn."
-                  : tab === "Understand"
-                    ? "See how your project works, then follow the code when you are ready."
-                    : "Study engineering concepts in your project’s code."}
-              </p>
-            </div>
-          )}
-        {tab === "Today" && showIntent && !suggestedLesson && (
+      <article
+        className={`fg-page fg-${tab.toLowerCase()}`}
+        data-workflow-focus={tab === "Understand" && Boolean(feature)}
+        data-lesson-focus={Boolean(guided)}
+        key={tab}
+      >
+        {tab !== "Changes" && !(tab === "Today" && showIntent) && (
+          <div className="fg-page-heading">
+            <p className="fg-kicker">{guideSections[tab].label}</p>
+            <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
+            <p>
+              {tab === "Today"
+                ? "See what changed and find one useful thing to learn."
+                : tab === "Understand"
+                  ? "See how your project works, then follow the code when you are ready."
+                  : "Study engineering concepts in your project’s code."}
+            </p>
+          </div>
+        )}
+        {tab === "Today" && showIntent && (
           <section className="fg-lesson-entry" aria-label="Learn this project">
             <p className="fg-lesson-entry__label">
               Project guide / {repository.name}
             </p>
-            <h1>Learn by following one feature</h1>
-            {overview.data?.data?.project?.purpose?.text && (
-              <p className="fg-lesson-entry__purpose">
-                {overview.data.data.project.purpose.text}
-              </p>
-            )}
+            <h1
+              className={
+                repository.name.length > 24
+                  ? "fg-lesson-entry__title--long"
+                  : undefined
+              }
+            >
+              What can you do in {repository.name}?
+            </h1>
             <CapabilityMap
               key={`navigation:${base}`}
               base={base}
@@ -913,12 +907,14 @@ function ProjectExperience({
                 open={(path, line) => showAdvanced({ path, line })}
               />
             </details>
-            <p className="fg-lesson-entry__label">Suggested starting point</p>
-            <FeaturedCodeLesson
-              key={`featured:${base}`}
-              base={base}
-              open={(path, line) => showAdvanced({ path, line })}
-            />
+            <details className="atlas-extra-examples">
+              <summary>Explore another source-backed example</summary>
+              <FeaturedCodeLesson
+                key={`featured:${base}`}
+                base={base}
+                open={(path, line) => showAdvanced({ path, line })}
+              />
+            </details>
             <div className="fg-lesson-entry__tools">
               <button type="button" className="action" onClick={() => open()}>
                 Explore all features
@@ -934,7 +930,7 @@ function ProjectExperience({
           </section>
         )}
         {tab === "Today" &&
-          (!showIntent || Boolean(suggestedLesson)) &&
+          !showIntent &&
           (!suggestedLesson || lessonFinished(suggestedLesson)) && (
             <section className="fg-editorial-entry">
               <p className="fg-section-marker">Recommended next step</p>

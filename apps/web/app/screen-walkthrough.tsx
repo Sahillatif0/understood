@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "./api";
+import { IndexedStepSource } from "./indexed-step-source";
 import { LinkedScreenDecision } from "./visual-decision";
 
 type RequestStep = {
@@ -33,15 +34,21 @@ export function ScreenWalkthrough({
   base,
   path,
   line,
+  title,
   open,
 }: {
   base: string;
   path: string;
   line: number;
+  title?: string;
   open: (path: string, line: number) => void;
 }) {
   const [step, setStep] = useState(0);
   const [choice, setChoice] = useState(0);
+  const practice = useRef<HTMLDivElement>(null);
+  const [depth, setDepth] = useState<"Simple" | "Detailed" | "Technical">(
+    "Simple",
+  );
   const query = useQuery({
     queryKey: [base, "screen-walkthrough", path, line],
     queryFn: () =>
@@ -73,15 +80,154 @@ export function ScreenWalkthrough({
     </button>
   );
   return (
-    <section className="screen-walkthrough" aria-label="Follow this screen">
+    <section
+      className="screen-walkthrough screen-walkthrough--journey"
+      aria-label="Follow this screen"
+    >
       <div className="screen-walkthrough__intro">
         <p className="fg-section-marker">From the screen to the code</p>
-        <h3>Follow this screen</h3>
+        <h3>Learn {title || "this feature"} by following the code</h3>
         <p>
-          No actions are run. These steps show what the indexed component
-          declares.
+          Start with what the screen asks for and the actions it offers, then
+          follow an action into the code. This is based on the indexed
+          component; it does not run the feature or establish everything the
+          server does.
         </p>
       </div>
+      <details
+        className="screen-walkthrough__overview"
+        aria-label="Feature overview"
+      >
+        <summary>Inputs and actions at a glance</summary>
+        <p>
+          <strong>Information:</strong>{" "}
+          {lesson.fields.length
+            ? lesson.fields.map((field, index) => (
+                <span key={`${field.line}:${field.label}`}>
+                  {index > 0 && ", "}
+                  {source(field.line, field.label)}
+                </span>
+              ))
+            : "No input fields were established from this screen."}
+        </p>
+        <p>
+          <strong>Actions:</strong>{" "}
+          {lesson.actions.length
+            ? lesson.actions.map((item, index) => (
+                <span key={`${item.handler_line}:${item.label}`}>
+                  {index > 0 && ", "}
+                  {source(item.handler_line, item.label)}
+                </span>
+              ))
+            : "No directly linked action was established."}
+        </p>
+        <p>
+          <strong>What happens next:</strong>{" "}
+          {lesson.actions.some((item) => item.outcomes?.length)
+            ? "The indexed client code describes a response to at least one action. Choose the action below to explore it."
+            : "The indexed screen alone does not establish a complete outcome. Explore its actions and source below."}
+        </p>
+      </details>
+      <fieldset className="journey-depth" aria-label="Explanation depth">
+        {(["Simple", "Detailed", "Technical"] as const).map((level) => (
+          <button
+            key={level}
+            type="button"
+            aria-pressed={depth === level}
+            onClick={() => setDepth(level)}
+          >
+            {level}
+          </button>
+        ))}
+      </fieldset>
+      <div
+        className="journey-practice"
+        ref={practice}
+        hidden={depth === "Technical"}
+      >
+        <LinkedScreenDecision
+          base={base}
+          path={lesson.path}
+          start={lesson.line}
+          end={lesson.end}
+          open={open}
+          autoStart
+        />
+      </div>
+      <section className="journey-map" aria-label="Feature learning path">
+        <svg
+          className="journey-map__line"
+          viewBox="0 0 600 180"
+          aria-hidden="true"
+          preserveAspectRatio="none"
+        >
+          <path
+            d="M80 96 C150 30 220 160 300 96 S450 30 520 96"
+            fill="none"
+            stroke="#cb941d"
+            strokeWidth="3"
+            strokeDasharray="5 4"
+          />
+        </svg>
+        {[
+          {
+            label: "Information",
+            detail: lesson.fields.length
+              ? `${lesson.fields.length} identified inputs`
+              : "Inputs not established",
+            icon: "document",
+          },
+          {
+            label: "Action",
+            detail: action?.label ?? "Action not established",
+            icon: "action",
+          },
+          {
+            label: "What happens next",
+            detail: action?.outcomes?.length
+              ? "Client outcomes found"
+              : "Outcome not established",
+            icon: "result",
+          },
+        ].map((node, index) => (
+          <button
+            key={node.label}
+            type="button"
+            className="journey-node"
+            aria-current={step === index ? "step" : undefined}
+            onClick={() => setStep(index)}
+          >
+            <svg viewBox="0 0 80 70" aria-hidden="true">
+              <rect
+                x="10"
+                y="8"
+                width="60"
+                height="50"
+                rx="5"
+                fill="#f8f2e6"
+                stroke="#31543b"
+                strokeWidth="2"
+              />
+              {node.icon === "document" ? (
+                <path d="M22 23h36M22 32h28M22 41h32" />
+              ) : node.icon === "action" ? (
+                <path d="M22 33h34m-10-9 10 9-10 9" />
+              ) : (
+                <path d="m23 33 9 9 23-22" />
+              )}
+            </svg>
+            <strong>{node.label}</strong>
+            <span>{node.detail}</span>
+          </button>
+        ))}
+      </section>
+      {depth !== "Simple" && (
+        <p className="text-sm text-muted">
+          {depth === "Technical"
+            ? "Select a step below to inspect the indexed source. The path is static analysis, not a runtime trace."
+            : "Follow the inputs, action and client-side result. External behavior may remain unknown."}
+        </p>
+      )}
       <ol className="screen-walkthrough__rail">
         {["Inputs", "Action", "Request & result"].map((title, index) => (
           <li key={title}>
@@ -96,121 +242,191 @@ export function ScreenWalkthrough({
           </li>
         ))}
       </ol>
-      <div className="screen-walkthrough__body">
-        {step === 0 && (
-          <>
-            <h4>What you fill in</h4>
-            {lesson.fields.length ? (
-              <ul className="screen-walkthrough__fields">
-                {lesson.fields.map((field) => (
-                  <li key={field.label}>{source(field.line, field.label)}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>No input bindings were established from this screen.</p>
-            )}
-            <button type="button" className="action" onClick={() => setStep(1)}>
-              Follow an action
-            </button>
-          </>
-        )}
-        {step === 1 && (
-          <>
-            <h4>What the screen can trigger</h4>
-            {lesson.actions.length > 0 ? (
-              <>
-                <label className="field">
-                  Action declared in the code
-                  <select
-                    value={choice}
-                    onChange={(event) => setChoice(Number(event.target.value))}
-                  >
-                    {lesson.actions.map((option, index) => (
-                      <option key={option.handler_line} value={index}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {action &&
-                  source(action.handler_line, "Open the action’s code")}
-                {action?.disabled_when && (
-                  <details>
-                    <summary>When this control is disabled</summary>
-                    <code className="break-all">{action.disabled_when}</code>
-                  </details>
-                )}
-                <button
-                  type="button"
-                  className="action"
-                  onClick={() => setStep(2)}
-                >
-                  See the request
-                </button>
-              </>
-            ) : (
-              <p>No directly linked local action was found.</p>
-            )}
-          </>
-        )}
-        {step === 2 && (
-          <>
-            <h4>Which request the action declares</h4>
-            {action?.requests.length ? (
-              <ul className="screen-walkthrough__fields">
-                {action.requests.map((request) => (
-                  <li key={`${request.line}:${request.target}`}>
-                    {source(
-                      request.line,
-                      `${request.method} ${request.target}`,
-                      request.path,
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No supported outgoing request was found for this action.</p>
-            )}
-            {action && (
-              <RequestPrediction
-                key={action.handler_line}
-                requests={action.requests}
-                showSource={(at) => open(lesson.path, at)}
-              />
-            )}
-            {!!action?.outcomes?.length && (
-              <>
-                <h4>What the client does with the result</h4>
+      <div className="screen-walkthrough__details">
+        <div className="screen-walkthrough__body">
+          {step === 0 && (
+            <>
+              <h4>What you fill in</h4>
+              {lesson.fields.length ? (
                 <ul className="screen-walkthrough__fields">
-                  {action.outcomes.map((item) => (
-                    <li key={`${item.path}:${item.line}`}>
-                      {source(item.line, item.label, item.path)}
-                      {item.detail && (
-                        <p>
-                          <code>{item.detail}</code>
-                        </p>
+                  {lesson.fields.map((field) => (
+                    <li key={field.label}>{source(field.line, field.label)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No input bindings were established from this screen.</p>
+              )}
+              <button
+                type="button"
+                className="action"
+                onClick={() => setStep(1)}
+              >
+                Follow an action
+              </button>
+            </>
+          )}
+          {step === 1 && (
+            <>
+              <h4>What the screen can trigger</h4>
+              {lesson.actions.length > 0 ? (
+                <>
+                  <label className="field">
+                    Action declared in the code
+                    <select
+                      value={choice}
+                      onChange={(event) =>
+                        setChoice(Number(event.target.value))
+                      }
+                    >
+                      {lesson.actions.map((option, index) => (
+                        <option key={option.handler_line} value={index}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {action &&
+                    source(action.handler_line, "Open the action’s code")}
+                  {action?.disabled_when && (
+                    <details>
+                      <summary>When this control is disabled</summary>
+                      <code className="break-all">{action.disabled_when}</code>
+                    </details>
+                  )}
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => setStep(2)}
+                  >
+                    See the request
+                  </button>
+                </>
+              ) : (
+                <p>No directly linked local action was found.</p>
+              )}
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <h4>
+                {depth === "Simple"
+                  ? "What happens next"
+                  : "Which request the action declares"}
+              </h4>
+              {depth === "Simple" ? (
+                <p>
+                  {action?.requests.length
+                    ? "The selected action contacts another service or part of the app. What happens afterward requires further evidence."
+                    : "The indexed source does not establish a connected request for this action."}
+                </p>
+              ) : action?.requests.length ? (
+                <ul className="screen-walkthrough__fields">
+                  {action.requests.map((request) => (
+                    <li key={`${request.line}:${request.target}`}>
+                      {source(
+                        request.line,
+                        `${request.method} ${request.target}`,
+                        request.path,
                       )}
                     </li>
                   ))}
                 </ul>
-              </>
-            )}
-            {lesson.error_display &&
-              source(lesson.error_display, "See where the screen shows errors")}
-            <p>
-              This traces the client code. It does not verify that the server
-              accepted or stored a change.
-            </p>
-          </>
+              ) : (
+                <p>No supported outgoing request was found for this action.</p>
+              )}
+              {action && (
+                <RequestPrediction
+                  key={action.handler_line}
+                  requests={action.requests}
+                  showSource={(at) => open(lesson.path, at)}
+                />
+              )}
+              {!!action?.outcomes?.length && (
+                <>
+                  <h4>What the client does with the result</h4>
+                  <ul className="screen-walkthrough__fields">
+                    {action.outcomes.map((item) => (
+                      <li key={`${item.path}:${item.line}`}>
+                        {source(item.line, item.label, item.path)}
+                        {item.detail && (
+                          <p>
+                            <code>{item.detail}</code>
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {lesson.error_display &&
+                source(
+                  lesson.error_display,
+                  "See where the screen shows errors",
+                )}
+              <button
+                type="button"
+                className="action fg-primary"
+                onClick={() => {
+                  setDepth("Simple");
+                  requestAnimationFrame(() => {
+                    const details = practice.current?.querySelector("details");
+                    if (details) details.open = true;
+                    practice.current?.scrollIntoView({
+                      block: "start",
+                      behavior: "instant",
+                    });
+                  });
+                }}
+              >
+                Try this step
+              </button>
+              <p>
+                This traces the client code. It does not verify that the server
+                accepted or stored a change.
+              </p>
+            </>
+          )}
+        </div>
+        {depth === "Technical" && (
+          <IndexedStepSource
+            base={base}
+            path={
+              step === 2
+                ? (action?.requests[0]?.path ?? lesson.path)
+                : lesson.path
+            }
+            line={
+              step === 0
+                ? (lesson.fields[0]?.line ?? lesson.line)
+                : step === 1
+                  ? (action?.handler_line ?? lesson.line)
+                  : (action?.requests[0]?.line ??
+                    action?.handler_line ??
+                    lesson.line)
+            }
+            open={open}
+          />
         )}
       </div>
-      <LinkedScreenDecision
-        base={base}
-        path={lesson.path}
-        start={lesson.line}
-        end={lesson.end}
-        open={open}
-      />
+      <footer className="journey-controls">
+        <button
+          type="button"
+          className="action"
+          disabled={step === 0}
+          onClick={() => setStep(step - 1)}
+        >
+          Previous
+        </button>
+        <span>Step {step + 1} of 3</span>
+        <button
+          type="button"
+          className="action"
+          disabled={step === 2}
+          onClick={() => setStep(step + 1)}
+        >
+          Next
+        </button>
+      </footer>
     </section>
   );
 }
