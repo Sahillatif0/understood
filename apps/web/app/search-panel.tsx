@@ -492,7 +492,11 @@ function FunctionTrace({
     </ol>
   );
   return (
-    <section className="function-trace" aria-label="Follow the implementation">
+    <section
+      className="function-trace"
+      aria-label="Follow the implementation"
+      data-request={Boolean(requestLandmarks)}
+    >
       <header>
         <fieldset className="journey-depth" aria-label="Trace depth">
           {(["simple", "detailed", "technical"] as const).map((level) => (
@@ -523,6 +527,7 @@ function FunctionTrace({
           className="function-trace__outline"
           aria-label="Source step outline"
         >
+          {requestLandmarks && <h5>Source steps</h5>}
           {outline}
         </nav>
         <details className="function-trace__mobile-outline">
@@ -631,11 +636,16 @@ function FunctionTrace({
                                   rx="5"
                                   fill="#325b38"
                                 />
-                                <path
-                                  d="M63 127h22m-6-6 6 6-6 6"
-                                  fill="none"
-                                  stroke="white"
-                                />
+                                <text
+                                  x="74"
+                                  y="131"
+                                  textAnchor="middle"
+                                  fill="#fffaf0"
+                                  stroke="none"
+                                  fontSize="12"
+                                >
+                                  Submit
+                                </text>
                               </>
                             )}
                           </>
@@ -741,7 +751,7 @@ function FunctionTrace({
           disabled={selected === 0}
           onClick={() => setActive(selected - 1)}
         >
-          Previous
+          <span aria-hidden="true">← </span>Previous
         </button>
         <span>
           Source step {selected + 1} of {ordered.length}
@@ -752,7 +762,7 @@ function FunctionTrace({
           disabled={selected === ordered.length - 1}
           onClick={() => setActive(selected + 1)}
         >
-          Next
+          Next<span aria-hidden="true"> →</span>
         </button>
       </footer>
     </section>
