@@ -4,6 +4,8 @@
 
 Continue the production Understood web-app redesign on `codex/field-guide-reference-redesign`. Match the five supplied screens in `design/new-design/` as closely as possible while preserving real indexed data, source citations, keyboard use, mobile behavior, and the existing backend. This is the actual Next.js app, not a demo. Do not change `main`, deploy, add providers, or make inference requests.
 
+The branch was created from `df28b98` (`origin/dot/shared-capability-map`), not from `main`; it includes the existing Dot product work. Check ancestry and dependencies before proposing a PR to `main`.
+
 ## Current implementation
 
 - The existing workspace now has a cream/forest Field Guide shell and the Feature Atlas selects real indexed entries and previews them in place.
