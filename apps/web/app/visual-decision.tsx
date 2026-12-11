@@ -301,15 +301,11 @@ function PhotoComparison({
   if (!before || !after) return null;
   return (
     <section className="photo-comparison" aria-label="Compare outcomes">
-      <p className="visual-journey__eyebrow">
-        The side-by-side experiment · Learning simulation
-      </p>
-      <h3>What changes when you replace the photo?</h3>
-      <p>
-        These are synthetic examples. No photo is uploaded and no application is
-        submitted. “Ready to review” refers only to this photo check; other
-        checks may still apply.
-      </p>
+      <header className="photo-comparison__heading">
+        <p className="visual-journey__eyebrow">The side-by-side experiment</p>
+        <span>Learning simulation</span>
+        <h3>What changes when you replace the photo?</h3>
+      </header>
       <div
         className="photo-comparison__scene"
         style={{ "--compare-position": comparison / 100 } as CSSProperties}
@@ -327,6 +323,11 @@ function PhotoComparison({
               aria-label={`Synthetic ${index === 0 ? "first" : "replacement"} document`}
               role="img"
             >
+              <path
+                d="m27 20 144-9 7 144-156 7Z"
+                fill="#eadab8"
+                opacity=".65"
+              />
               <path
                 d="M31 23 166 14l4 138-143 3q8-63 4-132Z"
                 fill="#fffaf0"
@@ -388,6 +389,11 @@ function PhotoComparison({
           />
         </label>
       </div>
+      <p role="status">
+        {comparison < 50
+          ? "A flagged photo stops this step for a retake."
+          : "Replacing the flagged sample clears this check."}
+      </p>
       <div className="photo-comparison__buttons">
         <button
           type="button"
@@ -404,13 +410,12 @@ function PhotoComparison({
           Focus on after
         </button>
       </div>
-      <p role="status">
-        {comparison < 50
-          ? "A flagged photo stops this step for a retake."
-          : "Replacing the flagged sample clears this check."}
-      </p>
       <details>
         <summary>Explore the check</summary>
+        <p>
+          The samples are synthetic. This check uploads no photo and submits no
+          application. “Ready to review” applies to this photo check.
+        </p>
         <button
           type="button"
           className="fg-source-link"
