@@ -66,13 +66,8 @@ export function BytePredictionLab({
         </li>
         <li aria-current={checked ? "step" : undefined}>Review</li>
       </ol>
-      <p className="atlas-eyebrow">Prediction lab · Illustrative example</p>
+      <p className="atlas-eyebrow">File sizes · Prediction lab</p>
       <h3>How will {bytes.toLocaleString("en-US")} bytes appear?</h3>
-      <p>
-        Move the marker around the threshold, then predict which label appears.
-        The example is based on the indexed conversion; it does not run the
-        formatter or test custom settings.
-      </p>
       <label className="byte-lab__number">
         Amount in bytes{" "}
         <input
@@ -146,7 +141,7 @@ export function BytePredictionLab({
         <div className="byte-lab__ticks" aria-hidden="true">
           <span>0 B</span>
           <span>1,000 B</span>
-          <span>1,024 B</span>
+          <span className="byte-lab__threshold">1,024 B</span>
           <span>2,048 B</span>
         </div>
         <input
@@ -160,7 +155,7 @@ export function BytePredictionLab({
         />
       </div>
       <fieldset>
-        <legend>Binary units are on. Which label fits?</legend>
+        <legend>Binary units are on. What will the formatter show?</legend>
         <div className="byte-lab__answers">
           {(["answer", "alternative"] as const).map((key) => (
             <label key={key} data-selected={selection === key}>
@@ -199,6 +194,10 @@ export function BytePredictionLab({
           </p>
         </div>
       )}
+      <p className="byte-lab__scope">
+        This illustration uses the indexed conversion. The formatter does not
+        run here.
+      </p>
       {open && (
         <button
           type="button"

@@ -1714,3 +1714,75 @@
     line-height: 1.12;
   }
 }
+
+.byte-lab h3 {
+  color: #232031;
+}
+
+.byte-lab h3::after {
+  content: "";
+  display: block;
+  inline-size: 5rem;
+  block-size: 0.6rem;
+  margin-block: 0.5rem 0.7rem;
+  border-top: 3px solid #d99726;
+  border-radius: 60% 45% 0 0;
+  transform: rotate(-6deg);
+}
+
+.byte-lab__threshold {
+  padding-inline-start: 0.35rem;
+  color: #284987;
+}
+
+.byte-lab__answers label:focus-within {
+  outline: 2px solid #9b6414;
+  outline-offset: 3px;
+}
+
+.byte-lab__answers label {
+  position: relative;
+}
+
+.byte-lab__answers label > input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.byte-lab__answers label[data-selected="true"] {
+  box-shadow: inset 0 0 0 1px #315b39;
+}
+
+.byte-lab > .fg-primary:disabled {
+  opacity: 1;
+  background: #e2dbd0;
+  color: #665e53;
+}
+
+.byte-lab__scope {
+  color: var(--fg-muted);
+  font-size: 0.85rem;
+}
+
+@media (min-width: 701px) {
+  .byte-lab__answers {
+    max-inline-size: 64rem;
+    margin-inline: auto;
+  }
+
+  .byte-lab__progress {
+    min-block-size: 70%;
+    padding-block-start: 0.5rem;
+  }
+}
+
+@media (max-width: 700px) {
+  .byte-lab .byte-lab__ruler {
+    margin-block-start: 4.5rem;
+  }
+}
