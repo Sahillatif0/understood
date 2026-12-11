@@ -18,6 +18,7 @@ from app.core.http import Database, fail
 from app.experience.function_lesson import function_lesson
 from app.experience.models import Briefing
 from app.experience.visual_decisions import indexed_decisions
+from app.ingestion.models import Language
 from app.intelligence.capability_map import (
     bounded_entries,
     is_product_source,
@@ -25,6 +26,7 @@ from app.intelligence.capability_map import (
     source_entry,
 )
 from app.intelligence.development import analyze_changes, explain_changes
+from app.intelligence.express_entries import express_entries
 from app.intelligence.generation import trace_feature
 from app.intelligence.legacy_screen_walkthrough import legacy_screen
 from app.intelligence.navigation_index import observed_navigation
@@ -48,6 +50,7 @@ from app.intelligence.worker_trace import attach_worker_traces
 from app.learning.contextual import event_view
 from app.learning.grounded import digest
 from app.learning.models import ConceptEvidence, LearningEvent
+from app.parsing.javascript import GRAMMARS
 from app.repositories.models import RepositoryVersion, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
@@ -936,6 +939,24 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
         entries.extend(python_entries(version_id, path, source))
     if len(files) <= 500:
         attach_worker_traces(entries, indexed_python)
+    service_files = db.execute(
+        select(SourceFile.path, SourceFile.text, SourceFile.language)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.language.in_(tuple(GRAMMARS)),
+            SourceFile.text.contains("express", autoescape=True),
+        )
+        .order_by(SourceFile.path)
+        .limit(501)
+    ).all()
+    partial |= len(service_files) > 500
+    for path, source, language in service_files[:500]:
+        if not is_product_source(path):
+            continue
+        if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+            partial = True
+            continue
+        entries.extend(express_entries(version_id, path, source, Language(language)))
     intro = navigation["opening_copy"]
     if not intro:
         documents = db.execute(
