@@ -11,6 +11,7 @@ type Observation = {
   id: string;
   label: string;
   kind?: "navigation" | "screen";
+  origin?: "next_app";
   component?: string;
   heading?: string | null;
   state_key?: string;
@@ -632,9 +633,11 @@ function ScreenEntries({
                   {item.kind === "screen" && !item.state_key && (
                     <>
                       <p className="text-sm text-muted">
-                        {names.has(item.route ?? "")
-                          ? "This label links to the same path declared by the screen."
-                          : "This screen name is formatted from a component name in the code."}
+                        {item.origin === "next_app"
+                          ? "Next.js places this screen at the route shown here based on its file path."
+                          : names.has(item.route ?? "")
+                            ? "This label links to the same path declared by the screen."
+                            : "This screen name is formatted from a component name in the code."}
                       </p>
                       {names.has(item.route ?? "") && (
                         <button

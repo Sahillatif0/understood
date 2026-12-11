@@ -34,6 +34,7 @@ from app.intelligence.navigation_observations import (
     MAX_OBJECTS,
     MAX_SOURCE_BYTES,
 )
+from app.intelligence.next_entries import next_app_roots, next_entries
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
@@ -893,6 +894,26 @@ def intelligence_navigation(repository_id: UUID, version_id: UUID, db: Database)
     }
 
 
+def _next_roots(db: Database, version_id: UUID) -> tuple[str, ...]:
+    manifests = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(
+            SourceFile.version_id == version_id,
+            (SourceFile.path == "package.json") | SourceFile.path.endswith("/package.json"),
+        )
+        .order_by(SourceFile.path)
+        .limit(101)
+    ).all()
+    if len(manifests) > 100:
+        return ()
+    return tuple(
+        root
+        for path, source in manifests
+        if is_product_source(path)
+        for root in next_app_roots(path, source)
+    )
+
+
 @router.get(VERSION_PATH + "/intelligence/capability-map")
 def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Database) -> dict:
     """One snapshot map. A detected entry is not a verified capability."""
@@ -957,6 +978,24 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
             partial = True
             continue
         entries.extend(express_entries(version_id, path, source, Language(language)))
+    if roots := _next_roots(db, version_id):
+        pages = db.execute(
+            select(SourceFile.path, SourceFile.text)
+            .where(
+                SourceFile.version_id == version_id,
+                SourceFile.path.regexp_match(r"/(page|route)\.[jt]sx?$"),
+            )
+            .order_by(SourceFile.path)
+            .limit(501)
+        ).all()
+        partial |= len(pages) > 500
+        for path, source in pages[:500]:
+            if not is_product_source(path):
+                continue
+            if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+                partial = True
+                continue
+            entries.extend(next_entries(version_id, path, source, roots))
     intro = navigation["opening_copy"]
     if not intro:
         documents = db.execute(
@@ -1018,6 +1057,16 @@ def intelligence_screen_walkthrough(
     if source is None:
         raise fail(404, "source_missing", "That file is not indexed in this snapshot.")
     matches = [item for item in route_screens(path, source.text) if item["line"] == line]
+    if not matches and re.search(r"/page\.[jt]sx?$", path):
+        matches = [
+            entry["navigation"]
+            for entry in next_entries(version_id, path, source.text, _next_roots(db, version_id))
+            if entry["surface"] == "screen"
+            and entry["line"] == line
+            and entry["navigation"]["component"]
+        ]
+        if len(matches) == 1 and (tree := parse_screen(path, source.text)):
+            return {"walkthrough": screen_walkthrough(tree, path, matches[0]["component"])}
     root = parse_screen(path, source.text) if len(matches) == 1 else None
     if root is None:
         return {"walkthrough": None}
