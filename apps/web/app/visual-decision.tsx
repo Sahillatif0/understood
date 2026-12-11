@@ -537,13 +537,13 @@ function JourneyPlayer({
           aria-hidden="true"
         >
           <path
-            d="M97 152 C169 150 196 196 278 158 S395 156 440 172Q487 183 504 152"
+            d="M99 151 C170 150 191 188 244 166 Q277 151 300 151 C373 151 384 185 436 166 Q466 151 501 151"
             fill="none"
             stroke="#c9911c"
             strokeWidth="3"
           />
           <path
-            d="m190 172 12-3-8-8m243 11 12-3-7-8"
+            d="m217 171 13-1-9-8m203 7 12-3-9-6"
             fill="none"
             stroke="#c9911c"
             strokeWidth="3"
