@@ -301,100 +301,122 @@ function PhotoComparison({
   if (!before || !after) return null;
   return (
     <section className="photo-comparison" aria-label="Compare outcomes">
-      <header className="photo-comparison__heading">
-        <p className="visual-journey__eyebrow">The side-by-side experiment</p>
-        <span>Learning simulation</span>
-        <h3>What changes when you replace the photo?</h3>
-      </header>
-      <div
-        className="photo-comparison__scene"
-        style={{ "--compare-position": comparison / 100 } as CSSProperties}
-      >
-        {[before, after].map((sample, index) => (
-          <div
-            className="photo-comparison__sample"
-            data-emphasis={index === (comparison < 50 ? 0 : 1)}
-            key={sample.id}
-          >
-            <strong>{index === 0 ? "Before" : "After"}</strong>
-            <span>{index === 0 ? "Retake needed" : "Ready to review"}</span>
-            <svg
-              viewBox="0 0 200 165"
-              aria-label={`Synthetic ${index === 0 ? "first" : "replacement"} document`}
-              role="img"
+      <div className="photo-comparison__panel">
+        <header className="photo-comparison__heading">
+          <p className="visual-journey__eyebrow">The side-by-side experiment</p>
+          <span>Learning simulation</span>
+          <h3>What changes when you replace the photo?</h3>
+        </header>
+        <div
+          className="photo-comparison__scene"
+          style={{ "--compare-position": comparison / 100 } as CSSProperties}
+        >
+          {[before, after].map((sample, index) => (
+            <div
+              className="photo-comparison__sample"
+              data-emphasis={index === (comparison < 50 ? 0 : 1)}
+              key={sample.id}
             >
-              <path
-                d="m27 20 144-9 7 144-156 7Z"
-                fill="#eadab8"
-                opacity=".65"
-              />
-              <path
-                d="M31 23 166 14l4 138-143 3q8-63 4-132Z"
-                fill="#fffaf0"
-                stroke="#31543b"
-                strokeWidth="3"
-              />
-              <text
-                x="100"
-                y="45"
-                textAnchor="middle"
-                fill="#31543b"
-                fontSize="18"
+              <strong>{index === 0 ? "Before" : "After"}</strong>
+              <span>{index === 0 ? "Retake needed" : "Ready to review"}</span>
+              <svg
+                viewBox="0 0 200 165"
+                aria-label={`Synthetic ${index === 0 ? "first" : "replacement"} document`}
+                role="img"
               >
-                SAMPLE
-              </text>
+                <path
+                  d="m27 20 144-9 7 144-156 7Z"
+                  fill="#eadab8"
+                  opacity=".65"
+                />
+                <path
+                  d="M31 23 166 14l4 138-143 3q8-63 4-132Z"
+                  fill="#fffaf0"
+                  stroke="#31543b"
+                  strokeWidth="3"
+                />
+                <text
+                  x="100"
+                  y="45"
+                  textAnchor="middle"
+                  fill="#31543b"
+                  fontSize="18"
+                >
+                  SAMPLE
+                </text>
+                <path
+                  d="m51 65 96-7m-97 18 89-5m-90 17 61-5m-62 18 98-5m-99 18 47-3m-48 16 35-2m33-12 32-3 1 14-33 2Z"
+                  fill="none"
+                  stroke="#75816b"
+                  strokeWidth="3"
+                />
+              </svg>
+              <p>{sample.choice}</p>
+            </div>
+          ))}
+          <div className="photo-comparison__check" aria-hidden="true">
+            <svg viewBox="0 0 48 40" aria-hidden="true">
               <path
-                d="m51 65 96-7m-97 18 89-5m-90 17 61-5m-62 18 98-5m-99 18 47-3m-48 16 35-2m33-12 32-3 1 14-33 2Z"
+                d="M3 11h9l4-6h15l4 6h10v25H3z"
                 fill="none"
-                stroke="#75816b"
-                strokeWidth="3"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="24"
+                cy="23"
+                r="7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
               />
             </svg>
-            <p>{sample.choice}</p>
+            <strong>Photo check</strong>
           </div>
-        ))}
-        <div className="photo-comparison__check" aria-hidden="true">
-          <svg viewBox="0 0 48 40" aria-hidden="true">
-            <path
-              d="M3 11h9l4-6h15l4 6h10v25H3z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
+          <div className="photo-comparison__divider" aria-hidden="true" />
+          <label className="photo-comparison__control">
+            <span className="sr-only">Compare the samples</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={comparison}
+              aria-valuetext={
+                comparison < 50
+                  ? "Before: Retake needed"
+                  : "After: Ready to review"
+              }
+              onChange={(event) => setComparison(Number(event.target.value))}
             />
-            <circle
-              cx="24"
-              cy="23"
-              r="7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-            />
-          </svg>
-          <strong>Photo check</strong>
+          </label>
         </div>
-        <div className="photo-comparison__divider" aria-hidden="true" />
-        <label className="photo-comparison__control">
-          <span className="sr-only">Compare the samples</span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={comparison}
-            aria-valuetext={
-              comparison < 50
-                ? "Before: Retake needed"
-                : "After: Ready to review"
+        <p role="status">
+          {comparison < 50
+            ? "A flagged photo stops this step for a retake."
+            : "Replacing the flagged sample clears this check."}
+        </p>
+        <details>
+          <summary>Explore the check</summary>
+          <p>
+            The samples are synthetic. This check uploads no photo and submits
+            no application. “Ready to review” applies to this photo check.
+          </p>
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() =>
+              open(
+                (comparison < 50 ? before : after).source.path,
+                (comparison < 50 ? before : after).source.line,
+              )
             }
-            onChange={(event) => setComparison(Number(event.target.value))}
-          />
-        </label>
+          >
+            Open the source for this outcome
+          </button>
+        </details>
       </div>
-      <p role="status">
-        {comparison < 50
-          ? "A flagged photo stops this step for a retake."
-          : "Replacing the flagged sample clears this check."}
-      </p>
-      <div className="photo-comparison__buttons">
+      <fieldset className="photo-comparison__buttons">
+        <legend>Compare samples</legend>
         <button
           type="button"
           className="action"
@@ -409,26 +431,7 @@ function PhotoComparison({
         >
           Focus on after
         </button>
-      </div>
-      <details>
-        <summary>Explore the check</summary>
-        <p>
-          The samples are synthetic. This check uploads no photo and submits no
-          application. “Ready to review” applies to this photo check.
-        </p>
-        <button
-          type="button"
-          className="fg-source-link"
-          onClick={() =>
-            open(
-              (comparison < 50 ? before : after).source.path,
-              (comparison < 50 ? before : after).source.line,
-            )
-          }
-        >
-          Open the source for this outcome
-        </button>
-      </details>
+      </fieldset>
     </section>
   );
 }
