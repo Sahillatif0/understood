@@ -98,8 +98,8 @@ export function CodebaseQA({
       }),
     onSuccess: (response, question) => {
       setThread((prev) => [
-        ...prev,
         { id: `${Date.now()}-${prev.length}`, question, response },
+        ...prev,
       ]);
       setInput("");
     },
@@ -215,13 +215,19 @@ export function CodebaseQA({
           )}
 
           <div className="space-y-4">
-            {thread.map((turn) => {
+            {thread.map((turn, index) => {
               const isSaved = saved.some((s) => s.question === turn.question);
               return (
                 <article
                   key={turn.id}
                   className="space-y-3 rounded-lg border border-line bg-bg p-4"
                 >
+                  {thread.length > 1 && (
+                    <p className="text-xs font-semibold text-muted">
+                      Question {thread.length - index}
+                      {index === 0 && " · Latest answer"}
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <h3 className="text-sm font-semibold">{turn.question}</h3>
                     <button
@@ -240,21 +246,6 @@ export function CodebaseQA({
                   <div className="whitespace-pre-wrap text-sm leading-relaxed">
                     {turn.response.answer}
                   </div>
-                  {turn.response.teaching &&
-                    turn.response.teaching.length > 0 &&
-                    turn.response.claims && (
-                      <QuestionTeaching
-                        blocks={turn.response.teaching}
-                        claims={turn.response.claims}
-                        references={turn.response.citations}
-                        uncertainties={turn.response.uncertainties ?? []}
-                        visual={turn.response.visual}
-                        base={base}
-                        identity={turn.id}
-                        initialDepth={depth}
-                        open={open}
-                      />
-                    )}
                   {turn.response.citations.length > 0 && (
                     <div className="space-y-1.5 border-t border-line pt-2">
                       <p className="text-xs font-semibold text-muted">
@@ -274,6 +265,21 @@ export function CodebaseQA({
                       </div>
                     </div>
                   )}
+                  {turn.response.teaching &&
+                    turn.response.teaching.length > 0 &&
+                    turn.response.claims && (
+                      <QuestionTeaching
+                        blocks={turn.response.teaching}
+                        claims={turn.response.claims}
+                        references={turn.response.citations}
+                        uncertainties={turn.response.uncertainties ?? []}
+                        visual={turn.response.visual}
+                        base={base}
+                        identity={turn.id}
+                        initialDepth={depth}
+                        open={open}
+                      />
+                    )}
                 </article>
               );
             })}
