@@ -1,0 +1,85 @@
+.drawer {
+  position: fixed;
+  inset: 0;
+  width: min(100%, 42rem);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--color-line);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  overflow: hidden;
+}
+
+.drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer::backdrop {
+  background: rgb(8 20 15 / 45%);
+}
+
+.content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.drawer .content:focus-visible {
+  outline-offset: -3px;
+}
+
+/* This pane stays narrow even when the surrounding workspace is wide. */
+.drawer [class~="function-trace__layout"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.drawer [class~="function-trace__outline"] {
+  display: none;
+}
+
+.drawer [class~="function-trace__mobile-outline"] {
+  display: block;
+}
+
+.drawer [class~="function-trace"] footer,
+.drawer [class~="journey-depth"] {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.drawer [class~="function-trace"] footer {
+  gap: 0.5rem;
+}
+
+.drawer [class~="function-trace"] footer button {
+  padding-inline: 0.75rem;
+}
+
+.drawer .listing {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.listing > code > span {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: 1.5rem;
+  padding-inline: 0.5rem;
+}
+
+.listing [aria-current="location"] {
+  box-shadow: inset 3px 0 var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+  font-weight: 650;
+}
