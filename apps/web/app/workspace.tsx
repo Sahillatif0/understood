@@ -1158,6 +1158,7 @@ function ProjectExperience({
         {tab === "Knowledge" && (
           <Knowledge
             base={base}
+            versionId={version.id}
             focus={lesson}
             choose={setLesson}
             open={(path, line) => showAdvanced({ path, line })}

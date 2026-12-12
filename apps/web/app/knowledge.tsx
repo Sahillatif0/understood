@@ -12,6 +12,7 @@ import {
 } from "./contextual-lesson";
 import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
+import { LearningPanel } from "./learning-panel";
 
 type Concept = {
   id: string;
@@ -48,6 +49,7 @@ export function useReviews() {
 }
 
 const statusLabels: Record<string, string> = {
+  not_started: "Not started",
   encountered: "Encountered",
   explored: "Explored",
   practiced: "Practiced",
@@ -56,6 +58,7 @@ const statusLabels: Record<string, string> = {
 
 export function Knowledge({
   base,
+  versionId,
   focus,
   choose,
   open,
@@ -65,6 +68,7 @@ export function Knowledge({
   openHistoricalLesson,
 }: {
   base: string;
+  versionId?: string;
   focus?: LessonFocus;
   choose: (focus?: LessonFocus) => void;
   open: (path: string, line: number) => void;
@@ -73,6 +77,9 @@ export function Knowledge({
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
 }) {
+  const [knowledgeTab, setKnowledgeTab] = useState<"concepts" | "quiz">(
+    "concepts",
+  );
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
   const [search, setSearch] = useState("");
@@ -176,7 +183,7 @@ export function Knowledge({
                 <p className="text-sm text-muted">
                   {
                     statusLabels[
-                      activity.data?.states[concept.id] ?? "encountered"
+                      activity.data?.states[concept.id] ?? "not_started"
                     ]
                   }{" "}
                   · {concept.description}
@@ -184,9 +191,36 @@ export function Knowledge({
               </li>
             ))}
           </ul>
-          <button type="button" className="action" onClick={practice}>
-            Open quick practice
-          </button>
+          <div className="flex flex-wrap gap-2 pt-2">
+            {versionId ? (
+              <button
+                type="button"
+                className="action fg-primary"
+                onClick={() =>
+                  setKnowledgeTab(
+                    knowledgeTab === "quiz" ? "concepts" : "quiz",
+                  )
+                }
+              >
+                {knowledgeTab === "quiz"
+                  ? "Hide practice quiz"
+                  : "Open practice quiz & reviews"}
+              </button>
+            ) : (
+              <button type="button" className="action" onClick={practice}>
+                Open quick practice
+              </button>
+            )}
+          </div>
+          {versionId && knowledgeTab === "quiz" && (
+            <div className="mt-4 rounded-lg border border-line bg-panel/40 p-4">
+              <LearningPanel
+                base={base}
+                versionId={versionId}
+                open={open}
+              />
+            </div>
+          )}
           <details className="fg-lesson-reading">
             <summary>Illustrative practice examples</summary>
             <QueueExperiment />

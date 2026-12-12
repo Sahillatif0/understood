@@ -9,7 +9,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.assessments.generation import Category, Difficulty, source_drafts
+from app.architecture.models import GraphEdge, GraphNode
+from app.assessments.generation import (
+    Category,
+    Difficulty,
+    graph_comprehension_drafts,
+    source_drafts,
+)
 from app.assessments.models import (
     Assessment,
     AssessmentAttempt,
@@ -197,6 +203,33 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             for draft in source_drafts(source, body.category, body.difficulty)
             if body.concept_id is None or draft.concept_id == body.concept_id
         ]
+        if not generated and body.concept_id in {None, "modules"}:
+            node_paths = dict(
+                session.execute(
+                    select(GraphNode.id, GraphNode.path).where(
+                        GraphNode.version_id == body.version_id,
+                        GraphNode.path.is_not(None),
+                    )
+                ).all()
+            )
+            edge_rows = session.execute(
+                select(GraphEdge.source, GraphEdge.target, GraphEdge.kind, GraphEdge.start_line)
+                .where(
+                    GraphEdge.version_id == body.version_id,
+                    GraphEdge.kind.in_(("imports", "reexports", "calls")),
+                    GraphEdge.provenance != "unresolved",
+                )
+                .limit(200)
+            ).all()
+            resolved_pairs = [
+                (node_paths[s], node_paths[t], k, ln)
+                for s, t, k, ln in edge_rows
+                if s in node_paths
+                and t in node_paths
+                and (body.path is None or node_paths[s] == body.path)
+            ]
+            all_paths = [p for p in node_paths.values() if p]
+            generated = graph_comprehension_drafts(resolved_pairs, all_paths)
         if not generated:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,

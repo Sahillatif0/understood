@@ -62,6 +62,55 @@ def python_drafts(source: SourceFile, category: Category, difficulty: Difficulty
     return possibilities
 
 
+def graph_comprehension_drafts(
+    edges: list[tuple[str, str, str, int]],
+    all_paths: list[str],
+) -> list[tuple[str, Draft]]:
+    """Build architecture/dependency comprehension questions from resolved module edges."""
+    if len(all_paths) < 4:
+        return []
+    distinct_paths = sorted(set(all_paths))
+    outgoing: dict[str, set[str]] = {}
+    for src, dst, _kind, _line in edges:
+        if src != dst:
+            outgoing.setdefault(src, set()).add(dst)
+
+    drafts: list[tuple[str, Draft]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for src, dst, kind, line in edges:
+        if src == dst or (src, dst) in seen_pairs:
+            continue
+        seen_pairs.add((src, dst))
+        linked = outgoing.get(src, set()) | {src}
+        distractors = [p for p in distinct_paths if p not in linked][:3]
+        if len(distractors) < 3:
+            continue
+        verb = "imports" if kind in {"imports", "reexports"} else "calls into"
+        drafts.append(
+            (
+                src,
+                Draft(
+                    prompt=f"Which module in this repository does `{src}` directly depend on ({verb})?",
+                    correct=dst,
+                    distractors=tuple(distractors),
+                    explanation=(
+                        f"Static dependency analysis observed `{src}` line {line} "
+                        f"referencing `{dst}` via `{kind}`."
+                    ),
+                    hints=(
+                        f"Inspect the imports or call sites around line {line} in `{src}`.",
+                    ),
+                    start_line=max(1, line),
+                    end_line=max(1, line),
+                    concept_id="modules",
+                ),
+            )
+        )
+        if len(drafts) >= 20:
+            break
+    return drafts
+
+
 def source_drafts(source: SourceFile, category: Category, difficulty: Difficulty) -> list[Draft]:
     if source.language == Language.PYTHON:
         return python_drafts(source, category, difficulty)
