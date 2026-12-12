@@ -630,24 +630,57 @@ export function V3Understanding({
       });
     }
   }
+  const [guideView, setGuideView] = useState<
+    "overview" | "explore" | "technical"
+  >("overview");
   return (
-    <div className="fg-understand-overview space-y-8">
-      <ProjectVisualDecisions key={base} base={base} open={open} />
-      <GuidedJourney
-        title="Learn this project"
-        id={`${base}:${artifact.evidence_hash ?? "project"}:workflow-1`}
-        steps={projectStops}
-        defaultDepth={defaultDepth}
-        open={open}
-        investigate={() => {
-          const details = document.getElementById("project-technical");
-          if (details instanceof HTMLDetailsElement) {
-            details.open = true;
-            details.querySelector("summary")?.focus();
-          }
-        }}
-      />
-      <section
+    <div className="fg-understand-overview space-y-6">
+      <div
+        className="flex flex-wrap gap-2 border-b border-line pb-3"
+        role="tablist"
+        aria-label="Code Guide sections"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={guideView === "overview"}
+          className={`action ${guideView === "overview" ? "fg-primary" : ""}`}
+          onClick={() => setGuideView("overview")}
+        >
+          Overview &amp; Capabilities ({data.features.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={guideView === "explore"}
+          className={`action ${guideView === "explore" ? "fg-primary" : ""}`}
+          onClick={() => setGuideView("explore")}
+        >
+          Guided Exploration
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={guideView === "technical"}
+          className={`action ${guideView === "technical" ? "fg-primary" : ""}`}
+          onClick={() => setGuideView("technical")}
+        >
+          Technical &amp; Source
+        </button>
+      </div>
+      {guideView === "explore" && (
+        <div className="space-y-6">
+          <ProjectVisualDecisions key={base} base={base} open={open} />
+          <GuidedJourney
+            title="Learn this project"
+            id={`${base}:${artifact.evidence_hash ?? "project"}:workflow-1`}
+            steps={projectStops}
+            defaultDepth={defaultDepth}
+            open={open}
+            investigate={() => setGuideView("technical")}
+          />
+          <DocumentedWalkthrough base={base} open={open} />
+          <section
         className="fg-project-notes space-y-4"
         aria-label="Explore what this project can do"
       >
@@ -949,33 +982,11 @@ export function V3Understanding({
           </section>
         )}
       </section>
-      <DocumentedWalkthrough base={base} open={open} />
-      <details className="fg-project-notes">
-        <summary>Explore technical capabilities</summary>
-        <p>
-          These entries describe parts found in the code. Some names are
-          technical.
-        </p>
-        <CapabilityPicker features={data.features} select={select} />
-      </details>
-      {data.features.length > 0 && (
-        <details className="fg-project-notes">
-          <summary>Start with a question about your project</summary>
-          <div className="fg-teaching-options">
-            {data.features.slice(0, 3).map((item) => (
-              <button
-                type="button"
-                className="action"
-                key={item.id}
-                onClick={() => select(item.id)}
-              >
-                How does {item.name} work?
-              </button>
-            ))}
-          </div>
-        </details>
+        </div>
       )}
-      <section className="space-y-3" id="project-overview" tabIndex={-1}>
+      {guideView === "overview" && (
+        <>
+          <section className="space-y-3" id="project-overview" tabIndex={-1}>
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (
           <>
@@ -1084,9 +1095,10 @@ export function V3Understanding({
           ))}
         </ul>
       </section>
-      <details className="fg-reading-disclosure" id="project-technical">
-        <summary>Architecture and source</summary>
-        <div className="space-y-6">
+        </>
+      )}
+      {guideView === "technical" && (
+        <div className="space-y-6" id="project-technical">
           <Architecture
             artifact={artifact}
             open={open}
@@ -1121,19 +1133,11 @@ export function V3Understanding({
               <EvidenceLinks evidence={evidence} open={open} />
             </details>
           </section>
+          <Limitations
+            items={[...artifact.limitations, ...data.project.limitations]}
+          />
         </div>
-      </details>
-      <Limitations
-        items={[...artifact.limitations, ...data.project.limitations]}
-      />
-      <details className="border-t border-line pt-3">
-        <summary className="cursor-pointer">Ask about the project</summary>
-        <SearchPanel
-          base={base}
-          suggested="How do the main components work together?"
-          open={open}
-        />
-      </details>
+      )}
     </div>
   );
 }

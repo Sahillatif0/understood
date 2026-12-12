@@ -696,6 +696,14 @@
   --fg-rust: #a56c12;
   --studio-active: #e9ebdc;
 }
+.fg-workspace :is(input, textarea, select) {
+  color: var(--fg-ink, #142e20);
+  background-color: #fffcf5;
+}
+.fg-workspace :is(input, textarea)::placeholder {
+  color: var(--fg-muted, #6d675f);
+  opacity: 1;
+}
 @media (min-width: 801px) {
   .fg-workspace .fg-header {
     display: flex;
