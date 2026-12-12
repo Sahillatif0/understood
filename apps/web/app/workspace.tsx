@@ -1061,6 +1061,9 @@ function ProjectExperience({
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
                 base={base}
+                version={version}
+                snapshots={snapshots}
+                latestPublishedId={repository.latest_version?.id}
                 open={(path, line) => showAdvanced({ path, line })}
               />
             )}

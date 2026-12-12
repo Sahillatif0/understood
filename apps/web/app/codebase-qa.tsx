@@ -2,13 +2,14 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { api } from "./api";
+import { api, revisionLabel, type Version } from "./api";
 import { useDepth } from "./depth-context";
 import {
   type QuestionBlock,
   QuestionTeaching,
   type TeachingClaim,
 } from "./question-teaching";
+import { SourcePreview } from "./source-preview";
 import type { TeachingVisual } from "./teaching-director";
 
 type Citation = {
@@ -36,6 +37,8 @@ type SavedLesson = {
   id: string;
   question: string;
   savedAt: string;
+  // Legacy lessons carry no snapshot. Their excerpts remain readable, not links.
+  versionId?: string;
   response: AnswerResponse;
 };
 
@@ -50,12 +53,45 @@ function storageKey(repoId: string) {
   return `understood:saved-lessons:${repoId}`;
 }
 
+function readLessons(repoId: string): SavedLesson[] {
+  const raw = window.localStorage.getItem(storageKey(repoId));
+  if (raw === null) return [];
+  const items = JSON.parse(raw);
+  if (
+    !Array.isArray(items) ||
+    !items.every(
+      (item) =>
+        typeof item?.id === "string" &&
+        typeof item.question === "string" &&
+        typeof item.savedAt === "string" &&
+        typeof item.response?.answer === "string" &&
+        Array.isArray(item.response.citations) &&
+        item.response.citations.every(
+          (cite: Citation) =>
+            typeof cite?.path === "string" &&
+            Number.isInteger(cite.start_line) &&
+            Number.isInteger(cite.end_line) &&
+            (cite.text == null || typeof cite.text === "string"),
+        ),
+    )
+  ) {
+    throw new Error("Invalid saved lessons");
+  }
+  return items;
+}
+
 export function CodebaseQA({
   repoId,
+  version,
+  snapshots,
+  latestPublishedId,
   base,
   open,
 }: {
   repoId: string;
+  version: Version;
+  snapshots: Version[];
+  latestPublishedId?: string;
   base: string;
   open: (path: string, line: number) => void;
 }) {
@@ -66,25 +102,49 @@ export function CodebaseQA({
     Array<{ id: string; question: string; response: AnswerResponse }>
   >([]);
   const [saved, setSaved] = useState<SavedLesson[]>([]);
+  const [storageError, setStorageError] = useState("");
+  const [preview, setPreview] = useState<{
+    citation: Citation;
+    version: Version;
+  }>();
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(storageKey(repoId));
-      setSaved(raw ? (JSON.parse(raw) as SavedLesson[]) : []);
-    } catch {
-      setSaved([]);
+    function load() {
+      try {
+        setSaved(readLessons(repoId));
+        setStorageError("");
+      } catch {
+        setStorageError(
+          "Could not read saved lessons. Check browser storage before saving.",
+        );
+      }
     }
-    setThread([]);
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key === storageKey(repoId)) load();
+    };
+    load();
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
   }, [repoId]);
 
-  const persistSaved = (next: SavedLesson[]) => {
-    setSaved(next);
+  function changeSaved(update: (items: SavedLesson[]) => SavedLesson[]) {
     try {
+      const next = update(readLessons(repoId));
+      if (next.length > 30) {
+        setStorageError(
+          "This repository has 30 saved lessons. Remove one to save another.",
+        );
+        return;
+      }
       window.localStorage.setItem(storageKey(repoId), JSON.stringify(next));
+      setSaved(next);
+      setStorageError("");
     } catch {
-      // ignore storage quota errors
+      setStorageError(
+        "Could not update saved lessons. Check browser storage and try again.",
+      );
     }
-  };
+  }
 
   const ask = useMutation({
     mutationFn: (question: string) =>
@@ -98,7 +158,7 @@ export function CodebaseQA({
       }),
     onSuccess: (response, question) => {
       setThread((prev) => [
-        { id: `${Date.now()}-${prev.length}`, question, response },
+        { id: crypto.randomUUID(), question, response },
         ...prev,
       ]);
       setInput("");
@@ -112,25 +172,19 @@ export function CodebaseQA({
     ask.mutate(q);
   };
 
-  const toggleSave = (item: {
-    id: string;
-    question: string;
-    response: AnswerResponse;
-  }) => {
-    const exists = saved.some((s) => s.question === item.question);
-    if (exists) {
-      persistSaved(saved.filter((s) => s.question !== item.question));
-    } else {
-      persistSaved([
-        {
-          id: item.id,
-          question: item.question,
-          savedAt: new Date().toISOString(),
-          response: item.response,
-        },
-        ...saved.slice(0, 29),
-      ]);
-    }
+  const toggleSave = (item: (typeof thread)[number]) => {
+    changeSaved((items) =>
+      items.some((s) => s.id === item.id)
+        ? items.filter((s) => s.id !== item.id)
+        : [
+            {
+              ...item,
+              versionId: version.id,
+              savedAt: new Date().toISOString(),
+            },
+            ...items,
+          ],
+    );
   };
 
   return (
@@ -167,6 +221,11 @@ export function CodebaseQA({
         </div>
       </div>
 
+      {storageError && (
+        <p role="alert" className="text-sm text-warn">
+          {storageError}
+        </p>
+      )}
       {view === "ask" && (
         <div className="space-y-4">
           <form onSubmit={submit} className="flex flex-wrap gap-2">
@@ -216,7 +275,7 @@ export function CodebaseQA({
 
           <div className="space-y-4">
             {thread.map((turn, index) => {
-              const isSaved = saved.some((s) => s.question === turn.question);
+              const isSaved = saved.some((s) => s.id === turn.id);
               return (
                 <article
                   key={turn.id}
@@ -295,49 +354,101 @@ export function CodebaseQA({
               <strong>Save lesson</strong> to build your personal reference.
             </p>
           ) : (
-            saved.map((item) => (
-              <article
-                key={item.id}
-                className="space-y-2 rounded-lg border border-line bg-bg p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold">{item.question}</h3>
-                    <p className="text-[11px] text-muted">
-                      Saved {new Date(item.savedAt).toLocaleString()}
-                    </p>
+            saved.map((item) => {
+              const original =
+                item.versionId === version.id
+                  ? version
+                  : snapshots.find(
+                      (snapshot) => snapshot.id === item.versionId,
+                    );
+              return (
+                <article
+                  key={item.id}
+                  className="space-y-2 rounded-lg border border-line bg-bg p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold">{item.question}</h3>
+                      <p className="text-[11px] text-muted">
+                        Saved {new Date(item.savedAt).toLocaleString()}
+                        {original && ` · ${revisionLabel(original)}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="action text-xs"
+                      onClick={() =>
+                        changeSaved((items) =>
+                          items.filter((s) => s.id !== item.id),
+                        )
+                      }
+                    >
+                      Remove
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="action text-xs"
-                    onClick={() =>
-                      persistSaved(saved.filter((s) => s.id !== item.id))
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-                <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                  {item.response.answer}
-                </div>
-                {item.response.citations.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {item.response.citations.map((cite) => (
-                      <button
-                        key={cite.id}
-                        type="button"
-                        className="action font-mono text-xs"
-                        onClick={() => open(cite.path, cite.start_line)}
-                      >
-                        {cite.path}:{cite.start_line}
-                      </button>
+                  <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                    {item.response.answer}
+                  </div>
+                  {item.response.citations.length > 0 &&
+                    (original ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {item.response.citations.map((cite) => (
+                          <button
+                            key={cite.id}
+                            type="button"
+                            className="action font-mono text-xs"
+                            onClick={() =>
+                              original.id === version.id
+                                ? open(cite.path, cite.start_line)
+                                : setPreview({
+                                    citation: cite,
+                                    version: original,
+                                  })
+                            }
+                          >
+                            {cite.path}:{cite.start_line}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="space-y-2 text-sm">
+                        <p className="text-muted">
+                          {item.versionId
+                            ? "Original snapshot unavailable."
+                            : "Saved before snapshot tracking."}{" "}
+                          Only the saved evidence is shown.
+                        </p>
+                        {item.response.citations.map((cite) => (
+                          <details key={cite.id}>
+                            <summary className="cursor-pointer break-all font-mono text-xs">
+                              {cite.path}:{cite.start_line}
+                            </summary>
+                            <pre className="overflow-auto text-xs">
+                              {cite.text || "No excerpt was saved."}
+                            </pre>
+                          </details>
+                        ))}
+                      </div>
                     ))}
-                  </div>
-                )}
-              </article>
-            ))
+                </article>
+              );
+            })
           )}
         </div>
+      )}
+      {preview && (
+        <SourcePreview
+          root={`/repositories/${repoId}/versions`}
+          version={preview.version}
+          latestPublishedId={latestPublishedId}
+          citation={{
+            ...preview.citation,
+            side: "after",
+            content: preview.citation.text,
+            version_id: preview.version.id,
+          }}
+          close={() => setPreview(undefined)}
+        />
       )}
     </section>
   );
