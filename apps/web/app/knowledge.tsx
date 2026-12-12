@@ -197,9 +197,7 @@ export function Knowledge({
                 type="button"
                 className="action fg-primary"
                 onClick={() =>
-                  setKnowledgeTab(
-                    knowledgeTab === "quiz" ? "concepts" : "quiz",
-                  )
+                  setKnowledgeTab(knowledgeTab === "quiz" ? "concepts" : "quiz")
                 }
               >
                 {knowledgeTab === "quiz"
@@ -214,11 +212,7 @@ export function Knowledge({
           </div>
           {versionId && knowledgeTab === "quiz" && (
             <div className="mt-4 rounded-lg border border-line bg-panel/40 p-4">
-              <LearningPanel
-                base={base}
-                versionId={versionId}
-                open={open}
-              />
+              <LearningPanel base={base} versionId={versionId} open={open} />
             </div>
           )}
           <details className="fg-lesson-reading">

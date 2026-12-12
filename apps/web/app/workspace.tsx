@@ -1283,44 +1283,44 @@ function ProjectExperience({
         {!(tab === "Today" && showIntent) &&
           !(tab === "Understand" && feature && !guided) && (
             <PersonalTeacher
-            key={`${teacherBase}:${teacherLesson?.evidence_digest ?? lesson?.id ?? tab}`}
-            base={teacherBase}
-            initialDepth={
-              teacherLesson
-                ? (overrides[teacherLesson.evidence_digest] ?? defaultDepth)
-                : defaultDepth
-            }
-            subject={
-              tab === "Knowledge" && lesson
-                ? lesson.id
-                : (teacherLesson?.title ?? "Project implementation")
-            }
-            source={teacherFocus}
-            explanation={
-              teacherLesson
-                ? filterSummary(teacherLesson, defaultDepth)
-                : undefined
-            }
-            open={(path, line) =>
-              setTeacherCitation({
-                id: `${teacherRevision}:${path}:${line}`,
-                version_id: teacherRevision,
-                side: "after",
-                path,
-                start_line: line,
-                end_line: line,
-                content: "",
-              })
-            }
-            contextLabel={
-              tab === "Understand" && guided
-                ? `Guided lesson, step ${teachingStep + 1}`
-                : teacherFocus
-                  ? undefined
-                  : "Choose a feature or lesson to narrow the source"
-            }
-          />
-        )}
+              key={`${teacherBase}:${teacherLesson?.evidence_digest ?? lesson?.id ?? tab}`}
+              base={teacherBase}
+              initialDepth={
+                teacherLesson
+                  ? (overrides[teacherLesson.evidence_digest] ?? defaultDepth)
+                  : defaultDepth
+              }
+              subject={
+                tab === "Knowledge" && lesson
+                  ? lesson.id
+                  : (teacherLesson?.title ?? "Project implementation")
+              }
+              source={teacherFocus}
+              explanation={
+                teacherLesson
+                  ? filterSummary(teacherLesson, defaultDepth)
+                  : undefined
+              }
+              open={(path, line) =>
+                setTeacherCitation({
+                  id: `${teacherRevision}:${path}:${line}`,
+                  version_id: teacherRevision,
+                  side: "after",
+                  path,
+                  start_line: line,
+                  end_line: line,
+                  content: "",
+                })
+              }
+              contextLabel={
+                tab === "Understand" && guided
+                  ? `Guided lesson, step ${teachingStep + 1}`
+                  : teacherFocus
+                    ? undefined
+                    : "Choose a feature or lesson to narrow the source"
+              }
+            />
+          )}
         {teacherCitation && (
           <SourcePreview
             root={`/repositories/${repository.id}/versions`}

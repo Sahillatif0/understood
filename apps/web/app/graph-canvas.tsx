@@ -61,8 +61,13 @@ export function GraphCanvas({
     const nodes: Node[] = [];
     let currentY = 0;
     for (const r of sortedRanks) {
-      const group = buckets.get(r)!.sort((a, b) => a.label.localeCompare(b.label));
-      const perRow = Math.max(4, Math.min(7, Math.ceil(Math.sqrt(group.length * 1.8))));
+      const group = buckets
+        .get(r)!
+        .sort((a, b) => a.label.localeCompare(b.label));
+      const perRow = Math.max(
+        4,
+        Math.min(7, Math.ceil(Math.sqrt(group.length * 1.8))),
+      );
       group.forEach((node, idx) => {
         const col = idx % perRow;
         const row = Math.floor(idx / perRow);
@@ -72,7 +77,13 @@ export function GraphCanvas({
           data: {
             label: (
               <div title={`${node.kind}: ${node.label}`} className="text-left">
-                <div style={{ fontSize: "9px", opacity: 0.7, textTransform: "uppercase" }}>
+                <div
+                  style={{
+                    fontSize: "9px",
+                    opacity: 0.7,
+                    textTransform: "uppercase",
+                  }}
+                >
                   {node.kind}
                 </div>
                 <div>{shortLabel}</div>

@@ -79,7 +79,10 @@ export function CodeDrawer({
           <p className="text-[11px] uppercase tracking-wide text-muted">
             Source Inspector · Line {target.line}
           </p>
-          <h2 className="truncate font-mono text-sm font-semibold" title={target.path}>
+          <h2
+            className="truncate font-mono text-sm font-semibold"
+            title={target.path}
+          >
             {target.path}
           </h2>
         </div>

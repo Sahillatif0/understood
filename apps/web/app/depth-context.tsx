@@ -2,12 +2,12 @@
 
 import {
   createContext,
+  type ReactNode,
   useContext,
   useEffect,
   useState,
-  type ReactNode,
 } from "react";
-import { depths, readTeaching, saveTeaching, type Depth } from "./teaching";
+import { type Depth, depths, readTeaching, saveTeaching } from "./teaching";
 
 type DepthContextValue = {
   depth: Depth;

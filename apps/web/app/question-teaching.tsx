@@ -76,7 +76,9 @@ export function QuestionTeaching({
   const storyAnalogy =
     visual?.story && blocks.find((block) => block.kind === "analogy");
   const presented = visual?.story
-    ? blocks.filter((block) => block.kind !== "story" && block.kind !== "analogy")
+    ? blocks.filter(
+        (block) => block.kind !== "story" && block.kind !== "analogy",
+      )
     : blocks;
   const sequence = presented.find(
     (block) => block.kind !== "analogy" && block.kind !== "experiment",

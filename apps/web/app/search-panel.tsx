@@ -297,10 +297,9 @@ function ExcerptList({
               {item.path}:{item.start_line}–{item.end_line}
             </p>
           )}
-          {lessonBase &&
-            /\.(py|js|jsx|ts|tsx|mjs|cjs)$/i.test(item.path) && (
-              <FunctionWalkthrough base={lessonBase} item={item} open={open} />
-            )}
+          {lessonBase && /\.(py|js|jsx|ts|tsx|mjs|cjs)$/i.test(item.path) && (
+            <FunctionWalkthrough base={lessonBase} item={item} open={open} />
+          )}
           <details className="retrieved-excerpt">
             <summary>Open the complete retrieved excerpt</summary>
             <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">

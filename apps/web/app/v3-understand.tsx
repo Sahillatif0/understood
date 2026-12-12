@@ -681,420 +681,431 @@ export function V3Understanding({
           />
           <DocumentedWalkthrough base={base} open={open} />
           <section
-        className="fg-project-notes space-y-4"
-        aria-label="Explore what this project can do"
-      >
-        <h2>Explore what this project can do</h2>
-        <p>
-          Discover possible features from the indexed implementation, then
-          choose one to learn how it works. The list may be incomplete, and each
-          suggestion needs source review.
-        </p>
-        {Boolean(areas.data?.areas.length) && (
-          <label className="field">
-            Part of the project
-            <select
-              value={scope}
-              disabled={
-                propose.isPending || annotate.isPending || sweep.isPending
-              }
-              onChange={(event) =>
-                setArea({ base, scope: event.target.value, batch: 0 })
-              }
-            >
-              <option value="">Whole project</option>
-              {areas.data?.areas.map((item) => (
-                <option key={item.path} value={item.path}>
-                  {item.path} ({item.files} files)
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {areas.data?.truncated && (
-          <p className="text-sm text-muted">
-            Some indexed areas are not shown in this list.
-          </p>
-        )}
-        {project.isPending && (
-          <p role="status">Reading this part of the project…</p>
-        )}
-        {project.error && (
-          <p role="alert" className="text-warn">
-            Could not read this project area: {project.error.message}
-          </p>
-        )}
-        {discovery?.interpretation?.status === "unavailable" && (
-          <p className="text-sm text-muted">
-            Feature suggestions are unavailable for this source area. Check the
-            provider, source-sharing settings and available request limits. You
-            can still open indexed source and technical capabilities.
-          </p>
-        )}
-        {discovery?.interpretation?.coverage && (
-          <p className="text-sm text-muted">
-            This look samples{" "}
-            {discovery?.interpretation.coverage.selected_files} of{" "}
-            {discovery?.interpretation.coverage.indexed_files} indexed files. It
-            cannot list everything the project can do.
-          </p>
-        )}
-        {discovery?.interpretation?.coverage &&
-          discovery?.interpretation.coverage.batches > 1 && (
-            <div>
+            className="fg-project-notes space-y-4"
+            aria-label="Explore what this project can do"
+          >
+            <h2>Explore what this project can do</h2>
+            <p>
+              Discover possible features from the indexed implementation, then
+              choose one to learn how it works. The list may be incomplete, and
+              each suggestion needs source review.
+            </p>
+            {Boolean(areas.data?.areas.length) && (
               <label className="field">
-                Explore another part of the source
+                Part of the project
                 <select
-                  value={batch}
+                  value={scope}
                   disabled={
                     propose.isPending || annotate.isPending || sweep.isPending
                   }
                   onChange={(event) =>
-                    setArea({ base, scope, batch: Number(event.target.value) })
+                    setArea({ base, scope: event.target.value, batch: 0 })
                   }
                 >
-                  {Array.from(
-                    { length: discovery?.interpretation.coverage.batches },
-                    (_, index) => `Source sample ${index + 1}`,
-                  ).map((label, index) => (
-                    <option value={index} key={label}>
-                      {label}
+                  <option value="">Whole project</option>
+                  {areas.data?.areas.map((item) => (
+                    <option key={item.path} value={item.path}>
+                      {item.path} ({item.files} files)
                     </option>
                   ))}
                 </select>
               </label>
+            )}
+            {areas.data?.truncated && (
               <p className="text-sm text-muted">
-                Choosing another sample does not start an AI request.
+                Some indexed areas are not shown in this list.
               </p>
-              <details>
-                <summary>Files in this sample</summary>
-                <ul>
-                  {discovery?.interpretation.coverage.paths.map((file) => (
-                    <li key={file}>{file}</li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          )}
-        {discovery?.interpretation?.coverage &&
-          discovery.interpretation.coverage.batches > 1 && (
-            <div className="space-y-2">
+            )}
+            {project.isPending && (
+              <p role="status">Reading this part of the project…</p>
+            )}
+            {project.error && (
+              <p role="alert" className="text-warn">
+                Could not read this project area: {project.error.message}
+              </p>
+            )}
+            {discovery?.interpretation?.status === "unavailable" && (
               <p className="text-sm text-muted">
-                Explore this area in up to{" "}
-                {discovery.interpretation.coverage.batches} AI requests. Indexed
-                excerpts are sent to your configured provider only when you
-                choose to start and sharing is allowed. You can stop after the
-                current request.
+                Feature suggestions are unavailable for this source area. Check
+                the provider, source-sharing settings and available request
+                limits. You can still open indexed source and technical
+                capabilities.
               </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="action primary"
-                  disabled={
-                    sweep.isPending ||
-                    propose.isPending ||
-                    annotate.isPending ||
-                    discovery.interpretation.status === "unavailable"
-                  }
-                  onClick={() =>
-                    sweep.mutate({
-                      requestPath: path,
-                      sampleScope: scope,
-                      total: sampleCount,
-                      generate: true,
-                    })
-                  }
-                >
-                  Explore this area
-                </button>
-                <button
-                  type="button"
-                  className="action"
-                  disabled={
-                    sweep.isPending || propose.isPending || annotate.isPending
-                  }
-                  onClick={() =>
-                    sweep.mutate({
-                      requestPath: path,
-                      sampleScope: scope,
-                      total: sampleCount,
-                      generate: false,
-                    })
-                  }
-                >
-                  Open saved suggestions
-                </button>
-                {sweep.isPending && (
-                  <button
-                    type="button"
-                    className="action"
-                    onClick={() => {
-                      stopDiscovery.current = true;
-                    }}
-                  >
-                    Stop after this sample
-                  </button>
-                )}
-              </div>
-              {sweepProgress?.base === base &&
-                sweepProgress.scope === scope && (
-                  <p role="status" className="text-sm">
-                    {sweepProgress.message} {sweepProgress.completed} of{" "}
-                    {sweepProgress.total} samples · {sweepProgress.requests}{" "}
-                    analysis requests.
+            )}
+            {discovery?.interpretation?.coverage && (
+              <p className="text-sm text-muted">
+                This look samples{" "}
+                {discovery?.interpretation.coverage.selected_files} of{" "}
+                {discovery?.interpretation.coverage.indexed_files} indexed
+                files. It cannot list everything the project can do.
+              </p>
+            )}
+            {discovery?.interpretation?.coverage &&
+              discovery?.interpretation.coverage.batches > 1 && (
+                <div>
+                  <label className="field">
+                    Explore another part of the source
+                    <select
+                      value={batch}
+                      disabled={
+                        propose.isPending ||
+                        annotate.isPending ||
+                        sweep.isPending
+                      }
+                      onChange={(event) =>
+                        setArea({
+                          base,
+                          scope,
+                          batch: Number(event.target.value),
+                        })
+                      }
+                    >
+                      {Array.from(
+                        { length: discovery?.interpretation.coverage.batches },
+                        (_, index) => `Source sample ${index + 1}`,
+                      ).map((label, index) => (
+                        <option value={index} key={label}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-sm text-muted">
+                    Choosing another sample does not start an AI request.
                   </p>
-                )}
-              {sweep.error && (
-                <p role="alert" className="text-warn">
-                  Could not finish reading this area. No automatic retry was
-                  made. Your saved suggestions are still available.
+                  <details>
+                    <summary>Files in this sample</summary>
+                    <ul>
+                      {discovery?.interpretation.coverage.paths.map((file) => (
+                        <li key={file}>{file}</li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+              )}
+            {discovery?.interpretation?.coverage &&
+              discovery.interpretation.coverage.batches > 1 && (
+                <div className="space-y-2">
+                  <p className="text-sm text-muted">
+                    Explore this area in up to{" "}
+                    {discovery.interpretation.coverage.batches} AI requests.
+                    Indexed excerpts are sent to your configured provider only
+                    when you choose to start and sharing is allowed. You can
+                    stop after the current request.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="action primary"
+                      disabled={
+                        sweep.isPending ||
+                        propose.isPending ||
+                        annotate.isPending ||
+                        discovery.interpretation.status === "unavailable"
+                      }
+                      onClick={() =>
+                        sweep.mutate({
+                          requestPath: path,
+                          sampleScope: scope,
+                          total: sampleCount,
+                          generate: true,
+                        })
+                      }
+                    >
+                      Explore this area
+                    </button>
+                    <button
+                      type="button"
+                      className="action"
+                      disabled={
+                        sweep.isPending ||
+                        propose.isPending ||
+                        annotate.isPending
+                      }
+                      onClick={() =>
+                        sweep.mutate({
+                          requestPath: path,
+                          sampleScope: scope,
+                          total: sampleCount,
+                          generate: false,
+                        })
+                      }
+                    >
+                      Open saved suggestions
+                    </button>
+                    {sweep.isPending && (
+                      <button
+                        type="button"
+                        className="action"
+                        onClick={() => {
+                          stopDiscovery.current = true;
+                        }}
+                      >
+                        Stop after this sample
+                      </button>
+                    )}
+                  </div>
+                  {sweepProgress?.base === base &&
+                    sweepProgress.scope === scope && (
+                      <p role="status" className="text-sm">
+                        {sweepProgress.message} {sweepProgress.completed} of{" "}
+                        {sweepProgress.total} samples · {sweepProgress.requests}{" "}
+                        analysis requests.
+                      </p>
+                    )}
+                  {sweep.error && (
+                    <p role="alert" className="text-warn">
+                      Could not finish reading this area. No automatic retry was
+                      made. Your saved suggestions are still available.
+                    </p>
+                  )}
+                </div>
+              )}
+            {discovery && !discovery.interpretation?.data && (
+              <button
+                type="button"
+                className="action"
+                disabled={propose.isPending || sweep.isPending}
+                onClick={() =>
+                  propose.mutate({
+                    requestPath: path,
+                    sample: batch,
+                    sampleScope: scope,
+                  })
+                }
+              >
+                {propose.isPending
+                  ? "Looking for features…"
+                  : "Suggest features from source"}
+              </button>
+            )}
+            {propose.error &&
+              propose.variables?.requestPath === path &&
+              propose.variables.sampleScope === scope &&
+              propose.variables.sample === batch && (
+                <p role="alert">{propose.error.message}</p>
+              )}
+            {!discovery?.interpretation?.data &&
+              propose.isSuccess &&
+              propose.variables?.requestPath === path &&
+              propose.variables.sampleScope === scope &&
+              propose.variables.sample === batch && (
+                <p role="status">
+                  Suggestions are{" "}
+                  {discovery?.interpretation?.status ?? "unavailable"}.
                 </p>
               )}
-            </div>
-          )}
-        {discovery && !discovery.interpretation?.data && (
-          <button
-            type="button"
-            className="action"
-            disabled={propose.isPending || sweep.isPending}
-            onClick={() =>
-              propose.mutate({
-                requestPath: path,
-                sample: batch,
-                sampleScope: scope,
-              })
-            }
-          >
-            {propose.isPending
-              ? "Looking for features…"
-              : "Suggest features from source"}
-          </button>
-        )}
-        {propose.error &&
-          propose.variables?.requestPath === path &&
-          propose.variables.sampleScope === scope &&
-          propose.variables.sample === batch && (
-            <p role="alert">{propose.error.message}</p>
-          )}
-        {!discovery?.interpretation?.data &&
-          propose.isSuccess &&
-          propose.variables?.requestPath === path &&
-          propose.variables.sampleScope === scope &&
-          propose.variables.sample === batch && (
-            <p role="status">
-              Suggestions are{" "}
-              {discovery?.interpretation?.status ?? "unavailable"}.
-            </p>
-          )}
-        {discovery?.interpretation?.data && (
-          <>
-            <p>
-              <strong>AI proposals · Review against source</strong>
-            </p>
-            {discovery?.interpretation.data.purpose && (
+            {discovery?.interpretation?.data && (
               <>
-                <p>{discovery?.interpretation.data.purpose}</p>
-                <EvidenceLinks
-                  evidence={discovery.evidence}
-                  ids={discovery?.interpretation.data.purpose_evidence_ids}
-                  open={open}
-                />
+                <p>
+                  <strong>AI proposals · Review against source</strong>
+                </p>
+                {discovery?.interpretation.data.purpose && (
+                  <>
+                    <p>{discovery?.interpretation.data.purpose}</p>
+                    <EvidenceLinks
+                      evidence={discovery.evidence}
+                      ids={discovery?.interpretation.data.purpose_evidence_ids}
+                      open={open}
+                    />
+                  </>
+                )}
+                {discovery?.interpretation.data.groups.map((group) => {
+                  const proposals =
+                    discovery?.interpretation?.data?.proposals ?? [];
+                  const item = proposals.find(
+                    (proposal) => proposal.id === group.proposal_id,
+                  );
+                  if (!item) return null;
+                  return (
+                    <div key={item.id}>
+                      <ProposedBehavior
+                        base={base}
+                        batch={batch}
+                        scope={scope}
+                        item={item}
+                        evidence={discovery.evidence}
+                        open={open}
+                      />
+                      {group.behaviors.length > 0 && (
+                        <details className="mb-4 pl-3">
+                          <summary>Related proposed behaviors</summary>
+                          {proposals
+                            .filter((proposal) =>
+                              group.behaviors.includes(proposal.id),
+                            )
+                            .map((behavior) => (
+                              <ProposedBehavior
+                                key={behavior.id}
+                                base={base}
+                                batch={batch}
+                                scope={scope}
+                                item={behavior}
+                                evidence={discovery.evidence}
+                                open={open}
+                                subordinate
+                              />
+                            ))}
+                        </details>
+                      )}
+                    </div>
+                  );
+                })}
               </>
             )}
-            {discovery?.interpretation.data.groups.map((group) => {
-              const proposals =
-                discovery?.interpretation?.data?.proposals ?? [];
-              const item = proposals.find(
-                (proposal) => proposal.id === group.proposal_id,
-              );
-              if (!item) return null;
-              return (
-                <div key={item.id}>
-                  <ProposedBehavior
-                    base={base}
-                    batch={batch}
-                    scope={scope}
-                    item={item}
-                    evidence={discovery.evidence}
-                    open={open}
-                  />
-                  {group.behaviors.length > 0 && (
-                    <details className="mb-4 pl-3">
-                      <summary>Related proposed behaviors</summary>
-                      {proposals
-                        .filter((proposal) =>
-                          group.behaviors.includes(proposal.id),
-                        )
-                        .map((behavior) => (
+            {earlierSamples.length > 0 && (
+              <section
+                className="space-y-3"
+                aria-label="Features from other source samples"
+              >
+                <h3>More things this project may do</h3>
+                <p className="text-sm text-muted">
+                  These suggestions may overlap and need source review. Open one
+                  to learn more.
+                </p>
+                {earlierSamples.map(
+                  ({
+                    index,
+                    scope: earlierScope,
+                    artifact: earlier,
+                    proposals,
+                  }) => (
+                    <div key={`${earlierScope}:${index}`}>
+                      {proposals.map((item) => (
+                        <details key={item.id} className="fg-project-notes">
+                          <summary>{item.name}</summary>
                           <ProposedBehavior
-                            key={behavior.id}
                             base={base}
-                            batch={batch}
-                            scope={scope}
-                            item={behavior}
-                            evidence={discovery.evidence}
+                            batch={index}
+                            scope={earlierScope}
+                            item={item}
+                            evidence={earlier.evidence}
                             open={open}
                             subordinate
                           />
-                        ))}
-                    </details>
-                  )}
-                </div>
-              );
-            })}
-          </>
-        )}
-        {earlierSamples.length > 0 && (
-          <section
-            className="space-y-3"
-            aria-label="Features from other source samples"
-          >
-            <h3>More things this project may do</h3>
-            <p className="text-sm text-muted">
-              These suggestions may overlap and need source review. Open one to
-              learn more.
-            </p>
-            {earlierSamples.map(
-              ({
-                index,
-                scope: earlierScope,
-                artifact: earlier,
-                proposals,
-              }) => (
-                <div key={`${earlierScope}:${index}`}>
-                  {proposals.map((item) => (
-                    <details key={item.id} className="fg-project-notes">
-                      <summary>{item.name}</summary>
-                      <ProposedBehavior
-                        base={base}
-                        batch={index}
-                        scope={earlierScope}
-                        item={item}
-                        evidence={earlier.evidence}
-                        open={open}
-                        subordinate
-                      />
-                    </details>
-                  ))}
-                </div>
-              ),
+                        </details>
+                      ))}
+                    </div>
+                  ),
+                )}
+              </section>
             )}
           </section>
-        )}
-      </section>
         </div>
       )}
       {guideView === "overview" && (
         <>
           <section className="space-y-3" id="project-overview" tabIndex={-1}>
-        <h2 className="text-xl font-semibold">Project overview</h2>
-        {purpose ? (
-          <>
-            <p className="max-w-prose leading-7">{purpose.text}</p>
-            <p className="text-xs text-muted">
-              Purpose described in the repository documentation
+            <h2 className="text-xl font-semibold">Project overview</h2>
+            {purpose ? (
+              <>
+                <p className="max-w-prose leading-7">{purpose.text}</p>
+                <p className="text-xs text-muted">
+                  Purpose described in the repository documentation
+                </p>
+                <SourceEvidence evidence={purpose.evidence} />
+                <button
+                  className="action"
+                  type="button"
+                  onClick={() =>
+                    open(purpose.evidence.path, purpose.evidence.start)
+                  }
+                >
+                  Open project documentation
+                </button>
+              </>
+            ) : (
+              <p className="text-muted">
+                The indexed evidence does not establish a project purpose.
+                Explore the capabilities below.
+              </p>
+            )}
+            <p className="text-sm text-muted">
+              {inventory.file_count} indexed files ·{" "}
+              {Object.keys(inventory.languages).join(", ") ||
+                "language unavailable"}
             </p>
-            <SourceEvidence evidence={purpose.evidence} />
-            <button
-              className="action"
-              type="button"
-              onClick={() =>
-                open(purpose.evidence.path, purpose.evidence.start)
-              }
-            >
-              Open project documentation
-            </button>
-          </>
-        ) : (
-          <p className="text-muted">
-            The indexed evidence does not establish a project purpose. Explore
-            the capabilities below.
-          </p>
-        )}
-        <p className="text-sm text-muted">
-          {inventory.file_count} indexed files ·{" "}
-          {Object.keys(inventory.languages).join(", ") ||
-            "language unavailable"}
-        </p>
-        {inventory.entry_points.length > 0 && (
-          <details>
-            <summary className="cursor-pointer text-sm">
-              Indexed entry points
-            </summary>
-            <ul>
-              {inventory.entry_points.map((file) => (
-                <li key={file}>
+            {inventory.entry_points.length > 0 && (
+              <details>
+                <summary className="cursor-pointer text-sm">
+                  Indexed entry points
+                </summary>
+                <ul>
+                  {inventory.entry_points.map((file) => (
+                    <li key={file}>
+                      <button
+                        type="button"
+                        className="text-sm text-accent underline"
+                        onClick={() => open(file, 1)}
+                      >
+                        {file}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Capabilities</h2>
+              {data.features.length > 0 &&
+                ["not_requested", "failed", "unavailable"].includes(
+                  artifact.generation_status,
+                ) && (
                   <button
                     type="button"
-                    className="text-sm text-accent underline"
-                    onClick={() => open(file, 1)}
+                    className="action"
+                    disabled={annotate.isPending}
+                    onClick={() => annotate.mutate()}
                   >
-                    {file}
+                    {annotate.isPending
+                      ? "Generating descriptions…"
+                      : "Generate descriptions"}
                   </button>
+                )}
+            </div>
+            {annotate.error && (
+              <p role="alert" className="text-warn">
+                {annotate.error.message}
+              </p>
+            )}
+            <p className="text-sm text-muted">
+              {artifact.generation_status === "not_requested"
+                ? "Source-derived capability inventory"
+                : `Capability descriptions · ${artifact.generation_status}`}
+            </p>
+            {data.features.length === 0 && (
+              <p className="text-muted">
+                No capability was established from the selected evidence.
+              </p>
+            )}
+            <ul className="divide-y divide-line border-y border-line">
+              {data.features.map((item) => (
+                <li key={item.id} className="py-3">
+                  <button
+                    type="button"
+                    className="text-left font-semibold text-accent hover:underline"
+                    onClick={() => select(item.id)}
+                  >
+                    {item.name}
+                  </button>
+                  {item.description !== item.name && (
+                    <p className="mt-1 text-sm text-muted">
+                      {item.description}
+                    </p>
+                  )}
+                  {item.annotation && (
+                    <p className="mt-1 text-xs text-muted">
+                      {item.annotation.status === "annotated"
+                        ? "Generated from cited source"
+                        : "Implementation evidence was insufficient for a description"}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
-          </details>
-        )}
-      </section>
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Capabilities</h2>
-          {data.features.length > 0 &&
-            ["not_requested", "failed", "unavailable"].includes(
-              artifact.generation_status,
-            ) && (
-              <button
-                type="button"
-                className="action"
-                disabled={annotate.isPending}
-                onClick={() => annotate.mutate()}
-              >
-                {annotate.isPending
-                  ? "Generating descriptions…"
-                  : "Generate descriptions"}
-              </button>
-            )}
-        </div>
-        {annotate.error && (
-          <p role="alert" className="text-warn">
-            {annotate.error.message}
-          </p>
-        )}
-        <p className="text-sm text-muted">
-          {artifact.generation_status === "not_requested"
-            ? "Source-derived capability inventory"
-            : `Capability descriptions · ${artifact.generation_status}`}
-        </p>
-        {data.features.length === 0 && (
-          <p className="text-muted">
-            No capability was established from the selected evidence.
-          </p>
-        )}
-        <ul className="divide-y divide-line border-y border-line">
-          {data.features.map((item) => (
-            <li key={item.id} className="py-3">
-              <button
-                type="button"
-                className="text-left font-semibold text-accent hover:underline"
-                onClick={() => select(item.id)}
-              >
-                {item.name}
-              </button>
-              {item.description !== item.name && (
-                <p className="mt-1 text-sm text-muted">{item.description}</p>
-              )}
-              {item.annotation && (
-                <p className="mt-1 text-xs text-muted">
-                  {item.annotation.status === "annotated"
-                    ? "Generated from cited source"
-                    : "Implementation evidence was insufficient for a description"}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+          </section>
         </>
       )}
       {guideView === "technical" && (

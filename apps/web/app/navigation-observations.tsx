@@ -319,7 +319,10 @@ function GeneralEntries({
                     >
                       <span className="truncate">
                         {kind === "api"
-                          ? item.label.replace(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(\s*\/\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS))*\s+/, "")
+                          ? item.label.replace(
+                              /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(\s*\/\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS))*\s+/,
+                              "",
+                            )
                           : item.label}
                       </span>
                       <span
@@ -438,12 +441,10 @@ function entryBadge(
 ): { text: string; bg: string; fg: string } {
   if (kind === "api") {
     const verb = item.label.split(/\s+/)[0]?.toUpperCase() ?? "API";
-    if (verb === "POST")
-      return { text: "POST", bg: "#f4e3c1", fg: "#7b4b08" };
+    if (verb === "POST") return { text: "POST", bg: "#f4e3c1", fg: "#7b4b08" };
     if (verb === "PUT" || verb === "PATCH")
       return { text: verb, bg: "#d9ece8", fg: "#16544b" };
-    if (verb === "DELETE")
-      return { text: "DEL", bg: "#f4d7d4", fg: "#842621" };
+    if (verb === "DELETE") return { text: "DEL", bg: "#f4d7d4", fg: "#842621" };
     return { text: verb, bg: "#dce8da", fg: "#1f4a2c" };
   }
   if (kind === "worker") {
@@ -458,7 +459,10 @@ function entryBadge(
     : { text: ext, bg: "#ece6d8", fg: "#574c3a" };
 }
 
-function apiGlyph(label: string, path: string): { d: string; accent: string; role: string } {
+function apiGlyph(
+  label: string,
+  path: string,
+): { d: string; accent: string; role: string } {
   const hay = `${label} ${path}`.toLowerCase();
   const verb = label.split(/\s+/)[0]?.toUpperCase() ?? "GET";
   if (/auth|login|token|session|role|admin|key|password/.test(hay)) {
@@ -647,13 +651,7 @@ function EntryIllustration({
       >
         Line {item.handler_line ?? item.line}
       </text>
-      <text
-        x="460"
-        y="112"
-        textAnchor="middle"
-        fill="#31543b"
-        fontSize="10"
-      >
+      <text x="460" y="112" textAnchor="middle" fill="#31543b" fontSize="10">
         {(() => {
           const text =
             params.length > 0

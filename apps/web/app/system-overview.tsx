@@ -308,10 +308,7 @@ export function SystemOverview({
                               type="button"
                               className="ml-1.5 text-[11px] underline text-muted"
                               onClick={() =>
-                                open(
-                                  edge.samples[0].path,
-                                  edge.samples[0].line,
-                                )
+                                open(edge.samples[0].path, edge.samples[0].line)
                               }
                             >
                               code
