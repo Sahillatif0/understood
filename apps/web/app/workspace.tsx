@@ -1076,21 +1076,31 @@ function ProjectExperience({
         )}
         {tab === "Today" && showIntent && (
           <section className="fg-lesson-entry" aria-label="Learn this project">
-            <p className="fg-lesson-entry__label">
-              {projectDisplayName(repository)} / Feature Atlas
-            </p>
-            <h1
-              tabIndex={-1}
-              className={
-                projectDisplayName(repository).length > 24
-                  ? "fg-lesson-entry__title--long"
-                  : undefined
-              }
-            >
-              What can you do in {projectDisplayName(repository)}?
-            </h1>
+            <div className="workbench-masthead">
+              <div>
+                <p className="fg-lesson-entry__label">
+                  {projectDisplayName(repository)} / Feature Atlas
+                </p>
+                <h1
+                  tabIndex={-1}
+                  className={
+                    projectDisplayName(repository).length > 24
+                      ? "fg-lesson-entry__title--long"
+                      : undefined
+                  }
+                >
+                  What can you do in {projectDisplayName(repository)}?
+                </h1>
+              </div>
+              <p className="workbench-revision">
+                <span>Indexed revision</span>
+                <code>
+                  {(version.snapshot_hash || version.commit_sha).slice(0, 10)}
+                </code>
+              </p>
+            </div>
             <div
-              className="flex flex-wrap gap-2 pb-2"
+              className="workbench-atlas-tabs"
               role="tablist"
               aria-label="Repository atlas views"
             >

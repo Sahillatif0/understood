@@ -250,6 +250,7 @@ export function CodebaseQA({
   return (
     <section
       className="space-y-4 rounded-xl border border-line bg-panel/50 p-5"
+      data-workbench-ask=""
       aria-label="Ask the codebase and saved lessons"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">

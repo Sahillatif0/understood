@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 455" fill="none">
+  <defs>
+    <linearGradient id="fade" x1="34" y1="394" x2="447" y2="113" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".39" stop-color="#fff" stop-opacity=".47"/>
+      <stop offset=".8" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".7"/>
+    </linearGradient>
+    <path id="fold" d="M37 450v-38c0-70 38-94 106-112l86-23c76-21 111-59 111-134V25"/>
+  </defs>
+  <g stroke="url(#fade)" stroke-width="1.35">
+    <use href="#fold" transform="translate(-126 -105)"/>
+    <use href="#fold" transform="translate(-108 -91)"/>
+    <use href="#fold" transform="translate(-90 -77)"/>
+    <use href="#fold" transform="translate(-72 -63)"/>
+    <use href="#fold" transform="translate(-54 -49)"/>
+    <use href="#fold" transform="translate(-36 -35)"/>
+    <use href="#fold" transform="translate(-18 -21)"/>
+    <use href="#fold" transform="translate(0 -7)"/>
+    <use href="#fold" transform="translate(18 7)"/>
+    <use href="#fold" transform="translate(36 21)"/>
+    <use href="#fold" transform="translate(54 35)"/>
+    <use href="#fold" transform="translate(72 49)"/>
+    <use href="#fold" transform="translate(90 63)"/>
+    <use href="#fold" transform="translate(108 77)"/>
+    <use href="#fold" transform="translate(126 91)"/>
+  </g>
+</svg>

@@ -2,6 +2,7 @@
 
 import argparse
 import re
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -32,7 +33,7 @@ def contrast(text, surface):
     return (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
 
 
-def verify(browser, url, width):
+def verify(browser, url, width, captures=None):
     page = browser.new_page(
         viewport={"width": width, "height": 844}, reduced_motion="reduce"
     )
@@ -160,6 +161,19 @@ def verify(browser, url, width):
 
     page.route("**/*", replay)
     page.goto(url, wait_until="domcontentloaded", timeout=90000)
+    masthead = page.locator(".workbench-masthead")
+    expect(masthead).to_contain_text("Indexed revision")
+    expect(masthead.locator("code")).to_have_text(VERS["commit_sha"][:10])
+    header = page.locator(".fg-header")
+    controls = header.locator("button:visible, select:visible, summary:visible")
+    assert all(
+        min(bound["x"], width - (bound["x"] + bound["width"])) >= -1
+        for item in controls.all()
+        if (bound := item.bounding_box()) is not None
+    )
+    if width <= 800:
+        assert header.bounding_box()["height"] <= 128
+    expect(page.get_by_role("tablist", name="Repository atlas views")).to_be_visible()
     preview = page.get_by_label("Selected feature preview")
     steps = preview.locator(".atlas-screen-steps li")
     expect(steps).to_have_text(
@@ -167,6 +181,9 @@ def verify(browser, url, width):
     )
     for step in steps.all():
         check_text(step, 14)
+    if captures:
+        captures.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=captures / f"workbench-{width}.png")
     page.get_by_role("button", name="New article", exact=True).click()
     captions = preview.locator(".atlas-publishing__caption")
     expect(captions).to_have_text(
@@ -224,11 +241,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3000)
     parser.add_argument("--chromium")
+    parser.add_argument("--capture-dir", type=Path)
     args = parser.parse_args()
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(executable_path=args.chromium)
         for viewport in (320, 390, 1280):
-            verify(chromium, f"http://127.0.0.1:{args.port}", viewport)
+            verify(
+                chromium, f"http://127.0.0.1:{args.port}", viewport, args.capture_dir
+            )
         chromium.close()
     print(
         "Guide retry, Atlas captions and change evidence passed on phone and desktop."
