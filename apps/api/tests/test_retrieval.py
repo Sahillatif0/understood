@@ -107,6 +107,27 @@ def test_answer_checks_citations_and_returns_extractive_fallback() -> None:
     assert answer_question("Explain this line", [], None).insufficient_evidence
 
 
+@pytest.mark.parametrize(("symbol", "note"), [("dequeue", " (dequeue)"), (None, "")])
+def test_offline_answer_preserves_optional_symbol_in_source_locator(symbol, note):
+    source = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="worker.py",
+        language="python",
+        start_line=8,
+        end_line=8,
+        symbol=symbol,
+        text="return jobs.pop(0)",
+        score=1.0,
+    )
+    answer = answer_question("How is the next job taken?", [source], generator=None)
+
+    assert answer.mode == "extractive"
+    assert answer.insufficient_evidence and answer.evidence_status == "unverified"
+    assert answer.citations == [source]
+    assert answer.answer.splitlines()[-1] == f"[1] worker.py:8–8{note} — return jobs.pop(0)"
+
+
 def test_question_overlap_keeps_exact_lines_and_revision_scoped_citations():
     def excerpt(first, last, source):
         return Excerpt(

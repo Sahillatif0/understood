@@ -439,10 +439,11 @@ def answer_question(
             ),
             "",
         )[:110]
-        symbol_note = f" ({excerpt.symbol_name})" if getattr(excerpt, "symbol_name", None) else ""
+        symbol_note = f" ({excerpt.symbol})" if excerpt.symbol else ""
         preview = f" — {first_meaningful}" if first_meaningful else ""
         descriptions.append(
-            f"[{index}] {excerpt.path}:{excerpt.start_line}–{excerpt.end_line}{symbol_note}{preview}"
+            f"[{index}] {excerpt.path}:{excerpt.start_line}–{excerpt.end_line}"
+            f"{symbol_note}{preview}"
         )
     return Answer(
         mode="extractive",
