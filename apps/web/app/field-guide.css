@@ -3165,17 +3165,6 @@
   height: auto;
   margin: 1rem 0;
 }
-.atlas-illustration text {
-  fill: #294a32;
-  font:
-    16px Georgia,
-    serif;
-}
-.atlas-illustration text.atlas-illustration__detail {
-  font:
-    12px "Field Sans",
-    sans-serif;
-}
 @media (max-width: 700px) {
   .atlas-feature-layout {
     grid-template-columns: 1fr;
@@ -3249,17 +3238,6 @@
     padding: 0.4rem 0.15rem;
   }
 }
-.atlas-illustration .atlas-annotation circle {
-  fill: #fbf3df;
-  stroke: #bf841a;
-  stroke-width: 2;
-}
-.atlas-illustration .atlas-annotation text {
-  fill: #735018;
-  font:
-    15px "Field Sans",
-    sans-serif;
-}
 .atlas-publishing {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3278,7 +3256,7 @@
   max-width: 29ch;
   font: clamp(0.83rem, 1.4vw, 1.2rem) / 1.2 var(--fg-serif);
 }
-.atlas-publishing__caption:nth-child(2) {
+.atlas-publishing__caption:nth-child(3) {
   justify-self: end;
 }
 .atlas-publishing__caption span {
@@ -3292,6 +3270,7 @@
   color: #87580f;
 }
 .atlas-publishing__action {
+  grid-row: 3;
   grid-column: 1 / -1;
   justify-self: center;
 }

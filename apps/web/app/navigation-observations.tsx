@@ -350,10 +350,13 @@ function GeneralEntries({
                 item={chosen}
                 handler={Boolean(chosen.handler_line)}
               />
-              <p>
-                {chosen.description ||
-                  `Declared in ${chosen.path}:${chosen.line}. Start the walkthrough to inspect inputs, branches, and outputs.`}
-              </p>
+              {chosen.description ? (
+                <p>{chosen.description}</p>
+              ) : chosen.handler_line && chosen.handler_line !== chosen.line ? (
+                <p>
+                  Declared in {chosen.path}:{chosen.line}.
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="action fg-primary"
@@ -531,7 +534,6 @@ function EntryIllustration({
   handler: boolean;
 }) {
   const badge = entryBadge(kind, item);
-  const fileName = item.path.split("/").at(-1) ?? item.path;
   const routePath =
     kind === "api"
       ? item.label.replace(
@@ -567,108 +569,50 @@ function EntryIllustration({
             };
 
   return (
-    <svg className="atlas-entry-art" viewBox="0 0 600 184" aria-hidden="true">
-      <rect x="24" y="14" width="232" height="142" rx="16" fill="#eee5cd" />
-      <rect x="344" y="14" width="232" height="142" rx="16" fill="#e8ecd9" />
-      <rect
-        x="42"
-        y="26"
-        width="68"
-        height="22"
-        rx="6"
-        fill={badge.bg}
-        stroke={badge.fg}
-        strokeWidth="1.5"
-      />
-      <text
-        x="76"
-        y="41"
-        textAnchor="middle"
-        fill={badge.fg}
-        fontSize="11"
-        fontWeight="700"
-        fontFamily="monospace"
-      >
-        {badge.text}
-      </text>
-      <text x="122" y="41" fill="#4f4a42" fontSize="11" fontWeight="600">
-        {glyph.role}
-      </text>
-      <path
-        d={glyph.d}
-        fill="none"
-        stroke={glyph.accent}
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <text
-        x="140"
-        y="142"
-        textAnchor="middle"
-        fill="#294a32"
-        fontSize="11"
-        fontFamily="monospace"
-      >
-        {routePath.length > 26 ? `${routePath.slice(0, 25)}…` : routePath}
-      </text>
-      <path
-        d="M268 85h64m-12-9 12 9-12 9"
-        fill="none"
-        stroke="#ad791b"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <rect
-        x="366"
-        y="34"
-        width="188"
-        height="102"
-        rx="10"
-        fill="#fff9e9"
-        stroke="#31543b"
-        strokeWidth="2.2"
-      />
-      <text
-        x="460"
-        y="62"
-        textAnchor="middle"
-        fill="#142e20"
-        fontSize="12"
-        fontWeight="700"
-        fontFamily="monospace"
-      >
-        {fileName.length > 22 ? `${fileName.slice(0, 21)}…` : fileName}
-      </text>
-      <text
-        x="460"
-        y="84"
-        textAnchor="middle"
-        fill="#6d675f"
-        fontSize="11"
-        fontFamily="monospace"
-      >
-        Line {item.handler_line ?? item.line}
-      </text>
-      <text x="460" y="112" textAnchor="middle" fill="#31543b" fontSize="10">
-        {(() => {
-          const text =
-            params.length > 0
-              ? `Params: ${params.slice(0, 2).join(", ")}`
-              : handler
-                ? "AST walkthrough ready"
-                : "Source declaration";
-          return text.length > 26 ? `${text.slice(0, 25)}…` : text;
-        })()}
-      </text>
-      <text x="140" y="177" textAnchor="middle">
-        {glyph.role}
-      </text>
-      <text x="460" y="177" textAnchor="middle">
-        {handler ? "Handler implementation" : "Source declaration"}
-      </text>
-    </svg>
+    <figure className="atlas-entry-art">
+      <div>
+        <svg viewBox="86 36 108 100" width="64" height="60" aria-hidden="true">
+          <path
+            d={glyph.d}
+            fill="none"
+            stroke={glyph.accent}
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <strong>{glyph.role}</strong>
+        <span style={{ background: badge.bg, color: badge.fg }}>
+          {badge.text}
+        </span>
+      </div>
+      <svg viewBox="0 0 38 24" width="38" height="24" aria-hidden="true">
+        <path
+          d="M2 12h33m-9-9 9 9-9 9"
+          fill="none"
+          stroke="#966419"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <figcaption>
+        <strong>
+          {handler ? "Handler implementation" : "Source declaration"}
+        </strong>
+        <code>
+          {item.path}:{item.handler_line ?? item.line}
+        </code>
+        {params.length > 0 ? (
+          <span>
+            {kind === "api" ? "Route parameters" : "Inputs"}:{" "}
+            {params.join(", ")}
+          </span>
+        ) : handler ? (
+          <span>AST walkthrough ready</span>
+        ) : null}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -1015,6 +959,7 @@ function AtlasIllustration({
     /\bpublish\b/i.test(action.label),
   );
   const displayAction = publishAction ?? walkthrough?.actions[0];
+  const outcomes = displayAction?.outcomes ?? [];
   const articleRedirect = publishAction?.outcomes?.some((outcome) =>
     outcome.detail?.startsWith("/article/"),
   );
@@ -1023,207 +968,167 @@ function AtlasIllustration({
       {articleRedirect && publishAction ? (
         <PublishingIllustration action={publishAction.label} />
       ) : (
-        <svg
-          className="atlas-illustration"
-          viewBox="0 -38 800 278"
-          role="img"
-          aria-label="An illustrated screen and its indexed implementation"
-        >
-          <g className="atlas-annotation">
-            <circle cx="40" cy="-16" r="15" />
-            <text x="40" y="-11" textAnchor="middle">
-              1
-            </text>
-            <text x="65" y="-11">
-              Information
-            </text>
-            <circle cx="355" cy="-16" r="15" />
-            <text x="355" y="-11" textAnchor="middle">
-              2
-            </text>
-            <text x="380" y="-11">
-              Action
-            </text>
-            {!!displayAction?.outcomes?.length && (
-              <>
-                <circle cx="620" cy="-16" r="15" />
-                <text x="620" y="-11" textAnchor="middle">
-                  3
-                </text>
-                <text x="645" y="-11">
-                  Client result
-                </text>
-              </>
+        <figure className="atlas-screen-path">
+          <svg
+            className="atlas-illustration"
+            viewBox={outcomes.length ? "0 25 800 190" : "0 25 570 190"}
+            aria-hidden="true"
+          >
+            <path
+              d="M45 47Q37 47 37 58v115q0 10 10 10h175q10 0 10-10V58q0-11-10-11Z"
+              fill="#fffaf0"
+              stroke="#294a32"
+              strokeWidth="3"
+            />
+            <path
+              d="M38 74h193M54 60h5m9 0h5m9 0h5"
+              fill="none"
+              stroke="#6b7e62"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M49 203c9-34 26-44 35-47-1 16-6 31-18 47m7 0c15-27 33-29 44-27-9 15-20 24-36 27m410 0c-8-32-23-41-32-45 1 16 7 32 18 45m-5 0c-14-25-30-29-40-26 8 14 18 23 32 26"
+              fill="#dce6cd"
+              stroke="#73885f"
+              strokeWidth="2"
+            />
+            {walkthrough?.fields.slice(0, 2).map((field, index) => (
+              <g key={field.label}>
+                <rect
+                  x="58"
+                  y={88 + index * 32}
+                  width="150"
+                  height="23"
+                  rx="3"
+                  fill="#f8f3e9"
+                  stroke="#b4bca7"
+                />
+                <path
+                  d={`M68 ${100 + index * 32}h${index ? 72 : 104}`}
+                  stroke="#92a184"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+            <path
+              d="M245 112h85m-12-9 12 9-12 9"
+              fill="none"
+              stroke="#bd861c"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            {publishAction ? (
+              <g>
+                <path
+                  d="M405 95c12-14 25-18 25-33a22 22 0 1 1 42 0c0 15 13 19 25 33l-3 13h-86z"
+                  fill="#bd925d"
+                  stroke="#294a32"
+                  strokeWidth="3"
+                />
+                <path
+                  d="M385 111h130l12 39H373z"
+                  fill="#e3ca98"
+                  stroke="#294a32"
+                  strokeWidth="3"
+                />
+                <path
+                  d="M373 150h154v12H373z"
+                  fill="#69825b"
+                  stroke="#294a32"
+                  strokeWidth="3"
+                />
+                <path d="M398 120h104" stroke="#b18248" strokeWidth="2" />
+              </g>
+            ) : (
+              <g>
+                <path
+                  d="M355 55h180v120H355z"
+                  fill="#e8ecd9"
+                  stroke="#294a32"
+                  strokeWidth="3"
+                />
+                <circle
+                  cx="445"
+                  cy="94"
+                  r="20"
+                  fill="#f8f3e9"
+                  stroke="#294a32"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M435 94h20m-7-7 7 7-7 7"
+                  fill="none"
+                  stroke="#294a32"
+                  strokeWidth="2"
+                />
+              </g>
             )}
-          </g>
-          <path
-            d="M45 47Q37 47 37 58v115q0 10 10 10h175q10 0 10-10V58q0-11-10-11Z"
-            fill="#fffaf0"
-            stroke="#294a32"
-            strokeWidth="3"
-          />
-          <path
-            d="M38 74h193M54 60h5m9 0h5m9 0h5"
-            fill="none"
-            stroke="#6b7e62"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          <path
-            d="M49 203c9-34 26-44 35-47-1 16-6 31-18 47m7 0c15-27 33-29 44-27-9 15-20 24-36 27m410 0c-8-32-23-41-32-45 1 16 7 32 18 45m-5 0c-14-25-30-29-40-26 8 14 18 23 32 26"
-            fill="#dce6cd"
-            stroke="#73885f"
-            strokeWidth="2"
-          />
-          {walkthrough?.fields.slice(0, 2).map((field, index) => (
-            <g key={field.label}>
-              <rect
-                x="58"
-                y={88 + index * 32}
-                width="150"
-                height="23"
-                rx="3"
-                fill="#f8f3e9"
-                stroke="#b4bca7"
-              />
-              <text
-                x="65"
-                y={104 + index * 32}
-                className="atlas-illustration__detail"
-              >
-                {field.label.length > 20
-                  ? `${field.label.slice(0, 19)}…`
-                  : field.label}
-              </text>
-            </g>
-          ))}
-          <path
-            d="M245 112h85m-12-9 12 9-12 9"
-            fill="none"
-            stroke="#bd861c"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          {publishAction ? (
-            <g>
-              <path
-                d="M405 95c12-14 25-18 25-33a22 22 0 1 1 42 0c0 15 13 19 25 33l-3 13h-86z"
-                fill="#bd925d"
-                stroke="#294a32"
-                strokeWidth="3"
-              />
-              <path
-                d="M385 111h130l12 39H373z"
-                fill="#e3ca98"
-                stroke="#294a32"
-                strokeWidth="3"
-              />
-              <path
-                d="M373 150h154v12H373z"
-                fill="#69825b"
-                stroke="#294a32"
-                strokeWidth="3"
-              />
-              <path d="M398 120h104" stroke="#b18248" strokeWidth="2" />
-            </g>
-          ) : (
-            <g>
-              <path
-                d="M355 55h180v120H355z"
-                fill="#e8ecd9"
-                stroke="#294a32"
-                strokeWidth="3"
-              />
-              <circle
-                cx="445"
-                cy="94"
-                r="20"
-                fill="#f8f3e9"
-                stroke="#294a32"
-                strokeWidth="2"
-              />
-              <path
-                d="M435 94h20m-7-7 7 7-7 7"
-                fill="none"
-                stroke="#294a32"
-                strokeWidth="2"
-              />
-            </g>
-          )}
-          {displayAction && (
-            <text
-              x="445"
-              y="143"
-              textAnchor="middle"
-              className="atlas-illustration__detail"
-            >
-              {displayAction.label.length > 20
-                ? `${displayAction.label.slice(0, 19)}…`
-                : displayAction.label}
-            </text>
-          )}
-          {!!displayAction?.outcomes?.length && (
-            <g>
-              <path
-                d="M545 112h55m-10-8 10 8-10 8"
-                fill="none"
-                stroke="#bd861c"
-                strokeWidth="3"
-              />
-              <rect
-                x="620"
-                y="45"
-                width="145"
-                height="135"
-                rx="6"
-                fill="#fffaf0"
-                stroke="#294a32"
-                strokeWidth="3"
-              />
-              <path
-                d="M620 68h145M638 93h108m-108 17h94m-94 17h101m-101 17h72"
-                fill="none"
-                stroke="#92a184"
-                strokeWidth="2"
-              />
-              <text x="692" y="215" textAnchor="middle">
-                Client outcome
-              </text>
-            </g>
-          )}
-          <text x="135" y="215" textAnchor="middle">
-            Indexed screen
-          </text>
-          <text x="445" y="215" textAnchor="middle">
-            {walkthrough?.actions.length
-              ? "Action in the code"
-              : "Implementation"}
-          </text>
-        </svg>
+            {outcomes.length > 0 && (
+              <g>
+                <path
+                  d="M545 112h55m-10-8 10 8-10 8"
+                  fill="none"
+                  stroke="#bd861c"
+                  strokeWidth="3"
+                />
+                <rect
+                  x="620"
+                  y="45"
+                  width="145"
+                  height="135"
+                  rx="6"
+                  fill="#fffaf0"
+                  stroke="#294a32"
+                  strokeWidth="3"
+                />
+                <path
+                  d="M620 68h145M638 93h108m-108 17h94m-94 17h101m-101 17h72"
+                  fill="none"
+                  stroke="#92a184"
+                  strokeWidth="2"
+                />
+              </g>
+            )}
+          </svg>
+          <figcaption>
+            <ol className="atlas-screen-steps">
+              <li>
+                <strong>Indexed screen</strong>
+                {walkthrough &&
+                  (walkthrough.fields.length
+                    ? walkthrough.fields
+                        .slice(0, 3)
+                        .map((field) => field.label)
+                        .join(", ")
+                    : "No inputs were established.")}
+              </li>
+              <li>
+                <strong>
+                  {displayAction ? "Action in the code" : "Implementation"}
+                </strong>
+                {displayAction?.label ??
+                  (walkthrough ? "No linked action was established." : null)}
+              </li>
+              {outcomes.length > 0 && (
+                <li>
+                  <strong>Client result</strong>
+                  {outcomes.map((outcome) => outcome.label).join(" · ")}
+                </li>
+              )}
+            </ol>
+          </figcaption>
+        </figure>
       )}
       {query.isFetching ? (
         <p role="status">Reading the indexed screen…</p>
-      ) : articleRedirect ? null : walkthrough ? (
-        <p>
-          {walkthrough.fields.length
-            ? `Information includes ${walkthrough.fields
-                .slice(0, 3)
-                .map((field) => field.label)
-                .join(", ")}. `
-            : "No inputs were established. "}
-          {walkthrough.actions.length
-            ? `Available actions include ${walkthrough.actions
-                .slice(0, 2)
-                .map((action) => action.label)
-                .join(" and ")}.`
-            : "No linked action was established."}
-        </p>
-      ) : (
+      ) : !walkthrough ? (
         <p>
           Follow the indexed source to see what this screen does. A complete
           behavior may not be available.
         </p>
-      )}
+      ) : null}
       <button type="button" className="action fg-primary" onClick={start}>
         Start walkthrough
       </button>{" "}
@@ -1252,6 +1157,9 @@ function PublishingIllustration({ action }: { action: string }) {
     >
       <div className="atlas-publishing__caption">
         <span>1</span> Write a draft in the editor.
+      </div>
+      <div className="atlas-publishing__caption atlas-publishing__action">
+        <span>2</span> Choose {action}.
       </div>
       <div className="atlas-publishing__caption">
         <span>3</span> The response points to the article.
@@ -1335,7 +1243,7 @@ function PublishingIllustration({ action }: { action: string }) {
             stroke="none"
             className="atlas-publishing__stamp"
           >
-            {action}
+            Publish
           </text>
           <path d="M577 57 786 67l-4 221-211-1Z" stroke="none" fill="#e9ddc2" />
           <path d="M571 45q101 0 204 9l-5 223-207-1Z" fill="#fff9ec" />
@@ -1382,9 +1290,6 @@ function PublishingIllustration({ action }: { action: string }) {
           />
         </g>
       </svg>
-      <div className="atlas-publishing__caption atlas-publishing__action">
-        <span>2</span> Choose {action}.
-      </div>
     </figure>
   );
 }
