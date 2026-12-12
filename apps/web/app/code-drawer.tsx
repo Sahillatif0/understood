@@ -1,17 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  type KeyboardEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { api, type SourceFile, type SourceSlice } from "./api";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { ApiError, api, type SourceFile, type SourceSlice } from "./api";
 import styles from "./code-drawer.module.css";
 import { FunctionWalkthrough } from "./search-panel";
 
+const PAGE_LINES = 150;
 const WALKTHROUGH_EXTENSIONS = [
   ".py",
   ".js",
@@ -91,30 +86,44 @@ function SourceDialog({
     };
   }, []);
 
-  const [start, setStart] = useState(1);
-
-  useEffect(() => {
-    // Show ten lines of context before the cited line.
-    setStart(Math.max(1, target.line - 10));
-  }, [target]);
+  // Anchor every page to the original citation, not to line 1. A partial
+  // page at the beginning must lead back to the same ten lines of context.
+  const [page, setPage] = useState(0);
+  const anchor = Math.max(1, target.line - 10);
+  const rawStart = anchor + page * PAGE_LINES;
+  const start = Math.max(1, rawStart);
+  const lines = PAGE_LINES - (start - rawStart);
+  const citedLine = useRef<HTMLSpanElement>(null);
 
   const fileQuery = useQuery({
     queryKey: [base, "file-at", target.path],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<SourceFile>(
         `${base}/file-at?${new URLSearchParams({ path: target.path })}`,
+        { signal },
       ),
-    enabled: Boolean(target.path),
+    retry: false,
   });
 
+  const fileId = fileQuery.data?.id;
   const sliceQuery = useQuery({
-    queryKey: [base, "drawer-slice", fileQuery.data?.id, start],
-    queryFn: () =>
+    queryKey: [base, "drawer-slice", fileId, start, lines],
+    queryFn: ({ signal }) =>
       api<SourceSlice>(
-        `${base}/files/${fileQuery.data?.id}?start=${start}&end=${start + 150}`,
+        `${base}/files/${fileId}?start=${start}&lines=${lines}`,
+        { signal },
       ),
-    enabled: Boolean(fileQuery.data?.id),
+    enabled: Boolean(fileId) && !fileQuery.isError,
+    retry: false,
   });
+
+  const error = fileQuery.error ?? sliceQuery.error;
+  const status = error instanceof ApiError ? error.status : undefined;
+  const source = error ? undefined : sliceQuery.data;
+  const atCitation = page === 0 && Boolean(source);
+  useLayoutEffect(() => {
+    if (atCitation) citedLine.current?.scrollIntoView({ block: "nearest" });
+  }, [atCitation]);
 
   const canWalk = WALKTHROUGH_EXTENSIONS.some((ext) =>
     target.path.toLowerCase().endsWith(ext),
@@ -175,72 +184,98 @@ function SourceDialog({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users need to scroll the source itself.
         tabIndex={0}
       >
-        {canWalk && (
+        {canWalk && fileId && !error && (
           <div className="border-b border-line bg-panel/40">
             <FunctionWalkthrough
-              key={`${target.path}:${target.line}`}
               base={base}
               item={{ path: target.path, start_line: target.line }}
             />
           </div>
         )}
 
-        {sliceQuery.data && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted">
-            <span>
-              Lines {sliceQuery.data.start_line}–{sliceQuery.data.end_line} of{" "}
-              {sliceQuery.data.total_lines}
+        {fileId && !error && source?.total_lines !== 0 && (
+          <nav
+            aria-label="Source pages"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 text-xs text-muted"
+          >
+            <span aria-live="polite">
+              {source &&
+                `Lines ${source.start_line}–${source.end_line} of ${source.total_lines}`}
             </span>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 className="action"
                 disabled={start <= 1}
-                onClick={() => setStart(Math.max(1, start - 120))}
+                aria-disabled={!source || start <= 1}
+                onClick={() => source && setPage(page - 1)}
               >
                 Previous
               </button>
               <button
                 type="button"
                 className="action"
-                onClick={() => setStart(Math.max(1, target.line - 10))}
+                onClick={() => {
+                  if (page !== 0) setPage(0);
+                  else citedLine.current?.scrollIntoView({ block: "center" });
+                }}
               >
                 Line {target.line}
               </button>
               <button
                 type="button"
                 className="action"
-                disabled={
-                  sliceQuery.data.end_line >= sliceQuery.data.total_lines
-                }
-                onClick={() => setStart(sliceQuery.data.end_line + 1)}
+                disabled={source && source.end_line >= source.total_lines}
+                aria-disabled={!source || source.end_line >= source.total_lines}
+                onClick={() => source && setPage(page + 1)}
               >
                 Next
               </button>
             </div>
-          </div>
+          </nav>
         )}
 
         <div className="p-3">
-          {(fileQuery.isPending || sliceQuery.isPending) && (
+          {error ? (
+            <div className="space-y-2 p-3 text-sm" role="alert">
+              {status === 404 ? (
+                <p>This file was not found in this snapshot.</p>
+              ) : status === 422 ? (
+                <p>This source location is not available in this snapshot.</p>
+              ) : (
+                <>
+                  <p>Could not load the indexed source.</p>
+                  <button
+                    className="action"
+                    type="button"
+                    onClick={() => {
+                      if (fileQuery.isError) void fileQuery.refetch();
+                      else void sliceQuery.refetch();
+                    }}
+                  >
+                    Retry
+                  </button>
+                </>
+              )}
+            </div>
+          ) : !source ? (
             <p className="p-3 text-sm text-muted" role="status">
               Loading indexed source…
             </p>
-          )}
-          {(fileQuery.isError || sliceQuery.isError) && (
-            <p className="p-3 text-sm text-warn" role="alert">
-              Could not load {target.path} from this snapshot.
+          ) : source.total_lines === 0 ? (
+            <p className="p-3 text-sm text-muted" role="status">
+              This file is empty.
             </p>
-          )}
-          {sliceQuery.data && (
+          ) : (
             <pre className={`${styles.listing} font-mono text-xs leading-6`}>
               <code>
-                {sliceQuery.data.text.split("\n").map((lineText, idx) => {
-                  const lineNum = sliceQuery.data.start_line + idx;
+                {source.text.split("\n").map((lineText, idx) => {
+                  const lineNum = source.start_line + idx;
                   const isTarget = lineNum === target.line;
                   return (
                     <span
                       key={lineNum}
+                      ref={isTarget ? citedLine : null}
                       aria-current={isTarget ? "location" : undefined}
                     >
                       <span className="min-w-8 select-none text-right text-muted">
