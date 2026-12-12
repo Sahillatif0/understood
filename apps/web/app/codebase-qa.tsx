@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import { useDepth } from "./depth-context";
 import {
@@ -92,6 +92,33 @@ function readLessons(repoId: string): SavedLesson[] {
   return items;
 }
 
+function CitationButton({
+  cite,
+  onOpen,
+}: {
+  cite: Citation;
+  onOpen: () => void;
+}) {
+  const range = `${cite.start_line}–${cite.end_line}`;
+  return (
+    <button
+      type="button"
+      aria-label={`${cite.path}:${range}`}
+      className="action min-w-0 max-w-full flex-wrap gap-2 py-2 text-left font-mono text-xs"
+      onClick={onOpen}
+    >
+      <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
+        {cite.path}
+      </span>
+      <span className="shrink-0 rounded border border-line px-1.5 py-0.5 whitespace-nowrap">
+        {cite.start_line === cite.end_line
+          ? `Line ${cite.start_line}`
+          : `Lines ${range}`}
+      </span>
+    </button>
+  );
+}
+
 export function CodebaseQA({
   repoId,
   version,
@@ -108,6 +135,7 @@ export function CodebaseQA({
   open: (path: string, line: number) => void;
 }) {
   const { depth } = useDepth();
+  const id = useId();
   const [view, setView] = useState<"ask" | "saved">("ask");
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
@@ -231,25 +259,42 @@ export function CodebaseQA({
           </p>
           <h2 className="text-xl font-semibold">Ask &amp; Saved Lessons</h2>
         </div>
-        <div className="flex gap-2" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "ask"}
-            className={`action ${view === "ask" ? "fg-primary" : ""}`}
-            onClick={() => setView("ask")}
-          >
-            Ask ({thread.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === "saved"}
-            className={`action ${view === "saved" ? "fg-primary" : ""}`}
-            onClick={() => setView("saved")}
-          >
-            Saved Lessons ({saved.length})
-          </button>
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Questions and saved lessons"
+        >
+          {(["ask", "saved"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              id={`${id}-${tab}-tab`}
+              aria-controls={`${id}-${tab}`}
+              aria-selected={view === tab}
+              tabIndex={view === tab ? 0 : -1}
+              className={`action ${view === tab ? "fg-primary" : ""}`}
+              onClick={() => setView(tab)}
+              onKeyDown={(event) => {
+                let next: typeof view;
+                if (event.key === "Home") next = "ask";
+                else if (event.key === "End") next = "saved";
+                else if (
+                  event.key === "ArrowLeft" ||
+                  event.key === "ArrowRight"
+                ) {
+                  next = tab === "ask" ? "saved" : "ask";
+                } else return;
+                event.preventDefault();
+                setView(next);
+                document.getElementById(`${id}-${next}-tab`)?.focus();
+              }}
+            >
+              {tab === "ask"
+                ? `Ask (${thread.length})`
+                : `Saved Lessons (${saved.length})`}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -258,216 +303,224 @@ export function CodebaseQA({
           {storageError}
         </p>
       )}
-      {view === "ask" && (
-        <div className="space-y-4">
-          <form onSubmit={submit} className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              value={input}
-              onChange={(event) => edit(event.target.value)}
-              placeholder="Ask anything about how this repository works…"
-              aria-label="Ask a question about this repository"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
-            />
-            <button
-              type="submit"
-              className="action fg-primary"
-              disabled={pending || !input.trim()}
-            >
-              {pending ? "Searching source…" : "Ask"}
-            </button>
-          </form>
+      <div
+        id={`${id}-ask`}
+        role="tabpanel"
+        aria-labelledby={`${id}-ask-tab`}
+        hidden={view !== "ask"}
+        className="space-y-4 [overflow-wrap:anywhere]"
+      >
+        <form onSubmit={submit} className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(event) => edit(event.target.value)}
+            placeholder="Ask anything about how this repository works…"
+            aria-label="Ask a question about this repository"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
+          />
+          <button
+            type="submit"
+            className="action fg-primary"
+            disabled={pending || !input.trim()}
+          >
+            {pending ? "Searching source…" : "Ask"}
+          </button>
+        </form>
 
-          {thread.length === 0 && (
-            <div className="space-y-2">
-              <p className="text-xs text-muted">
-                Starter questions grounded in indexed code:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {STARTER_QUESTIONS.map((q) => (
+        <span role="status" className="sr-only">
+          {pending
+            ? "Searching source…"
+            : thread[0] &&
+              `Answer ready for ${thread[0].question}. ${thread[0].response.citations.length} citations.`}
+        </span>
+
+        {thread.length === 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted">
+              Starter questions grounded in indexed code:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {STARTER_QUESTIONS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="action text-xs"
+                  disabled={pending}
+                  onClick={() => ask.mutate(q)}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {ask.error && (
+          <p role="alert" className="text-sm text-warn">
+            {ask.error.message}
+          </p>
+        )}
+
+        <div className="space-y-4">
+          {thread.map((turn, index) => {
+            const isSaved = saved.some((s) => s.id === turn.id);
+            return (
+              <article
+                key={turn.id}
+                className="space-y-3 rounded-lg border border-line bg-bg p-4"
+              >
+                {thread.length > 1 && (
+                  <p className="text-xs font-semibold text-muted">
+                    Question {thread.length - index}
+                    {index === 0 && " · Latest answer"}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="text-sm font-semibold">{turn.question}</h3>
                   <button
-                    key={q}
                     type="button"
                     className="action text-xs"
-                    disabled={pending}
-                    onClick={() => ask.mutate(q)}
+                    onClick={() => toggleSave(turn)}
                   >
-                    {q}
+                    {isSaved ? "Saved ✓" : "Save lesson"}
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {ask.error && (
-            <p role="alert" className="text-sm text-warn">
-              {ask.error.message}
-            </p>
-          )}
-
-          <div className="space-y-4">
-            {thread.map((turn, index) => {
-              const isSaved = saved.some((s) => s.id === turn.id);
-              return (
-                <article
-                  key={turn.id}
-                  className="space-y-3 rounded-lg border border-line bg-bg p-4"
-                >
-                  {thread.length > 1 && (
+                </div>
+                {turn.response.generation_error && (
+                  <p className="text-xs text-muted">
+                    {turn.response.generation_error}
+                  </p>
+                )}
+                <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                  {turn.response.answer}
+                </div>
+                {turn.response.citations.length > 0 && (
+                  <div className="space-y-1.5 border-t border-line pt-2">
                     <p className="text-xs font-semibold text-muted">
-                      Question {thread.length - index}
-                      {index === 0 && " · Latest answer"}
+                      Cited source ({turn.response.citations.length})
                     </p>
-                  )}
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="text-sm font-semibold">{turn.question}</h3>
-                    <button
-                      type="button"
-                      className="action text-xs"
-                      onClick={() => toggleSave(turn)}
-                    >
-                      {isSaved ? "Saved ✓" : "Save lesson"}
-                    </button>
-                  </div>
-                  {turn.response.generation_error && (
-                    <p className="text-xs text-muted">
-                      {turn.response.generation_error}
-                    </p>
-                  )}
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                    {turn.response.answer}
-                  </div>
-                  {turn.response.citations.length > 0 && (
-                    <div className="space-y-1.5 border-t border-line pt-2">
-                      <p className="text-xs font-semibold text-muted">
-                        Cited source ({turn.response.citations.length})
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {turn.response.citations.map((cite) => (
-                          <button
-                            key={cite.id}
-                            type="button"
-                            className="action font-mono text-xs"
-                            onClick={() => open(cite.path, cite.start_line)}
-                          >
-                            {cite.path}:{cite.start_line}–{cite.end_line}
-                          </button>
-                        ))}
-                      </div>
+                    <div className="flex flex-wrap gap-2">
+                      {turn.response.citations.map((cite) => (
+                        <CitationButton
+                          key={cite.id}
+                          cite={cite}
+                          onOpen={() => open(cite.path, cite.start_line)}
+                        />
+                      ))}
                     </div>
+                  </div>
+                )}
+                {turn.response.teaching &&
+                  turn.response.teaching.length > 0 &&
+                  turn.response.claims && (
+                    <QuestionTeaching
+                      blocks={turn.response.teaching}
+                      claims={turn.response.claims}
+                      references={turn.response.citations}
+                      uncertainties={turn.response.uncertainties ?? []}
+                      visual={turn.response.visual}
+                      base={base}
+                      identity={turn.id}
+                      initialDepth={depth}
+                      open={open}
+                    />
                   )}
-                  {turn.response.teaching &&
-                    turn.response.teaching.length > 0 &&
-                    turn.response.claims && (
-                      <QuestionTeaching
-                        blocks={turn.response.teaching}
-                        claims={turn.response.claims}
-                        references={turn.response.citations}
-                        uncertainties={turn.response.uncertainties ?? []}
-                        visual={turn.response.visual}
-                        base={base}
-                        identity={turn.id}
-                        initialDepth={depth}
-                        open={open}
-                      />
-                    )}
-                </article>
-              );
-            })}
-          </div>
+              </article>
+            );
+          })}
         </div>
-      )}
+      </div>
 
-      {view === "saved" && (
-        <div className="space-y-3">
-          {saved.length === 0 ? (
-            <p className="text-sm text-muted">
-              No saved lessons for this repository yet. Ask a question and click{" "}
-              <strong>Save lesson</strong> to build your personal reference.
-            </p>
-          ) : (
-            saved.map((item) => {
-              const original =
-                item.versionId === version.id
-                  ? version
-                  : snapshots.find(
-                      (snapshot) => snapshot.id === item.versionId,
-                    );
-              return (
-                <article
-                  key={item.id}
-                  className="space-y-2 rounded-lg border border-line bg-bg p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold">{item.question}</h3>
-                      <p className="text-[11px] text-muted">
-                        Saved {new Date(item.savedAt).toLocaleString()}
-                        {original && ` · ${revisionLabel(original)}`}
-                      </p>
+      <div
+        id={`${id}-saved`}
+        role="tabpanel"
+        aria-labelledby={`${id}-saved-tab`}
+        hidden={view !== "saved"}
+        className="space-y-3 [overflow-wrap:anywhere]"
+        tabIndex={saved.length === 0 ? 0 : -1}
+      >
+        {saved.length === 0 ? (
+          <p className="text-sm text-muted">
+            No saved lessons for this repository yet. Ask a question and click{" "}
+            <strong>Save lesson</strong> to build your personal reference.
+          </p>
+        ) : (
+          saved.map((item) => {
+            const original =
+              item.versionId === version.id
+                ? version
+                : snapshots.find((snapshot) => snapshot.id === item.versionId);
+            return (
+              <article
+                key={item.id}
+                className="space-y-2 rounded-lg border border-line bg-bg p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">{item.question}</h3>
+                    <p className="text-[11px] text-muted">
+                      Saved {new Date(item.savedAt).toLocaleString()}
+                      {original && ` · ${revisionLabel(original)}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="action text-xs"
+                    onClick={() =>
+                      changeSaved((items) =>
+                        items.filter((s) => s.id !== item.id),
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                  {item.response.answer}
+                </div>
+                {item.response.citations.length > 0 &&
+                  (original ? (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {item.response.citations.map((cite) => (
+                        <CitationButton
+                          key={cite.id}
+                          cite={cite}
+                          onOpen={() =>
+                            original.id === version.id
+                              ? open(cite.path, cite.start_line)
+                              : setPreview({
+                                  citation: cite,
+                                  version: original,
+                                })
+                          }
+                        />
+                      ))}
                     </div>
-                    <button
-                      type="button"
-                      className="action text-xs"
-                      onClick={() =>
-                        changeSaved((items) =>
-                          items.filter((s) => s.id !== item.id),
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                    {item.response.answer}
-                  </div>
-                  {item.response.citations.length > 0 &&
-                    (original ? (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {item.response.citations.map((cite) => (
-                          <button
-                            key={cite.id}
-                            type="button"
-                            className="action font-mono text-xs"
-                            onClick={() =>
-                              original.id === version.id
-                                ? open(cite.path, cite.start_line)
-                                : setPreview({
-                                    citation: cite,
-                                    version: original,
-                                  })
-                            }
-                          >
+                  ) : (
+                    <div className="space-y-2 text-sm">
+                      <p className="text-muted">
+                        {item.versionId
+                          ? "Original snapshot unavailable."
+                          : "Saved before snapshot tracking."}{" "}
+                        Only the saved evidence is shown.
+                      </p>
+                      {item.response.citations.map((cite) => (
+                        <details key={cite.id}>
+                          <summary className="cursor-pointer break-all font-mono text-xs">
                             {cite.path}:{cite.start_line}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="space-y-2 text-sm">
-                        <p className="text-muted">
-                          {item.versionId
-                            ? "Original snapshot unavailable."
-                            : "Saved before snapshot tracking."}{" "}
-                          Only the saved evidence is shown.
-                        </p>
-                        {item.response.citations.map((cite) => (
-                          <details key={cite.id}>
-                            <summary className="cursor-pointer break-all font-mono text-xs">
-                              {cite.path}:{cite.start_line}
-                            </summary>
-                            <pre className="overflow-auto text-xs">
-                              {cite.text || "No excerpt was saved."}
-                            </pre>
-                          </details>
-                        ))}
-                      </div>
-                    ))}
-                </article>
-              );
-            })
-          )}
-        </div>
-      )}
+                          </summary>
+                          <pre className="overflow-auto text-xs">
+                            {cite.text || "No excerpt was saved."}
+                          </pre>
+                        </details>
+                      ))}
+                    </div>
+                  ))}
+              </article>
+            );
+          })
+        )}
+      </div>
       {preview && (
         <SourcePreview
           root={`/repositories/${repoId}/versions`}
