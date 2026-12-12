@@ -704,6 +704,31 @@
   color: var(--fg-muted, #6d675f);
   opacity: 1;
 }
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+.fg-workspace,
+.fg-workspace #guide-main,
+.fg-workspace .fg-page,
+.fg-workspace .fg-lesson-entry,
+.fg-workspace section,
+.fg-workspace article,
+.fg-workspace aside {
+  min-width: 0;
+  max-width: 100%;
+}
+.fg-workspace :is(h1, h2, h3, h4, p, code) {
+  overflow-wrap: anywhere;
+}
+.fg-workspace pre {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.fg-workspace svg {
+  max-width: 100%;
+}
 @media (min-width: 801px) {
   .fg-workspace .fg-header {
     display: flex;
