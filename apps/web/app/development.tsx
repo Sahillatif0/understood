@@ -280,7 +280,7 @@ export function DevelopmentBrief({
               : "Previous indexed snapshot"}
           </option>
           {options.map((item) => (
-            <option key={item.id} value={item.id}>
+            <option key={item.id} value={item.id} disabled={item.id === target}>
               {revisionLabel(item, true)}
             </option>
           ))}
@@ -303,7 +303,7 @@ export function DevelopmentBrief({
           onChange={(event) => chooseTarget(event.target.value)}
         >
           {options.map((item) => (
-            <option key={item.id} value={item.id}>
+            <option key={item.id} value={item.id} disabled={item.id === target}>
               {revisionLabel(item, true)}
             </option>
           ))}
@@ -408,10 +408,13 @@ export function DevelopmentBrief({
         </p>
       )}
       {data?.state === "first_use" && (
-        <p>
-          There is no earlier indexed snapshot. Explore the project now, then
-          refresh after making a change.
-        </p>
+        <div className="space-y-3">
+          <p>
+            There is no earlier indexed snapshot. Explore recent commits below,
+            or refresh after making a change to compare snapshots.
+          </p>
+          {detailed && <FirstUseCommitHistory base={root} versionId={target} />}
+        </div>
       )}
       {data?.state === "no_change" && (
         <p>
@@ -616,26 +619,31 @@ export function DevelopmentBrief({
                   <h2>
                     <GuideIcon name="Changes" /> Test evidence
                   </h2>
-                  {groups
-                    .filter((item) => item.kind === "tests")
-                    .flatMap((item) => item.evidence)
-                    .slice(0, 4)
-                    .map((item) => (
-                      <button
-                        type="button"
-                        className="fg-rail-link"
-                        key={item.id}
-                        onClick={() => setCitation(item)}
-                      >
-                        <span title={item.path}>
-                          {item.path.split("/").at(-1)}:{item.start_line}
-                        </span>
-                        <small>
-                          {item.side === "before" ? "Before" : "After"}
-                        </small>
-                      </button>
-                    ))}
-                  <p>No recorded test run for this comparison.</p>
+                  {(() => {
+                    const testEvidence = groups
+                      .filter((item) => item.kind === "tests")
+                      .flatMap((item) => item.evidence)
+                      .slice(0, 4);
+                    return testEvidence.length > 0 ? (
+                      testEvidence.map((item) => (
+                        <button
+                          type="button"
+                          className="fg-rail-link"
+                          key={item.id}
+                          onClick={() => setCitation(item)}
+                        >
+                          <span title={item.path}>
+                            {item.path.split("/").at(-1)}:{item.start_line}
+                          </span>
+                          <small>
+                            {item.side === "before" ? "Before" : "After"}
+                          </small>
+                        </button>
+                      ))
+                    ) : (
+                      <p>No test files changed in this comparison.</p>
+                    );
+                  })()}
                 </section>
               </aside>
             </div>
@@ -781,29 +789,6 @@ export function DevelopmentBrief({
               );
             })}
           </div>
-          {detailed ? (
-            <div className="flex flex-wrap gap-2">
-              {concepts.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="action"
-                  onClick={() => {
-                    const evidence = data?.groups
-                      .flatMap((group) => group.evidence)
-                      .find((entry) => entry.id === item.evidence_id);
-                    if (evidence) setCitation(evidence);
-                  }}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted">
-              {concepts.map((item) => item.name).join(", ")}
-            </p>
-          )}
           {data?.target_id === current.id && (
             <button type="button" className="action" onClick={openKnowledge}>
               Explore concepts
@@ -1039,5 +1024,60 @@ function CodeEvidence({
         );
       })}
     </pre>
+  );
+}
+
+function FirstUseCommitHistory({
+  base,
+  versionId,
+}: {
+  base: string;
+  versionId: string;
+}) {
+  const history = useQuery({
+    queryKey: [`${base}/${versionId}/history`],
+    queryFn: () =>
+      api<{
+        revisions: Array<{ sha: string; title: string; date: string | null }>;
+      }>(`${base}/${versionId}/history`),
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  if (history.isPending) {
+    return (
+      <p className="text-xs text-muted" role="status">
+        Loading recent Git commits…
+      </p>
+    );
+  }
+  if (history.isError || !history.data?.revisions.length) {
+    return null;
+  }
+  return (
+    <section
+      className="space-y-2 rounded-lg border border-line bg-panel/60 p-4"
+      aria-label="Recent Git commits"
+    >
+      <h2 className="text-sm font-semibold">Recent Git Commit History</h2>
+      <ul className="divide-y divide-line text-xs">
+        {history.data.revisions.map((rev) => (
+          <li
+            key={rev.sha}
+            className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+          >
+            <span>
+              <code className="mr-2 text-accent">{rev.sha.slice(0, 8)}</code>
+              <span>{rev.title}</span>
+            </span>
+            {rev.date && (
+              <time className="text-muted" dateTime={rev.date}>
+                {new Date(rev.date).toLocaleDateString()}
+              </time>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

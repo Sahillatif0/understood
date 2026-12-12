@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
 import { BytePredictionLab } from "./byte-prediction";
+import { useDepth } from "./depth-context";
 import { IndexedStepSource } from "./indexed-step-source";
 import {
   type QuestionBlock,
@@ -296,9 +297,10 @@ function ExcerptList({
               {item.path}:{item.start_line}–{item.end_line}
             </p>
           )}
-          {lessonBase && item.path.endsWith(".py") && (
-            <FunctionWalkthrough base={lessonBase} item={item} open={open} />
-          )}
+          {lessonBase &&
+            /\.(py|js|jsx|ts|tsx|mjs|cjs)$/i.test(item.path) && (
+              <FunctionWalkthrough base={lessonBase} item={item} open={open} />
+            )}
           <details className="retrieved-excerpt">
             <summary>Open the complete retrieved excerpt</summary>
             <pre className="max-h-60 overflow-auto p-4 text-xs leading-normal">
@@ -370,7 +372,8 @@ export function FunctionWalkthrough({
       )}
       {result.isSuccess && !lesson && (
         <p role="status">
-          No supported Python function starts or continues in this excerpt.
+          No supported Python or JS/TS function starts or continues in this
+          excerpt.
         </p>
       )}
       {lesson && (
@@ -436,8 +439,12 @@ function FunctionTrace({
   formFields: string[];
   open?: (path: string, line: number) => void;
 }) {
+  const { depth: globalDepth } = useDepth();
   const [active, setActive] = useState(0);
-  const [depth, setDepth] = useState<Depth>("technical");
+  const [depth, setDepth] = useState<Depth>(globalDepth);
+  useEffect(() => {
+    setDepth(globalDepth);
+  }, [globalDepth]);
   const ordered: { step: LessonStep; branch: string }[] = [];
   function collect(items: LessonStep[], branch: string) {
     for (const step of items) {

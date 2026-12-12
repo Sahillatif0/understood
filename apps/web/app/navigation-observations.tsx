@@ -262,172 +262,409 @@ function GeneralEntries({
   const [selected, setSelected] = useState<string>();
   const [started, setStarted] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [filter, setFilter] = useState("");
   const lesson = useRef<HTMLElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
-  const chosen = items.find((item) => item.id === selected) ?? items[0];
+  const q = filter.trim().toLowerCase();
+  const filtered = q
+    ? items.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.path.toLowerCase().includes(q) ||
+          (item.description ?? "").toLowerCase().includes(q),
+      )
+    : items;
+  const chosen = filtered.find((item) => item.id === selected) ?? filtered[0];
   const guide = entryGuides[kind];
   useEffect(() => {
     if (started) lesson.current?.focus();
   }, [started]);
-  if (!chosen) return null;
+  if (!items.length) return null;
   return (
     <>
-      <p className="atlas-entry-intro">{guide.introduction}</p>
-      <div className="atlas-feature-layout" data-started={started}>
-        <ul className="atlas-feature-list">
-          {(showAll ? items : items.slice(0, 8)).map((item) => (
-            <li key={item.id}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="atlas-entry-intro">{guide.introduction}</p>
+        {!started && items.length > 6 && (
+          <input
+            type="search"
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              setSelected(undefined);
+            }}
+            placeholder={`Filter ${items.length} ${guide.name.toLowerCase()}s…`}
+            aria-label={`Filter ${guide.name.toLowerCase()}s`}
+            className="rounded border border-line bg-bg px-2.5 py-1 text-xs"
+          />
+        )}
+      </div>
+      {!chosen ? (
+        <p className="text-sm text-muted">No matching entries.</p>
+      ) : (
+        <>
+          <div className="atlas-feature-layout" data-started={started}>
+            <ul className="atlas-feature-list">
+              {(showAll ? filtered : filtered.slice(0, 8)).map((item) => {
+                const badge = entryBadge(kind, item);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="atlas-feature-choice flex items-center justify-between gap-2"
+                      aria-pressed={chosen.id === item.id}
+                      onClick={() => {
+                        setSelected(item.id);
+                        setStarted(false);
+                      }}
+                    >
+                      <span className="truncate">
+                        {kind === "api"
+                          ? item.label.replace(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(\s*\/\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS))*\s+/, "")
+                          : item.label}
+                      </span>
+                      <span
+                        className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                        style={{
+                          background: badge.bg,
+                          color: badge.fg,
+                        }}
+                      >
+                        {badge.text}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <aside
+              className="atlas-feature-preview"
+              aria-label="Selected feature preview"
+            >
+              <p className="atlas-eyebrow">{guide.name}</p>
+              <h3>{chosen.label}</h3>
+              <EntryIllustration
+                kind={kind}
+                item={chosen}
+                handler={Boolean(chosen.handler_line)}
+              />
+              <p>
+                {chosen.description ||
+                  `Declared in ${chosen.path}:${chosen.line}. Start the walkthrough to inspect inputs, branches, and outputs.`}
+              </p>
               <button
                 type="button"
-                className="atlas-feature-choice"
-                aria-pressed={chosen.id === item.id}
+                className="action fg-primary"
+                ref={startButton}
+                onClick={() => setStarted(true)}
+              >
+                {chosen.handler_line || chosen.traces?.length
+                  ? "Start walkthrough"
+                  : "Explore declaration"}
+              </button>{" "}
+              <button
+                type="button"
+                className="fg-source-link"
+                onClick={() => open(chosen.path, chosen.line)}
+              >
+                View source
+              </button>
+            </aside>
+          </div>
+          {!started && filtered.length > 8 && (
+            <button
+              type="button"
+              className="action"
+              onClick={() => setShowAll(!showAll)}
+            >
+              {showAll
+                ? "Show fewer entries"
+                : `Show all ${filtered.length} entries`}
+            </button>
+          )}
+          {started && (
+            <section
+              className="atlas-general-lesson"
+              key={chosen.id}
+              ref={lesson}
+              tabIndex={-1}
+              aria-label={`${guide.name} lesson`}
+            >
+              <button
+                type="button"
+                className="fg-source-link"
                 onClick={() => {
-                  setSelected(item.id);
                   setStarted(false);
+                  requestAnimationFrame(() => startButton.current?.focus());
                 }}
               >
-                {item.label}
+                ← Back to feature atlas
               </button>
-            </li>
-          ))}
-        </ul>
-        <aside
-          className="atlas-feature-preview"
-          aria-label="Selected feature preview"
-        >
-          <p className="atlas-eyebrow">{guide.name}</p>
-          <h3>{chosen.label}</h3>
-          <EntryIllustration
-            kind={kind}
-            handler={Boolean(chosen.handler_line)}
-          />
-          <p>
-            {chosen.description ||
-              "Start at the declaration to see how this entry point is defined."}
-          </p>
-          <button
-            type="button"
-            className="action fg-primary"
-            ref={startButton}
-            onClick={() => setStarted(true)}
-          >
-            {chosen.handler_line || chosen.traces?.length
-              ? "Start walkthrough"
-              : "Explore declaration"}
-          </button>{" "}
-          <button
-            type="button"
-            className="fg-source-link"
-            onClick={() => open(chosen.path, chosen.line)}
-          >
-            View source
-          </button>
-        </aside>
-      </div>
-      {!started && items.length > 8 && (
-        <button
-          type="button"
-          className="action"
-          onClick={() => setShowAll(!showAll)}
-        >
-          {showAll ? "Show fewer entries" : `Show all ${items.length} entries`}
-        </button>
-      )}
-      {started && (
-        <section
-          className="atlas-general-lesson"
-          key={chosen.id}
-          ref={lesson}
-          tabIndex={-1}
-          aria-label={`${guide.name} lesson`}
-        >
-          <button
-            type="button"
-            className="fg-source-link"
-            onClick={() => {
-              setStarted(false);
-              requestAnimationFrame(() => startButton.current?.focus());
-            }}
-          >
-            ← Back to feature atlas
-          </button>
-          <h3>{chosen.label}</h3>
-          {chosen.description && <p>{chosen.description}</p>}
-          {!!chosen.inputs?.length && (
-            <p>Declared inputs: {chosen.inputs.join(", ")}.</p>
+              <h3>{chosen.label}</h3>
+              {chosen.description && <p>{chosen.description}</p>}
+              {!!chosen.inputs?.length && (
+                <p>Declared inputs: {chosen.inputs.join(", ")}.</p>
+              )}
+              <IndexedStepSource
+                base={base}
+                path={chosen.path}
+                line={chosen.line}
+                open={open}
+              />
+              {chosen.traces?.map((trace) => (
+                <WorkerHandoff
+                  key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
+                  trace={trace}
+                  open={open}
+                />
+              ))}
+              {chosen.handler_line && (
+                <FunctionWalkthrough
+                  base={base}
+                  item={{ path: chosen.path, start_line: chosen.handler_line }}
+                  open={open}
+                />
+              )}
+            </section>
           )}
-          <IndexedStepSource
-            base={base}
-            path={chosen.path}
-            line={chosen.line}
-            open={open}
-          />
-          {chosen.traces?.map((trace) => (
-            <WorkerHandoff
-              key={`${trace.entry}:${trace.task}:${trace.steps[1]?.line}`}
-              trace={trace}
-              open={open}
-            />
-          ))}
-          {chosen.handler_line && (
-            <FunctionWalkthrough
-              base={base}
-              item={{ path: chosen.path, start_line: chosen.handler_line }}
-              open={open}
-            />
-          )}
-        </section>
+        </>
       )}
     </>
   );
 }
 
+function entryBadge(
+  kind: Exclude<Surface, "screen">,
+  item: Entry,
+): { text: string; bg: string; fg: string } {
+  if (kind === "api") {
+    const verb = item.label.split(/\s+/)[0]?.toUpperCase() ?? "API";
+    if (verb === "POST")
+      return { text: "POST", bg: "#f4e3c1", fg: "#7b4b08" };
+    if (verb === "PUT" || verb === "PATCH")
+      return { text: verb, bg: "#d9ece8", fg: "#16544b" };
+    if (verb === "DELETE")
+      return { text: "DEL", bg: "#f4d7d4", fg: "#842621" };
+    return { text: verb, bg: "#dce8da", fg: "#1f4a2c" };
+  }
+  if (kind === "worker") {
+    return { text: "TASK", bg: "#e5dff0", fg: "#432c6b" };
+  }
+  if (kind === "command") {
+    return { text: "CLI", bg: "#e3e2dc", fg: "#2d302c" };
+  }
+  const ext = item.path.split(".").pop()?.toUpperCase() ?? "FN";
+  return item.exported
+    ? { text: `${ext} API`, bg: "#dce8da", fg: "#1f4a2c" }
+    : { text: ext, bg: "#ece6d8", fg: "#574c3a" };
+}
+
+function apiGlyph(label: string, path: string): { d: string; accent: string; role: string } {
+  const hay = `${label} ${path}`.toLowerCase();
+  const verb = label.split(/\s+/)[0]?.toUpperCase() ?? "GET";
+  if (/auth|login|token|session|role|admin|key|password/.test(hay)) {
+    return {
+      d: "M120 74v-10a20 20 0 0 1 40 0v10M106 74h68v46h-68zM140 92v12",
+      accent: "#7b4b08",
+      role: "Auth & Access",
+    };
+  }
+  if (/search|query|find|filter|lookup/.test(hay)) {
+    return {
+      d: "M132 64a22 22 0 1 0 0 44a22 22 0 1 0 0-44zm17 39 18 18",
+      accent: "#1f4a2c",
+      role: "Search & Query",
+    };
+  }
+  if (/health|ready|status|ping|metric/.test(hay)) {
+    return {
+      d: "M96 92h22l10-22 14 40 10-18h28",
+      accent: "#16544b",
+      role: "Health & Status",
+    };
+  }
+  if (/upload|file|photo|image|doc|media|import/.test(hay)) {
+    return {
+      d: "M110 112h60v-22M140 102V64m-14 14 14-14 14 14",
+      accent: "#2d5573",
+      role: "Files & Ingestion",
+    };
+  }
+  if (verb === "DELETE") {
+    return {
+      d: "M114 70h52m-42 0v48h32V70m-22-10h12v10",
+      accent: "#842621",
+      role: "Delete Resource",
+    };
+  }
+  if (verb === "POST") {
+    return {
+      d: "M110 64h60v52h-60zM140 78v24m-12-12h24",
+      accent: "#7b4b08",
+      role: "Create / Trigger",
+    };
+  }
+  if (verb === "PUT" || verb === "PATCH") {
+    return {
+      d: "M114 112l8-24 28-28 16 16-28 28-24 8z",
+      accent: "#16544b",
+      role: "Update State",
+    };
+  }
+  return {
+    d: "M104 66h72v18h-72zm0 26h72v24h-72zm12-17h18m-18 28h40",
+    accent: "#1f4a2c",
+    role: "Read Resource",
+  };
+}
+
 function EntryIllustration({
   kind,
+  item,
   handler,
 }: {
   kind: Exclude<Surface, "screen">;
+  item: Entry;
   handler: boolean;
 }) {
-  const drawing = {
-    api: "M78 55h121v73H78zM78 75h121M91 65h4m7 0h4m7 0h4m10 31-12 9 12 9m19-18 12 9-12 9",
-    worker:
-      "M84 59h96v23H84zm0 29h96v23H84zm0 29h96v23H84zm9-46h8m-8 28h8m-8 29h8m90-51 13 12-13 12m-7-12h20",
-    command: "M78 55h121v79H78zM78 76h121M96 96l13 11-13 11m22 0h26",
-    function:
-      "M88 55h101v79H88zm27 25-12 14 12 14m47-28 12 14-12 14m-17-31-13 34",
-  };
+  const badge = entryBadge(kind, item);
+  const fileName = item.path.split("/").at(-1) ?? item.path;
+  const routePath =
+    kind === "api"
+      ? item.label.replace(
+          /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(\s*\/\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS))*\s+/,
+          "",
+        )
+      : item.label;
+  const params =
+    kind === "api"
+      ? [...routePath.matchAll(/\{([^}]+)\}|:([A-Za-z_]\w*)|<([^>]+)>/g)].map(
+          (m) => m[1] || m[2] || m[3],
+        )
+      : (item.inputs ?? []).slice(0, 3);
+  const glyph =
+    kind === "api"
+      ? apiGlyph(item.label, item.path)
+      : kind === "worker"
+        ? {
+            d: "M96 64h88v18H96zm0 26h88v18H96zm0 26h56v14H96z",
+            accent: "#432c6b",
+            role: "Async Worker",
+          }
+        : kind === "command"
+          ? {
+              d: "M96 62h88v56H96zm14 18 12 10-12 10m18 0h24",
+              accent: "#2d302c",
+              role: "CLI Command",
+            }
+          : {
+              d: "M122 66l-16 24 16 24m36-48 16 24-16 24m-12-46-12 44",
+              accent: "#1f4a2c",
+              role: item.exported ? "Public Function" : "Module Function",
+            };
+
   return (
     <svg className="atlas-entry-art" viewBox="0 0 600 184" aria-hidden="true">
-      <rect x="33" y="16" width="214" height="140" rx="18" fill="#eee5cd" />
-      <rect x="356" y="16" width="211" height="140" rx="18" fill="#e8ecd9" />
+      <rect x="24" y="14" width="232" height="142" rx="16" fill="#eee5cd" />
+      <rect x="344" y="14" width="232" height="142" rx="16" fill="#e8ecd9" />
+      <rect
+        x="42"
+        y="26"
+        width="68"
+        height="22"
+        rx="6"
+        fill={badge.bg}
+        stroke={badge.fg}
+        strokeWidth="1.5"
+      />
+      <text
+        x="76"
+        y="41"
+        textAnchor="middle"
+        fill={badge.fg}
+        fontSize="11"
+        fontWeight="700"
+        fontFamily="monospace"
+      >
+        {badge.text}
+      </text>
+      <text x="122" y="41" fill="#4f4a42" fontSize="11" fontWeight="600">
+        {glyph.role}
+      </text>
       <path
-        d={drawing[kind]}
-        fill="#fff9e9"
-        stroke="#31543b"
+        d={glyph.d}
+        fill="none"
+        stroke={glyph.accent}
         strokeWidth="3"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <text
+        x="140"
+        y="142"
+        textAnchor="middle"
+        fill="#294a32"
+        fontSize="11"
+        fontFamily="monospace"
+      >
+        {routePath.length > 26 ? `${routePath.slice(0, 25)}…` : routePath}
+      </text>
       <path
-        d="M264 86h76m-14-10 14 10-14 10"
+        d="M268 85h64m-12-9 12 9-12 9"
         fill="none"
         stroke="#ad791b"
         strokeWidth="3"
-      />
-      <path
-        d="M410 44h105v84H410zm15 19h73m-73 14h54m-54 14h73m-73 14h44"
-        fill="#fff9e9"
-        stroke="#31543b"
-        strokeWidth="2.6"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <text x="140" y="179" textAnchor="middle">
-        {entryGuides[kind].name}
+      <rect
+        x="366"
+        y="34"
+        width="188"
+        height="102"
+        rx="10"
+        fill="#fff9e9"
+        stroke="#31543b"
+        strokeWidth="2.2"
+      />
+      <text
+        x="460"
+        y="62"
+        textAnchor="middle"
+        fill="#142e20"
+        fontSize="12"
+        fontWeight="700"
+        fontFamily="monospace"
+      >
+        {fileName.length > 22 ? `${fileName.slice(0, 21)}…` : fileName}
       </text>
-      <text x="462" y="179" textAnchor="middle">
-        {handler ? "Implementation" : "Source declaration"}
+      <text
+        x="460"
+        y="84"
+        textAnchor="middle"
+        fill="#6d675f"
+        fontSize="11"
+        fontFamily="monospace"
+      >
+        Line {item.handler_line ?? item.line}
+      </text>
+      <text
+        x="460"
+        y="112"
+        textAnchor="middle"
+        fill="#31543b"
+        fontSize="10.5"
+      >
+        {params.length > 0
+          ? `Params: ${params.slice(0, 2).join(", ")}`
+          : handler
+            ? "AST walkthrough ready"
+            : "Source declaration"}
+      </text>
+      <text x="140" y="177" textAnchor="middle">
+        {glyph.role}
+      </text>
+      <text x="460" y="177" textAnchor="middle">
+        {handler ? "Handler implementation" : "Source declaration"}
       </text>
     </svg>
   );
@@ -728,7 +965,7 @@ function ScreenEntries({
           )}
         </aside>
       </div>
-      {entries.length > 8 && (
+      {!started && entries.length > 8 && (
         <button
           type="button"
           className="action"

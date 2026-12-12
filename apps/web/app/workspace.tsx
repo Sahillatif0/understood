@@ -20,7 +20,9 @@ import {
   type SourceSlice,
   type Version,
 } from "./api";
+import { CodeDrawer } from "./code-drawer";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
+import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
 import { Knowledge } from "./knowledge";
@@ -29,10 +31,10 @@ import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { SearchPanel } from "./search-panel";
 import { SourcePreview } from "./source-preview";
+import { SystemOverview } from "./system-overview";
 import {
   type Depth,
   DepthSelect,
-  depths,
   type FilterLesson,
   FilterStory,
   filterSummary,
@@ -69,7 +71,9 @@ export function Workspace() {
   );
   return (
     <QueryClientProvider client={client}>
-      <Explorer />
+      <DepthProvider>
+        <Explorer />
+      </DepthProvider>
     </QueryClientProvider>
   );
 }
@@ -87,13 +91,24 @@ function Explorer() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [defaultDepth, setDefaultDepth] = useState<Depth>("simple");
+  const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
   const [showIntent, setShowIntent] = useState(true);
   useEffect(() => {
-    const saved = readTeaching("understood:default-depth");
-    if (saved && depths.includes(saved as Depth))
-      setDefaultDepth(saved as Depth);
+    const params = new URLSearchParams(window.location.search);
+    const repoParam = params.get("repo");
+    const tabParam = params.get("tab") as (typeof navigation)[number] | null;
+    if (repoParam) selectRepository(repoParam);
+    if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
   }, []);
+  useEffect(() => {
+    if (!selectedId) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("repo", selectedId);
+    params.set("tab", tab);
+    params.set("depth", defaultDepth);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, "", nextUrl);
+  }, [selectedId, tab, defaultDepth]);
   const settings = useQuery({
     queryKey: ["experience-settings"],
     queryFn: () =>
@@ -101,8 +116,9 @@ function Explorer() {
         source_sharing: boolean;
         chat_model: string | null;
         embedding_model: string | null;
+        api_version?: string;
       }>("/experience/settings"),
-    enabled: settingsOpen,
+    staleTime: 60_000,
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
@@ -300,6 +316,7 @@ function Explorer() {
                 onChange={(event) => {
                   setMenuOpen(false);
                   selectRepository(event.target.value);
+                  selectSnapshot(undefined);
                   setImportOpen(false);
                   setShowIntent(true);
                   setTab("Today");
@@ -319,11 +336,17 @@ function Explorer() {
           <GuideCommands
             commands={[
               ...(version
-                ? navigation.map((label) => ({
-                    label,
+                ? navigation.map((item) => ({
+                    label:
+                      item === "Today"
+                        ? "Feature Atlas"
+                        : item === "Understand"
+                          ? "Code Guide"
+                          : item,
                     action: () => {
                       setImportOpen(false);
-                      setTab(label);
+                      if (item === "Today") setShowIntent(true);
+                      setTab(item);
                     },
                   }))
                 : []),
@@ -685,6 +708,19 @@ function Explorer() {
                       : unchanged
                         ? "No changes to index."
                         : "Indexing complete."}
+                {job.status === "failed" && repository && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="action"
+                      disabled={refresh.isPending}
+                      onClick={() => refresh.mutate(repository.id)}
+                    >
+                      {refresh.isPending ? "Retrying…" : "Retry indexing"}
+                    </button>
+                  </>
+                )}
                 {version && (
                   <>
                     {" "}
@@ -858,10 +894,26 @@ function ProjectExperience({
     recentAttempt?.details.evaluation?.data?.outcome === "incorrect"
       ? { id: recentAttempt.concept_id, ...recentAttempt.details.focus }
       : undefined;
+  const [drawerSource, setDrawerSource] = useState<{
+    path: string;
+    line: number;
+  } | null>(null);
   function showAdvanced(detail: { path: string; line: number } | "practice") {
+    if (detail !== "practice") {
+      setDrawerSource(detail);
+      return;
+    }
     const panel = document.getElementById("advanced");
     panel?.setAttribute("open", "");
     window.dispatchEvent(new CustomEvent("understood:source", { detail }));
+    panel?.scrollIntoView({ block: "start" });
+  }
+  function openInWorkspace(path: string, line: number) {
+    const panel = document.getElementById("advanced");
+    panel?.setAttribute("open", "");
+    window.dispatchEvent(
+      new CustomEvent("understood:source", { detail: { path, line } }),
+    );
     panel?.scrollIntoView({ block: "start" });
   }
   const sourceSearch = useRef<HTMLDetailsElement>(null);
@@ -894,7 +946,13 @@ function ProjectExperience({
         {tab !== "Changes" && !(tab === "Today" && showIntent) && (
           <div className="fg-page-heading">
             <p className="fg-kicker">{guideSections[tab].label}</p>
-            <h1>{tab === "Today" ? "Your engineering briefing" : tab}</h1>
+            <h1>
+              {tab === "Today"
+                ? "Your engineering briefing"
+                : tab === "Understand"
+                  ? "Code Guide"
+                  : tab}
+            </h1>
             <p>
               {tab === "Today"
                 ? "See what changed and find one useful thing to learn."
@@ -928,6 +986,11 @@ function ProjectExperience({
                 panel.open = true;
                 panel.querySelector("input")?.focus();
               }}
+            />
+            <SystemOverview
+              key={`system-overview:${base}`}
+              base={base}
+              open={(path, line) => showAdvanced({ path, line })}
             />
             <details className="fg-project-notes" ref={sourceSearch}>
               <summary>Search this project’s code</summary>
@@ -1217,6 +1280,12 @@ function ProjectExperience({
           />
         )}
       </article>
+      <CodeDrawer
+        base={base}
+        target={drawerSource}
+        onClose={() => setDrawerSource(null)}
+        onOpenFullWorkspace={openInWorkspace}
+      />
       <details
         id="advanced"
         className="fg-advanced border-y border-line"

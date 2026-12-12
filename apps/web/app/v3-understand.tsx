@@ -647,7 +647,6 @@ export function V3Understanding({
           }
         }}
       />
-      <CapabilityMap key={base} base={base} open={open} />
       <section
         className="fg-project-notes space-y-4"
         aria-label="Explore what this project can do"
@@ -976,7 +975,7 @@ export function V3Understanding({
           </div>
         </details>
       )}
-      <section className="space-y-3" id="project-technical" tabIndex={-1}>
+      <section className="space-y-3" id="project-overview" tabIndex={-1}>
         <h2 className="text-xl font-semibold">Project overview</h2>
         {purpose ? (
           <>
@@ -1441,7 +1440,8 @@ function FeatureDetail({
   function relationship(from: TraceStep, to: TraceStep) {
     const left = componentFor(from);
     const right = componentFor(to);
-    if (!left || !right || left.id === right.id) return "unresolved";
+    if (!left || !right) return "unresolved";
+    if (left.id === right.id) return "resolved";
     const matches = architecture.relationships.filter(
       (relation) =>
         relation.source_id === left.id && relation.target_id === right.id,

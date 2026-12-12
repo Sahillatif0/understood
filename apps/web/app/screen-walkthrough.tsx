@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { useDepth } from "./depth-context";
 import { IndexedStepSource } from "./indexed-step-source";
 import { LinkedScreenDecision } from "./visual-decision";
 
@@ -55,9 +56,23 @@ export function ScreenWalkthrough({
   }
   const [choice, setChoice] = useState(0);
   const practice = useRef<HTMLDivElement>(null);
+  const { depth: globalDepth } = useDepth();
   const [depth, setDepth] = useState<"Simple" | "Detailed" | "Technical">(
-    "Simple",
+    globalDepth === "technical"
+      ? "Technical"
+      : globalDepth === "detailed"
+        ? "Detailed"
+        : "Simple",
   );
+  useEffect(() => {
+    setDepth(
+      globalDepth === "technical"
+        ? "Technical"
+        : globalDepth === "detailed"
+          ? "Detailed"
+          : "Simple",
+    );
+  }, [globalDepth]);
   const query = useQuery({
     queryKey: [base, "screen-walkthrough", path, line],
     queryFn: () =>

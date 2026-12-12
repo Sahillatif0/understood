@@ -75,7 +75,9 @@ export function QuestionTeaching({
   const citations = new Map(references.map((item) => [item.id, item]));
   const storyAnalogy =
     visual?.story && blocks.find((block) => block.kind === "analogy");
-  const presented = visual?.story ? [] : blocks;
+  const presented = visual?.story
+    ? blocks.filter((block) => block.kind !== "story" && block.kind !== "analogy")
+    : blocks;
   const sequence = presented.find(
     (block) => block.kind !== "analogy" && block.kind !== "experiment",
   );
