@@ -3145,10 +3145,13 @@
 }
 .atlas-feature-preview h3 {
   font-family: Georgia, serif;
-  font-size: 2rem;
+  font-size: clamp(1.35rem, 2.2vw, 2rem);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .atlas-feature-preview p {
   max-width: 48ch;
+  overflow-wrap: anywhere;
 }
 .atlas-eyebrow {
   color: #997329;
