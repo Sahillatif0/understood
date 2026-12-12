@@ -21,6 +21,7 @@ import {
   type Version,
 } from "./api";
 import { CodeDrawer } from "./code-drawer";
+import { CodebaseQA } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
@@ -894,6 +895,9 @@ function ProjectExperience({
     recentAttempt?.details.evaluation?.data?.outcome === "incorrect"
       ? { id: recentAttempt.concept_id, ...recentAttempt.details.focus }
       : undefined;
+  const [atlasView, setAtlasView] = useState<"features" | "system" | "ask">(
+    "features",
+  );
   const [drawerSource, setDrawerSource] = useState<{
     path: string;
     line: number;
@@ -976,53 +980,100 @@ function ProjectExperience({
             >
               What can you do in {projectDisplayName(repository)}?
             </h1>
-            <CapabilityMap
-              key={`navigation:${base}`}
-              base={base}
-              open={(path, line) => showAdvanced({ path, line })}
-              findSource={() => {
-                const panel = sourceSearch.current;
-                if (!panel) return;
-                panel.open = true;
-                panel.querySelector("input")?.focus();
-              }}
-            />
-            <SystemOverview
-              key={`system-overview:${base}`}
-              base={base}
-              open={(path, line) => showAdvanced({ path, line })}
-            />
-            <details className="fg-project-notes" ref={sourceSearch}>
-              <summary>Search this project’s code</summary>
-              <p>
-                Search this snapshot and open the matching code. This does not
-                generate an AI answer.
-              </p>
-              <SearchPanel
-                key={base}
+            <div
+              className="flex flex-wrap gap-2 pb-2"
+              role="tablist"
+              aria-label="Repository atlas views"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={atlasView === "features"}
+                className={`action ${atlasView === "features" ? "fg-primary" : ""}`}
+                onClick={() => setAtlasView("features")}
+              >
+                Features &amp; Flows
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={atlasView === "system"}
+                className={`action ${atlasView === "system" ? "fg-primary" : ""}`}
+                onClick={() => setAtlasView("system")}
+              >
+                Architecture, Data &amp; Runtime
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={atlasView === "ask"}
+                className={`action ${atlasView === "ask" ? "fg-primary" : ""}`}
+                onClick={() => setAtlasView("ask")}
+              >
+                Ask &amp; Saved Lessons
+              </button>
+            </div>
+            {atlasView === "features" && (
+              <>
+                <CapabilityMap
+                  key={`navigation:${base}`}
+                  base={base}
+                  open={(path, line) => showAdvanced({ path, line })}
+                  findSource={() => {
+                    const panel = sourceSearch.current;
+                    if (!panel) return;
+                    panel.open = true;
+                    panel.querySelector("input")?.focus();
+                  }}
+                />
+                <details className="fg-project-notes" ref={sourceSearch}>
+                  <summary>Search this project’s code</summary>
+                  <p>
+                    Search this snapshot and open the matching code. This does
+                    not generate an AI answer.
+                  </p>
+                  <SearchPanel
+                    key={base}
+                    base={base}
+                    sourceOnly
+                    open={(path, line) => showAdvanced({ path, line })}
+                  />
+                </details>
+                <details className="atlas-extra-examples">
+                  <summary>Explore another source-backed example</summary>
+                  <FeaturedCodeLesson
+                    key={`featured:${base}`}
+                    base={base}
+                    open={(path, line) => showAdvanced({ path, line })}
+                  />
+                </details>
+              </>
+            )}
+            {atlasView === "system" && (
+              <SystemOverview
+                key={`system-overview:${base}`}
                 base={base}
-                sourceOnly
                 open={(path, line) => showAdvanced({ path, line })}
               />
-            </details>
-            <details className="atlas-extra-examples">
-              <summary>Explore another source-backed example</summary>
-              <FeaturedCodeLesson
-                key={`featured:${base}`}
+            )}
+            {atlasView === "ask" && (
+              <CodebaseQA
+                key={`qa:${repository.id}:${base}`}
+                repoId={repository.id}
                 base={base}
                 open={(path, line) => showAdvanced({ path, line })}
               />
-            </details>
+            )}
             <div className="fg-lesson-entry__tools">
               <button type="button" className="action" onClick={() => open()}>
-                Explore all features
+                Open Code Guide
               </button>
               <button
                 type="button"
                 className="fg-source-link"
                 onClick={() => finishIntent("skip")}
               >
-                Show project overview instead
+                Show briefing &amp; notes
               </button>
             </div>
           </section>
@@ -1116,7 +1167,7 @@ function ProjectExperience({
             openHistoricalLesson={study}
           />
         )}
-        {(tab === "Today" || tab === "Changes") && (
+        {((tab === "Today" && !showIntent) || tab === "Changes") && (
           <DevelopmentBrief
             repositoryId={repository.id}
             current={version}
@@ -1138,7 +1189,7 @@ function ProjectExperience({
             depth={defaultDepth}
           />
         )}
-        {tab === "Today" && (
+        {tab === "Today" && !showIntent && (
           <details className="fg-project-notes">
             <summary>Project and review notes</summary>
             <button
@@ -1228,8 +1279,9 @@ function ProjectExperience({
             defaultDepth={defaultDepth}
           />
         )}
-        {!(tab === "Understand" && feature && !guided) && (
-          <PersonalTeacher
+        {!(tab === "Today" && showIntent) &&
+          !(tab === "Understand" && feature && !guided) && (
+            <PersonalTeacher
             key={`${teacherBase}:${teacherLesson?.evidence_digest ?? lesson?.id ?? tab}`}
             base={teacherBase}
             initialDepth={
