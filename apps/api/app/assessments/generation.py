@@ -90,19 +90,17 @@ def graph_comprehension_drafts(
             (
                 src,
                 Draft(
-                    prompt=f"Which module in this repository does `{src}` directly depend on ({verb})?",
-                    correct=dst,
-                    distractors=tuple(distractors),
-                    explanation=(
+                    f"Which module in this repository does `{src}` directly depend on ({verb})?",
+                    dst,
+                    tuple(distractors),
+                    (
                         f"Static dependency analysis observed `{src}` line {line} "
                         f"referencing `{dst}` via `{kind}`."
                     ),
-                    hints=(
-                        f"Inspect the imports or call sites around line {line} in `{src}`.",
-                    ),
-                    start_line=max(1, line),
-                    end_line=max(1, line),
-                    concept_id="modules",
+                    (f"Inspect the imports or call sites around line {line} in `{src}`.",),
+                    max(1, line),
+                    max(1, line),
+                    "modules",
                 ),
             )
         )

@@ -185,13 +185,21 @@ def _ts_models(path: str, source: str) -> list[dict]:
             continue
         line = source.count("\n", 0, match.start()) + 1
         fields: list[dict] = []
-        for raw in lines[line : line + 22]:
-            stripped = raw.strip()
-            if stripped.startswith("}"):
-                break
-            fm = _TS_FIELD.match(raw)
-            if fm and len(fields) < 12:
-                fields.append({"name": fm.group("name"), "type": fm.group("type").strip()[:60]})
+        open_line = lines[line - 1]
+        if "{" in open_line and "}" in open_line.split("{", 1)[1]:
+            inline_body = open_line.split("{", 1)[1].split("}", 1)[0]
+            for seg in inline_body.split(";"):
+                fm = _TS_FIELD.match(seg.strip())
+                if fm and len(fields) < 12:
+                    fields.append({"name": fm.group("name"), "type": fm.group("type").strip()[:60]})
+        else:
+            for raw in lines[line : line + 22]:
+                stripped = raw.strip()
+                if stripped.startswith("}"):
+                    break
+                fm = _TS_FIELD.match(raw)
+                if fm and len(fields) < 12:
+                    fields.append({"name": fm.group("name"), "type": fm.group("type").strip()[:60]})
         if fields:
             models.append(
                 {
