@@ -2057,6 +2057,18 @@ body {
 .atlas-feature-choice {
   overflow-wrap: anywhere;
 }
+.atlas-feature-choice:has(> span) {
+  display: flex;
+  text-align: left;
+}
+.atlas-feature-choice > span:first-child {
+  min-width: 0;
+  white-space: normal;
+}
+.atlas-feature-choice > span:last-child {
+  max-width: 40%;
+  font-size: 0.75rem;
+}
 
 @media (min-width: 1150px) {
   .fg-workspace .fg-lesson-entry .atlas-feature-layout[data-started="false"] {
