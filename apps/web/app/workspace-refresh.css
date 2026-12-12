@@ -532,7 +532,7 @@
   --fg-ink: #142e20;
   --fg-muted: #6d675f;
   --fg-rule: #d9d1c2;
-  --fg-rust: #a56c12;
+  --fg-rust: #7b4b08;
   --fg-nav: 232px;
   --fg-top: 68px;
   background: var(--fg-paper);
@@ -693,7 +693,7 @@
   --fg-ink: #142e20;
   --fg-muted: #6d675f;
   --fg-rule: #d9d1c2;
-  --fg-rust: #a56c12;
+  --fg-rust: #7b4b08;
   --studio-active: #e9ebdc;
 }
 .fg-workspace :is(input, textarea, select) {
@@ -869,7 +869,7 @@ body {
   border-color: #7c936d;
 }
 .function-trace__path button span {
-  color: #a56c12;
+  color: var(--fg-rust);
   font-family: var(--fg-serif);
   font-size: 1.25rem;
 }
@@ -1201,12 +1201,31 @@ body {
 .fg-workspace .fg-evidence :is(p, .fg-rail-link, .fg-rail-link small) {
   color: #405343;
 }
+.fg-workspace .fg-evidence :focus-visible {
+  outline-color: var(--fg-rust);
+}
+.fg-workspace :is(.fg-rail-file span, .fg-evidence svg, .atlas-eyebrow) {
+  color: var(--fg-rust);
+}
+.fg-workspace .fg-rail-file span {
+  flex: none;
+  font-weight: 600;
+}
+.fg-workspace
+  :is(.fg-rail-file code, .fg-rail-file span, .fg-code-note h4 code) {
+  font-size: 0.75rem;
+}
+.fg-workspace .fg-source-link {
+  min-height: 24px;
+  font-size: 0.8125rem;
+}
 .fg-workspace :is(.fg-excerpt, .fg-full-diff pre) {
+  font-size: 0.75rem;
   color: #1d3225;
   background: #f2eddf;
 }
 .fg-workspace .fg-excerpt > span > span {
-  color: #6c7568;
+  color: #4b5c49;
 }
 .fg-workspace .fg-excerpt span[data-changed="true"] {
   background: #f3dfcc;
