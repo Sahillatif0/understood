@@ -1,6 +1,12 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import { useDepth } from "./depth-context";
@@ -33,13 +39,19 @@ type AnswerResponse = {
   cached?: boolean;
 };
 
-type SavedLesson = {
+type Turn = {
   id: string;
   question: string;
+  response: AnswerResponse;
+};
+
+type Session = { input: string; thread: Turn[] };
+const emptySession: Session = { input: "", thread: [] };
+
+type SavedLesson = Turn & {
   savedAt: string;
   // Legacy lessons carry no snapshot. Their excerpts remain readable, not links.
   versionId?: string;
-  response: AnswerResponse;
 };
 
 const STARTER_QUESTIONS = [
@@ -97,10 +109,26 @@ export function CodebaseQA({
 }) {
   const { depth } = useDepth();
   const [view, setView] = useState<"ask" | "saved">("ask");
-  const [input, setInput] = useState("");
-  const [thread, setThread] = useState<
-    Array<{ id: string; question: string; response: AnswerResponse }>
-  >([]);
+  // Keep unsaved work only in this workspace's memory, scoped to this revision.
+  const client = useQueryClient();
+  const sessionKey = [base, "qa-session"];
+  const { data: session = emptySession } = useQuery<Session>({
+    queryKey: sessionKey,
+    queryFn: skipToken,
+    gcTime: 30 * 60_000,
+  });
+  const pending = useIsMutating({ mutationKey: sessionKey }) > 0;
+  const { thread } = session;
+  // Cache notifications are batched; controlled inputs need synchronous feedback.
+  const [draft, setDraft] = useState<string>();
+  const input = draft ?? session.input;
+  function edit(value: string) {
+    setDraft(value);
+    client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+      ...prev,
+      input: value,
+    }));
+  }
   const [saved, setSaved] = useState<SavedLesson[]>([]);
   const [storageError, setStorageError] = useState("");
   const [preview, setPreview] = useState<{
@@ -147,6 +175,7 @@ export function CodebaseQA({
   }
 
   const ask = useMutation({
+    mutationKey: sessionKey,
     mutationFn: (question: string) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
@@ -157,22 +186,25 @@ export function CodebaseQA({
         }),
       }),
     onSuccess: (response, question) => {
-      setThread((prev) => [
-        { id: crypto.randomUUID(), question, response },
-        ...prev,
-      ]);
-      setInput("");
+      const reply = { id: crypto.randomUUID(), question, response };
+      client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+        thread: [reply, ...prev.thread.slice(0, 29)],
+        input: prev.input.trim() === question ? "" : prev.input,
+      }));
+      setDraft((current) =>
+        current?.trim() === question ? undefined : current,
+      );
     },
   });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const q = input.trim();
-    if (!q || ask.isPending) return;
+    if (!q || pending) return;
     ask.mutate(q);
   };
 
-  const toggleSave = (item: (typeof thread)[number]) => {
+  const toggleSave = (item: Turn) => {
     changeSaved((items) =>
       items.some((s) => s.id === item.id)
         ? items.filter((s) => s.id !== item.id)
@@ -232,7 +264,7 @@ export function CodebaseQA({
             <input
               type="text"
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) => edit(event.target.value)}
               placeholder="Ask anything about how this repository works…"
               aria-label="Ask a question about this repository"
               className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
@@ -240,9 +272,9 @@ export function CodebaseQA({
             <button
               type="submit"
               className="action fg-primary"
-              disabled={ask.isPending || !input.trim()}
+              disabled={pending || !input.trim()}
             >
-              {ask.isPending ? "Searching source…" : "Ask"}
+              {pending ? "Searching source…" : "Ask"}
             </button>
           </form>
 
@@ -257,7 +289,7 @@ export function CodebaseQA({
                     key={q}
                     type="button"
                     className="action text-xs"
-                    disabled={ask.isPending}
+                    disabled={pending}
                     onClick={() => ask.mutate(q)}
                   >
                     {q}
