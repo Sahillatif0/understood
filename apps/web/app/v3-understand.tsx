@@ -393,6 +393,9 @@ export function V3Understanding({
 }) {
   const path = `${base}/intelligence/project`;
   const [area, setArea] = useState({ base, batch: 0, scope: "" });
+  const [guideView, setGuideView] = useState<
+    "overview" | "explore" | "technical"
+  >("overview");
   const stopDiscovery = useRef(false);
   const [sweepProgress, setSweepProgress] = useState<{
     base: string;
@@ -630,9 +633,6 @@ export function V3Understanding({
       });
     }
   }
-  const [guideView, setGuideView] = useState<
-    "overview" | "explore" | "technical"
-  >("overview");
   return (
     <div className="fg-understand-overview space-y-6">
       <div
