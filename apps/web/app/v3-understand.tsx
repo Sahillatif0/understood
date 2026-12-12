@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Graph, revisionLabel, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
@@ -372,6 +377,30 @@ function Limitations({ items }: { items: string[] }) {
   );
 }
 
+function GuideReadError({
+  resource,
+  query,
+}: {
+  resource: string;
+  query: Pick<UseQueryResult, "error" | "isFetching" | "refetch">;
+}) {
+  return (
+    <div className="space-y-2">
+      <p role="alert" className="text-warn">
+        Could not load {resource}: {query.error?.message}
+      </p>
+      <button
+        type="button"
+        className="action"
+        disabled={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        Retry {resource}
+      </button>
+    </div>
+  );
+}
+
 export function V3Understanding({
   base,
   version,
@@ -502,12 +531,7 @@ export function V3Understanding({
   });
   if (root.isPending)
     return <p role="status">Reading indexed project evidence…</p>;
-  if (root.error)
-    return (
-      <p role="alert" className="text-warn">
-        {root.error.message}
-      </p>
-    );
+  if (root.error) return <GuideReadError resource="Code Guide" query={root} />;
   const artifact = root.data;
   const discovery = project.data;
   const sampleCount = discovery?.interpretation?.coverage?.batches ?? 0;
@@ -690,6 +714,9 @@ export function V3Understanding({
               choose one to learn how it works. The list may be incomplete, and
               each suggestion needs source review.
             </p>
+            {areas.error && (
+              <GuideReadError resource="project areas" query={areas} />
+            )}
             {Boolean(areas.data?.areas.length) && (
               <label className="field">
                 Part of the project
@@ -720,9 +747,7 @@ export function V3Understanding({
               <p role="status">Reading this part of the project…</p>
             )}
             {project.error && (
-              <p role="alert" className="text-warn">
-                Could not read this project area: {project.error.message}
-              </p>
+              <GuideReadError resource="this project area" query={project} />
             )}
             {discovery?.interpretation?.status === "unavailable" && (
               <p className="text-sm text-muted">
@@ -1670,9 +1695,7 @@ function FeatureDetail({
           <p role="status">Checking indexed walkthrough evidence…</p>
         )}
         {walkthrough.error && (
-          <p role="alert" className="text-warn">
-            {walkthrough.error.message}
-          </p>
+          <GuideReadError resource="walkthrough" query={walkthrough} />
         )}
         {generate.error && (
           <p role="alert" className="text-warn">
