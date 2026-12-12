@@ -652,13 +652,17 @@ function EntryIllustration({
         y="112"
         textAnchor="middle"
         fill="#31543b"
-        fontSize="10.5"
+        fontSize="10"
       >
-        {params.length > 0
-          ? `Params: ${params.slice(0, 2).join(", ")}`
-          : handler
-            ? "AST walkthrough ready"
-            : "Source declaration"}
+        {(() => {
+          const text =
+            params.length > 0
+              ? `Params: ${params.slice(0, 2).join(", ")}`
+              : handler
+                ? "AST walkthrough ready"
+                : "Source declaration";
+          return text.length > 26 ? `${text.slice(0, 25)}…` : text;
+        })()}
       </text>
       <text x="140" y="177" textAnchor="middle">
         {glyph.role}
