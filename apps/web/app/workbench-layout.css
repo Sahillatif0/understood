@@ -1,0 +1,227 @@
+/* A compact workbench frame. Chapter and evidence styles stay in the guide. */
+.field-guide.fg-workspace[data-theme="light"] {
+  --fg-deep: #f9f6ef;
+  --fg-paper: #f9f6ef;
+  --fg-light: #fffdf8;
+  --fg-rule: #d9d0c4;
+  --fg-ink: #251f32;
+  --fg-muted: #62576a;
+  --fg-rust: #674a76;
+  --studio-active: #efe7f3;
+  --workbench-bar: #21192e;
+  --workbench-on-bar: #f9f4ff;
+  --workbench-bar-rule: #6d607d;
+  --workbench-rail: #f3eee6;
+  --fg-top: 62px;
+  background-image: none;
+}
+
+.fg-workspace[data-theme="light"] .fg-header {
+  min-height: var(--fg-top);
+  height: auto;
+  background: var(--workbench-bar);
+  color: var(--workbench-on-bar);
+  border-bottom: 1px solid #362941;
+  padding-block: 7px;
+  gap: 12px;
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--workbench-on-bar);
+  font:
+    700 clamp(1.25rem, 2.3vw, 1.7rem) / 1 "Field Sans",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.06em;
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-brand svg {
+  display: block;
+  width: 1.08em;
+  height: 1.08em;
+  color: #dfbddf;
+}
+
+.fg-workspace[data-theme="light"] .fg-header-tagline {
+  color: #e0d0e4;
+  border-color: var(--workbench-bar-rule);
+  padding-left: 1rem;
+  font:
+    0.86rem / 1.35 "Field Sans",
+    system-ui,
+    sans-serif;
+}
+
+.fg-workspace[data-theme="light"] .fg-header-tools {
+  min-width: 0;
+}
+
+.fg-workspace[data-theme="light"]
+  .fg-header
+  :is(
+    .guide-menu,
+    .fg-project-picker > select,
+    .fg-command-trigger,
+    .fg-header-tools > .action,
+    .fg-workspace-settings > summary
+  ) {
+  color: var(--workbench-on-bar);
+  border: 1px solid var(--workbench-bar-rule);
+  border-radius: 0.46rem;
+  background: #352741;
+}
+
+.fg-workspace[data-theme="light"]
+  .fg-header
+  :is(
+    .guide-menu,
+    .fg-project-picker > select,
+    .fg-command-trigger,
+    .fg-header-tools > .action,
+    .fg-workspace-settings > summary
+  ):hover {
+  background: #44334e;
+}
+
+.fg-workspace[data-theme="light"]
+  .fg-header
+  :is(
+    .guide-menu,
+    .fg-project-picker > select,
+    .fg-command-trigger,
+    .fg-header-tools > .action,
+    .fg-workspace-settings > summary
+  ):focus-visible {
+  outline-color: #f2cb95;
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-project-picker {
+  min-width: 0;
+  background: transparent;
+  border: 0;
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-project-picker option {
+  color: var(--fg-ink);
+  background: var(--fg-light);
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-command-trigger kbd {
+  color: var(--workbench-on-bar);
+  background: #493856;
+}
+
+.fg-workspace[data-theme="light"] .fg-header .fg-navigation {
+  background: var(--workbench-rail);
+}
+
+.fg-workspace[data-theme="light"] .fg-navigation .fg-nav-item {
+  color: var(--fg-ink);
+  border-radius: 0.52rem;
+  font-family: "Field Sans", system-ui, sans-serif;
+  font-size: 0.91rem;
+  font-weight: 640;
+}
+
+.fg-workspace[data-theme="light"]
+  .fg-navigation
+  .fg-nav-item[aria-current="page"] {
+  color: #3e2549;
+  box-shadow: inset 3px 0 #7e5a87;
+}
+
+.fg-workspace[data-theme="light"]
+  .fg-navigation
+  .fg-nav-item[aria-current="page"]::before {
+  background: var(--studio-active);
+}
+
+.fg-workspace[data-theme="light"] .fg-workspace-settings > div {
+  max-width: min(15rem, calc(100vw - 24px));
+  color: var(--fg-ink);
+}
+
+@media (min-width: 801px) {
+  .fg-workspace[data-theme="light"] .fg-header .fg-project-picker {
+    width: clamp(7rem, 10vw, 11rem);
+    flex: 0 0 auto;
+  }
+  .fg-workspace[data-theme="light"] .fg-header .fg-project-picker select {
+    text-overflow: ellipsis;
+  }
+  .fg-workspace[data-theme="light"] .fg-header .fg-navigation {
+    top: var(--fg-top);
+    padding: 26px 14px;
+  }
+  .fg-workspace[data-theme="light"] #guide-main {
+    min-height: calc(100svh - var(--fg-top));
+  }
+}
+
+@media (max-width: 1120px) {
+  .fg-workspace[data-theme="light"] .fg-header-tagline {
+    display: none;
+  }
+}
+
+@media (max-width: 800px) {
+  .fg-workspace[data-theme="light"] .fg-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 7px clamp(12px, 3.8vw, 21px) 8px;
+    gap: 6px 12px;
+  }
+  .fg-workspace[data-theme="light"] .fg-header .guide-menu {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    min-height: 44px;
+  }
+  .fg-workspace[data-theme="light"] .fg-header-tools {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    width: 100%;
+    margin: 0;
+    gap: 5px;
+  }
+  .fg-workspace[data-theme="light"]
+    .fg-header-tools:not(:has(.fg-project-picker)) {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .fg-workspace[data-theme="light"] .fg-header-tools .fg-project-picker {
+    grid-column: auto;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+  }
+  .fg-workspace[data-theme="light"] .fg-header-tools .fg-project-picker select {
+    text-overflow: ellipsis;
+  }
+  .fg-workspace[data-theme="light"]
+    .fg-header-tools
+    :is(
+      .fg-project-picker > select,
+      .fg-header-tools > .action,
+      .fg-command-trigger,
+      .fg-workspace-settings > summary
+    ) {
+    max-width: 100%;
+    min-height: 44px;
+    padding-inline: 0.48rem;
+    font-size: 0.75rem;
+  }
+  .fg-workspace[data-theme="light"] .fg-header .fg-navigation {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    width: 100%;
+    margin-top: 0;
+    border-radius: 0.55rem;
+  }
+}
