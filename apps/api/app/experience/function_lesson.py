@@ -206,7 +206,11 @@ def _js_fn_name(raw: bytes, fn_node: Node) -> str:
     if name_node is not None:
         return _node_text(raw, name_node)
     parent = fn_node.parent
-    if parent is not None and parent.type in {"variable_declarator", "pair", "public_field_definition"}:
+    if parent is not None and parent.type in {
+        "variable_declarator",
+        "pair",
+        "public_field_definition",
+    }:
         key = parent.child_by_field_name("name") or parent.child_by_field_name("key")
         if key is not None:
             return _node_text(raw, key)
@@ -214,7 +218,9 @@ def _js_fn_name(raw: bytes, fn_node: Node) -> str:
 
 
 def _js_params(raw: bytes, fn_node: Node) -> list[str]:
-    params_node = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name("parameter")
+    params_node = fn_node.child_by_field_name("parameters") or fn_node.child_by_field_name(
+        "parameter"
+    )
     if params_node is None:
         return []
     if params_node.type == "identifier":
@@ -278,7 +284,18 @@ def js_function_lesson(src: str, line: int, language: Language) -> dict | None:
                 alt = node.child_by_field_name("alternative")
                 cond_text = _short_text(_node_text(raw, cond).strip("()")) if cond else "condition"
                 yes = step_list(stmt_nodes(cons), depth + 1) if cons else []
-                no = step_list(stmt_nodes(alt.named_children[0] if alt.type == "else_clause" and alt.named_children else alt), depth + 1) if alt else []
+                no = (
+                    step_list(
+                        stmt_nodes(
+                            alt.named_children[0]
+                            if alt.type == "else_clause" and alt.named_children
+                            else alt
+                        ),
+                        depth + 1,
+                    )
+                    if alt
+                    else []
+                )
                 item.update(label=f"Check whether {cond_text}", yes=yes, no=no, excerpt=cond_text)
             elif node.type in {"for_statement", "for_in_statement", "while_statement"}:
                 loop_body = node.child_by_field_name("body")

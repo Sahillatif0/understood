@@ -124,7 +124,7 @@ def package_entry_paths(package_files: list[tuple[str, str]]) -> tuple[set[str],
         base_dir = PurePosixPath(path).parent.as_posix()
         prefix = "" if base_dir == "." else f"{base_dir}/"
 
-        def _register_entry(raw: object) -> None:
+        def _register_entry(raw: object, *, prefix: str = prefix) -> None:
             if not isinstance(raw, str) or not raw.strip():
                 return
             rel = raw.strip().lstrip("./")

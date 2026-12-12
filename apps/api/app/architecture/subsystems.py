@@ -35,7 +35,10 @@ def _subsystem_key(path: str) -> str:
         if len(parts) >= 4 and parts[2].lower() in {"app", "src", "lib"}:
             return "/".join(parts[:4]) if len(parts) >= 5 else "/".join(parts[:3])
         return "/".join(parts[:3]) if len(parts) >= 4 else "/".join(parts[:2])
-    if first in {"src", "lib", "app", "backend", "frontend", "server", "client"} and len(parts) >= 3:
+    if (
+        first in {"src", "lib", "app", "backend", "frontend", "server", "client"}
+        and len(parts) >= 3
+    ):
         if parts[1].lower() in {"app", "src"} and len(parts) >= 4:
             return "/".join(parts[:3])
         return "/".join(parts[:2])
@@ -47,18 +50,50 @@ def _classify_layer(subsystem: str, paths: list[str], languages: Counter[str]) -
     joined = " ".join(p.lower() for p in paths[:40])
     if any(tok in lower for tok in ("test", "spec", "benchmark", "fixture", "__tests__")):
         return "tests"
-    if all(p.lower().endswith((".md", ".mdx", ".rst", ".txt", ".json", ".toml", ".yml", ".yaml")) for p in paths):
+    if all(
+        p.lower().endswith((".md", ".mdx", ".rst", ".txt", ".json", ".toml", ".yml", ".yaml"))
+        for p in paths
+    ):
         return "config"
     if any(tok in lower for tok in ("worker", "job", "queue", "celery", "task", "cron", "ingest")):
         return "worker"
-    if any(tok in lower for tok in ("db", "database", "model", "schema", "migration", "alembic", "prisma", "storage", "repo", "persist")):
+    if any(
+        tok in lower
+        for tok in (
+            "db",
+            "database",
+            "model",
+            "schema",
+            "migration",
+            "alembic",
+            "prisma",
+            "storage",
+            "repo",
+            "persist",
+        )
+    ):
         return "data"
-    if any(tok in lower for tok in ("web", "frontend", "client", "ui", "component", "page", "view", "screen")) or (
-        languages.get("tsx", 0) + languages.get("jsx", 0) > 0
-        and languages.get("python", 0) == 0
+    if any(
+        tok in lower
+        for tok in ("web", "frontend", "client", "ui", "component", "page", "view", "screen")
+    ) or (
+        languages.get("tsx", 0) + languages.get("jsx", 0) > 0 and languages.get("python", 0) == 0
     ):
         return "ui"
-    if any(tok in lower for tok in ("api", "route", "router", "endpoint", "controller", "http", "server", "handler", "graphql")):
+    if any(
+        tok in lower
+        for tok in (
+            "api",
+            "route",
+            "router",
+            "endpoint",
+            "controller",
+            "http",
+            "server",
+            "handler",
+            "graphql",
+        )
+    ):
         return "api"
     if any(tok in lower for tok in ("util", "helper", "common", "shared", "core", "lib", "types")):
         return "shared"
@@ -150,7 +185,10 @@ def build_system_architecture(db: Session, version_id: UUID) -> dict:
         sample_files = sorted(
             paths,
             key=lambda p: (
-                0 if PurePosixPath(p).stem.lower() in {"index", "main", "app", "routes", "__init__", "page"} else 1,
+                0
+                if PurePosixPath(p).stem.lower()
+                in {"index", "main", "app", "routes", "__init__", "page"}
+                else 1,
                 len(p),
                 p,
             ),

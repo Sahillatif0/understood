@@ -178,7 +178,9 @@ class DependencyResolver:
             for prefix, suffix, targets in rules:
                 if suffix:
                     matched = reference.startswith(prefix) and reference.endswith(suffix)
-                    wildcard = reference[len(prefix) : len(reference) - len(suffix)] if matched else ""
+                    wildcard = (
+                        reference[len(prefix) : len(reference) - len(suffix)] if matched else ""
+                    )
                 elif prefix == reference:
                     matched = True
                     wildcard = ""

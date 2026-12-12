@@ -161,13 +161,10 @@ def python_entries(version: UUID, path: str, source: str) -> list[dict]:
     # Avoid a second parse unless argparse syntax can be present.
     if "argparse" in source and (terminal := terminal_preview(source)):
         file_stem = path.rsplit("/", 1)[-1].removesuffix(".py")
-        fallback_name = (
-            terminal.get("prog")
-            or (
-                f"{file_stem} ({', '.join(terminal['commands'][0]['args'][:2])})"
-                if terminal["commands"] and terminal["commands"][0].get("args")
-                else f"{file_stem} CLI"
-            )
+        fallback_name = terminal.get("prog") or (
+            f"{file_stem} ({', '.join(terminal['commands'][0]['args'][:2])})"
+            if terminal["commands"] and terminal["commands"][0].get("args")
+            else f"{file_stem} CLI"
         )
         for command in terminal["commands"]:
             add(

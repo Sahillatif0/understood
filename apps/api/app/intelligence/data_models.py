@@ -37,7 +37,9 @@ _TS_MODEL = re.compile(
     r"^\s*export\s+(?:interface\s+(?P<iface>[A-Z][A-Za-z0-9_]*)(?:\s+extends\s+[^{]+)?\s*\{|type\s+(?P<type>[A-Z][A-Za-z0-9_]*)\s*=\s*\{)",
     re.MULTILINE,
 )
-_TS_FIELD = re.compile(r"^\s*(?:readonly\s+)?(?P<name>[A-Za-z_$][\w$]*)\??\s*:\s*(?P<type>[^;,\n]+)")
+_TS_FIELD = re.compile(
+    r"^\s*(?:readonly\s+)?(?P<name>[A-Za-z_$][\w$]*)\??\s*:\s*(?P<type>[^;,\n]+)"
+)
 
 
 def _python_models(path: str, source: str) -> list[dict]:
@@ -57,7 +59,11 @@ def _python_models(path: str, source: str) -> list[dict]:
                 bases.append(base.attr)
         is_dc = any(
             (isinstance(d, ast.Name) and d.id == "dataclass")
-            or (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "dataclass")
+            or (
+                isinstance(d, ast.Call)
+                and isinstance(d.func, ast.Name)
+                and d.func.id == "dataclass"
+            )
             or (isinstance(d, ast.Attribute) and d.attr == "dataclass")
             for d in node.decorator_list
         )
@@ -68,9 +74,17 @@ def _python_models(path: str, source: str) -> list[dict]:
         fields: list[dict] = []
         relations: list[str] = []
         for stmt in node.body:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            if (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+            ):
                 tname = stmt.targets[0].id
-                if tname == "__tablename__" and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                if (
+                    tname == "__tablename__"
+                    and isinstance(stmt.value, ast.Constant)
+                    and isinstance(stmt.value.value, str)
+                ):
                     table_name = stmt.value.value
                 elif not tname.startswith("_") and len(fields) < 16:
                     val_src = ast.unparse(stmt.value)[:80] if hasattr(ast, "unparse") else ""
@@ -90,7 +104,8 @@ def _python_models(path: str, source: str) -> list[dict]:
                 fields.append({"name": fname, "type": ann})
         kind = (
             "table"
-            if table_name or any(b in {"Base", "DeclarativeBase", "SQLModel", "Model"} for b in matched_bases)
+            if table_name
+            or any(b in {"Base", "DeclarativeBase", "SQLModel", "Model"} for b in matched_bases)
             else "enum"
             if any("Enum" in b for b in matched_bases)
             else "schema"
@@ -125,7 +140,9 @@ def _sql_models(path: str, source: str) -> list[dict]:
             for fk in _SQL_FK.finditer(trimmed):
                 relations.append(fk.group("target").split(".")[-1])
             upper = trimmed.upper()
-            if upper.startswith(("PRIMARY ", "FOREIGN ", "UNIQUE ", "CONSTRAINT ", "CHECK ", "INDEX ", "KEY ")):
+            if upper.startswith(
+                ("PRIMARY ", "FOREIGN ", "UNIQUE ", "CONSTRAINT ", "CHECK ", "INDEX ", "KEY ")
+            ):
                 continue
             parts = trimmed.split()
             if len(parts) >= 2 and len(fields) < 16:

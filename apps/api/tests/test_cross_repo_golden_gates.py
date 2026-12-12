@@ -78,7 +78,9 @@ def test_archetype_fullstack_monorepo_ts_fastapi():
     assert [e["label"] for e in api_entries] == ["GET /api/orders"]
 
     models = _python_models("backend/app/models.py", files[3].text)
-    assert any(m["name"] == "Order" and m["table"] == "orders" and m["kind"] == "table" for m in models)
+    assert any(
+        m["name"] == "Order" and m["table"] == "orders" and m["kind"] == "table" for m in models
+    )
 
 
 def test_archetype_js_ts_library_and_comprehension_quiz():

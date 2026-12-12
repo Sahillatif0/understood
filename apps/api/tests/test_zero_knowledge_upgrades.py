@@ -67,8 +67,12 @@ def test_tsconfig_path_aliases_and_barrel_reexports_resolve_edges():
     )
     snap = Snapshot("local:/tmp/demo", "demo", "a" * 40, "main", (tsconfig, helper, barrel, page))
     projection = prepare_snapshot(snap)
-    resolved_imports = [e for e in projection.edges if e.kind == "imports" and e.provenance == "static"]
-    resolved_calls = [e for e in projection.edges if e.kind == "calls" and e.provenance == "inferred"]
+    resolved_imports = [
+        e for e in projection.edges if e.kind == "imports" and e.provenance == "static"
+    ]
+    resolved_calls = [
+        e for e in projection.edges if e.kind == "calls" and e.provenance == "inferred"
+    ]
     assert any(e.path == "frontend/src/pages/Home.tsx" for e in resolved_imports)
     assert any(e.path == "frontend/src/pages/Home.tsx" for e in resolved_calls)
 
@@ -88,7 +92,9 @@ def test_python_self_method_call_resolves_inside_class():
     )
     snap = Snapshot("local:/tmp/py", "py", "b" * 40, "main", (code,))
     projection = prepare_snapshot(snap)
-    resolved_calls = [e for e in projection.edges if e.kind == "calls" and e.provenance == "inferred"]
+    resolved_calls = [
+        e for e in projection.edges if e.kind == "calls" and e.provenance == "inferred"
+    ]
     assert len(resolved_calls) == 1
 
 
@@ -160,4 +166,7 @@ def test_readme_opening_strips_inline_markdown_references():
     ]
     intro = readme_opening_copy("README.md", lines)
     assert intro is not None
-    assert intro["text"] == "Flask is a lightweight WSGI web application framework with Jinja and Click."
+    assert (
+        intro["text"]
+        == "Flask is a lightweight WSGI web application framework with Jinja and Click."
+    )

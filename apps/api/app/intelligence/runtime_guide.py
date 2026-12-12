@@ -40,7 +40,9 @@ def extract_runtime_guide(db: Session, version_id: UUID) -> dict:
 
         if ".github/workflows/" in lower and lower.endswith((".yml", ".yaml")):
             ci_workflows.append(path)
-        if any(seg in lower.split("/") for seg in ("tests", "test", "__tests__", "spec")) or name.startswith("test_"):
+        if any(
+            seg in lower.split("/") for seg in ("tests", "test", "__tests__", "spec")
+        ) or name.startswith("test_"):
             folder = path.rsplit("/", 1)[0] if "/" in path else "."
             if folder not in test_suites and len(test_suites) < 12:
                 test_suites.append(folder)
@@ -54,7 +56,9 @@ def extract_runtime_guide(db: Session, version_id: UUID) -> dict:
                 lines = text.splitlines()
                 for key, cmd in list(data["scripts"].items())[:16]:
                     if isinstance(key, str) and isinstance(cmd, str):
-                        line_no = next((i + 1 for i, raw in enumerate(lines) if f'"{key}"' in raw), 1)
+                        line_no = next(
+                            (i + 1 for i, raw in enumerate(lines) if f'"{key}"' in raw), 1
+                        )
                         scripts.append(
                             {
                                 "name": key,
@@ -110,7 +114,9 @@ def extract_runtime_guide(db: Session, version_id: UUID) -> dict:
                 if in_services and raw and not raw.startswith(" ") and not raw.startswith("#"):
                     in_services = False
                 if in_services and (m := _COMPOSE_SERVICE.match(raw)):
-                    services.append({"name": m.group(1), "kind": "container", "path": path, "line": idx + 1})
+                    services.append(
+                        {"name": m.group(1), "kind": "container", "path": path, "line": idx + 1}
+                    )
 
         elif name == "dockerfile":
             services.append({"name": path, "kind": "dockerfile", "path": path, "line": 1})
@@ -119,17 +125,27 @@ def extract_runtime_guide(db: Session, version_id: UUID) -> dict:
         if name in {".env.example", ".env.sample"}:
             for idx, raw in enumerate(text.splitlines()[:150]):
                 if m := _ENV_EXAMPLE.match(raw):
-                    env_vars.setdefault(m.group(1), {"name": m.group(1), "path": path, "line": idx + 1})
+                    env_vars.setdefault(
+                        m.group(1), {"name": m.group(1), "path": path, "line": idx + 1}
+                    )
         elif lang == "python" and len(text) <= 120_000:
             for m in _ENV_PY.finditer(text):
                 key = m.group(1)
                 if key not in env_vars and len(env_vars) < 40:
-                    env_vars[key] = {"name": key, "path": path, "line": text.count("\n", 0, m.start()) + 1}
+                    env_vars[key] = {
+                        "name": key,
+                        "path": path,
+                        "line": text.count("\n", 0, m.start()) + 1,
+                    }
         elif lang in {"javascript", "typescript", "jsx", "tsx"} and len(text) <= 120_000:
             for m in _ENV_JS.finditer(text):
                 key = m.group(1)
                 if key not in env_vars and len(env_vars) < 40:
-                    env_vars[key] = {"name": key, "path": path, "line": text.count("\n", 0, m.start()) + 1}
+                    env_vars[key] = {
+                        "name": key,
+                        "path": path,
+                        "line": text.count("\n", 0, m.start()) + 1,
+                    }
 
     return {
         "scripts": scripts[:24],
