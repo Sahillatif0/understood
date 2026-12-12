@@ -48,6 +48,7 @@ class QuestionRequest(Filters):
     question: str = Field(min_length=1, max_length=800)
     context: str | None = Field(default=None, min_length=1, max_length=160)
     director: bool = False
+    prediction_pilot: bool = False
     depth: Literal["simple", "detailed", "technical"] | None = None
 
 
@@ -214,6 +215,7 @@ def ask_source(
             answer.cached = True
             answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
             return answer
+    extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
     answer = answer_question(
         question,
         results,
@@ -222,6 +224,7 @@ def ask_source(
         version_id=version_id,
         director=request.director,
         depth=request.depth,
+        **extra_kwargs,
     )
     if key and answer.mode == "generated" and answer.claims:
         db.add(Briefing(version_id=version_id, key=key, document=answer.model_dump(mode="json")))

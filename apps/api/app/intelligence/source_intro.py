@@ -1,5 +1,6 @@
 """Recover literal learner-facing copy from the declared entry screen."""
 
+import re
 from html import unescape
 from html.parser import HTMLParser
 
@@ -263,6 +264,16 @@ def html_opening_copy(files: list[tuple[str, str]]) -> dict | None:
     return {"text": description, "path": path, "line": line, "origin": "html_metadata"}
 
 
+def _clean_markdown_inline(text: str) -> str:
+    # Strip markdown links/reference links [label](url), [label][ref], [label] -> label
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    cleaned = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", r"\1", cleaned)
+    cleaned = re.sub(r"\[([A-Za-z0-9_.\- /]+)\]", r"\1", cleaned)
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def readme_opening_copy(path: str, lines: list[str]) -> dict | None:
     """Read a short opening paragraph without turning setup examples into a description."""
     fence = ""
@@ -297,7 +308,7 @@ def readme_opening_copy(path: str, lines: list[str]) -> dict | None:
                 break
             paragraph.append(text)
         return {
-            "text": " ".join(paragraph)[:360],
+            "text": _clean_markdown_inline(" ".join(paragraph))[:360],
             "path": path,
             "line": index + 1,
             "origin": "readme",

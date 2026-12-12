@@ -168,7 +168,7 @@ class RepositoryTools:
                 SourceFile.version_id == self.version_id,
                 SourceFile.text.icontains(args.query, autoescape=True),
             )
-            prefix = args.path_prefix.rstrip("/")
+            prefix = (getattr(args, "path_prefix", "") or "").rstrip("/")
             if prefix:
                 statement = statement.where(
                     (SourceFile.path == prefix)

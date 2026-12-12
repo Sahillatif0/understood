@@ -105,17 +105,50 @@ def _history(slug: str, sha: str) -> History:
     return History(revisions=revisions)
 
 
+def _local_history(root_path: str, sha: str) -> History:
+    import subprocess
+    from pathlib import Path
+
+    root = Path(root_path)
+    if not root.is_dir():
+        raise fail(409, "history_unavailable", "Local repository path is no longer accessible.")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "log", sha, "-n", "15", "--format=%H%x1f%s%x1f%cI"],
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+    except OSError as exc:
+        raise fail(502, "history_unavailable", "Local git history is unavailable.") from exc
+    if proc.returncode != 0:
+        raise fail(409, "history_unavailable", "Commit history could not be read from local git.")
+    revisions = []
+    for raw in proc.stdout.splitlines():
+        parts = raw.split("\x1f")
+        if len(parts) >= 2 and SHA_PATTERN.fullmatch(parts[0]):
+            revisions.append(
+                Revision(
+                    sha=parts[0],
+                    title=parts[1][:240],
+                    date=parts[2] if len(parts) > 2 else None,
+                )
+            )
+    return History(revisions=revisions)
+
+
 @router.get(VERSION_PATH + "/history")
 def history(repository_id: UUID, version_id: UUID, db: Database) -> History:
     version = get_version(db, repository_id, version_id)
     repo = get_repository(db, repository_id)
-    return _document(
-        db,
-        version_id,
-        "history:1",
-        History,
-        lambda: _remote(repo, lambda slug: _history(slug, version.commit_sha)),
-    )
+
+    def _load() -> History:
+        if repo.source_key.startswith("local:"):
+            return _local_history(repo.source_key.removeprefix("local:"), version.commit_sha)
+        return _remote(repo, lambda slug: _history(slug, version.commit_sha))
+
+    return _document(db, version_id, "history:1", History, _load)
 
 
 def _category(path: str) -> str:

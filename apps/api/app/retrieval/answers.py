@@ -429,10 +429,21 @@ def answer_question(
 
     citations = results[:3]
     diagnostics["fallback_count"] = 1
-    descriptions = [
-        f"[{index}] {excerpt.path}:{excerpt.start_line}–{excerpt.end_line}"
-        for index, excerpt in enumerate(citations, 1)
-    ]
+    descriptions = []
+    for index, excerpt in enumerate(citations, 1):
+        first_meaningful = next(
+            (
+                line.strip()
+                for line in excerpt.text.splitlines()
+                if line.strip() and not line.strip().startswith(("#", "//", "/*"))
+            ),
+            "",
+        )[:110]
+        symbol_note = f" ({excerpt.symbol_name})" if getattr(excerpt, "symbol_name", None) else ""
+        preview = f" — {first_meaningful}" if first_meaningful else ""
+        descriptions.append(
+            f"[{index}] {excerpt.path}:{excerpt.start_line}–{excerpt.end_line}{symbol_note}{preview}"
+        )
     return Answer(
         mode="extractive",
         answer="No grounded answer was established. Candidate source excerpts:\n"

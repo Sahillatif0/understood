@@ -14,8 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.architecture.models import GraphEdge, GraphNode
+from app.architecture.subsystems import build_system_architecture
 from app.core.http import Database, fail
-from app.experience.function_lesson import function_lesson
+from app.experience.function_lesson import function_lesson, js_function_lesson
 from app.experience.models import Briefing
 from app.experience.visual_decisions import indexed_decisions
 from app.ingestion.models import Language
@@ -25,9 +26,15 @@ from app.intelligence.capability_map import (
     python_entries,
     source_entry,
 )
+from app.intelligence.data_models import extract_data_models
 from app.intelligence.development import analyze_changes, explain_changes
 from app.intelligence.express_entries import express_entries
 from app.intelligence.generation import trace_feature
+from app.intelligence.js_entries import (
+    js_library_entries,
+    package_entry_paths,
+    pyproject_commands,
+)
 from app.intelligence.legacy_screen_walkthrough import legacy_screen
 from app.intelligence.navigation_index import observed_navigation
 from app.intelligence.navigation_observations import (
@@ -43,6 +50,7 @@ from app.intelligence.providers import (
     configured_generator,
     provider_settings,
 )
+from app.intelligence.runtime_guide import extract_runtime_guide
 from app.intelligence.screen_observations import route_screens
 from app.intelligence.screen_walkthrough import component_binding, parse_screen, screen_walkthrough
 from app.intelligence.source_intro import html_opening_copy, opening_copy, readme_opening_copy
@@ -73,7 +81,25 @@ def source_function_lesson(
     )
     if file is None:
         raise fail(404, "source_missing", "That file is not indexed in this snapshot.")
-    return {"lesson": function_lesson(file.text, line) if file.language == "python" else None}
+    if file.language == "python":
+        lesson = function_lesson(file.text, line)
+    elif file.language in {"javascript", "typescript", "jsx", "tsx"}:
+        lesson = js_function_lesson(file.text, line, Language(file.language))
+    else:
+        lesson = None
+    return {"lesson": lesson}
+
+
+@router.get(VERSION_PATH + "/intelligence/system-overview")
+def intelligence_system_overview(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    """Whole-system mental model: layered architecture, data models, and runtime/ops guide."""
+    get_version(db, repository_id, version_id)
+    return {
+        "snapshot_id": str(version_id),
+        "architecture": build_system_architecture(db, version_id),
+        "data_models": extract_data_models(db, version_id),
+        "runtime": extract_runtime_guide(db, version_id),
+    }
 
 
 @router.get(VERSION_PATH + "/development")
@@ -200,6 +226,7 @@ def experience_settings() -> dict[str, str | bool | None]:
         "source_sharing": settings.allow_source_sharing,
         "chat_model": settings.chat_model,
         "embedding_model": settings.embedding_model,
+        "api_version": "2026.12.1",
     }
 
 
@@ -996,6 +1023,62 @@ def intelligence_capability_map(repository_id: UUID, version_id: UUID, db: Datab
                 partial = True
                 continue
             entries.extend(next_entries(version_id, path, source, roots))
+    # Discover JS/TS exported library functions/classes and manifest CLI commands.
+    pkg_files = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.path.regexp_match(r"(^|/)package\.json$"),
+        )
+        .order_by(SourceFile.path)
+        .limit(40)
+    ).all()
+    pkg_entry_paths, pkg_commands = package_entry_paths([(p, t) for p, t in pkg_files])
+    for cmd in pkg_commands:
+        entries.append(
+            source_entry(
+                version_id,
+                "command",
+                cmd["path"],
+                cmd["anchor"],
+                cmd["line"],
+                label=cmd["label"],
+                description=cmd["description"],
+            )
+        )
+    pyproj_files = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.path.regexp_match(r"(^|/)pyproject\.toml$"),
+        )
+        .order_by(SourceFile.path)
+        .limit(20)
+    ).all()
+    entries.extend(pyproject_commands(version_id, [(p, t) for p, t in pyproj_files]))
+    js_files = db.execute(
+        select(SourceFile.path, SourceFile.text)
+        .where(
+            SourceFile.version_id == version_id,
+            SourceFile.language.in_(("javascript", "typescript", "jsx", "tsx")),
+        )
+        .order_by(SourceFile.path)
+        .limit(301)
+    ).all()
+    partial |= len(js_files) > 300
+    existing_fn_keys = {(e["path"], e["line"]) for e in entries if e["surface"] == "function"}
+    for path, source in js_files[:300]:
+        if not is_product_source(path) or len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+            continue
+        for item in js_library_entries(
+            version_id,
+            path,
+            source,
+            is_package_entry=path in pkg_entry_paths,
+        ):
+            if (item["path"], item["line"]) not in existing_fn_keys:
+                existing_fn_keys.add((item["path"], item["line"]))
+                entries.append(item)
     intro = navigation["opening_copy"]
     if not intro:
         documents = db.execute(

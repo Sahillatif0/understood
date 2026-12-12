@@ -20,6 +20,15 @@ class Language(StrEnum):
     MARKDOWN = "markdown"
     TOML = "toml"
     HTML = "html"
+    GO = "go"
+    RUST = "rust"
+    JAVA = "java"
+    SHELL = "shell"
+    DOCKERFILE = "dockerfile"
+    MAKEFILE = "makefile"
+    PRISMA = "prisma"
+    GRAPHQL = "graphql"
+    TEXT = "text"
 
 
 @dataclass(frozen=True, slots=True)

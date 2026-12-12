@@ -25,9 +25,27 @@ LANGUAGES = {
     ".sql": Language.SQL,
     ".md": Language.MARKDOWN,
     ".mdx": Language.MARKDOWN,
+    ".rst": Language.MARKDOWN,
     ".toml": Language.TOML,
     ".html": Language.HTML,
+    ".go": Language.GO,
+    ".rs": Language.RUST,
+    ".java": Language.JAVA,
+    ".sh": Language.SHELL,
+    ".prisma": Language.PRISMA,
+    ".graphql": Language.GRAPHQL,
+    ".gql": Language.GRAPHQL,
 }
+NAMED_FILES = {
+    "dockerfile": Language.DOCKERFILE,
+    "makefile": Language.MAKEFILE,
+    "requirements.txt": Language.TEXT,
+    "go.mod": Language.TEXT,
+    "readme.txt": Language.MARKDOWN,
+    ".env.example": Language.TEXT,
+    ".env.sample": Language.TEXT,
+}
+SOURCE_ROOT_DIRS = frozenset({"src", "lib", "app", "pkg", "internal", "packages"})
 EXCLUDED_DIRS = frozenset(
     {
         ".git",
@@ -90,15 +108,35 @@ def validate_path(path: str) -> None:
         raise IngestionError("Repository contains an unsupported path.")
 
 
+def _is_excluded_dir(dirs: list[str]) -> bool:
+    for idx, part in enumerate(dirs):
+        if part == "build":
+            # Keep Python/JS package source directories like src/build or lib/build.
+            if idx > 0 and dirs[idx - 1] in SOURCE_ROOT_DIRS:
+                continue
+            return True
+        if part in EXCLUDED_DIRS:
+            return True
+    return False
+
+
+def _detect_language(name: str) -> Language | None:
+    lower = name.lower()
+    if lower in NAMED_FILES:
+        return NAMED_FILES[lower]
+    return LANGUAGES.get(PurePosixPath(lower).suffix)
+
+
 def candidate(path: str, size: int, limits: Limits) -> bool:
     if not 0 <= size <= limits.max_file_bytes:
         return False
     parts = path.lower().split("/")
     name = parts[-1]
+    is_env_template = name in {".env.example", ".env.sample"}
     if (
-        any(part in EXCLUDED_DIRS for part in parts[:-1])
+        _is_excluded_dir(parts[:-1])
         or name in EXCLUDED_NAMES
-        or name.startswith((".env", "credentials.", "service-account."))
+        or (not is_env_template and name.startswith((".env", "credentials.", "service-account.")))
         or ".generated." in name
         or name.endswith((".min.js", ".lock.json"))
     ):
@@ -106,7 +144,7 @@ def candidate(path: str, size: int, limits: Limits) -> bool:
     # Keep the source budget focused on entry documents, not generated HTML pages.
     if PurePosixPath(name).suffix == ".html":
         return name == "index.html"
-    return path.rsplit("/", 1)[-1] == ".gitignore" or PurePosixPath(name).suffix in LANGUAGES
+    return path.rsplit("/", 1)[-1] == ".gitignore" or _detect_language(name) is not None
 
 
 def discover(
@@ -137,7 +175,9 @@ def discover(
                     continue
             ignores[path.rpartition("/")[0]] = GitIgnoreSpec(patterns)
         else:
-            language = LANGUAGES[PurePosixPath(path).suffix.lower()]
+            language = _detect_language(PurePosixPath(path).name)
+            if language is None:
+                continue
             files.append(SourceFile(path, language, text, sha256(data).hexdigest()))
 
     return tuple(
