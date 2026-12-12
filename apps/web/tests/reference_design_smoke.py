@@ -130,7 +130,7 @@ with sync_playwright() as playwright:
         assert int(ruler.input_value()) > 1024, "Dragging the ruler did not change the amount"
 
         select(page, FLASK)
-        page.get_by_text("Find the feature you came for").click()
+        page.get_by_text("Search this project’s code").click()
         page.get_by_label("Feature, action, or function name").fill("request.form title body")
         page.get_by_role("button", name="Find in code").click()
         hit = page.locator("article").filter(has_text="examples/tutorial/flaskr/blog.py:60").last
