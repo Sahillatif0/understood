@@ -94,22 +94,16 @@ function Explorer() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
   const [showIntent, setShowIntent] = useState(true);
+  const [routeReady, setRouteReady] = useState(false);
+  const [destination, setDestination] = useState<"heading" | "search">();
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const repoParam = params.get("repo");
     const tabParam = params.get("tab") as (typeof navigation)[number] | null;
     if (repoParam) selectRepository(repoParam);
     if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
+    setRouteReady(true);
   }, []);
-  useEffect(() => {
-    if (!selectedId) return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("repo", selectedId);
-    params.set("tab", tab);
-    params.set("depth", defaultDepth);
-    const nextUrl = `${window.location.pathname}?${params.toString()}`;
-    window.history.replaceState(null, "", nextUrl);
-  }, [selectedId, tab, defaultDepth]);
   const settings = useQuery({
     queryKey: ["experience-settings"],
     queryFn: () =>
@@ -211,6 +205,18 @@ function Explorer() {
   const repository =
     repositories.data?.find((item) => item.id === selectedId) ??
     repositories.data?.[0];
+  // Wait for both URL restoration (including DepthProvider) and a real project.
+  // selectedId is optional, so serialize the repository actually being shown.
+  const repositoryId = repository?.id;
+  useEffect(() => {
+    if (!routeReady || !repositoryId) return;
+    const next = new URL(window.location.href);
+    next.searchParams.set("repo", repositoryId);
+    next.searchParams.set("tab", tab);
+    next.searchParams.set("depth", defaultDepth);
+    if (next.href !== window.location.href)
+      window.history.replaceState(null, "", next);
+  }, [routeReady, repositoryId, tab, defaultDepth]);
   const latestVersion = repository?.latest_version;
   const snapshots = useQuery({
     queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
@@ -234,9 +240,33 @@ function Explorer() {
     event.preventDefault();
     enqueue.mutate();
   }
+  function openPage(item: (typeof navigation)[number]) {
+    setMenuOpen(false);
+    setImportOpen(false);
+    if (item === "Today") setShowIntent(true);
+    setTab(item);
+    setDestination("heading");
+  }
+
   useEffect(() => {
     if (tab) window.scrollTo({ top: 0, behavior: "instant" });
   }, [tab]);
+  useEffect(() => {
+    if (!destination) return;
+    // Commands can also close Import, so wait until the workspace has mounted.
+    if (destination === "search") {
+      document.getElementById("advanced")?.setAttribute("open", "");
+      window.dispatchEvent(
+        new CustomEvent("understood:source", { detail: "search" }),
+      );
+    } else {
+      const main = document.getElementById("guide-main");
+      const heading = main?.querySelector<HTMLElement>("h1[tabindex]");
+      (heading ?? main)?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    setDestination(undefined);
+  }, [destination]);
 
   return (
     <div
@@ -288,11 +318,7 @@ function Explorer() {
                   key={item}
                   type="button"
                   aria-current={tab === item ? "page" : undefined}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    if (item === "Today") setShowIntent(true);
-                    setTab(item);
-                  }}
+                  onClick={() => openPage(item)}
                   className="fg-nav-item"
                 >
                   <GuideIcon name={item} />
@@ -344,11 +370,7 @@ function Explorer() {
                         : item === "Understand"
                           ? "Code Guide"
                           : item,
-                    action: () => {
-                      setImportOpen(false);
-                      if (item === "Today") setShowIntent(true);
-                      setTab(item);
-                    },
+                    action: () => openPage(item),
                   }))
                 : []),
               ...(version
@@ -357,16 +379,8 @@ function Explorer() {
                       label: "Search indexed source",
                       action: () => {
                         setImportOpen(false);
-                        requestAnimationFrame(() => {
-                          const panel = document.getElementById("advanced");
-                          panel?.setAttribute("open", "");
-                          window.dispatchEvent(
-                            new CustomEvent("understood:source", {
-                              detail: "search",
-                            }),
-                          );
-                          panel?.scrollIntoView({ block: "start" });
-                        });
+                        setMenuOpen(false);
+                        setDestination("search");
                       },
                     },
                   ]
@@ -741,6 +755,7 @@ function Explorer() {
                 finishIntent={(intent) => {
                   saveTeaching("understood:entry-intent", intent);
                   setShowIntent(false);
+                  setDestination("heading");
                 }}
                 tab={tab}
                 setTab={setTab}
@@ -950,7 +965,7 @@ function ProjectExperience({
         {tab !== "Changes" && !(tab === "Today" && showIntent) && (
           <div className="fg-page-heading">
             <p className="fg-kicker">{guideSections[tab].label}</p>
-            <h1>
+            <h1 tabIndex={-1}>
               {tab === "Today"
                 ? "Your engineering briefing"
                 : tab === "Understand"
@@ -972,6 +987,7 @@ function ProjectExperience({
               {projectDisplayName(repository)} / Feature Atlas
             </p>
             <h1
+              tabIndex={-1}
               className={
                 projectDisplayName(repository).length > 24
                   ? "fg-lesson-entry__title--long"
@@ -1385,6 +1401,8 @@ function AdvancedExplorer({
   const [file, setFile] = useState<SourceFile>();
   const [start, setStart] = useState(1);
   const codeRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const [focusSearch, setFocusSearch] = useState(false);
   const [sourceJump, setSourceJump] = useState<{
     fileId: string;
     line: number;
@@ -1441,6 +1459,7 @@ function AdvancedExplorer({
       }
       if (detail === "search") {
         setView("search");
+        setFocusSearch(true);
         return;
       }
       const { path, line } = detail;
@@ -1449,6 +1468,16 @@ function AdvancedExplorer({
     window.addEventListener("understood:source", navigate);
     return () => window.removeEventListener("understood:source", navigate);
   }, [resolve]);
+
+  useEffect(() => {
+    if (!focusSearch || !enabled || view !== "search") return;
+    const input = searchRef.current?.querySelector<HTMLInputElement>(
+      "form input[required]",
+    );
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: "center", behavior: "instant" });
+    setFocusSearch(false);
+  }, [enabled, focusSearch, view]);
 
   useEffect(() => {
     if (
@@ -1608,10 +1637,12 @@ function AdvancedExplorer({
         </div>
         <Issue error={resolve.error} />
         {view === "search" ? (
-          <SearchPanel
-            base={base}
-            open={(path, line) => resolve.mutate({ path, line })}
-          />
+          <div ref={searchRef}>
+            <SearchPanel
+              base={base}
+              open={(path, line) => resolve.mutate({ path, line })}
+            />
+          </div>
         ) : view === "learn" ? (
           <LearningPanel
             base={base}
