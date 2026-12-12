@@ -1015,17 +1015,17 @@ function PublishingIllustration({ action }: { action: string }) {
         <span>1</span> Write a draft in the editor.
       </div>
       <div className="atlas-publishing__caption">
-        <span>3</span> The response supplies the article page address.
+        <span>3</span> The response points to the article.
       </div>
-      <svg viewBox="0 0 800 320" aria-hidden="true">
+      <svg viewBox="0 -18 800 350" aria-hidden="true">
         <path
-          d="M101 4q-21 14-22 42m-8-9 8 9 8-9M742 5q9 25-11 45m0-11v11l11-2M395 299q16-22 21-59m-10 9 10-9 7 12"
+          d="M99-13Q67 0 79 42l-12-11m12 11 8-16M717-12q20 22-2 51l-3-14m3 14 15-6M393 327q32-25 15-79l-9 16m9-16 18 8"
           fill="none"
-          stroke="#b88320"
+          stroke="#ae761c"
           strokeWidth="2.5"
           strokeLinecap="round"
-          strokeLinejoin="round"
         />
+
         <g stroke="#334637" strokeWidth="2.4" strokeLinejoin="round">
           <path d="M31 74 220 55l23 219-191 18Z" fill="#e9ddc2" stroke="none" />
           <path d="M20 61 216 39l23 217-32 25-164 16Z" fill="#fff9ec" />
@@ -1068,6 +1068,11 @@ function PublishingIllustration({ action }: { action: string }) {
           <path
             d="M383 155c0-10 9-19 9-37 0-14-15-28-16-44-2-24 16-40 36-39 21 0 36 18 33 41-2 16-19 30-19 44s10 22 11 33c-17 10-38 11-54 2Z"
             fill="#ba854d"
+          />
+          <path
+            d="M440 59q7 21-13 46t6 47l-12 4q-20-28 0-53t19-44"
+            fill="#926037"
+            stroke="none"
           />
           <path
             d="M389 72c1-12 7-19 18-22m-12 98c10 4 21 3 30-1"
@@ -1119,6 +1124,16 @@ function PublishingIllustration({ action }: { action: string }) {
             d="M588 183q35-19 72-10t86 5v20H588Z"
             stroke="none"
             fill="#718760"
+          />
+          <path
+            d="M588 193q24-16 48-7t42 1 68-5v16H588Z"
+            fill="#586c49"
+            stroke="none"
+          />
+          <path
+            d="M608 147q7-14 19-5 12-4 14 5Z"
+            fill="#f7f2da"
+            stroke="none"
           />
           <path
             d="m588 217 149 2m-149 12 149 2m-149 11 104 3"

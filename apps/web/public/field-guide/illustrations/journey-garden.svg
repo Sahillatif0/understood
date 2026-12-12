@@ -10,9 +10,30 @@
       <path d="M-3-13c-10 3-13-4-6-8-8-6-1-11 5-6 3-10 12-7 11 1 8 0 9 8 1 9 0 7-8 9-11 4Z" fill="#e8bd57"/>
       <circle cx="-2" cy="-20" r="2" fill="#9b7334"/>
     </g>
-    <g id="sprig" fill="currentColor">
-      <path d="M0 0Q-7-30 3-60" fill="none" stroke="currentColor" stroke-width="2"/>
-      <path d="M-2-12q-20-1-23-17 17-2 23 17m-2-11q15-17 30-11-7 14-30 11m3-12q-17-6-16-20 16 4 16 20m2-13q6-16 19-17-2 13-19 17m2-10q-9-10-3-19 9 7 3 19"/>
+    <filter id="wash" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".16" numOctaves="3" seed="37" result="pigment"/>
+      <feDisplacementMap in="SourceGraphic" in2="pigment" scale="4" xChannelSelector="R" yChannelSelector="G" result="edge"/>
+      <feComposite in="pigment" in2="edge" operator="in" result="grain"/>
+      <feBlend in="edge" in2="grain" mode="soft-light"/>
+    </filter>
+    <g id="sprig">
+      <path d="M0 0Q-8-35 4-61M-4-17l-21-16M-3-29l21-14M-2-41l-14-10" fill="none" stroke="#5d6b34" stroke-width="1.8"/>
+      <path d="M1-49Q-5-71 15-77Q20-64 1-49M-2-39Q-24-42-28-61Q-15-63-2-39M-2-26Q6-52 28-49Q24-34-2-26" fill="currentColor"/>
+      <path d="M-2-13Q-34-19-40-40Q-18-44-2-13M0-2Q3-25 33-24Q27-8 0-2" fill="#557244"/>
+      <path d="M-3-15l-27-19M-2-29l21-14M0-4l24-15" fill="none" stroke="#eeebba" opacity=".45"/>
+    </g>
+    <g id="grove">
+      <use href="#sprig" color="#82934a" transform="translate(0 1) rotate(-37) scale(.82)"/>
+      <use href="#sprig" color="#a1aa62" transform="translate(21 2) rotate(21) scale(.95)"/>
+      <use href="#sprig" color="#6c853e" transform="translate(14 3) rotate(-8) scale(.61)"/>
+      <use href="#flowers" transform="translate(23 -25) rotate(15)"/>
+      <use href="#flowers" transform="translate(4 -22) rotate(-9) scale(.7)"/>
+      <use href="#flowers" transform="translate(37 -14) rotate(23) scale(.8)"/>
+    </g>
+    <g id="bough">
+      <use href="#sprig" color="#b3bc77" transform="rotate(-61) scale(.58)"/>
+      <use href="#sprig" color="#7d914a" transform="rotate(37) scale(.67)"/>
+      <use href="#sprig" color="#a3ac62" transform="rotate(-17) scale(.51)"/>
     </g>
     <pattern id="canopy-detail" width="43" height="29" patternUnits="userSpaceOnUse">
       <path d="M7 22Q-1 11 9 6q8 8-2 16" fill="#637b48"/>
@@ -20,6 +41,7 @@
       <path d="M31 8q5-9 12-5-5 8-12 5" fill="#a4b576"/>
     </pattern>
   </defs>
+  <g filter="url(#wash)">
   <path d="M0 363q117-32 235-15 126 20 237-2 135-25 328 5v39H0Z" fill="#e5e8c6"/>
   <path d="M800 376q-164-36-276-11-128 31-251 8-105-21-273 2v15h800Z" fill="#cbd6aa"/>
   <path d="M301 350q42-5 86 3c-39 7-39 13 5 17 54 3 63 8 55 20H331c31-9 19-15-14-20-36-5-40-13-16-20Z" fill="#f8efd8"/>
@@ -45,12 +67,43 @@
     <use href="#sprig" transform="translate(796 392) rotate(18) scale(1.3)"/>
     <use href="#sprig" transform="translate(755 389) rotate(-30) scale(.84)"/>
   </g>
-  <g transform="translate(592 330) rotate(-3)" stroke="#59704e" stroke-width="2.5" stroke-linejoin="round">
-    <ellipse cx="44" cy="46" rx="56" ry="5" fill="#6e8558" opacity=".22" stroke="none"/>
-    <path d="M8 27 5 45m74-19 1 19M17 7l-6 24m68-24 4 24" fill="none" stroke-linecap="round"/>
-    <path d="M18 9h61l2 6H16Zm-3 9h66l2 6H13ZM9 28h76l6 5H3Z" fill="#dfd2a3"/>
-  </g>
   <use href="#flowers" transform="translate(164 378) scale(.62)"/>
   <use href="#flowers" transform="translate(699 356) scale(.6)"/>
   <use href="#flowers" transform="translate(65 361) scale(.95)"/><use href="#flowers" transform="translate(93 373) scale(.68)"/><use href="#flowers" transform="translate(743 366) scale(.91)"/><use href="#flowers" transform="translate(766 349) scale(.7)"/>
+  <path d="M0 224Q25 141 14 83L0 68M12 115Q61 59 152 38L141 29Q54 41 15 92Z" fill="#896947"/>
+  <path d="M11 146Q19 122 11 71M29 86Q92 42 131 41M70 62Q107 21 177 17" fill="none" stroke="#574b32" stroke-width="3" opacity=".6"/>
+  <use href="#bough" transform="translate(4 20) rotate(180) scale(1.3)"/>
+  <use href="#bough" transform="translate(49 3) rotate(136)"/>
+  <use href="#bough" transform="translate(100 11) rotate(184) scale(.89)"/>
+  <use href="#bough" transform="translate(143 0) rotate(140) scale(.8)"/>
+  <use href="#bough" transform="translate(191 1) rotate(177) scale(.63)"/>
+  <use href="#bough" transform="translate(239 0) rotate(205) scale(.52)"/>
+  <use href="#bough" transform="translate(807 57) rotate(-120)"/>
+  <use href="#bough" transform="translate(786 34) rotate(-96) scale(.68)"/>
+  <use href="#bough" transform="translate(799 86) rotate(-146) scale(.64)"/>
+  <path d="M709 355V266l91-22v112Z" fill="#eed8b9"/>
+  <path d="M696 263l71-32 33-6v22l-104 21Z" fill="#b77b52"/>
+  <path d="M696 263l110-24m-82 17 22-15m8 9 22-18m-3 14 20-18" fill="none" stroke="#eed0a7" stroke-width="2"/>
+  <path d="M731 354v-47q1-35 30-36t27 33v50Z" fill="#879357"/>
+  <path d="M733 354v-44q0-31 28-37-16 10-16 37v44Z" fill="#596a43"/>
+  <path d="M712 354h86m-96 5h98m-105 6h105" stroke="#c3ac86" stroke-width="4"/>
+  <use href="#grove" transform="translate(662 351) scale(1.06)"/>
+  <use href="#grove" transform="translate(551 359) scale(.73)"/>
+  <use href="#bough" transform="translate(486 364) scale(.65)"/>
+  <use href="#bough" transform="translate(259 361) scale(.49)"/>
+  <use href="#grove" transform="translate(197 365) scale(.64)"/>
+  <use href="#bough" transform="translate(62 321) rotate(32) scale(1.36)"/>
+  <use href="#grove" transform="translate(8 332) scale(1.3)"/>
+  <use href="#grove" transform="translate(83 392) scale(1.42)"/>
+  <use href="#grove" transform="translate(2 409) rotate(15) scale(1.58)"/>
+  <use href="#grove" transform="translate(777 377) rotate(-18) scale(1.37)"/>
+  <use href="#bough" transform="translate(711 398) rotate(38)"/>
+  <path d="M524 374q58-6 163 1l-88 6Z" fill="#8d9552" opacity=".56"/>
+  </g>
+  <g stroke="#384934" stroke-width="2.3" stroke-linejoin="round" fill="#d6af7d">
+    <path d="M571 351l4-23 93-1-5 25zm-14 6 15-6 91 1-10 6Z"/>
+    <path d="M575 336h91m-93 7h90M566 358l-2 14m82-14-2 15m17-19-1 16" fill="none"/>
+    <path d="M557 373l4-26q1-8 11-6l-2 14m80 18 4-26q2-8 12-7l-3 14" stroke-width="3" fill="none"/>
+    <path d="M580 332h79m-82 8h80" stroke="#fae0b8" stroke-width="1"/>
+  </g>
 </svg>

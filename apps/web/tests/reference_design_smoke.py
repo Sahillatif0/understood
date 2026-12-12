@@ -81,7 +81,14 @@ with sync_playwright() as playwright:
         journey.get_by_role("button", name="Retake a photo").click()
         assert page.locator(".journey-practice").get_by_text("See how a document flagged for retake affects this check.").is_visible()
         page.get_by_role("button", name="Technical", exact=True).last.click()
-        page.get_by_label("Selected step source").wait_for()
+        waypoint = page.locator(".waypoint-reading")
+        assert "photo" in waypoint.locator("h3").inner_text().lower()
+        evidence = waypoint.get_by_label("Selected step source")
+        if width <= 700:
+            evidence.get_by_text("Show indexed source").click()
+        highlighted = evidence.locator("code[data-active=true]")
+        highlighted.wait_for()
+        assert highlighted.inner_text().split()[0] == waypoint.locator(".fg-source-link").first.inner_text().rsplit(":",1)[1]
         page.get_by_role("button", name="Simple", exact=True).last.click()
         assert page.locator(".journey-practice").get_by_text("See how a document flagged for retake affects this check.").is_visible(), "Switching depth lost the selected waypoint"
         journey.get_by_role("button", name="Revisit document inputs").click()

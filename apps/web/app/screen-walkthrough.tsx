@@ -43,7 +43,16 @@ export function ScreenWalkthrough({
   title?: string;
   open: (path: string, line: number) => void;
 }) {
-  const [step, setStep] = useState(0);
+  const [step, selectStep] = useState(0);
+  const [waypoint, setWaypoint] = useState<{
+    title: string;
+    path: string;
+    line: number;
+  }>();
+  function setStep(value: number) {
+    setWaypoint(undefined);
+    selectStep(value);
+  }
   const [choice, setChoice] = useState(0);
   const practice = useRef<HTMLDivElement>(null);
   const [depth, setDepth] = useState<"Simple" | "Detailed" | "Technical">(
@@ -146,6 +155,7 @@ export function ScreenWalkthrough({
         hidden={depth === "Technical"}
       >
         <LinkedScreenDecision
+          selectEvidence={setWaypoint}
           base={base}
           path={lesson.path}
           start={lesson.line}
@@ -154,6 +164,31 @@ export function ScreenWalkthrough({
           autoStart
         />
       </div>
+      {waypoint && depth !== "Simple" && (
+        <section className="waypoint-reading">
+          <div>
+            <p className="atlas-eyebrow">Selected waypoint</p>
+            <h3>{waypoint.title}</h3>
+            <p>
+              Follow this step in its source. The screen controls below explore
+              the rest of the feature.
+            </p>
+            {source(
+              waypoint.line,
+              waypoint.path + ":" + waypoint.line,
+              waypoint.path,
+            )}
+          </div>
+          {depth === "Technical" && (
+            <IndexedStepSource
+              base={base}
+              path={waypoint.path}
+              line={waypoint.line}
+              open={open}
+            />
+          )}
+        </section>
+      )}
       <section className="journey-map" aria-label="Feature learning path">
         <svg
           className="journey-map__line"
@@ -274,9 +309,10 @@ export function ScreenWalkthrough({
                     Action declared in the code
                     <select
                       value={choice}
-                      onChange={(event) =>
-                        setChoice(Number(event.target.value))
-                      }
+                      onChange={(event) => {
+                        setWaypoint(undefined);
+                        setChoice(Number(event.target.value));
+                      }}
                     >
                       {lesson.actions.map((option, index) => (
                         <option key={option.handler_line} value={index}>
@@ -387,7 +423,7 @@ export function ScreenWalkthrough({
             </>
           )}
         </div>
-        {depth === "Technical" && (
+        {depth === "Technical" && !waypoint && (
           <IndexedStepSource
             base={base}
             path={

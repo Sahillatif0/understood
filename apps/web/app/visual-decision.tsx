@@ -6,6 +6,12 @@ import { api } from "./api";
 import { NormalizeExperiment } from "./teaching-journey";
 import "./visual-decision.css";
 
+type SelectEvidence = (point?: {
+  path: string;
+  line: number;
+  title: string;
+}) => void;
+
 type DecisionJourney = {
   id: string;
   title: string;
@@ -151,7 +157,9 @@ function PhotoPrediction({
   example,
   open,
   next,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   example: DecisionExample;
   open: (path: string, line: number) => void;
   next: () => void;
@@ -196,6 +204,7 @@ function PhotoPrediction({
               type="button"
               aria-pressed={picked === item.id}
               onClick={() => {
+                selectEvidence?.({ ...item.source, title: item.choice });
                 pick(item.id);
                 predict("");
                 check(false);
@@ -209,6 +218,14 @@ function PhotoPrediction({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          const initialComparison = example.cases.find(
+            (item) => item.visual === "ready" || item.visual === "continue",
+          );
+          if (initialComparison)
+            selectEvidence?.({
+              ...initialComparison.source,
+              title: initialComparison.choice,
+            });
           check(true);
         }}
       >
@@ -279,7 +296,13 @@ function PhotoPrediction({
           </button>
         ))}
       </details>
-      {checked && <PhotoComparison example={example} open={open} />}
+      {checked && (
+        <PhotoComparison
+          selectEvidence={selectEvidence}
+          example={example}
+          open={open}
+        />
+      )}
     </section>
   );
 }
@@ -287,7 +310,9 @@ function PhotoPrediction({
 function PhotoComparison({
   example,
   open,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   example: DecisionExample;
   open: (path: string, line: number) => void;
 }) {
@@ -299,6 +324,11 @@ function PhotoComparison({
     (item) => item.visual === "ready" || item.visual === "continue",
   );
   if (!before || !after) return null;
+  function compare(value: number) {
+    setComparison(value);
+    const sample = value < 50 ? before : after;
+    if (sample) selectEvidence?.({ ...sample.source, title: sample.choice });
+  }
   return (
     <section className="photo-comparison" aria-label="Compare outcomes">
       <div className="photo-comparison__panel">
@@ -386,7 +416,7 @@ function PhotoComparison({
                   ? "Before: Retake needed"
                   : "After: Ready to review"
               }
-              onChange={(event) => setComparison(Number(event.target.value))}
+              onChange={(event) => compare(Number(event.target.value))}
             />
           </label>
         </div>
@@ -417,18 +447,10 @@ function PhotoComparison({
       </div>
       <fieldset className="photo-comparison__buttons">
         <legend>Compare samples</legend>
-        <button
-          type="button"
-          className="action"
-          onClick={() => setComparison(0)}
-        >
+        <button type="button" className="action" onClick={() => compare(0)}>
           Focus on before
         </button>
-        <button
-          type="button"
-          className="action"
-          onClick={() => setComparison(100)}
-        >
+        <button type="button" className="action" onClick={() => compare(100)}>
           Focus on after
         </button>
       </fieldset>
@@ -441,7 +463,9 @@ function JourneyPlayer({
   journey,
   open,
   lessonFirst = false,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   examples: DecisionExample[];
   lessonFirst?: boolean;
   journey: DecisionJourney;
@@ -453,6 +477,27 @@ function JourneyPlayer({
   const [practiceOpen, setPracticeOpen] = useState(false);
   const [showDocuments, setShowDocuments] = useState(false);
   function move(next: number) {
+    const target =
+      next === -2
+        ? preparation[0]
+        : next === -1
+          ? journey.entry
+          : next === examples.length
+            ? journey.end?.source
+            : examples[next]?.cases[0]?.source;
+    const title =
+      next === -2
+        ? preparation[0]?.title
+        : next === -1
+          ? journey.entry?.title
+          : next === examples.length
+            ? journey.end?.title
+            : examples[next]?.title;
+    selectEvidence?.(
+      target && title
+        ? { path: target.path, line: target.line, title }
+        : undefined,
+    );
     setPosition(next);
     setPracticeOpen(false);
     setShowDocuments(false);
@@ -469,6 +514,7 @@ function JourneyPlayer({
   function openDocuments() {
     move(first);
     setShowDocuments(true);
+    selectEvidence?.({ ...documents[0], title: "Add documents" });
   }
   return (
     <section
@@ -778,6 +824,7 @@ function JourneyPlayer({
         step.presentation === "document-retake" &&
         practiceOpen ? (
         <PhotoPrediction
+          selectEvidence={selectEvidence}
           key={step.id}
           example={step}
           open={open}
@@ -911,30 +958,62 @@ function JourneyIcon({
   kind: "screen" | "camera" | "check" | "documents";
 }) {
   return (
-    <svg viewBox="0 0 90 80" aria-hidden="true">
-      <path
-        d="M15 68q-13-2-14-8 10-3 18 3-14-8-13-17 10 0 18 13-7-12-3-22 10 6 8 24l32 2q-2-18 8-24 4 10-3 21 9-14 19-14 1 9-13 17 8-6 18-3-1 6-14 8Z"
-        fill="#a8b87d"
-      />
+    <svg viewBox="-22 -6 134 86" aria-hidden="true">
+      <ellipse cx="45" cy="64" rx="61" ry="7" fill="#dab578" opacity=".34" />
+      {kind !== "camera" &&
+        [false, true].map((right) => (
+          <g
+            key={String(right)}
+            transform={right ? "translate(90 0) scale(-1 1)" : undefined}
+          >
+            <path
+              d="M30 66Q-3 61-14 46Q-5 43 5 52Q-1 37-10 33Q9 26 18 57Q8 36 16 22Q27 32 26 57Z"
+              fill="#879952"
+            />
+            <path
+              d="M30 65Q-7 46-20 61Q-8 61 2 65M17 64Q11 43 1 42Q-3 53 17 64M20 66Q13 50 20 40Q27 45 24 63"
+              fill="#506c42"
+            />
+            <path
+              d="M-15 60Q-4 57 12 63M2 38Q10 44 14 56"
+              fill="none"
+              stroke="#c4c782"
+            />
+            <g transform="translate(-6 54)">
+              <path
+                d="M0 0C-10 2-7-7-2-4Q1-13 4-4Q12-5 6 2Q9 9 1 6Q-6 10 0 0"
+                fill="#efba42"
+              />
+              <circle cx="2" cy="1" r="1.7" fill="#9a6b20" />
+            </g>
+          </g>
+        ))}
+      {(kind === "documents" || kind === "camera") && (
+        <path
+          d="M61 6l5-10m4 14 9-8m-4 14 12-3"
+          stroke="#d4941c"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      )}
       {kind === "screen" ? (
-        <>
-          <rect
-            x="15"
-            y="8"
-            width="60"
-            height="45"
-            rx="4"
-            fill="#f7f1e5"
-            stroke="#31543b"
-            strokeWidth="3"
-          />
+        <g
+          stroke="#304331"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          transform="rotate(-5 44 42)"
+        >
+          <path d="M7 51 6 13Q6 9 11 9H69Q73 9 73 14V52Z" fill="#837f70" />
+          <path d="M11 14h57v34H11Z" fill="#fff9ea" />
+          <path d="M7 51h66l15 11-57 5L8 55Z" fill="#c5bdab" />
+          <path d="M21 54h50l6 5-46 3Z" fill="#535649" stroke="none" />
           <path
-            d="M15 19h60M24 29h40M24 36h32M24 43h37"
+            d="M20 22h38v6H20zm0 11h25v7H20zm30 0h9v7h-9z"
             fill="none"
-            stroke="#718b5f"
-            strokeWidth="2"
+            stroke="#a39880"
+            strokeWidth="1.4"
           />
-        </>
+        </g>
       ) : kind === "documents" ? (
         <g stroke="#31543b" strokeWidth="2">
           <rect
@@ -978,13 +1057,27 @@ function JourneyIcon({
             stroke="#31543b"
             strokeWidth="3"
           />
-          <circle
-            cx="45"
-            cy="42"
-            r="11"
-            fill="#dce6cd"
-            stroke="#31543b"
+          <path d="M16 35h57v21H16Z" fill="#b6b9a8" />
+          <path
+            d="M19 29h9M38 23h10M62 30h8"
+            stroke="#455242"
             strokeWidth="3"
+          />
+          <circle
+            cx="46"
+            cy="43"
+            r="16"
+            fill="#d5ceb8"
+            stroke="#304431"
+            strokeWidth="2"
+          />
+          <circle cx="46" cy="43" r="12" fill="#25382e" />
+          <circle cx="43" cy="40" r="7" fill="#52665c" />
+          <path
+            d="M40 42q0-5 5-5"
+            stroke="#fff8e2"
+            strokeWidth="2"
+            fill="none"
           />
         </>
       ) : (
@@ -998,6 +1091,12 @@ function JourneyIcon({
             fill="#f7f1e5"
             stroke="#31543b"
             strokeWidth="3"
+          />
+          <path
+            d="M33 7h6a6 6 0 0 1 12 0h6v8H33Z"
+            fill="#f3cd62"
+            stroke="#31543b"
+            strokeWidth="2"
           />
           <path
             d="m32 26 5 5 9-11m-14 22 5 5 9-11m6-10h8m-8 16h8"
@@ -1455,7 +1554,9 @@ export function LinkedScreenDecision({
   end,
   open,
   autoStart = false,
+  selectEvidence,
 }: {
+  selectEvidence?: SelectEvidence;
   base: string;
   path: string;
   start: number;
@@ -1501,7 +1602,10 @@ export function LinkedScreenDecision({
           Which action do you want to try?
           <select
             value={journey?.id}
-            onChange={(event) => setSelected(event.target.value)}
+            onChange={(event) => {
+              selectEvidence?.();
+              setSelected(event.target.value);
+            }}
           >
             {matches.map((item) => (
               <option value={item.id} key={item.id}>
@@ -1517,6 +1621,7 @@ export function LinkedScreenDecision({
       steps.length > 0 &&
       steps.length === journey.steps.length ? (
         <JourneyPlayer
+          selectEvidence={selectEvidence}
           key={journey.id}
           journey={journey}
           examples={steps}
