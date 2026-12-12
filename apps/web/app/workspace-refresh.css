@@ -741,6 +741,17 @@
     margin-inline: clamp(24px, 3vw, 48px);
   }
 }
+.atlas-feature-preview {
+  min-width: 0;
+  overflow: hidden;
+}
+.atlas-entry-art,
+.atlas-illustration {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
 .atlas-feature-layout[data-started="true"] {
   grid-template-columns: minmax(0, 1fr);
 }
