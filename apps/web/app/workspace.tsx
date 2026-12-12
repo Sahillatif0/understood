@@ -8,7 +8,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   type Graph,
@@ -93,15 +99,23 @@ function Explorer() {
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
-  const [showIntent, setShowIntent] = useState(true);
+  const [atlasView, setAtlasView] = useState<AtlasView>("features");
   const [routeReady, setRouteReady] = useState(false);
-  const [destination, setDestination] = useState<"heading" | "search">();
+  const [destination, setDestination] = useState<
+    "heading" | "search" | "ask"
+  >();
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const repoParam = params.get("repo");
     const tabParam = params.get("tab") as (typeof navigation)[number] | null;
     if (repoParam) selectRepository(repoParam);
     if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
+    const view = params.get("atlas");
+    if (
+      tabParam === "Today" &&
+      (view === "briefing" || view === "ask" || view === "system")
+    )
+      setAtlasView(view);
     setRouteReady(true);
   }, []);
   const settings = useQuery({
@@ -214,9 +228,12 @@ function Explorer() {
     next.searchParams.set("repo", repositoryId);
     next.searchParams.set("tab", tab);
     next.searchParams.set("depth", defaultDepth);
+    if (tab === "Today" && atlasView !== "features")
+      next.searchParams.set("atlas", atlasView);
+    else next.searchParams.delete("atlas");
     if (next.href !== window.location.href)
       window.history.replaceState(null, "", next);
-  }, [routeReady, repositoryId, tab, defaultDepth]);
+  }, [routeReady, repositoryId, tab, defaultDepth, atlasView]);
   const latestVersion = repository?.latest_version;
   const snapshots = useQuery({
     queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
@@ -240,12 +257,14 @@ function Explorer() {
     event.preventDefault();
     enqueue.mutate();
   }
-  function openPage(item: (typeof navigation)[number]) {
+  const activePage = tab === "Today" && atlasView === "ask" ? "Ask" : tab;
+  function openPage(item: (typeof pageLinks)[number]) {
     setMenuOpen(false);
     setImportOpen(false);
-    if (item === "Today") setShowIntent(true);
-    setTab(item);
-    setDestination("heading");
+    if (item === "Today" || item === "Ask")
+      setAtlasView(item === "Ask" ? "ask" : "features");
+    setTab(item === "Ask" ? "Today" : item);
+    setDestination(item === "Ask" ? "ask" : "heading");
   }
 
   useEffect(() => {
@@ -259,6 +278,20 @@ function Explorer() {
       window.dispatchEvent(
         new CustomEvent("understood:source", { detail: "search" }),
       );
+    } else if (destination === "ask") {
+      const prompt =
+        document.querySelector<HTMLElement>(
+          "#atlas-panel-ask form :is(input, textarea)",
+        ) ?? document.getElementById("atlas-tab-ask");
+      // A repeated shortcut can start inside Saved Lessons. Activate its
+      // sibling through the tab's own handler, preserving the existing draft.
+      const hiddenPanel = prompt?.closest('[role="tabpanel"][hidden]');
+      const owner = hiddenPanel?.getAttribute("aria-labelledby");
+      if (owner) document.getElementById(owner)?.click();
+      requestAnimationFrame(() => {
+        prompt?.focus({ preventScroll: true });
+        prompt?.scrollIntoView({ block: "center", behavior: "instant" });
+      });
     } else {
       const main = document.getElementById("guide-main");
       const heading = main?.querySelector<HTMLElement>("h1[tabindex]");
@@ -313,20 +346,30 @@ function Explorer() {
                   {projectDisplayName(repository)}
                 </span>
               )}
-              {navigation.map((item) => (
+              {pageLinks.map((item) => (
                 <button
                   key={item}
                   type="button"
-                  aria-current={tab === item ? "page" : undefined}
+                  aria-current={activePage === item ? "page" : undefined}
                   onClick={() => openPage(item)}
                   className="fg-nav-item"
                 >
-                  <GuideIcon name={item} />
-                  {item === "Today"
-                    ? "Feature Atlas"
-                    : item === "Understand"
-                      ? "Code Guide"
-                      : item}
+                  {item === "Ask" ? (
+                    <svg
+                      aria-hidden="true"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="1.55"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 8h8m-8 5h5" />
+                    </svg>
+                  ) : (
+                    <GuideIcon name={item} />
+                  )}
+                  {pageLabels[item]}
                 </button>
               ))}
             </nav>
@@ -345,7 +388,7 @@ function Explorer() {
                   selectRepository(event.target.value);
                   selectSnapshot(undefined);
                   setImportOpen(false);
-                  setShowIntent(true);
+                  setAtlasView("features");
                   setTab("Today");
                 }}
               >
@@ -363,13 +406,8 @@ function Explorer() {
           <GuideCommands
             commands={[
               ...(version
-                ? navigation.map((item) => ({
-                    label:
-                      item === "Today"
-                        ? "Feature Atlas"
-                        : item === "Understand"
-                          ? "Code Guide"
-                          : item,
+                ? pageLinks.map((item) => ({
+                    label: pageLabels[item],
                     action: () => openPage(item),
                   }))
                 : []),
@@ -751,10 +789,12 @@ function Explorer() {
                 version={version}
                 snapshots={snapshots.data ?? []}
                 defaultDepth={defaultDepth}
-                showIntent={showIntent}
-                finishIntent={(intent) => {
-                  saveTeaching("understood:entry-intent", intent);
-                  setShowIntent(false);
+                atlasView={atlasView}
+                setAtlasView={setAtlasView}
+                showAtlas={() => openPage("Today")}
+                showBriefing={() => {
+                  saveTeaching("understood:entry-intent", "skip");
+                  setAtlasView("briefing");
                   setDestination("heading");
                 }}
                 tab={tab}
@@ -799,6 +839,45 @@ function Explorer() {
 }
 
 const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
+const pageLinks = [...navigation, "Ask"] as const;
+const pageLabels = {
+  Today: "Feature Atlas",
+  Understand: "Code Guide",
+  Changes: "Changes",
+  Knowledge: "Knowledge",
+  Ask: "Ask codebase",
+};
+const atlasTabs = [
+  { id: "features", label: "Features & Flows" },
+  { id: "system", label: "Architecture, Data & Runtime" },
+  { id: "ask", label: "Ask & Saved Lessons" },
+] as const;
+type AtlasTab = (typeof atlasTabs)[number]["id"];
+type AtlasView = AtlasTab | "briefing";
+
+function AtlasPanel({
+  id,
+  active,
+  children,
+}: {
+  id: AtlasTab;
+  active: AtlasView;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={`atlas-panel-${id}`}
+      role="tabpanel"
+      aria-labelledby={`atlas-tab-${id}`}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: Tab should reach the panel before its first control.
+      tabIndex={0}
+      hidden={active !== id}
+    >
+      {active === id && children}
+    </div>
+  );
+}
+
 const guideSections = {
   Today: { label: "Project briefing" },
   Understand: { label: "Learn from your code" },
@@ -811,8 +890,10 @@ function ProjectExperience({
   version,
   snapshots,
   defaultDepth,
-  showIntent,
-  finishIntent,
+  atlasView,
+  setAtlasView,
+  showAtlas,
+  showBriefing,
   tab,
   setTab,
   initialCapability,
@@ -824,8 +905,10 @@ function ProjectExperience({
   version: Version;
   snapshots: Version[];
   defaultDepth: Depth;
-  showIntent: boolean;
-  finishIntent: (intent: string) => void;
+  atlasView: AtlasView;
+  setAtlasView: (view: AtlasTab) => void;
+  showAtlas: () => void;
+  showBriefing: () => void;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
   initialCapability?: string;
@@ -833,6 +916,7 @@ function ProjectExperience({
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability?: string) => void;
 }) {
+  const showIntent = atlasView !== "briefing";
   const [feature, setFeature] = useState(initialCapability);
   const [guided, setGuided] = useState<FilterLesson>();
   const [lessonOrigin, setLessonOrigin] =
@@ -849,8 +933,11 @@ function ProjectExperience({
     () => readTeaching(suggestionKey) === "paused",
   );
   const [teacherCitation, setTeacherCitation] = useState<TeachingCitation>();
+  const previousTab = useRef(tab);
   useEffect(() => {
-    if (tab) document.getElementById("advanced")?.removeAttribute("open");
+    if (previousTab.current !== tab)
+      document.getElementById("advanced")?.removeAttribute("open");
+    previousTab.current = tab;
   }, [tab]);
   const base = `/repositories/${repository.id}/versions/${version.id}`;
   const comparison = useDevelopment(
@@ -910,9 +997,6 @@ function ProjectExperience({
     recentAttempt?.details.evaluation?.data?.outcome === "incorrect"
       ? { id: recentAttempt.concept_id, ...recentAttempt.details.focus }
       : undefined;
-  const [atlasView, setAtlasView] = useState<"features" | "system" | "ask">(
-    "features",
-  );
   const [drawerSource, setDrawerSource] = useState<{
     path: string;
     line: number;
@@ -964,6 +1048,15 @@ function ProjectExperience({
       >
         {tab !== "Changes" && !(tab === "Today" && showIntent) && (
           <div className="fg-page-heading">
+            {tab === "Today" && (
+              <button
+                type="button"
+                className="fg-source-link"
+                onClick={showAtlas}
+              >
+                Back to Feature Atlas
+              </button>
+            )}
             <p className="fg-kicker">{guideSections[tab].label}</p>
             <h1 tabIndex={-1}>
               {tab === "Today"
@@ -1001,78 +1094,89 @@ function ProjectExperience({
               role="tablist"
               aria-label="Repository atlas views"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={atlasView === "features"}
-                className={`action ${atlasView === "features" ? "fg-primary" : ""}`}
-                onClick={() => setAtlasView("features")}
-              >
-                Features &amp; Flows
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={atlasView === "system"}
-                className={`action ${atlasView === "system" ? "fg-primary" : ""}`}
-                onClick={() => setAtlasView("system")}
-              >
-                Architecture, Data &amp; Runtime
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={atlasView === "ask"}
-                className={`action ${atlasView === "ask" ? "fg-primary" : ""}`}
-                onClick={() => setAtlasView("ask")}
-              >
-                Ask &amp; Saved Lessons
-              </button>
+              {atlasTabs.map(({ id, label }, index) => (
+                <button
+                  key={id}
+                  type="button"
+                  id={`atlas-tab-${id}`}
+                  role="tab"
+                  aria-controls={`atlas-panel-${id}`}
+                  aria-selected={atlasView === id}
+                  tabIndex={atlasView === id ? 0 : -1}
+                  className={`action ${atlasView === id ? "fg-primary" : ""}`}
+                  onClick={() => setAtlasView(id)}
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey) return;
+                    const count = atlasTabs.length;
+                    let next: number;
+                    switch (event.key) {
+                      case "ArrowRight":
+                        next = (index + 1) % count;
+                        break;
+                      case "ArrowLeft":
+                        next = (index + count - 1) % count;
+                        break;
+                      case "Home":
+                        next = 0;
+                        break;
+                      case "End":
+                        next = count - 1;
+                        break;
+                      default:
+                        return;
+                    }
+                    event.preventDefault();
+                    const target = atlasTabs[next].id;
+                    setAtlasView(target);
+                    document.getElementById(`atlas-tab-${target}`)?.focus();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            {atlasView === "features" && (
-              <>
-                <CapabilityMap
-                  key={`navigation:${base}`}
+            <AtlasPanel id="features" active={atlasView}>
+              <CapabilityMap
+                key={`navigation:${base}`}
+                base={base}
+                open={(path, line) => showAdvanced({ path, line })}
+                findSource={() => {
+                  const panel = sourceSearch.current;
+                  if (!panel) return;
+                  panel.open = true;
+                  panel.querySelector("input")?.focus();
+                }}
+              />
+              <details className="fg-project-notes" ref={sourceSearch}>
+                <summary>Search this project’s code</summary>
+                <p>
+                  Search this snapshot and open the matching code. This does not
+                  generate an AI answer.
+                </p>
+                <SearchPanel
+                  key={base}
+                  base={base}
+                  sourceOnly
+                  open={(path, line) => showAdvanced({ path, line })}
+                />
+              </details>
+              <details className="atlas-extra-examples">
+                <summary>Explore another source-backed example</summary>
+                <FeaturedCodeLesson
+                  key={`featured:${base}`}
                   base={base}
                   open={(path, line) => showAdvanced({ path, line })}
-                  findSource={() => {
-                    const panel = sourceSearch.current;
-                    if (!panel) return;
-                    panel.open = true;
-                    panel.querySelector("input")?.focus();
-                  }}
                 />
-                <details className="fg-project-notes" ref={sourceSearch}>
-                  <summary>Search this project’s code</summary>
-                  <p>
-                    Search this snapshot and open the matching code. This does
-                    not generate an AI answer.
-                  </p>
-                  <SearchPanel
-                    key={base}
-                    base={base}
-                    sourceOnly
-                    open={(path, line) => showAdvanced({ path, line })}
-                  />
-                </details>
-                <details className="atlas-extra-examples">
-                  <summary>Explore another source-backed example</summary>
-                  <FeaturedCodeLesson
-                    key={`featured:${base}`}
-                    base={base}
-                    open={(path, line) => showAdvanced({ path, line })}
-                  />
-                </details>
-              </>
-            )}
-            {atlasView === "system" && (
+              </details>
+            </AtlasPanel>
+            <AtlasPanel id="system" active={atlasView}>
               <SystemOverview
                 key={`system-overview:${base}`}
                 base={base}
                 open={(path, line) => showAdvanced({ path, line })}
               />
-            )}
-            {atlasView === "ask" && (
+            </AtlasPanel>
+            <AtlasPanel id="ask" active={atlasView}>
               <CodebaseQA
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
@@ -1082,7 +1186,7 @@ function ProjectExperience({
                 latestPublishedId={repository.latest_version?.id}
                 open={(path, line) => showAdvanced({ path, line })}
               />
-            )}
+            </AtlasPanel>
             <div className="fg-lesson-entry__tools">
               <button type="button" className="action" onClick={() => open()}>
                 Open Code Guide
@@ -1090,7 +1194,7 @@ function ProjectExperience({
               <button
                 type="button"
                 className="fg-source-link"
-                onClick={() => finishIntent("skip")}
+                onClick={showBriefing}
               >
                 Show briefing &amp; notes
               </button>

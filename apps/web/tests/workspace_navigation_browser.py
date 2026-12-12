@@ -108,6 +108,46 @@ def verify(url, chromium, width):
         navigate("Feature Atlas")
         at_start("What can you do in Fixture?")
 
+        tabs = atlas.get_by_role("tab")
+        expect(tabs).to_have_count(3)
+        tabs.first.focus()
+        for key, index in [
+            ("ArrowRight", 1),
+            ("End", 2),
+            ("ArrowRight", 0),
+            ("ArrowLeft", 2),
+            ("Home", 0),
+        ]:
+            page.keyboard.press(key)
+            selected = tabs.nth(index)
+            expect(selected).to_be_focused()
+            expect(selected).to_have_attribute("aria-selected", "true")
+            expect(atlas.locator('[tabindex="0"]')).to_have_count(1)
+            panel = page.locator("#" + selected.get_attribute("aria-controls"))
+            expect(panel).to_have_attribute("role", "tabpanel")
+            expect(panel).to_have_attribute("aria-labelledby", selected.get_attribute("id"))
+            expect(panel).to_be_visible()
+        page.keyboard.press("Tab")
+        expect(panel).to_be_focused()
+
+        page.get_by_role("button", name="Show briefing & notes").click()
+        page.get_by_role("button", name="Back to Feature Atlas").click()
+        at_start("What can you do in Fixture?")
+        navigate("Changes")
+        navigate("Ask codebase")
+        prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+        expect(prompt).to_be_focused()
+        expect(prompt).to_be_in_viewport()
+        page.reload()
+        expect(prompt).to_be_visible()
+        page.get_by_role("tab", name="Saved Lessons (0)", exact=True).click()
+        command("Ask codebase")
+        expect(prompt).to_be_focused()
+        command("Feature Atlas")
+        expect(tabs.first).to_have_attribute("aria-selected", "true")
+        page.get_by_role("button", name="Show briefing & notes").click()
+        command("Ask codebase")
+        expect(prompt).to_be_focused()
         for _ in range(2):
             command("Search indexed source")
             search = page.get_by_role("textbox", name="Search terms")
@@ -115,6 +155,11 @@ def verify(url, chromium, width):
             expect(search).to_be_in_viewport()
             search.press("Tab")
 
+        command("Import project")
+        expect(page.get_by_role("heading", name="Understand a new project.")).to_be_visible()
+        command("Search indexed source")
+        expect(search).to_be_focused()
+        expect(search).to_be_in_viewport()
         page.goto(url + "/?repo=missing&tab=Changes&depth=detailed")
         expect(page.get_by_role("heading", name="Changes", exact=True)).to_be_visible()
         route_is("Changes", "detailed")
