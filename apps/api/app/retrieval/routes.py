@@ -21,6 +21,7 @@ from app.investigation.service import Investigation, investigate
 from app.learning.grounded import digest
 from app.repositories.routes import get_version
 from app.retrieval.answers import SYSTEM, Answer, answer_question
+from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
 from app.retrieval.search import SearchMode, SearchResult, search
@@ -218,7 +219,7 @@ def ask_source(
                 str(version_id),
                 question,
                 request.model_dump(mode="json"),
-                SYSTEM + DIRECTOR,
+                SYSTEM + DIRECTOR + (COMPARISON_GUIDANCE if parts else ""),
                 Answer.model_json_schema(),
                 v3_provider_identity(provider_settings()),
                 [item.model_dump(mode="json", exclude={"score"}) for item in results],

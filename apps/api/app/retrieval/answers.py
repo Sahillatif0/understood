@@ -9,7 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
-from app.retrieval.question_parts import CONTEXT_CHARACTERS, excerpt_context_size
+from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
+from app.retrieval.comparisons import ExampleComparison, predicates
+from app.retrieval.question_parts import (
+    CONTEXT_CHARACTERS,
+    excerpt_context_size,
+    multipart_questions,
+)
 from app.retrieval.search import Excerpt
 from app.retrieval.teaching_visual import (
     DIRECTOR,
@@ -207,6 +213,7 @@ def answer_question(
                 " In citation_ids, copy the short evidence labels exactly as supplied, "
                 'for example ["S1"]. Do not invent labels or use source paths as IDs.'
             )
+            instructions += COMPARISON_GUIDANCE
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -303,6 +310,17 @@ def answer_question(
             payload = {"question": question, "evidence": evidence}
             if director and depth:
                 payload["preferred_depth"] = depth
+            question_parts = multipart_questions(question) if short_references else []
+            comparisons = (
+                predicates(evidence, {key: chosen[uid] for key, uid in references.items()})
+                if question_parts
+                else {}
+            )
+            if comparisons:
+                payload["question_parts"] = question_parts
+                payload["string_predicates"] = [
+                    candidate.put(key) for key, candidate in comparisons.items()
+                ]
             raw = generator.generate_structured(instructions, payload)
             optional = raw.get("teaching", []) if isinstance(raw, dict) else []
             optional_fields = DIRECTED_VISUAL_FIELDS if director else frozenset()
@@ -316,7 +334,48 @@ def answer_question(
             )
             if short_references and isinstance(core, dict) and isinstance(core.get("claims"), list):
                 for claim in core["claims"]:
-                    if isinstance(claim, dict) and isinstance(claim.get("citation_ids"), list):
+                    if not isinstance(claim, dict):
+                        continue
+                    if "comparison" in claim:
+                        proposal = claim.pop("comparison")
+                        explanation = None
+                        try:
+                            example = ExampleComparison.model_validate(proposal)
+                        except ValidationError:
+                            pass
+                        else:
+                            candidate = comparisons.get(example.candidate)
+                            links = claim.get("citation_ids")
+                            if (
+                                candidate is not None
+                                and example.part <= len(question_parts)
+                                and isinstance(links, list)
+                                and candidate.evidence in links
+                            ):
+                                explanation = candidate.explain(
+                                    example, question_parts[example.part - 1]
+                                )
+                        if explanation is not None:
+                            claim.update(
+                                text=explanation,
+                                support="inferred",
+                                citation_ids=[candidate.evidence],
+                            )
+                            claim.pop("simple", None)
+                            diagnostics["checked_comparisons"] = (
+                                diagnostics.get("checked_comparisons", 0) + 1
+                            )
+                        else:
+                            claim.update(
+                                text="The evidence does not establish this example comparison.",
+                                support="unresolved",
+                                citation_ids=[],
+                            )
+                            claim.pop("simple", None)
+                            diagnostics["withheld_comparisons"] = (
+                                diagnostics.get("withheld_comparisons", 0) + 1
+                            )
+                    if isinstance(claim.get("citation_ids"), list):
                         # Exact, request-local aliases only. Never guess what a bad citation meant.
                         claim["citation_ids"] = [
                             references.get(alias) if isinstance(alias, str) else None
