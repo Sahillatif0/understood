@@ -207,7 +207,7 @@ def answer_question(
             if practice_requested:
                 instructions += PRACTICE_PRIORITY
         references: dict[str, UUID] = {}
-        short_references = bool(diagnostics.get("question_parts"))
+        short_references = bool(diagnostics.get("question_parts") or diagnostics.get("cli_anchors"))
         if short_references:
             instructions += (
                 " In citation_ids, copy the short evidence labels exactly as supplied, "
