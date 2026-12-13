@@ -23,6 +23,7 @@ from app.intelligence.providers import (
     remote_source_repository,
 )
 from app.mastery.scheduling import remove_repository_history
+from app.repositories.behavior_evidence import EvidenceRange, compare_evidence, evidence_range
 from app.repositories.models import (
     IngestionJob,
     Repository,
@@ -276,6 +277,55 @@ def versions(
 
 
 VERSION_PATH = "/repositories/{repository_id}/versions/{version_id}"
+
+
+class EvidenceComparisonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    baseline_version_id: UUID
+    path: str = Field(min_length=1, max_length=1024)
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+
+
+class EvidenceComparison(BaseModel):
+    state: str
+    baseline: EvidenceRange
+    target: EvidenceRange | None = None
+    target_context: EvidenceRange | None = None
+
+
+@router.post(VERSION_PATH + "/compare-behavior-evidence")
+def compare_behavior_evidence(
+    repository_id: UUID, version_id: UUID, payload: EvidenceComparisonRequest, db: Database
+) -> EvidenceComparison:
+    get_version(db, repository_id, payload.baseline_version_id)
+    get_version(db, repository_id, version_id)
+    start, end = payload.start_line, payload.end_line
+    if not 0 <= end - start < 100:
+        raise fail(422, "invalid_range", "Choose between 1 and 100 source lines.")
+
+    def indexed_lines(snapshot_id: UUID) -> list[str] | None:
+        content = db.scalar(
+            select(SourceFile.text).where(
+                SourceFile.version_id == snapshot_id, SourceFile.path == payload.path
+            )
+        )
+        return content.splitlines() if content is not None else None
+
+    original = indexed_lines(payload.baseline_version_id)
+    baseline = evidence_range(original or [], start, end)
+    if baseline is None or not baseline.text.strip():
+        raise fail(
+            422, "baseline_unavailable", "The original evidence range is unavailable or empty."
+        )
+    target_lines = indexed_lines(version_id)
+    state, target = compare_evidence(baseline, target_lines)
+    context = None
+    if target_lines and target is None:
+        # Do not pass off same-numbered lines as corresponding evidence.
+        hint = min(start, len(target_lines))
+        context = evidence_range(target_lines, max(1, hint - 5), min(len(target_lines), hint + 12))
+    return EvidenceComparison(state=state, baseline=baseline, target=target, target_context=context)
 
 
 @router.get(VERSION_PATH + "/file-at")
