@@ -317,6 +317,7 @@ function WatchCard({
   repoId,
   targets,
   latestId,
+  batchRevision,
   onReview,
   onRemove,
 }: {
@@ -324,6 +325,7 @@ function WatchCard({
   repoId: string;
   targets: Version[];
   latestId?: string;
+  batchRevision?: number;
   onReview: (ruleRevision: RuleRevision, from: RuleRevision) => boolean;
   onRemove: () => void;
 }) {
@@ -335,12 +337,20 @@ function WatchCard({
         Date.parse(approved.revision.published_at),
   );
   const [selectedTarget, setTarget] = useState("");
-  const target =
-    choices.find((v) => v.id === selectedTarget) ??
-    choices.find((v) => v.id === latestId) ??
-    choices[0];
   const [compared, setCompared] = useState("");
   const [review, setReview] = useState(false);
+  const [ignoredBatch, ignoreBatch] = useState<number>();
+  const latestChoice = choices.find((v) => v.id === latestId);
+  const batchTarget =
+    !review && batchRevision && batchRevision !== ignoredBatch
+      ? latestChoice
+      : undefined;
+  const target =
+    batchTarget ??
+    choices.find((v) => v.id === selectedTarget) ??
+    latestChoice ??
+    choices[0];
+  const comparedId = batchTarget?.id ?? compared;
   const [remove, setRemove] = useState(false);
   const [notice, setNotice] = useState("");
   const comparison = useQuery({
@@ -365,10 +375,11 @@ function WatchCard({
           }),
         },
       ),
-    enabled: !!target && compared === target.id,
+    enabled: !!target && comparedId === target.id,
     retry: false,
   });
-  const result = target && compared === target.id ? comparison.data : undefined;
+  const result =
+    target && comparedId === target.id ? comparison.data : undefined;
   const targetPreview = result?.target ?? result?.target_context;
   function exportRule() {
     const url = URL.createObjectURL(
@@ -426,7 +437,9 @@ function WatchCard({
             <select
               className={inputClass}
               value={target.id}
+              disabled={review}
               onChange={(event) => {
+                ignoreBatch(batchRevision);
                 setTarget(event.target.value);
                 setCompared("");
                 setReview(false);
@@ -442,13 +455,13 @@ function WatchCard({
           <button
             type="button"
             className="action"
-            disabled={compared === target.id && comparison.isFetching}
+            disabled={comparedId === target.id && comparison.isFetching}
             onClick={() => {
-              if (compared === target.id) void comparison.refetch();
+              if (comparedId === target.id) void comparison.refetch();
               else setCompared(target.id);
             }}
           >
-            {compared === target.id && comparison.isFetching
+            {comparedId === target.id && comparison.isFetching
               ? "Comparing…"
               : "Compare evidence"}
           </button>
@@ -458,7 +471,7 @@ function WatchCard({
           Re-index this repository to compare with a newer snapshot.
         </p>
       )}
-      {target && compared === target.id && comparison.error && (
+      {target && comparedId === target.id && comparison.error && (
         <p role="alert" className="text-sm text-warn">
           {comparison.error.message}
         </p>
@@ -496,7 +509,12 @@ function WatchCard({
             <button
               type="button"
               className="action"
-              onClick={() => setReview(true)}
+              onClick={() => {
+                setTarget(target.id);
+                setCompared(target.id);
+                ignoreBatch(batchRevision);
+                setReview(true);
+              }}
             >
               Review newer snapshot
             </button>
@@ -515,6 +533,7 @@ function WatchCard({
               }}
               onSave={(newRevision) => {
                 if (onReview(newRevision, approved)) {
+                  ignoreBatch(batchRevision);
                   setCompared("");
                   setReview(false);
                   setNotice(
@@ -577,6 +596,7 @@ export function BehaviorWatch({
   const [error, setError] = useState("");
   const [manual, setManual] = useState(false);
   const [status, setStatus] = useState("");
+  const [batch, setBatch] = useState<{ snapshot: string; revision: number }>();
   useEffect(() => {
     function load() {
       try {
@@ -619,6 +639,15 @@ export function BehaviorWatch({
   const demoBaseline = isDemo
     ? options.find((v) => v.branch === "demo-before")
     : undefined;
+  const latest = options.find((v) => v.id === latestId);
+  const canCompareLatest =
+    latest &&
+    rules.some(
+      ({ history: [entry] }) =>
+        entry.revision.id !== latest.id &&
+        Date.parse(entry.revision.published_at) <
+          Date.parse(latest.published_at),
+    );
   const missingExamples = sampleRules.some(
     (sample) => !rules.some((r) => r.id === sample.id),
   );
@@ -753,6 +782,28 @@ export function BehaviorWatch({
           accidentally change.
         </p>
       )}
+      {canCompareLatest && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <button
+            type="button"
+            className="action fg-primary"
+            onClick={() => {
+              setBatch((previous) => ({
+                snapshot: latest.id,
+                revision: (previous?.revision ?? 0) + 1,
+              }));
+              setStatus(
+                "Comparing eligible saved rules with the latest snapshot.",
+              );
+            }}
+          >
+            Compare all with latest
+          </button>
+          <p className="text-xs text-muted">
+            Open reviews stay on the snapshot you chose.
+          </p>
+        </div>
+      )}
       {rules.map((rule) => (
         <WatchCard
           key={rule.id}
@@ -760,6 +811,9 @@ export function BehaviorWatch({
           repoId={repoId}
           targets={options}
           latestId={latestId}
+          batchRevision={
+            batch?.snapshot === latestId ? batch?.revision : undefined
+          }
           onRemove={() => {
             if (update((old) => old.filter((r) => r.id !== rule.id)))
               setStatus("Watched behavior removed.");
