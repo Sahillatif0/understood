@@ -21,6 +21,7 @@ from app.investigation.service import Investigation, investigate
 from app.learning.grounded import digest
 from app.repositories.routes import get_version
 from app.retrieval.answers import SYSTEM, Answer, answer_question
+from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
@@ -172,6 +173,19 @@ def ask_source(
         ]
         results = cover_question_parts(results, per_part)
         diagnostics["question_parts"] = len(parts)
+    if matched_symbol is None:
+        anchors = option_evidence(
+            db,
+            version_id,
+            request.question,
+            language=request.language,
+            path_prefix=request.path_prefix,
+        )
+        if anchors:
+            diagnostics["cli_anchors"] = [
+                {"path": item.path, "start_line": item.start_line} for item in anchors
+            ]
+            results = [*anchors, *results]
     # Explicit search filters must continue to constrain every supplied excerpt.
     if matched_symbol is not None:
         package = compile_context(
@@ -219,7 +233,10 @@ def ask_source(
                 str(version_id),
                 question,
                 request.model_dump(mode="json"),
-                SYSTEM + DIRECTOR + (COMPARISON_GUIDANCE if parts else ""),
+                SYSTEM
+                + DIRECTOR
+                + (COMPARISON_GUIDANCE if parts else "")
+                + ("cli-labels-v1" if diagnostics.get("cli_anchors") else ""),
                 Answer.model_json_schema(),
                 v3_provider_identity(provider_settings()),
                 [item.model_dump(mode="json", exclude={"score"}) for item in results],
