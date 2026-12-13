@@ -579,7 +579,6 @@ export function BehaviorWatch({
   latestId,
   seed,
   clearSeed,
-  active,
   isDemo = false,
 }: {
   repoId: string;
@@ -588,7 +587,6 @@ export function BehaviorWatch({
   latestId?: string;
   seed?: WatchSeed;
   clearSeed: () => void;
-  active: boolean;
   isDemo?: boolean;
 }) {
   const key = ruleKey(repoId);
@@ -711,11 +709,9 @@ export function BehaviorWatch({
           run.
         </p>
       </div>
-      {active && (
-        <p role="status" className="text-xs text-muted">
-          {status}
-        </p>
-      )}
+      <p role="status" className="text-xs text-muted">
+        {status}
+      </p>
       {error && (
         <p role="alert" className="text-sm text-warn">
           {error}

@@ -11,7 +11,7 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import styles from "./answer-evidence.module.css";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
-import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
+import type { WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { useDepth } from "./depth-context";
 import {
@@ -135,7 +135,7 @@ export function CodebaseQA({
   version,
   snapshots,
   latestPublishedId,
-  isDemo = false,
+  onWatch,
   base,
   openInWorkspace,
 }: {
@@ -143,16 +143,13 @@ export function CodebaseQA({
   version: Version;
   snapshots: Version[];
   latestPublishedId?: string;
-  isDemo?: boolean;
+  onWatch: (seed: WatchSeed) => void;
   base: string;
   openInWorkspace: (path: string, line: number) => void;
 }) {
   const { depth } = useDepth();
   const id = useId();
-  const [view, setActiveView] = useState<"ask" | "saved" | "watch">(
-    isDemo ? "watch" : "ask",
-  );
-  const [watchSeed, setWatchSeed] = useState<WatchSeed>();
+  const [view, setActiveView] = useState<"ask" | "saved">("ask");
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -275,13 +272,11 @@ export function CodebaseQA({
                   type="button"
                   className="action text-xs"
                   onClick={() => {
-                    setWatchSeed({
+                    onWatch({
                       version: original,
                       evidence: watchCitation,
                       key: crypto.randomUUID(),
                     });
-                    setView("watch");
-                    document.getElementById(`${id}-watch-tab`)?.focus();
                   }}
                 >
                   Watch this behavior
@@ -432,7 +427,7 @@ export function CodebaseQA({
           role="tablist"
           aria-label="Questions and saved lessons"
         >
-          {(["ask", "saved", "watch"] as const).map((tab, index, tabs) => (
+          {(["ask", "saved"] as const).map((tab, index, tabs) => (
             <button
               key={tab}
               type="button"
@@ -446,7 +441,7 @@ export function CodebaseQA({
               onKeyDown={(event) => {
                 let next: typeof view;
                 if (event.key === "Home") next = "ask";
-                else if (event.key === "End") next = "watch";
+                else if (event.key === "End") next = "saved";
                 else if (
                   event.key === "ArrowLeft" ||
                   event.key === "ArrowRight"
@@ -465,9 +460,7 @@ export function CodebaseQA({
             >
               {tab === "ask"
                 ? `Ask (${thread.length})`
-                : tab === "saved"
-                  ? `Saved Lessons (${saved.length})`
-                  : "Watched Behaviors"}
+                : `Saved Lessons (${saved.length})`}
             </button>
           ))}
         </div>
@@ -696,23 +689,6 @@ export function CodebaseQA({
             );
           })
         )}
-      </div>
-      <div
-        id={`${id}-watch`}
-        role="tabpanel"
-        aria-labelledby={`${id}-watch-tab`}
-        hidden={view !== "watch"}
-      >
-        <BehaviorWatch
-          repoId={repoId}
-          version={version}
-          snapshots={snapshots}
-          latestId={latestPublishedId}
-          seed={watchSeed}
-          clearSeed={() => setWatchSeed(undefined)}
-          active={view === "watch"}
-          isDemo={isDemo}
-        />
       </div>
     </section>
   );

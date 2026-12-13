@@ -26,6 +26,7 @@ import {
   type SourceSlice,
   type Version,
 } from "./api";
+import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { CodebaseQA } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
@@ -97,7 +98,7 @@ function Explorer() {
   }>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
   const [atlasView, setAtlasView] = useState<AtlasView>("ask");
   const [routeReady, setRouteReady] = useState(false);
@@ -151,13 +152,17 @@ function Explorer() {
         ? 1800
         : false,
   });
-  function openRepository(id: string) {
+  function openRepository(
+    id: string,
+    page: (typeof navigation)[number] = "Today",
+  ) {
     setMenuOpen(false);
     selectRepository(id);
     selectSnapshot(undefined);
     setImportOpen(false);
     setAtlasView("ask");
-    setTab("Today");
+    setWatchSeed(undefined);
+    setTab(page);
   }
 
   const enqueue = useMutation({
@@ -180,7 +185,8 @@ function Explorer() {
     mutationFn: () => api<Handle>("/repositories/demo", { method: "POST" }),
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: ["repositories"] });
-      openRepository(result.repository_id);
+      openRepository(result.repository_id, "Watch");
+      setDestination("heading");
     },
   });
   const localAccess = useQuery({
@@ -341,9 +347,7 @@ function Explorer() {
           </svg>
           Understood<span aria-hidden="true">.</span>
         </div>
-        <p className="fg-header-tagline">
-          A personal software engineering teacher for any unfamiliar repository.
-        </p>
+        <p className="fg-header-tagline">Read the code. Review what changed.</p>
         {version && !importOpen && (
           <>
             <button
@@ -385,6 +389,18 @@ function Explorer() {
                       viewBox="0 0 24 24"
                     >
                       <path d="M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 8h8m-8 5h5" />
+                    </svg>
+                  ) : item === "Watch" ? (
+                    <svg
+                      aria-hidden="true"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="1.55"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M4 5h16v14H4zM8 10h4m-4 5h3m3-2 2 2 3-4" />
                     </svg>
                   ) : (
                     <GuideIcon name={item} />
@@ -449,10 +465,7 @@ function Explorer() {
             </button>
           )}
           {repository && (
-            <details
-              className="fg-workspace-settings relative"
-              onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
-            >
+            <details className="fg-workspace-settings relative">
               <summary className="action cursor-pointer">Settings</summary>
               <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <p className="text-muted">
@@ -681,37 +694,6 @@ function Explorer() {
         )}
         {repository && !importOpen && (
           <div>
-            {repository.source_kind === "demo" && latestVersion && (
-              <section
-                className="fg-worktree space-y-2 text-sm"
-                aria-label="Booking demo steps"
-              >
-                <p className="font-semibold">
-                  Booking rules demo · built-in sample
-                </p>
-                <p className="text-muted">
-                  {latestVersion.branch === "demo-after"
-                    ? "Sample update indexed. Compare the watched rules against the latest revision."
-                    : "Start in Watched Behaviors. Load the two sample rules, then index the sample update."}
-                </p>
-                {latestVersion.branch !== "demo-after" &&
-                  job?.status !== "failed" && (
-                    <button
-                      type="button"
-                      className="action"
-                      onClick={() => refresh.mutate(repository.id)}
-                      disabled={
-                        refresh.isPending ||
-                        job?.status === "queued" ||
-                        job?.status === "running"
-                      }
-                    >
-                      Index sample update
-                    </button>
-                  )}
-                <Issue error={refresh.error} />
-              </section>
-            )}
             {(repository.source_kind === "local" ||
               (snapshots.data?.length ?? 0) > 1) && (
               <details className="fg-worktree text-sm text-muted space-y-2">
@@ -868,6 +850,48 @@ function Explorer() {
                 atlasView={atlasView}
                 setAtlasView={setAtlasView}
                 showAtlas={() => openPage("Today")}
+                watchSeed={watchSeed}
+                onWatch={(seed) => {
+                  setWatchSeed(seed);
+                  openPage("Watch");
+                }}
+                clearWatchSeed={() => setWatchSeed(undefined)}
+                demoStep={
+                  repository.source_kind === "demo" && latestVersion ? (
+                    <section
+                      className="watch-demo-step"
+                      aria-label="Booking demo steps"
+                    >
+                      <div>
+                        <p className="workbench-eyebrow">Built-in demo</p>
+                        <p>
+                          {latestVersion.branch === "demo-after"
+                            ? "Sample update indexed. Select Compare all with latest to check both rules."
+                            : "Load the two sample rules, then index the sample update."}
+                        </p>
+                        <Issue error={refresh.error} />
+                      </div>
+                      {latestVersion.branch !== "demo-after" &&
+                        job?.status !== "failed" && (
+                          <button
+                            type="button"
+                            className="action"
+                            onClick={() => refresh.mutate(repository.id)}
+                            disabled={
+                              refresh.isPending ||
+                              job?.status === "queued" ||
+                              job?.status === "running"
+                            }
+                          >
+                            {job?.status === "queued" ||
+                            job?.status === "running"
+                              ? "Indexing update…"
+                              : "Index sample update"}
+                          </button>
+                        )}
+                    </section>
+                  ) : undefined
+                }
                 showBriefing={() => {
                   saveTeaching("understood:entry-intent", "skip");
                   setAtlasView("briefing");
@@ -915,14 +939,28 @@ function Explorer() {
   );
 }
 
-const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
-const pageLinks = ["Ask", ...navigation] as const;
+const navigation = [
+  "Today",
+  "Understand",
+  "Watch",
+  "Changes",
+  "Knowledge",
+] as const;
+const pageLinks = [
+  "Ask",
+  "Watch",
+  "Today",
+  "Understand",
+  "Changes",
+  "Knowledge",
+] as const;
 const pageLabels = {
   Today: "Feature Atlas",
   Understand: "Code Guide",
   Changes: "Changes",
   Knowledge: "Knowledge",
   Ask: "Ask codebase",
+  Watch: "Watched Behaviors",
 };
 const atlasTabs = [
   { id: "features", label: "Features & Flows" },
@@ -959,6 +997,7 @@ const guideSections = {
   Today: { label: "Project briefing" },
   Understand: { label: "Learn from your code" },
   Changes: { label: "Project history" },
+  Watch: { label: "Watched Behaviors" },
   Knowledge: { label: "Your learning library" },
 };
 
@@ -970,6 +1009,10 @@ function ProjectExperience({
   atlasView,
   setAtlasView,
   showAtlas,
+  watchSeed,
+  onWatch,
+  clearWatchSeed,
+  demoStep,
   showBriefing,
   tab,
   setTab,
@@ -985,6 +1028,10 @@ function ProjectExperience({
   atlasView: AtlasView;
   setAtlasView: (view: AtlasTab) => void;
   showAtlas: () => void;
+  watchSeed?: WatchSeed;
+  onWatch: (seed: WatchSeed) => void;
+  clearWatchSeed: () => void;
+  demoStep?: ReactNode;
   showBriefing: () => void;
   tab: (typeof navigation)[number];
   setTab: (tab: (typeof navigation)[number]) => void;
@@ -1123,33 +1170,72 @@ function ProjectExperience({
         data-lesson-focus={Boolean(guided)}
         key={tab}
       >
-        {tab !== "Changes" && !(tab === "Today" && showIntent) && (
-          <div className="fg-page-heading">
-            {tab === "Today" && (
-              <button
-                type="button"
-                className="fg-source-link"
-                onClick={showAtlas}
+        {tab !== "Watch" &&
+          tab !== "Changes" &&
+          !(tab === "Today" && showIntent) && (
+            <div className="fg-page-heading">
+              {tab === "Today" && (
+                <button
+                  type="button"
+                  className="fg-source-link"
+                  onClick={showAtlas}
+                >
+                  Back to Feature Atlas
+                </button>
+              )}
+              <p className="fg-kicker">{guideSections[tab].label}</p>
+              <h1 tabIndex={-1}>
+                {tab === "Today"
+                  ? "Your engineering briefing"
+                  : tab === "Understand"
+                    ? "Code Guide"
+                    : tab}
+              </h1>
+              <p>
+                {tab === "Today"
+                  ? "See what changed and find one useful thing to learn."
+                  : tab === "Understand"
+                    ? "See how your project works, then follow the code when you are ready."
+                    : "Study engineering concepts in your project’s code."}
+              </p>
+            </div>
+          )}
+        {tab === "Watch" && (
+          <section className="watch-page" aria-labelledby="watch-page-title">
+            <header className="watch-page-heading">
+              <div>
+                <p className="workbench-eyebrow">
+                  {projectDisplayName(repository)}
+                </p>
+                <h1 id="watch-page-title" tabIndex={-1}>
+                  Watched Behaviors
+                </h1>
+                <p>
+                  Pin the rules your team relies on and review the evidence when
+                  the code changes.
+                </p>
+              </div>
+              <p
+                className="watch-revision"
+                title={revisionLabel(version, true)}
               >
-                Back to Feature Atlas
-              </button>
-            )}
-            <p className="fg-kicker">{guideSections[tab].label}</p>
-            <h1 tabIndex={-1}>
-              {tab === "Today"
-                ? "Your engineering briefing"
-                : tab === "Understand"
-                  ? "Code Guide"
-                  : tab}
-            </h1>
-            <p>
-              {tab === "Today"
-                ? "See what changed and find one useful thing to learn."
-                : tab === "Understand"
-                  ? "See how your project works, then follow the code when you are ready."
-                  : "Study engineering concepts in your project’s code."}
-            </p>
-          </div>
+                <span>Viewing snapshot</span>
+                <code>
+                  {(version.snapshot_hash || version.commit_sha).slice(0, 10)}
+                </code>
+              </p>
+            </header>
+            {demoStep}
+            <BehaviorWatch
+              repoId={repository.id}
+              version={version}
+              snapshots={snapshots}
+              latestId={repository.latest_version?.id}
+              seed={watchSeed}
+              clearSeed={clearWatchSeed}
+              isDemo={repository.source_kind === "demo"}
+            />
+          </section>
         )}
         {tab === "Today" && showIntent && (
           <section className="fg-lesson-entry" aria-label="Learn this project">
@@ -1275,7 +1361,7 @@ function ProjectExperience({
                 version={version}
                 snapshots={snapshots}
                 latestPublishedId={repository.latest_version?.id}
-                isDemo={repository.source_kind === "demo"}
+                onWatch={onWatch}
                 openInWorkspace={openInWorkspace}
               />
             </AtlasPanel>
