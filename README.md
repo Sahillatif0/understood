@@ -66,6 +66,8 @@ the same setting in both API and worker environments.
 
 Open `http://127.0.0.1:3000` and import a public GitHub repository. When the index is ready, start in **Ask codebase**. Pick a starting question or write your own, then open a citation to see its exact lines. **Feature Atlas** is there when you want to browse what the app does and trace a feature back to its source. **Code Guide** explains the system; **Changes** compares Git revisions, and **Knowledge** shows practice and reviews. Open **Advanced** for files, the dependency graph, and direct search.
 
+
+**Watched Behaviors** saves a source-backed rule, compares it across indexed snapshots, and keeps reviewed revisions available for Markdown export. See the [pilot and FAST Timetable walkthrough](docs/WATCHED_BEHAVIORS.md).
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 
 Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
