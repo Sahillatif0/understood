@@ -154,7 +154,7 @@ def verify(url, chromium, width):
         prompt.press("Enter")
         expect(turns).to_have_count(3)
         assert request_bodies[-1]["preferred_path"] == FILE["path"]
-        assert request_bodies[-1]["preferred_line"] == CITATION["start_line"]
+        assert request_bodies[-1]["preferred_line"] == second["start_line"]
         assert "path_prefix" not in request_bodies[-1]
 
         # Clear the scope for an otherwise implicit continuation.
