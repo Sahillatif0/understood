@@ -11,6 +11,7 @@ def verify(url, chromium, width):
     questions = ["How does a row render?", "When does the row show a link?"]
     second = {**CITATION, "id": "second", "start_line": 29, "end_line": 30}
     asked = []
+    request_bodies = []
     opened = []
     pending = []
     errors = []
@@ -50,6 +51,7 @@ def verify(url, chromium, width):
             return route.abort()
         path = urlsplit(req.url).path
         if path == BASE + "/questions" and req.method == "POST":
+            request_bodies.append(req.post_data_json)
             asked.append(req.post_data_json["question"])
             return route.fulfill(
                 json={
@@ -142,6 +144,33 @@ def verify(url, chromium, width):
         page.keyboard.press("Escape")
         expect(claim).to_be_focused()
         assert asked == questions
+        assert all("path_prefix" not in body for body in request_bodies)
+
+        # An implicit follow-up searches the previous evidence, not the whole repo.
+        scope = qa.get_by_role("button", name="Search entire repository")
+        prompt.fill("If I type uppercase letters, what happens?")
+        expect(scope).to_be_visible()
+        expect(qa.get_by_text(f"Follow-up source: {FILE['path']}")).to_be_visible()
+        prompt.press("Enter")
+        expect(turns).to_have_count(3)
+        assert request_bodies[-1]["path_prefix"] == FILE["path"]
+
+        # Clear the scope for an otherwise implicit continuation.
+        prompt.fill("What about its tests?")
+        scope.click()
+        expect(scope).to_have_count(0)
+        prompt.press("Enter")
+        expect(turns).to_have_count(4)
+        assert "path_prefix" not in request_bodies[-1]
+
+        # Explicit new questions stay broad unless the user opts in.
+        prompt.fill("How does the router work?")
+        expect(scope).to_have_count(0)
+        qa.get_by_role("button", name="Use previous source").click()
+        expect(scope).to_be_visible()
+        prompt.press("Enter")
+        expect(turns).to_have_count(5)
+        assert request_bodies[-1]["path_prefix"] == FILE["path"]
 
         # Force one pending render before data arrives to catch hook-order errors.
         with page.expect_request("**/intelligence/project?*"):
