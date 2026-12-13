@@ -11,12 +11,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.architecture.analysis_cache import cached_analyses
 from app.architecture.indexing import persist_projection, prepare_snapshot
 from app.core.database import get_session_factory
+from app.ingestion.demo import DEMO_KEY, load_demo_snapshot
 from app.ingestion.github import load_github_snapshot
 from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
 from app.ingestion.local import load_worktree_snapshot
 from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Language, Snapshot
 from app.ingestion.models import SourceFile as SnapshotFile
+from app.intelligence.providers import remote_source_allowed
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.repositories.models import RepositoryVersion, SourceFile
 from app.retrieval.index import index_snapshot
@@ -49,6 +51,8 @@ def run_once(
             snapshot = load_worktree_snapshot(root, expected_root=root)
             if snapshot.source_key != claim.source_key:
                 raise IngestionError("The local repository no longer matches its authorization.")
+        elif claim.source_key == DEMO_KEY:
+            snapshot = load_demo_snapshot(claim.branch)
         else:
             snapshot = load_github_snapshot(claim.url, branch=claim.branch)
         writer = None
@@ -84,20 +88,27 @@ def run_once(
         with factory.begin() as session:
             if not advance_stage(session, claim, "publishing"):
                 return True
-        with factory.begin() as session:
-            publish_snapshot(
-                session,
-                claim,
-                snapshot,
-                writer,
-                index_revision=index_revision,
-                indexing_metrics=indexing_metrics,
-                repair_projection=(
-                    lambda db, version: _repair(db, version, snapshot, prepare_projection)
+        allow_demo_remote = (
+            remote_source_allowed.set(False) if claim.source_key == DEMO_KEY else None
+        )
+        try:
+            with factory.begin() as session:
+                publish_snapshot(
+                    session,
+                    claim,
+                    snapshot,
+                    writer,
+                    index_revision=index_revision,
+                    indexing_metrics=indexing_metrics,
+                    repair_projection=(
+                        lambda db, version: _repair(db, version, snapshot, prepare_projection)
+                    )
+                    if prepare_projection is not None and index_revision
+                    else None,
                 )
-                if prepare_projection is not None and index_revision
-                else None,
-            )
+        finally:
+            if allow_demo_remote is not None:
+                remote_source_allowed.reset(allow_demo_remote)
     except IngestionError as exc:
         with factory.begin() as session:
             fail_job(session, claim, str(exc))
@@ -109,7 +120,7 @@ def run_once(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Process queued GitHub repository imports.")
+    parser = argparse.ArgumentParser(description="Process queued repository imports.")
     parser.add_argument("--once", action="store_true", help="Process at most one queued job.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")

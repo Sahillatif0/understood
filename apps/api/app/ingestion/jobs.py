@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.ingestion.demo import DEMO_AFTER, DEMO_BEFORE, DEMO_KEY, DEMO_NAME
 from app.ingestion.github import is_valid_branch, parse_github_url
 from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Snapshot, WorkingTreeSnapshot
@@ -67,6 +68,30 @@ def enqueue_import(session: Session, url: str, branch: str | None = None) -> Ing
     return _enqueue(session, repository_id, branch)
 
 
+def enqueue_demo(session: Session) -> IngestionJob:
+    session.execute(insert(Workspace).values(slug=LOCAL_WORKSPACE).on_conflict_do_nothing())
+    workspace_id = session.scalar(select(Workspace.id).where(Workspace.slug == LOCAL_WORKSPACE))
+    repository_id = session.execute(
+        insert(Repository)
+        .values(workspace_id=workspace_id, source_kind="demo", source_key=DEMO_KEY, name=DEMO_NAME)
+        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": DEMO_KEY})
+        .returning(Repository.id)
+    ).scalar_one()
+    latest = _latest_job(session, repository_id)
+    if latest is not None and latest.status != "failed":
+        return latest
+    return _enqueue(session, repository_id, latest.branch if latest else DEMO_BEFORE)
+
+
+def _latest_job(session: Session, repository_id: UUID) -> IngestionJob | None:
+    return session.scalar(
+        select(IngestionJob)
+        .where(IngestionJob.repository_id == repository_id)
+        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .limit(1)
+    )
+
+
 def enqueue_local_import(session: Session, path: str) -> IngestionJob:
     root = authorized_local_root(path)
     source_key = "local:" + sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()
@@ -93,19 +118,25 @@ def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | Non
         .join(Workspace, Repository.workspace_id == Workspace.id)
         .where(
             Repository.id == repository_id,
-            Repository.source_kind.in_(("github", "local")),
+            Repository.source_kind.in_(("github", "local", "demo")),
             Workspace.slug == LOCAL_WORKSPACE,
         )
         .with_for_update(of=Repository)
     )
     if repository is None:
         return None
-    latest = session.scalar(
-        select(IngestionJob)
-        .where(IngestionJob.repository_id == repository.id)
-        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
-        .limit(1)
-    )
+    latest = _latest_job(session, repository.id)
+    if repository.source_key == DEMO_KEY:
+        if latest and latest.status in ACTIVE_STATUSES:
+            return latest
+        if latest and latest.status == "succeeded" and latest.branch == DEMO_AFTER:
+            return latest
+        branch = (
+            DEMO_AFTER
+            if latest and latest.status == "succeeded"
+            else (latest.branch if latest else DEMO_BEFORE)
+        )
+        return _enqueue(session, repository.id, branch)
     return _enqueue(session, repository.id, latest.branch if latest else None)
 
 
@@ -166,7 +197,7 @@ def claim_next(session: Session) -> Claim | None:
         .join(Workspace, Repository.workspace_id == Workspace.id)
         .where(
             Workspace.slug == LOCAL_WORKSPACE,
-            Repository.source_kind.in_(("github", "local")),
+            Repository.source_kind.in_(("github", "local", "demo")),
             or_(IngestionJob.status == "queued", expired),
             IngestionJob.attempt < MAX_ATTEMPTS,
         )

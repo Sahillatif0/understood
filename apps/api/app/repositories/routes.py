@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.http import Database, fail
 from app.ingestion.jobs import (
     IngestionConflict,
+    enqueue_demo,
     enqueue_import,
     enqueue_local_import,
     enqueue_reindex,
@@ -137,9 +138,12 @@ def _versions(repository_id: UUID):
 
 def get_version(db: Database, repository_id: UUID, version_id: UUID) -> RepositoryVersion:
     repository = get_repository(db, repository_id)
-    remote_source_allowed.set(repository.source_kind != "local" or repository.allow_remote_source)
+    remote_source_allowed.set(
+        repository.source_kind == "github"
+        or (repository.source_kind == "local" and repository.allow_remote_source)
+    )
     remote_source_repository.set(str(repository_id) if repository.source_kind == "local" else None)
-    automatic_generation_allowed.set(repository.source_kind != "local")
+    automatic_generation_allowed.set(repository.source_kind == "github")
     version = db.scalar(_versions(repository_id).where(RepositoryVersion.id == version_id))
     if version is None:
         raise fail(404, "version_not_found", "Published repository version was not found.")
@@ -184,6 +188,12 @@ def import_repository(body: ImportRequest, db: Database) -> JobHandle:
         raise fail(409, "ingestion_in_progress", str(exc)) from exc
     except IngestionError as exc:
         raise fail(422, "invalid_repository", str(exc)) from exc
+    return JobHandle(repository_id=job.repository_id, job_id=job.id)
+
+
+@router.post("/repositories/demo", status_code=202)
+def import_demo_repository(db: Database) -> JobHandle:
+    job = enqueue_demo(db)
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
 
 
