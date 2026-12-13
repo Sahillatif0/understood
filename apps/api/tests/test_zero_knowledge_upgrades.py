@@ -37,11 +37,11 @@ def test_tsconfig_path_aliases_and_barrel_reexports_resolve_edges():
             {
               // TypeScript path alias config
               "compilerOptions": {
-                "baseUrl": ".",
                 "paths": {
-                  "@/*": ["src/*"]
-                }
-              }
+                  "@/*": ["./src/*"], /* Keep the wildcard string intact. */
+                },
+              },
+              "include": ["**/*.ts", "**/*.tsx"], // Real tsconfig glob pattern.
             }
         """),
     )

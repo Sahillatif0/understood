@@ -24,7 +24,7 @@ from app.retrieval.index import index_snapshot
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
-INDEX_REVISION = 1
+INDEX_REVISION = 2
 
 
 def run_once(

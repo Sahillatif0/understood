@@ -15,19 +15,27 @@ RUNTIME_EXTENSIONS = {
     ".mjs": (".mts",),
     ".cjs": (".cts",),
 }
-_JSONC_LINE_COMMENT = re.compile(r"(^|[^:\\])//[^\n]*")
-_JSONC_BLOCK_COMMENT = re.compile(r"/\*[\s\S]*?\*/")
-_JSONC_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+# Keep strings opaque so ordinary glob paths such as "@/*" and "**/*.ts"
+# are never mistaken for comments, and commas inside strings are preserved.
+_JSON_STRING = r'"(?:\\.|[^"\\])*"'
+_JSONC_COMMENT = re.compile(rf"{_JSON_STRING}|//[^\r\n]*|/\*[\s\S]*?\*/")
+_JSONC_TRAILING_COMMA = re.compile(rf"{_JSON_STRING}|,(?=\s*[}}\]])")
 
 
 def _parse_jsonc(text: str) -> dict:
-    cleaned = _JSONC_BLOCK_COMMENT.sub("", text)
-    cleaned = _JSONC_LINE_COMMENT.sub(r"\1", cleaned)
-    cleaned = _JSONC_TRAILING_COMMA.sub(r"\1", cleaned)
     try:
-        parsed = json.loads(cleaned)
+        parsed = json.loads(text)
     except ValueError:
-        return {}
+        cleaned = _JSONC_COMMENT.sub(
+            lambda match: match[0] if match[0].startswith('"') else " ", text
+        )
+        cleaned = _JSONC_TRAILING_COMMA.sub(
+            lambda match: match[0] if match[0].startswith('"') else "", cleaned
+        )
+        try:
+            parsed = json.loads(cleaned)
+        except ValueError:
+            return {}
     return parsed if isinstance(parsed, dict) else {}
 
 
