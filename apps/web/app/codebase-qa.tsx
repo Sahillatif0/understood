@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
+import { AskStarters } from "./ask-starters";
 import { useDepth } from "./depth-context";
 import {
   type QuestionBlock,
@@ -53,13 +54,6 @@ type SavedLesson = Turn & {
   // Legacy lessons carry no snapshot. Their excerpts remain readable, not links.
   versionId?: string;
 };
-
-const STARTER_QUESTIONS = [
-  "How does a request or main action flow through this project?",
-  "Where is data stored, queried, or mutated?",
-  "How are errors, validation, or access permissions handled?",
-  "What are the main entry points and how do they connect?",
-];
 
 function storageKey(repoId: string) {
   return `understood:saved-lessons:${repoId}`;
@@ -254,12 +248,7 @@ export function CodebaseQA({
       aria-label="Ask the codebase and saved lessons"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <p className="text-xs uppercase tracking-wider text-muted">
-            Source-grounded Q&amp;A
-          </p>
-          <h2 className="text-xl font-semibold">Ask &amp; Saved Lessons</h2>
-        </div>
+        <h2 className="sr-only">Ask &amp; Saved Lessons</h2>
         <div
           className="flex flex-wrap gap-2"
           role="tablist"
@@ -313,10 +302,11 @@ export function CodebaseQA({
       >
         <form onSubmit={submit} className="flex flex-wrap gap-2">
           <input
+            id={`${id}-prompt`}
             type="text"
             value={input}
             onChange={(event) => edit(event.target.value)}
-            placeholder="Ask anything about how this repository works…"
+            placeholder="Ask a question…"
             aria-label="Ask a question about this repository"
             className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
           />
@@ -336,25 +326,14 @@ export function CodebaseQA({
               `Answer ready for ${thread[0].question}. ${thread[0].response.citations.length} citations.`}
         </span>
 
-        {thread.length === 0 && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted">
-              Starter questions grounded in indexed code:
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {STARTER_QUESTIONS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className="action text-xs"
-                  disabled={pending}
-                  onClick={() => ask.mutate(q)}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
+        {view === "ask" && !thread.length && !input && !pending && (
+          <AskStarters
+            base={base}
+            choose={(question) => {
+              edit(question);
+              document.getElementById(`${id}-prompt`)?.focus();
+            }}
+          />
         )}
 
         {ask.error && (

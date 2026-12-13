@@ -58,7 +58,7 @@ const surfaces = [
   ["function", "Callable functions"],
 ] as const;
 type Surface = (typeof surfaces)[number][0];
-type MapResponse = {
+export type MapResponse = {
   entries: Record<Surface, Entry[]>;
   coverage_partial: boolean;
   readme_path?: string | null;
@@ -70,6 +70,14 @@ type MapResponse = {
   } | null;
 };
 
+export function useCapabilityMap(base: string) {
+  return useQuery({
+    queryKey: [base, "source-capability-map"],
+    queryFn: () => api<MapResponse>(`${base}/intelligence/capability-map`),
+    staleTime: Infinity,
+  });
+}
+
 export function CapabilityMap({
   base,
   open,
@@ -80,11 +88,7 @@ export function CapabilityMap({
   findSource?: () => void;
 }) {
   const [surface, setSurface] = useState<Surface>();
-  const map = useQuery({
-    queryKey: [base, "source-capability-map"],
-    queryFn: () => api<MapResponse>(`${base}/intelligence/capability-map`),
-    staleTime: Infinity,
-  });
+  const map = useCapabilityMap(base);
   if (map.isPending)
     return <p role="status">Finding ways into this project…</p>;
   if (!map.data)
