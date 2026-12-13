@@ -144,10 +144,16 @@ def verify(browser, url, width):
     saved.click()
     with page.expect_response("**/files/" + FILE["id"] + "?*"):
         citation.click()
-    dialog = page.get_by_role("dialog")
+    dialog = page.get_by_role(
+        "complementary" if width >= 1024 else "dialog",
+        name=f"Source code inspector for {PATH}",
+    )
     expect(dialog).to_contain_text(VERS["commit_sha"][:10])
     expect(dialog).to_contain_text("Read more")
-    page.get_by_role("button", name="Close source", exact=True).click()
+    expect(dialog.get_by_role("button", name="Open in workspace")).to_have_count(0)
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    dialog.get_by_role("button", name="Close source inspector", exact=True).click()
+    expect(citation).to_be_focused()
     assert sources == [BASE + "/file-at", BASE + "/files/" + FILE["id"]], sources
     snapshot.select_option("")
     atlas.click()

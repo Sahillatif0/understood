@@ -9,6 +9,7 @@ from v45_workspace_citation_browser import BASE, CITATION, CODE, FILE, PROJECT, 
 
 def verify(url, chromium, width):
     questions = ["How does a row render?", "When does the row show a link?"]
+    second = {**CITATION, "id": "second", "start_line": 29, "end_line": 30}
     asked = []
     opened = []
     pending = []
@@ -36,9 +37,9 @@ def verify(url, chromium, width):
         BASE + "/file-at": FILE,
         BASE + "/files/" + FILE["id"]: {
             **FILE,
-            "text": CODE,
+            "text": CODE + "\n// Link fallback\n// End",
             "start_line": 28,
-            "end_line": 28,
+            "end_line": 30,
             "total_lines": 50,
         },
     }
@@ -53,7 +54,7 @@ def verify(url, chromium, width):
             return route.fulfill(
                 json={
                     "answer": f"Answer {len(asked)}",
-                    "citations": [CITATION],
+                    "citations": [CITATION, second],
                     "teaching": [{"kind": "decision", "claim_indices": [0]}],
                     "claims": [
                         {"text": "A URL enables the link.", "citation_ids": [CITATION["id"]]}
@@ -95,12 +96,52 @@ def verify(url, chromium, width):
             < content.index("Cited source")
             < content.index("Learn from this answer")
         )
-        turns.first.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True).first.click()
-        inspector = page.get_by_role("dialog", name=f"Source code inspector for {FILE['path']}")
+        opener = turns.first.get_by_role("button", name=f"{FILE['path']}:28–28", exact=True)
+        other = turns.first.get_by_role("button", name=f"{FILE['path']}:29–30", exact=True)
+        name = f"Source code inspector for {FILE['path']}"
+        modal = page.get_by_role("dialog", name=name)
+        dock = page.get_by_role("complementary", name=name)
+        inspector = dock if width >= 1024 else modal
+        opener.click()
         expect(inspector).to_contain_text("Source Inspector · Line 28")
-        expect(inspector.locator("code")).to_contain_text("Read more")
+        expect(inspector.locator('[aria-current="location"]')).to_contain_text("Read more")
+        expect(inspector).to_contain_text(VERS["commit_sha"][:10])
         assert asked == questions and opened == [FILE["path"]]
-        page.get_by_role("button", name="Close source inspector").click()
+        if width >= 1024:
+            expect(modal).to_have_count(0)
+            expect(opener).to_have_attribute("aria-expanded", "true")
+            answer = turns.first.get_by_text("Answer 2", exact=True)
+            expect(answer).to_be_in_viewport()
+            left, right = answer.bounding_box(), dock.bounding_box()
+            assert left["x"] + left["width"] <= right["x"]
+            assert abs(left["y"] - right["y"]) < 5
+            # Keep the selected source across the desktop/mobile boundary.
+            page.set_viewport_size({"width": 390, "height": 844})
+            expect(modal.locator('[aria-current="location"]')).to_contain_text("Read more")
+            page.set_viewport_size({"width": width, "height": 844})
+            expect(dock).to_be_visible()
+            expect(modal).to_have_count(0)
+            assert page.evaluate("document.documentElement.style.overflow") != "hidden"
+            other.click()
+        else:
+            expect(dock).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(opener).to_be_focused()
+            other.click()
+        expect(inspector.locator('[aria-current="location"]')).to_contain_text("Link fallback")
+        expect(inspector.locator("[data-cited]")).to_contain_text("// End")
+        inspector.get_by_role("button", name="Close source inspector").click()
+        expect(other).to_be_focused()
+        expect(inspector).to_have_count(0)
+
+        # The teaching link targets the same source as the first citation, but
+        # focus must return to that exact link, not the first matching path.
+        claim = turns.last.locator(".fg-claim-source").first
+        claim.click()
+        expect(inspector.locator('[aria-current="location"]')).to_contain_text("Read more")
+        page.keyboard.press("Escape")
+        expect(claim).to_be_focused()
+        assert asked == questions
 
         # Force one pending render before data arrives to catch hook-order errors.
         with page.expect_request("**/intelligence/project?*"):
