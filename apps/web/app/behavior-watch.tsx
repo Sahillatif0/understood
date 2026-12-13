@@ -1,7 +1,12 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import {
+  skipToken,
+  useMutation,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import {
   type BehaviorRule,
@@ -53,20 +58,51 @@ const notes = {
     "The same excerpt appears more than once. Choose the correct evidence instead of guessing.",
 };
 
+function compareKey(
+  repoId: string,
+  ruleId: string,
+  baseline: RuleRevision,
+  target?: string,
+) {
+  return [
+    "behavior-compare",
+    repoId,
+    ruleId,
+    baseline.revision.id,
+    baseline.evidence,
+    target,
+  ] as const;
+}
+
 function SourceExcerpt({
   title,
   source,
+  revision,
 }: {
   title: string;
   source: EvidenceRange;
+  revision?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-md border border-line bg-bg p-3">
-      <p className="mb-2 text-xs font-semibold">
-        {title} · Lines {source.start_line}–{source.end_line}
-      </p>
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">
-        <code>{source.text}</code>
+    <div className="watch-excerpt">
+      <div className="watch-excerpt-heading">
+        <p>
+          {title} · Lines {source.start_line}–{source.end_line}
+        </p>
+        {revision && <span>{revision}</span>}
+      </div>
+      <pre>
+        <code>
+          {source.text.split("\n").map((line, index) => {
+            const number = source.start_line + index;
+            return (
+              <span className="watch-code-line" key={number}>
+                <span aria-hidden="true">{number}</span>
+                <span>{line}</span>
+              </span>
+            );
+          })}
+        </code>
       </pre>
     </div>
   );
@@ -87,6 +123,11 @@ function RuleEditor({
   onSave: (revision: RuleRevision) => void;
   onCancel: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   const [expected, setExpected] = useState(previous?.expected ?? "");
   const [example, setExample] = useState(previous?.example ?? "");
   const [testReference, setTest] = useState(previous?.testReference ?? "");
@@ -126,7 +167,7 @@ function RuleEditor({
 
   return (
     <form
-      className="space-y-3 rounded-md border border-line bg-panel p-3"
+      className="watch-editor space-y-3 rounded-md border border-line bg-panel p-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!ready || !evidence.data) return;
@@ -146,7 +187,7 @@ function RuleEditor({
         });
       }}
     >
-      <h4 className="text-sm font-semibold">
+      <h4 className="text-base font-semibold" tabIndex={-1} ref={heading}>
         {previous ? "Review and pin new evidence" : "Save a behavior to watch"}
       </h4>
       <p className="text-xs text-muted">
@@ -353,14 +394,9 @@ function WatchCard({
   const comparedId = batchTarget?.id ?? compared;
   const [remove, setRemove] = useState(false);
   const [notice, setNotice] = useState("");
+  const cardHeading = useRef<HTMLHeadingElement>(null);
   const comparison = useQuery({
-    queryKey: [
-      "behavior-compare",
-      repoId,
-      approved.revision.id,
-      approved.evidence,
-      target?.id,
-    ],
+    queryKey: compareKey(repoId, rule.id, approved, target?.id),
     queryFn: ({ signal }) =>
       api<Comparison>(
         `${snapshotBase(repoId, target?.id ?? "")}/compare-behavior-evidence`,
@@ -381,6 +417,52 @@ function WatchCard({
   const result =
     target && comparedId === target.id ? comparison.data : undefined;
   const targetPreview = result?.target ?? result?.target_context;
+  const needsReview = result && result.state !== "excerpt_unchanged";
+  const tone = needsReview
+    ? "review"
+    : result
+      ? "match"
+      : comparison.error
+        ? "review"
+        : "neutral";
+  const stateLabel = needsReview
+    ? "Needs review"
+    : result
+      ? result.target?.start_line === result.baseline.start_line
+        ? "Evidence unchanged"
+        : "Evidence unchanged · reanchored"
+      : comparison.isFetching
+        ? "Comparing…"
+        : comparison.error
+          ? "Compare failed"
+          : !target
+            ? "No newer snapshot"
+            : "Not compared";
+  const evidenceGrid = result && target && (
+    <div className="watch-evidence-grid">
+      <SourceExcerpt
+        title="Approved excerpt"
+        source={result.baseline}
+        revision={revisionLabel(approved.revision)}
+      />
+      {targetPreview ? (
+        <SourceExcerpt
+          title={
+            result.target
+              ? "Matched excerpt"
+              : "Nearby lines only · not a match"
+          }
+          source={targetPreview}
+          revision={revisionLabel(target)}
+        />
+      ) : (
+        <p className="watch-missing-evidence">
+          No candidate excerpt available at this path.
+        </p>
+      )}
+    </div>
+  );
+
   function exportRule() {
     const url = URL.createObjectURL(
       new Blob([ruleMarkdown(rule)], { type: "text/markdown;charset=utf-8" }),
@@ -394,22 +476,30 @@ function WatchCard({
   }
 
   return (
-    <article className="min-w-0 space-y-3 rounded-lg border border-line bg-bg p-4 [overflow-wrap:anywhere]">
-      <div>
-        <p className="text-xs font-semibold text-muted">
-          {approved.outcome} · {revisionLabel(approved.revision)}
-        </p>
-        <h3 className="mt-1 text-base font-semibold whitespace-pre-wrap">
-          {approved.expected}
-        </h3>
-        <p className="mt-1 text-sm whitespace-pre-wrap">{approved.example}</p>
-        {approved.testReference && (
-          <p className="mt-1 text-xs text-muted">
-            Test reference (not run): {approved.testReference}
+    <article className="watch-card" data-tone={tone}>
+      <header className="watch-card-header">
+        <div className="min-w-0">
+          <p className="watch-card-source">
+            <code>
+              {approved.evidence.path}:{approved.evidence.start_line}
+            </code>
           </p>
-        )}
-      </div>
-      <details className="space-y-2">
+          <h3 tabIndex={-1} ref={cardHeading}>
+            {approved.expected}
+          </h3>
+          <p>{approved.example}</p>
+          {approved.testReference && (
+            <p>Test reference (not run): {approved.testReference}</p>
+          )}
+        </div>
+        <span className="watch-status" role="status">
+          {stateLabel}
+        </span>
+      </header>
+      <p className="watch-card-revision">
+        {approved.outcome} · {revisionLabel(approved.revision)}
+      </p>
+      <details className="watch-details space-y-2">
         <summary className="cursor-pointer text-sm">
           Approved source and history ({rule.history.length})
         </summary>
@@ -423,7 +513,6 @@ function WatchCard({
             {entry !== approved && (
               <p className="text-sm whitespace-pre-wrap">
                 {entry.expected}
-                {"\n"}
                 {entry.example}
               </p>
             )}
@@ -431,7 +520,7 @@ function WatchCard({
         ))}
       </details>
       {target ? (
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="watch-target">
           <label className="min-w-0 text-sm">
             Compare with newer snapshot
             <select
@@ -477,38 +566,20 @@ function WatchCard({
         </p>
       )}
       {result && target && !comparison.isError && (
-        <div className="space-y-3 rounded-lg border border-line bg-panel p-3">
-          <div role="status">
-            <p className="text-sm font-semibold">
-              {result.state === "excerpt_unchanged"
-                ? result.target?.start_line === result.baseline.start_line
-                  ? "Evidence unchanged"
-                  : "Evidence unchanged · reanchored"
-                : "Needs review"}
-            </p>
-            <p className="text-xs text-muted">{notes[result.state]}</p>
-          </div>
-          <div className="grid min-w-0 gap-2 md:grid-cols-2">
-            <SourceExcerpt title="Approved excerpt" source={result.baseline} />
-            {targetPreview ? (
-              <SourceExcerpt
-                title={
-                  result.target
-                    ? "Matched excerpt"
-                    : "Nearby lines only · not a match"
-                }
-                source={targetPreview}
-              />
-            ) : (
-              <p className="text-sm text-muted">
-                No candidate excerpt available at this path.
-              </p>
-            )}
-          </div>
+        <div className="watch-result">
+          <p className="watch-result-note">{notes[result.state]}</p>
+          {needsReview ? (
+            evidenceGrid
+          ) : (
+            <details className="watch-details">
+              <summary>Show matched evidence</summary>
+              {evidenceGrid}
+            </details>
+          )}
           {!review && (
             <button
               type="button"
-              className="action"
+              className={needsReview ? "action watch-primary" : "action"}
               onClick={() => {
                 setTarget(target.id);
                 setCompared(target.id);
@@ -539,9 +610,13 @@ function WatchCard({
                   setNotice(
                     "Reviewed revision saved; prior evidence retained.",
                   );
+                  cardHeading.current?.focus({ preventScroll: true });
                 }
               }}
-              onCancel={() => setReview(false)}
+              onCancel={() => {
+                setReview(false);
+                cardHeading.current?.focus({ preventScroll: true });
+              }}
             />
           )}
         </div>
@@ -638,14 +713,32 @@ export function BehaviorWatch({
     ? options.find((v) => v.branch === "demo-before")
     : undefined;
   const latest = options.find((v) => v.id === latestId);
-  const canCompareLatest =
-    latest &&
-    rules.some(
-      ({ history: [entry] }) =>
-        entry.revision.id !== latest.id &&
-        Date.parse(entry.revision.published_at) <
-          Date.parse(latest.published_at),
-    );
+  const eligible = latest
+    ? rules.filter(
+        ({ history: [entry] }) =>
+          entry.revision.id !== latest.id &&
+          Date.parse(entry.revision.published_at) <
+            Date.parse(latest.published_at),
+      )
+    : [];
+  const comparisons = useQueries({
+    queries: eligible.map((rule) => ({
+      queryKey: compareKey(repoId, rule.id, rule.history[0], latest?.id),
+      queryFn: skipToken,
+      enabled: false,
+    })),
+  });
+  let pending = 0;
+  let changed = 0;
+  let matched = 0;
+  let failed = 0;
+  for (const query of comparisons) {
+    const result = query.data as Comparison | undefined;
+    if (query.isFetching) pending++;
+    else if (query.isError) failed++;
+    else if (result?.state === "excerpt_unchanged") matched++;
+    else if (result) changed++;
+  }
   const missingExamples = sampleRules.some(
     (sample) => !rules.some((r) => r.id === sample.id),
   );
@@ -697,21 +790,65 @@ export function BehaviorWatch({
   });
 
   return (
-    <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold">Watch a behavior</h3>
-        <p className="text-sm text-muted">
-          Save a rule with source evidence. After re-indexing, compare snapshots
-          and review what changed.
-        </p>
-        <p className="text-xs text-muted">
-          Saved in this browser only. No notifications, model calls, or tests
-          run.
-        </p>
+    <div className="watch-board">
+      <div className="watch-toolbar">
+        <div>
+          <h2>
+            Rules <span>{rules.length}</span>
+          </h2>
+          {latest && <p>Latest: {revisionLabel(latest)}</p>}
+        </div>
+        <div className="watch-toolbar-actions">
+          {!seed && !manual && (
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                setManual(true);
+                setStatus("");
+              }}
+            >
+              New watched behavior
+            </button>
+          )}
+          {latest && eligible.length > 0 && (
+            <button
+              type="button"
+              className="action watch-primary"
+              disabled={pending > 0}
+              onClick={() => {
+                setBatch((previous) => ({
+                  snapshot: latest.id,
+                  revision: (previous?.revision ?? 0) + 1,
+                }));
+                setStatus("");
+              }}
+            >
+              {pending ? "Comparing…" : "Compare all with latest"}
+            </button>
+          )}
+        </div>
       </div>
-      <p role="status" className="text-xs text-muted">
-        {status}
-      </p>
+      {(pending > 0 || changed + matched + failed > 0) && (
+        <p className="watch-board-summary" role="status">
+          {pending > 0 ? (
+            `Comparing ${pending} ${pending === 1 ? "rule" : "rules"}…`
+          ) : (
+            <>
+              <strong>{changed} need review</strong> · {matched} evidence
+              unchanged{failed ? ` · ${failed} failed` : ""}
+              {eligible.length - changed - matched - failed > 0
+                ? ` · ${eligible.length - changed - matched - failed} not compared`
+                : ""}
+            </>
+          )}
+        </p>
+      )}
+      {status && (
+        <p role="status" className="watch-board-summary">
+          {status}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-warn">
           {error}
@@ -760,43 +897,13 @@ export function BehaviorWatch({
             }
           }}
         />
-      ) : (
-        <button
-          type="button"
-          className="action fg-primary"
-          onClick={() => {
-            setManual(true);
-            setStatus("");
-          }}
-        >
-          New watched behavior
-        </button>
-      )}
-      {!rules.length && !error && !demoBaseline && (
-        <p className="text-sm text-muted">
-          No watched behaviors yet. Start with a rule a teammate might
-          accidentally change.
-        </p>
-      )}
-      {canCompareLatest && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <button
-            type="button"
-            className="action fg-primary"
-            onClick={() => {
-              setBatch((previous) => ({
-                snapshot: latest.id,
-                revision: (previous?.revision ?? 0) + 1,
-              }));
-              setStatus(
-                "Comparing eligible saved rules with the latest snapshot.",
-              );
-            }}
-          >
-            Compare all with latest
-          </button>
-          <p className="text-xs text-muted">
-            Open reviews stay on the snapshot you chose.
+      ) : null}
+      {!rules.length && !error && !demoBaseline && !seed && !manual && (
+        <div className="watch-empty">
+          <h3>No rules watched yet</h3>
+          <p>
+            Start with one behavior you would notice if it changed. Add it here
+            or pin the source directly from an Ask answer.
           </p>
         </div>
       )}
@@ -833,6 +940,10 @@ export function BehaviorWatch({
           }
         />
       ))}
+      <p className="watch-privacy">
+        Rules stay in this browser. Comparisons check code excerpts, not runtime
+        behavior.
+      </p>
     </div>
   );
 }

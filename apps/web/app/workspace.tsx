@@ -596,11 +596,7 @@ function Explorer() {
                 <p>
                   Follow a booking update from the old code to the new rule.
                 </p>
-                <div
-                  className="welcome-example"
-                  role="group"
-                  aria-label="Preview of the booking demo"
-                >
+                <div className="welcome-example">
                   <div>
                     <span>Booking cutoff</span>
                     <strong>60 → 30 min</strong>
