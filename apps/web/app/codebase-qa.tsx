@@ -11,6 +11,7 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import styles from "./answer-evidence.module.css";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
+import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { useDepth } from "./depth-context";
 import {
@@ -146,7 +147,8 @@ export function CodebaseQA({
 }) {
   const { depth } = useDepth();
   const id = useId();
-  const [view, setActiveView] = useState<"ask" | "saved">("ask");
+  const [view, setActiveView] = useState<"ask" | "saved" | "watch">("ask");
+  const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -221,6 +223,7 @@ export function CodebaseQA({
         ? evidence
         : undefined;
     const current = original?.id === version.id;
+    const watchCitation = selected?.citation ?? citations[0];
     return (
       <div className={styles.pair}>
         <div className="min-w-0 space-y-3">
@@ -255,6 +258,23 @@ export function CodebaseQA({
                   />
                 ))}
               </div>
+              {watchCitation && (
+                <button
+                  type="button"
+                  className="action text-xs"
+                  onClick={() => {
+                    setWatchSeed({
+                      version: original,
+                      evidence: watchCitation,
+                      key: crypto.randomUUID(),
+                    });
+                    setView("watch");
+                    document.getElementById(`${id}-watch-tab`)?.focus();
+                  }}
+                >
+                  Watch this behavior
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -400,7 +420,7 @@ export function CodebaseQA({
           role="tablist"
           aria-label="Questions and saved lessons"
         >
-          {(["ask", "saved"] as const).map((tab) => (
+          {(["ask", "saved", "watch"] as const).map((tab, index, tabs) => (
             <button
               key={tab}
               type="button"
@@ -414,12 +434,17 @@ export function CodebaseQA({
               onKeyDown={(event) => {
                 let next: typeof view;
                 if (event.key === "Home") next = "ask";
-                else if (event.key === "End") next = "saved";
+                else if (event.key === "End") next = "watch";
                 else if (
                   event.key === "ArrowLeft" ||
                   event.key === "ArrowRight"
                 ) {
-                  next = tab === "ask" ? "saved" : "ask";
+                  next =
+                    tabs[
+                      (index +
+                        (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                        tabs.length
+                    ];
                 } else return;
                 event.preventDefault();
                 setView(next);
@@ -428,7 +453,9 @@ export function CodebaseQA({
             >
               {tab === "ask"
                 ? `Ask (${thread.length})`
-                : `Saved Lessons (${saved.length})`}
+                : tab === "saved"
+                  ? `Saved Lessons (${saved.length})`
+                  : "Watched Behaviors"}
             </button>
           ))}
         </div>
@@ -656,6 +683,22 @@ export function CodebaseQA({
             );
           })
         )}
+      </div>
+      <div
+        id={`${id}-watch`}
+        role="tabpanel"
+        aria-labelledby={`${id}-watch-tab`}
+        hidden={view !== "watch"}
+      >
+        <BehaviorWatch
+          repoId={repoId}
+          version={version}
+          snapshots={snapshots}
+          latestId={latestPublishedId}
+          seed={watchSeed}
+          clearSeed={() => setWatchSeed(undefined)}
+          active={view === "watch"}
+        />
       </div>
     </section>
   );

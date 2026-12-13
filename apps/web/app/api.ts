@@ -42,7 +42,12 @@ export type Repository = {
   latest_version: Version | null;
   latest_job: Job | null;
 };
-export function revisionLabel(version: Version, includeBranch = false) {
+export function revisionLabel(
+  version: Pick<Version, "commit_sha" | "snapshot_hash"> & {
+    branch?: string | null;
+  },
+  includeBranch = false,
+) {
   const identity = version.snapshot_hash
     ? `Worktree ${version.snapshot_hash.slice(0, 10)}`
     : `Commit ${version.commit_sha.slice(0, 10)}`;
