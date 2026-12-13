@@ -11,7 +11,8 @@ revisit what you previously verified, against the revision you have now.
    a test path or link. Narrow the suggested lines, preview the exact source,
    confirm it supports the rule, and save.
 3. Re-index after a change. In **Watched Behaviors**, choose a newer indexed
-   snapshot and select **Compare evidence**.
+   snapshot and select **Compare evidence**, or use **Compare all with latest**
+   to check every eligible watch against the newest published snapshot.
 4. If the original excerpt appears exactly once in the same file, Understood
    shows its current lines without flagging it for review. Changed, missing,
    and duplicate excerpts get **Needs review**. Nearby lines are only a hint.

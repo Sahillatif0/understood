@@ -1,8 +1,10 @@
 # Understood
 
-**You built it. Now understand it.**
+**Know what changed in the code your team relies on.**
 
-Understood helps developers understand the software they build. Import a public GitHub repository to receive a project briefing, walk through individual features, and see what changed between real Git revisions.
+Understood is a local workbench for reviewing an unfamiliar codebase and keeping track of important product behaviors as it changes. Pin a rule to its actual source, compare it against a newer snapshot, and keep a record of what you reviewed. Ask, Feature Atlas, and Code Guide help you find the code to watch.
+
+**New here?** Start the local stack below, then click **Open booking rules demo**. You can compare two real indexed sample snapshots in the app without a GitHub login, repository permissions, or a model key. Follow the [developer beta guide](docs/DEVELOPER_BETA.md).
 
 ## Run locally
 
@@ -68,6 +70,7 @@ Open `http://127.0.0.1:3000` and import a public GitHub repository. When the ind
 
 
 **Watched Behaviors** saves a source-backed rule, compares it across indexed snapshots, and keeps reviewed revisions available for Markdown export. See the [pilot and FAST Timetable walkthrough](docs/WATCHED_BEHAVIORS.md).
+
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 
 Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
@@ -91,7 +94,7 @@ From `apps/api`, run `uv run --locked ruff check .`, `uv run --locked ruff forma
 
 From `apps/web`, run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-With the API, worker and web app running, run `python apps/web/tests/explorer_smoke.py` from the root with Python Playwright and Chromium installed. The smoke test opens or imports a public fixture, checks the four primary screens and saves screenshots under `test-results/`.
+Use a fresh disposable local database to [run the real-stack beta smoke test](docs/DEVELOPER_BETA.md#verify-a-fresh-install). It exercises the web app, API, worker, and database without GitHub or model calls.
 
 The six-file evaluation fixture matched all eight labeled symbols and four local relationships. Keyword search reached Recall@5 of 1.000 and MRR@5 of 0.867 across five labeled queries. [Evaluation and limitations](docs/evaluation.md)
 
