@@ -568,14 +568,6 @@ function WatchCard({
       {result && target && !comparison.isError && (
         <div className="watch-result">
           <p className="watch-result-note">{notes[result.state]}</p>
-          {needsReview ? (
-            evidenceGrid
-          ) : (
-            <details className="watch-details">
-              <summary>Show matched evidence</summary>
-              {evidenceGrid}
-            </details>
-          )}
           {!review && (
             <button
               type="button"
@@ -590,6 +582,14 @@ function WatchCard({
               Review newer snapshot
             </button>
           )}
+          <details className="watch-details" open={review || undefined}>
+            <summary>
+              {needsReview
+                ? "Show comparison evidence"
+                : "Show matched evidence"}
+            </summary>
+            {evidenceGrid}
+          </details>
           {review && (
             <RuleEditor
               key={target.id}
@@ -835,8 +835,10 @@ export function BehaviorWatch({
             `Comparing ${pending} ${pending === 1 ? "rule" : "rules"}…`
           ) : (
             <>
-              <strong>{changed} need review</strong> · {matched} evidence
-              unchanged{failed ? ` · ${failed} failed` : ""}
+              <strong>
+                {changed} {changed === 1 ? "needs" : "need"} review
+              </strong>{" "}
+              · {matched} unchanged{failed ? ` · ${failed} failed` : ""}
               {eligible.length - changed - matched - failed > 0
                 ? ` · ${eligible.length - changed - matched - failed} not compared`
                 : ""}

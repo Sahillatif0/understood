@@ -12,7 +12,7 @@
   padding-inline: clamp(12px, 4vw, 52px);
 }
 
-.fg-workspace .welcome-workbench {
+.fg-workspace #guide-main > .welcome-workbench {
   max-inline-size: 70rem;
   margin: clamp(1.4rem, 6vh, 5rem) auto 3rem;
   background: transparent;
@@ -28,7 +28,7 @@
   margin-block: 0.4rem;
 }
 
-.welcome-intro p:last-child {
+.welcome-intro :where(p:last-child) {
   color: var(--fg-muted);
   max-inline-size: 48ch;
   font-size: clamp(0.92rem, 2vw, 1.08rem);
@@ -76,7 +76,7 @@
   border-block: 1px solid #695476;
 }
 
-.welcome-example > div {
+.welcome-example-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -85,7 +85,7 @@
   font-size: 0.85rem;
 }
 
-.welcome-example > div + div {
+.welcome-example-row + .welcome-example-row {
   border-block-start: 1px solid #695476;
 }
 
@@ -188,7 +188,7 @@
   margin-block: 0.45rem 0.7rem;
 }
 
-.watch-page-heading > div > p:last-child {
+.watch-page-heading :where(div > p:last-child) {
   color: var(--fg-muted);
   font-size: 0.95rem;
   max-inline-size: 57ch;
@@ -246,7 +246,7 @@
   font: 680 1.42rem / 1.18 var(--fg-serif);
 }
 
-.watch-toolbar h2 > span {
+.watch-toolbar :where(h2) > span {
   min-inline-size: 1.7rem;
   text-align: center;
   padding: 0.18rem 0.4rem;
@@ -344,15 +344,10 @@
 }
 
 .watch-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap-reverse;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 0.6rem 1rem;
-}
-
-.watch-card-header > div {
-  flex: 1 1 16rem;
 }
 
 .watch-card-header h3 {
@@ -502,6 +497,15 @@
 @media (max-width: 720px) {
   .watch-evidence-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .watch-card-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .watch-card-header > .watch-status {
+    grid-row: 1;
+    justify-self: start;
   }
 
   .watch-toolbar-actions,

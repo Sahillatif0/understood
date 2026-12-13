@@ -597,11 +597,11 @@ function Explorer() {
                   Follow a booking update from the old code to the new rule.
                 </p>
                 <div className="welcome-example">
-                  <div>
+                  <div className="welcome-example-row">
                     <span>Booking cutoff</span>
                     <strong>60 → 30 min</strong>
                   </div>
-                  <div>
+                  <div className="welcome-example-row">
                     <span>Party-size limit</span>
                     <strong>Still 6</strong>
                   </div>
@@ -850,7 +850,7 @@ function Explorer() {
                 )}
               </details>
             )}
-            {job && (
+            {job && (tab !== "Watch" || job.status !== "succeeded") && (
               <div className="fg-index-status text-sm text-muted" role="status">
                 {job.status === "queued"
                   ? "Index queued. Waiting for a worker."
@@ -908,7 +908,7 @@ function Explorer() {
                         <p className="workbench-eyebrow">Built-in demo</p>
                         <p>
                           {latestVersion.branch === "demo-after"
-                            ? "Sample update indexed. Select Compare all with latest to check both rules."
+                            ? "Sample update indexed. Both sample revisions are now available."
                             : "Load the two sample rules, then index the sample update."}
                         </p>
                         <Issue error={refresh.error} />
@@ -1110,7 +1110,7 @@ function ProjectExperience({
     repository.id,
     target,
     baseline,
-    tab !== "Understand",
+    tab !== "Understand" && tab !== "Watch",
   );
   const lessonGroup = comparison.data?.groups.find((group) => group.teaching);
   const suggestedLesson = lessonGroup?.teaching;
@@ -1623,7 +1623,8 @@ function ProjectExperience({
             defaultDepth={defaultDepth}
           />
         )}
-        {!(tab === "Today" && showIntent) &&
+        {tab !== "Watch" &&
+          !(tab === "Today" && showIntent) &&
           !(tab === "Understand" && feature && !guided) && (
             <PersonalTeacher
               key={`${teacherBase}:${teacherLesson?.evidence_digest ?? lesson?.id ?? tab}`}
