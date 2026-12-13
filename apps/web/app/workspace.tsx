@@ -574,122 +574,168 @@ function Explorer() {
           </div>
         )}
         {(importOpen || (repositories.isSuccess && !repository)) && (
-          <section className="fg-import-panel" aria-label="Add a project">
-            <p className="fg-kicker">Your project library</p>
-            <h1>Understand a new project.</h1>
-            <p className="mt-3 max-w-xl leading-7 text-muted">
-              Add a public GitHub repository to explore its screens, services,
-              or commands with lessons linked to the code. You can also open an
-              approved local repository below.
-            </p>
-            <div className="mt-5 max-w-lg space-y-2 rounded-lg border border-line bg-panel p-4">
-              <h2 className="text-lg font-semibold">
-                Try it with a sample project
-              </h2>
-              <p className="text-sm text-muted">
-                See how Understood spots a changed booking rule and ignores a
-                source line that only moved. No GitHub login, repository access,
-                or model key required.
+          <section
+            className="fg-import-panel welcome-workbench"
+            aria-label="Add a project"
+          >
+            <header className="welcome-intro">
+              <p className="workbench-eyebrow">Developer workspace</p>
+              <h1 tabIndex={-1}>Understand a new project.</h1>
+              <p>
+                Find the code behind a behavior. Save what matters, then review
+                what changes.
               </p>
-              <button
-                type="button"
-                className="action fg-primary"
-                disabled={demo.isPending}
-                onClick={() => demo.mutate()}
+            </header>
+            <div className="welcome-grid">
+              <section
+                className="welcome-demo"
+                aria-labelledby="welcome-demo-heading"
               >
-                {demo.isPending ? "Opening demo…" : "Open booking rules demo"}
-              </button>
-              <Issue error={demo.error} />
-            </div>
-            <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
-              <label className="field">
-                GitHub URL
-                <input
-                  type="url"
-                  placeholder="https://github.com/org/repo"
-                  value={url}
-                  required
-                  onChange={(event) => setUrl(event.target.value)}
-                />
-              </label>
-              <label className="field">
-                Branch (optional)
-                <input
-                  placeholder="Default branch"
-                  value={branch}
-                  onChange={(event) => setBranch(event.target.value)}
-                />
-              </label>
-              <button
-                type="submit"
-                className="action primary justify-self-start"
-                disabled={enqueue.isPending}
-              >
-                {enqueue.isPending ? "Importing…" : "Import repository"}
-              </button>
-              <Issue error={enqueue.error} />
-            </form>
-            <section className="mt-10 max-w-lg space-y-3 border-t border-line pt-6">
-              <h2 className="text-xl font-semibold">Local repository</h2>
-              {localAccess.data?.supported === false ? (
-                <p className="text-muted">
-                  Safe local repository access is unavailable on this platform.
+                <p className="workbench-eyebrow">Built-in demo</p>
+                <h2 id="welcome-demo-heading">Two rules. One real change.</h2>
+                <p>
+                  Follow a booking update from the old code to the new rule.
                 </p>
-              ) : localAccess.data?.approved_roots.length ? (
-                <form
-                  className="grid gap-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    enqueueLocal.mutate();
-                  }}
+                <div
+                  className="welcome-example"
+                  role="group"
+                  aria-label="Preview of the booking demo"
                 >
+                  <div>
+                    <span>Booking cutoff</span>
+                    <strong>60 → 30 min</strong>
+                  </div>
+                  <div>
+                    <span>Party-size limit</span>
+                    <strong>Still 6</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="action welcome-demo-action"
+                  disabled={demo.isPending}
+                  onClick={() => demo.mutate()}
+                >
+                  {demo.isPending ? "Opening demo…" : "Open booking rules demo"}
+                </button>
+                <p className="welcome-demo-note">
+                  No login, repository access, or model key.
+                </p>
+                <Issue error={demo.error} />
+              </section>
+              <section
+                className="welcome-import"
+                aria-labelledby="welcome-import-heading"
+              >
+                <p className="workbench-eyebrow">Your code</p>
+                <h2 id="welcome-import-heading">Import a repository</h2>
+                <p className="text-sm text-muted">
+                  Start with a public GitHub repository or an approved local
+                  working tree.
+                </p>
+                <form onSubmit={submit} className="welcome-import-fields">
                   <label className="field">
-                    Approved repository
-                    <select
-                      required
-                      value={localRoot}
-                      onChange={(event) => setLocalRoot(event.target.value)}
-                    >
-                      <option value="">Select a repository</option>
-                      {localAccess.data.approved_roots.map((root) => (
-                        <option key={root} value={root}>
-                          {root}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex gap-2 text-sm">
+                    GitHub URL
                     <input
-                      type="checkbox"
-                      checked={localAuthorized}
-                      onChange={(event) =>
-                        setLocalAuthorized(event.target.checked)
-                      }
+                      type="url"
+                      placeholder="https://github.com/org/repo"
+                      value={url}
+                      required
+                      onChange={(event) => setUrl(event.target.value)}
                     />
-                    I authorize Understood to read this repository. External
-                    source sharing is a separate setting.
+                  </label>
+                  <label className="field">
+                    Branch (optional)
+                    <input
+                      placeholder="Default branch"
+                      value={branch}
+                      onChange={(event) => setBranch(event.target.value)}
+                    />
                   </label>
                   <button
                     type="submit"
-                    className="action primary justify-self-start"
-                    disabled={
-                      !localRoot || !localAuthorized || enqueueLocal.isPending
-                    }
+                    className="action welcome-import-action"
+                    disabled={enqueue.isPending}
                   >
-                    {enqueueLocal.isPending
-                      ? "Registering…"
-                      : "Register local repository"}
+                    {enqueue.isPending ? "Importing…" : "Import repository"}
                   </button>
-                  <Issue error={enqueueLocal.error} />
+                  <Issue error={enqueue.error} />
                 </form>
-              ) : (
-                <p className="text-muted">
-                  Configure approved local repository roots before registering
-                  one.
-                </p>
-              )}
-              <Issue error={localAccess.error} />
-            </section>
+                <details
+                  className="welcome-local"
+                  open={
+                    localAccess.data?.approved_roots.length ? true : undefined
+                  }
+                >
+                  <summary>Use a local repository</summary>
+                  <div className="space-y-3 pt-3">
+                    {localAccess.data?.supported === false ? (
+                      <p className="text-muted">
+                        Safe local repository access is unavailable on this
+                        platform.
+                      </p>
+                    ) : localAccess.data?.approved_roots.length ? (
+                      <form
+                        className="grid gap-3"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          enqueueLocal.mutate();
+                        }}
+                      >
+                        <label className="field">
+                          Approved repository
+                          <select
+                            required
+                            value={localRoot}
+                            onChange={(event) =>
+                              setLocalRoot(event.target.value)
+                            }
+                          >
+                            <option value="">Select a repository</option>
+                            {localAccess.data.approved_roots.map((root) => (
+                              <option key={root} value={root}>
+                                {root}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={localAuthorized}
+                            onChange={(event) =>
+                              setLocalAuthorized(event.target.checked)
+                            }
+                          />
+                          I authorize Understood to read this repository.
+                          External source sharing is a separate setting.
+                        </label>
+                        <button
+                          type="submit"
+                          className="action primary justify-self-start"
+                          disabled={
+                            !localRoot ||
+                            !localAuthorized ||
+                            enqueueLocal.isPending
+                          }
+                        >
+                          {enqueueLocal.isPending
+                            ? "Registering…"
+                            : "Register local repository"}
+                        </button>
+                        <Issue error={enqueueLocal.error} />
+                      </form>
+                    ) : (
+                      <p className="text-muted">
+                        Configure approved local repository roots before
+                        registering one.
+                      </p>
+                    )}
+                    <Issue error={localAccess.error} />
+                  </div>
+                </details>
+              </section>
+            </div>
           </section>
         )}
         {repository && !importOpen && (

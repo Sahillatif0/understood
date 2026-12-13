@@ -5,10 +5,11 @@ import "./globals.css";
 import "./field-guide.css";
 import "./workspace-refresh.css";
 import "./workbench-layout.css";
+import "./beta-workbench.css";
 
 export const metadata: Metadata = {
   title: "Understood",
-  description: "You built it. Now understand it.",
+  description: "Read the code behind a behavior and review what changed.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

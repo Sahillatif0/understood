@@ -1,0 +1,156 @@
+/* Entry and review surfaces share the workspace palette, not the older guide UI. */
+.workbench-eyebrow {
+  color: var(--fg-rust);
+  font: 680 0.71rem / 1.4 var(--fg-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.fg-workspace:has(.welcome-workbench) #guide-main {
+  inline-size: auto;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 52px);
+}
+
+.fg-workspace .welcome-workbench {
+  max-inline-size: 70rem;
+  margin: clamp(1.4rem, 6vh, 5rem) auto 3rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.welcome-intro {
+  margin-block-end: clamp(1.25rem, 4vw, 2.7rem);
+}
+
+.welcome-intro h1 {
+  margin-block: 0.4rem;
+}
+
+.welcome-intro p:last-child {
+  color: var(--fg-muted);
+  max-inline-size: 48ch;
+  font-size: clamp(0.92rem, 2vw, 1.08rem);
+}
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.8rem, 2vw, 1.35rem);
+  align-items: start;
+}
+
+.welcome-demo,
+.welcome-import {
+  min-inline-size: 0;
+  border: 1px solid var(--fg-rule);
+  border-radius: 0.85rem;
+  padding: clamp(1rem, 3vw, 1.85rem);
+}
+
+.welcome-grid h2 {
+  font: 650 clamp(1.45rem, 3vw, 2.15rem) / 1.12 var(--fg-serif);
+  letter-spacing: -0.035em;
+  margin-block: 0.45rem;
+}
+
+.welcome-demo {
+  color: #fcf6ff;
+  background: #30213d;
+  border-color: #563f65;
+}
+
+.welcome-demo .workbench-eyebrow,
+.welcome-demo > p:not([role]) {
+  color: #e0cfe8;
+}
+
+.welcome-demo [role="alert"] {
+  color: #ffcfae;
+  margin-block-start: 0.6rem;
+}
+
+.welcome-example {
+  margin-block: 1.25rem;
+  border-block: 1px solid #695476;
+}
+
+.welcome-example > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem 0.85rem;
+  padding-block: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.welcome-example > div + div {
+  border-block-start: 1px solid #695476;
+}
+
+.welcome-example strong {
+  color: #fbe0b6;
+  font-family: var(--fg-mono);
+}
+
+.welcome-workbench .welcome-demo-action {
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid #fff2dd;
+  background: #fff2dd;
+  color: #3d244b;
+  font:
+    680 0.9rem / 1.2 "Field Sans",
+    system-ui,
+    sans-serif;
+}
+
+.welcome-workbench .welcome-demo-action:hover {
+  background: #ffe0af;
+}
+
+.welcome-workbench .welcome-demo-action:focus-visible {
+  outline-color: #ffd896;
+}
+
+.welcome-demo-note {
+  font-size: 0.77rem;
+  margin-block-start: 0.6rem;
+}
+
+.welcome-import {
+  background: var(--fg-light);
+}
+
+.welcome-import-fields {
+  display: grid;
+  gap: 0.8rem;
+  margin-block-start: 1.15rem;
+}
+
+.welcome-workbench .welcome-import-action {
+  min-block-size: 44px;
+  justify-self: start;
+  color: var(--fg-ink);
+  font-weight: 660;
+}
+
+.welcome-local {
+  border-block-start: 1px solid var(--fg-rule);
+  margin-block-start: 1rem;
+  padding-block-start: 0.65rem;
+  font-size: 0.86rem;
+}
+
+.welcome-local > summary {
+  cursor: pointer;
+  padding-block: 0.45rem;
+  font-weight: 630;
+}
+
+@media (max-width: 690px) {
+  .welcome-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
