@@ -56,7 +56,7 @@ type Session = {
   input: string;
   thread: Turn[];
   inspected?: AskScope;
-  scopeChoice?: { turnId: string; useSource: boolean };
+  scopeChoice?: { turnId: string; mode: "prefer" | "only" | "none" };
 };
 const followUpStart =
   /^(?:if\b|what (?:if|about)\b|(?:why|how|what|(?:which|where|when))\b[^?]{0,90}\b(?:it|that|those|these)\b|(?:and|then)\b|(?:does|do|can|could|would|will|is|are) (?:it|that|they|these|those)\b)/i;
@@ -166,20 +166,23 @@ export function CodebaseQA({
       ? session.inspected?.citation
       : recent?.response.citations[0];
   // An explicit file in the question should not silently reuse the old file.
-  const scoped =
-    !!recentCitation &&
-    recentCitation.path.length <= 512 &&
-    (session.scopeChoice?.turnId === recent?.id
-      ? session.scopeChoice?.useSource
-      : followUpStart.test(input.trim()) &&
-        !/\b[\w.-]+\.(?:tsx?|jsx?|py|mjs|go|rs|md|sql|vue|svelte)\b/i.test(
-          input,
-        ));
-  function chooseScope(useSource: boolean) {
+  const sourceAvailable = !!recentCitation && recentCitation.path.length <= 512;
+  const sourceMode =
+    !sourceAvailable || !recent
+      ? "none"
+      : session.scopeChoice?.turnId === recent.id
+        ? session.scopeChoice.mode
+        : followUpStart.test(input.trim()) &&
+            !/\b[\w.-]+\.(?:tsx?|jsx?|py|mjs|go|rs|md|sql|vue|svelte)\b/i.test(
+              input,
+            )
+          ? "prefer"
+          : "none";
+  function chooseScope(mode: NonNullable<Session["scopeChoice"]>["mode"]) {
     if (!recent) return;
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
       ...prev,
-      scopeChoice: { turnId: recent.id, useSource },
+      scopeChoice: { turnId: recent.id, mode },
     }));
   }
   function rememberSource(turnId: string, citation: Citation) {
@@ -319,9 +322,11 @@ export function CodebaseQA({
     mutationFn: ({
       question,
       source,
+      onlySource,
     }: {
       question: string;
       source?: Citation;
+      onlySource: boolean;
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
@@ -329,13 +334,19 @@ export function CodebaseQA({
           question,
           director: true,
           depth,
-          ...(source && {
-            path_prefix: source.path,
-            context:
-              source.symbol && source.symbol.trim().length <= 160
-                ? source.symbol
-                : undefined,
-          }),
+          ...(source &&
+            (onlySource
+              ? {
+                  path_prefix: source.path,
+                  context:
+                    source.symbol && source.symbol.trim().length <= 160
+                      ? source.symbol
+                      : undefined,
+                }
+              : {
+                  preferred_path: source.path,
+                  preferred_line: source.start_line,
+                })),
         }),
       }),
     onSuccess: (response, { question }) => {
@@ -354,7 +365,11 @@ export function CodebaseQA({
     event.preventDefault();
     const q = input.trim();
     if (!q || pending) return;
-    ask.mutate({ question: q, source: scoped ? recentCitation : undefined });
+    ask.mutate({
+      question: q,
+      source: sourceMode !== "none" ? recentCitation : undefined,
+      onlySource: sourceMode === "only",
+    });
   };
 
   const toggleSave = (item: Turn) => {
@@ -448,21 +463,38 @@ export function CodebaseQA({
           >
             {pending ? "Searching source…" : "Ask"}
           </button>
-          {recentCitation && recentCitation.path.length <= 512 && (
+          {sourceAvailable && recentCitation && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-              {scoped && (
+              {sourceMode !== "none" && (
                 <p className="min-w-0 [overflow-wrap:anywhere]">
-                  Follow-up source: <code>{recentCitation.path}</code>
+                  {sourceMode === "only"
+                    ? "Only this file: "
+                    : "Prioritizing: "}
+                  <code>{recentCitation.path}</code>
                 </p>
               )}
-              <button
-                type="button"
-                className="action px-2 py-1 text-xs"
-                onClick={() => chooseScope(!scoped)}
-                disabled={pending}
-              >
-                {scoped ? "Search entire repository" : "Use previous source"}
-              </button>
+              {sourceMode !== "only" && (
+                <button
+                  type="button"
+                  className="action px-2 py-1 text-xs"
+                  onClick={() => chooseScope("only")}
+                  disabled={pending}
+                >
+                  Search only this file
+                </button>
+              )}
+              {sourceMode !== "none" && (
+                <button
+                  type="button"
+                  className="action px-2 py-1 text-xs"
+                  onClick={() => chooseScope("none")}
+                  disabled={pending}
+                >
+                  {sourceMode === "only"
+                    ? "Search entire repository"
+                    : "Clear file preference"}
+                </button>
+              )}
             </div>
           )}
         </form>

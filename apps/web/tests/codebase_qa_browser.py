@@ -146,14 +146,16 @@ def verify(url, chromium, width):
         assert asked == questions
         assert all("path_prefix" not in body for body in request_bodies)
 
-        # An implicit follow-up searches the previous evidence, not the whole repo.
-        scope = qa.get_by_role("button", name="Search entire repository")
+        # An implicit follow-up prefers the previous file, without excluding others.
+        scope = qa.get_by_role("button", name="Clear file preference")
         prompt.fill("If I type uppercase letters, what happens?")
         expect(scope).to_be_visible()
-        expect(qa.get_by_text(f"Follow-up source: {FILE['path']}")).to_be_visible()
+        expect(qa.get_by_text(f"Prioritizing: {FILE['path']}")).to_be_visible()
         prompt.press("Enter")
         expect(turns).to_have_count(3)
-        assert request_bodies[-1]["path_prefix"] == FILE["path"]
+        assert request_bodies[-1]["preferred_path"] == FILE["path"]
+        assert request_bodies[-1]["preferred_line"] == CITATION["start_line"]
+        assert "path_prefix" not in request_bodies[-1]
 
         # Clear the scope for an otherwise implicit continuation.
         prompt.fill("What about its tests?")
@@ -162,12 +164,13 @@ def verify(url, chromium, width):
         prompt.press("Enter")
         expect(turns).to_have_count(4)
         assert "path_prefix" not in request_bodies[-1]
+        assert "preferred_path" not in request_bodies[-1]
 
         # Explicit new questions stay broad unless the user opts in.
         prompt.fill("How does the router work?")
         expect(scope).to_have_count(0)
-        qa.get_by_role("button", name="Use previous source").click()
-        expect(scope).to_be_visible()
+        qa.get_by_role("button", name="Search only this file").click()
+        expect(qa.get_by_role("button", name="Search entire repository")).to_be_visible()
         prompt.press("Enter")
         expect(turns).to_have_count(5)
         assert request_bodies[-1]["path_prefix"] == FILE["path"]

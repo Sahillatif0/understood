@@ -51,6 +51,8 @@ def search(
     *,
     language: str | None = None,
     path_prefix: str | None = None,
+    preferred_path: str | None = None,
+    preferred_line: int | None = None,
     limit: int = 8,
     mode: SearchMode = "hybrid",
     embedder: Embedder | None = None,
@@ -110,6 +112,24 @@ def search(
                 + [row for row in selected[1:] if row[0].id not in neighbor_ids]
             )[:limit]
             effective = "graph"
+
+    if preferred_path and not path_prefix and limit > 1:
+        # Keep one previous excerpt near the top without restricting repository-wide search.
+        # The exact cited line also works for follow-ups with no useful lexical overlap.
+        preferred = base.options(*EXCERPT_FIELDS).where(SourceFile.path == preferred_path)
+        if preferred_line is not None:
+            preferred = preferred.where(
+                CodeChunk.start_line <= preferred_line, CodeChunk.end_line >= preferred_line
+            )
+        row = db.execute(
+            preferred.order_by(CodeChunk.symbol.is_(None), CodeChunk.start_line).limit(1)
+        ).first()
+        if row is not None and (not selected or selected[0][0].id != row[0].id):
+            selected = [
+                *selected[:1],
+                (*row, 0.0),
+                *(item for item in selected[1:] if item[0].id != row[0].id),
+            ]
 
     seen = set()
     excerpts = []

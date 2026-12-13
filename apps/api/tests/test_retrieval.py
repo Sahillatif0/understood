@@ -575,6 +575,27 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert not search(db, current.id, "authorize", path_prefix="private").results
         assert not search(db, current.id, "authorize", language="typescript").results
 
+        hinted = search(
+            db,
+            current.id,
+            "authorize",
+            preferred_path=store.path,
+            preferred_line=2,
+            mode="graph",
+        )
+        assert [item.path for item in hinted.results] == [auth.path, store.path]
+        assert hinted.results[1].start_line <= 2 <= hinted.results[1].end_line
+
+        moved = search(
+            db, current.id, "cache", preferred_path=auth.path, preferred_line=1, mode="graph"
+        )
+        assert [item.path for item in moved.results] == [store.path, auth.path]
+        pinned = search(db, current.id, "cache", path_prefix=store.path, preferred_path=auth.path)
+        assert [item.path for item in pinned.results] == [store.path]
+        assert not search(
+            db, current.id, "unlikelytoken", preferred_path="private/legacy.py", preferred_line=1
+        ).results
+
         embedder = _Embedder()
         semantic = search(db, current.id, "access", mode="semantic", embedder=embedder)
         assert semantic.mode == "semantic"

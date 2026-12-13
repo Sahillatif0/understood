@@ -47,6 +47,8 @@ class SearchRequest(Filters):
 class QuestionRequest(Filters):
     question: str = Field(min_length=1, max_length=800)
     context: str | None = Field(default=None, min_length=1, max_length=160)
+    preferred_path: str | None = Field(default=None, min_length=1, max_length=512)
+    preferred_line: int | None = Field(default=None, ge=1, le=1_000_000_000)
     director: bool = False
     prediction_pilot: bool = False
     depth: Literal["simple", "detailed", "technical"] | None = None
@@ -145,6 +147,8 @@ def ask_source(
         question,
         language=request.language,
         path_prefix=request.path_prefix,
+        preferred_path=request.preferred_path,
+        preferred_line=request.preferred_line,
         mode="graph",
         embedder=None if request.director else configured_embedder(),
     )
