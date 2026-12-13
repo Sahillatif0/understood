@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, aliased, defer
 from app.architecture.models import GraphEdge, GraphNode
 from app.intelligence.providers import Embedder, ProviderUnavailable
 from app.repositories.models import SourceFile
-from app.retrieval.index import index_snapshot, query_terms
+from app.retrieval.index import index_snapshot, query_terms, terms
 from app.retrieval.models import ChunkEmbedding, CodeChunk
 
 type SearchMode = Literal["keyword", "semantic", "hybrid", "graph"]
@@ -102,7 +102,7 @@ def search(
             if row[0].symbol and row[0].symbol.casefold() in query.casefold()
         ]
         seeds = focused[:1] if focused else selected[: min(3, limit - 1)]
-        expanded = _expand(db, base, version_id, seeds, symbols_only=bool(focused))
+        expanded = _expand(db, base, version_id, seeds, query=query, symbols_only=bool(focused))
         neighbors = [row for row in expanded if row[0].id != selected[0][0].id]
         if neighbors:
             neighbor_ids = {row[0].id for row in neighbors}
@@ -278,13 +278,19 @@ def _fuse(*streams: Sequence[RankedChunk]) -> list[RankedChunk]:
 
 
 def _expand(
-    db: Session, base, version_id: UUID, seeds: list[RankedChunk], *, symbols_only: bool = False
+    db: Session,
+    base,
+    version_id: UUID,
+    seeds: list[RankedChunk],
+    *,
+    query: str,
+    symbols_only: bool = False,
 ) -> list[RankedChunk]:
     source, target = aliased(GraphNode), aliased(GraphNode)
     paths = {row[1].path for row in seeds}
     seed_symbols = {row[0].symbol for row in seeds if row[0].symbol}
     candidates = db.execute(
-        select(target.path, target.start_line)
+        select(target.path, target.start_line, target.kind)
         .select_from(GraphEdge)
         .join(source, (source.version_id == GraphEdge.version_id) & (source.id == GraphEdge.source))
         .join(target, (target.version_id == GraphEdge.version_id) & (target.id == GraphEdge.target))
@@ -296,19 +302,48 @@ def _expand(
             target.path.is_not(None),
             source.label.in_(seed_symbols) if symbols_only else source.path.in_(paths),
         )
-        .order_by(target.path, target.start_line)
+        .order_by(target.path, (target.kind == "file"), target.start_line)
         .limit(8)
     )
     selected = {}
-    for path, line in candidates:
+    extra = []
+    for path, line, kind in candidates:
         if path in selected:
             continue
         statement = base.options(*EXCERPT_FIELDS).where(SourceFile.path == path)
-        if line is not None:
-            statement = statement.where(CodeChunk.start_line <= line, CodeChunk.end_line >= line)
-        row = db.execute(statement.order_by(CodeChunk.start_line).limit(1)).first()
-        if row is not None:
-            selected[path] = (*row, 0.0)
+        if kind == "file":
+            # A module import points to line 1, not to the code using that import.
+            # Look for query-related implementation in a bounded set of chunks.
+            query_words = query_terms(query)
+            statement = statement.order_by(CodeChunk.symbol.is_(None))
+            if query_words:
+                ts_query = func.to_tsquery(text("'simple'::regconfig"), " | ".join(query_words))
+                statement = statement.order_by(
+                    func.ts_rank_cd(CodeChunk.search_vector, ts_query).desc()
+                )
+            options = list(db.execute(statement.order_by(CodeChunk.start_line).limit(24)))
+            words = set(query_words)
+            options.sort(
+                key=lambda item: (
+                    item[0].symbol is None,
+                    -len(words.intersection(terms(item[0].text))),
+                    -(item[0].end_line - item[0].start_line),
+                    item[0].start_line,
+                )
+            )
+            if options:
+                selected[path] = (*options[0], 0.0)
+                # A handler and its binding can fall into separate chunks.
+                if len(options) > 1 and words.intersection(terms(options[1][0].text)):
+                    extra.append((*options[1], 0.0))
+        else:
+            if line is not None:
+                statement = statement.where(
+                    CodeChunk.start_line <= line, CodeChunk.end_line >= line
+                )
+            row = db.execute(statement.order_by(CodeChunk.start_line).limit(1)).first()
+            if row is not None:
+                selected[path] = (*row, 0.0)
         if len(selected) == 2:
             break
-    return list(selected.values())
+    return [*selected.values(), *extra[:1]]

@@ -22,7 +22,7 @@ from app.repositories.models import Repository, RepositoryVersion, SourceFile, W
 from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import CodeChunk
-from app.retrieval.search import Excerpt, search
+from app.retrieval.search import Excerpt, _expand, search
 
 
 def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch):
@@ -42,8 +42,8 @@ def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch)
     neighbor = row("enqueue", "jobs.py")
     monkeypatch.setattr(module, "_keyword", lambda *args: [entry, unrelated])
 
-    def expand(db, base, version, seeds, *, symbols_only):
-        assert seeds == [entry] and symbols_only
+    def expand(db, base, version, seeds, *, query, symbols_only):
+        assert seeds == [entry] and symbols_only and query == "Explain import_repository"
         return [neighbor]
 
     monkeypatch.setattr(module, "_expand", expand)
@@ -605,6 +605,71 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert [item.path for item in hybrid.results] == [auth.path]
         assert len(embedder.batches[0]) == 3
         assert embedder.batches[1] == ["authorize"]
+
+        # File-level imports point at the module header, not an implementation line.
+        form = SourceFile(
+            version_id=current.id,
+            path="src/Form.tsx",
+            language="tsx",
+            text=(
+                'import React from "react";\n'
+                "export function Form() {\n"
+                "  function sendForm(event) {\n"
+                "    event.preventDefault();\n"
+                "    send(event);\n"
+                "  }\n"
+                "  return <form onSubmit={sendForm} />;\n"
+                "}\n"
+            ),
+            content_hash="f" * 64,
+        )
+        module, component, handler = (
+            GraphNode(
+                version_id=current.id,
+                id=key * 64,
+                path=form.path,
+                kind=kind,
+                label=label,
+                start_line=first,
+                end_line=last,
+                provenance="verified",
+            )
+            for key, kind, label, first, last in (
+                ("e", "file", form.path, 1, 8),
+                ("f", "function", "Form", 2, 8),
+                ("9", "function", "Form.sendForm", 3, 6),
+            )
+        )
+        db.add_all([form, module, component, handler])
+        db.flush()
+        db.add(
+            GraphEdge(
+                version_id=current.id,
+                id="8" * 64,
+                source=auth.id,
+                target=module.id,
+                kind="imports",
+                path=auth.path,
+                start_line=1,
+                end_line=1,
+                provenance="verified",
+            )
+        )
+        db.flush()
+        index_snapshot(db, current.id)
+        auth_chunk = db.scalar(select(CodeChunk).where(CodeChunk.file_id == files[0].id))
+        base = (
+            select(CodeChunk, SourceFile)
+            .join(SourceFile, SourceFile.id == CodeChunk.file_id)
+            .where(SourceFile.version_id == current.id)
+        )
+        neighbors = _expand(
+            db, base, current.id, [(auth_chunk, files[0], 1.0)], query="How does the form send?"
+        )
+        related = [chunk for chunk, file, _ in neighbors if file.id == form.id]
+        assert {chunk.start_line for chunk in related} == {3, 7}
+        assert any("preventDefault" in chunk.text for chunk in related)
+        assert any("onSubmit={sendForm}" in chunk.text for chunk in related)
 
 
 @pytest.mark.parametrize(
