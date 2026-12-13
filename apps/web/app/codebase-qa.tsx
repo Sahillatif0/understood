@@ -202,6 +202,10 @@ export function CodebaseQA({
   }
   const [saved, setSaved] = useState<SavedLesson[]>([]);
   const [storageError, setStorageError] = useState("");
+  const [lastSource, setLastSource] = useState<{
+    turnId: string;
+    citation: Citation;
+  }>();
   const [evidence, setEvidence] = useState<{
     turnId: string;
     versionId: string;
@@ -223,7 +227,10 @@ export function CodebaseQA({
         ? evidence
         : undefined;
     const current = original?.id === version.id;
-    const watchCitation = selected?.citation ?? citations[0];
+    const watchCitation =
+      selected?.citation ??
+      (lastSource?.turnId === turn.id ? lastSource.citation : undefined) ??
+      citations[0];
     return (
       <div className={styles.pair}>
         <div className="min-w-0 space-y-3">
@@ -242,6 +249,7 @@ export function CodebaseQA({
                     cite={cite}
                     selected={selected?.citation === cite}
                     onOpen={(opener) => {
+                      setLastSource({ turnId: turn.id, citation: cite });
                       if (tab === "ask" && turn.id === thread[0]?.id)
                         rememberSource(turn.id, cite);
                       setEvidence(
@@ -596,6 +604,7 @@ export function CodebaseQA({
                           (ref) => ref.path === path && ref.start_line === line,
                         );
                         if (citation) {
+                          setLastSource({ turnId: turn.id, citation });
                           if (turn.id === thread[0]?.id)
                             rememberSource(turn.id, citation);
                           setEvidence({
