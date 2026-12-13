@@ -771,12 +771,6 @@ body {
   min-width: 0;
   overflow: hidden;
 }
-.atlas-illustration {
-  width: 100%;
-  max-width: 100%;
-  height: auto;
-  display: block;
-}
 .atlas-feature-layout[data-started="true"] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1562,15 +1556,6 @@ body {
   .fg-workspace .fg-lesson-entry__purpose {
     font-size: 26px;
   }
-  .atlas-feature-preview:has(.atlas-publishing) > :is(h3, .atlas-eyebrow) {
-    display: none;
-  }
-  .atlas-feature-preview:has(.atlas-publishing) {
-    text-align: right;
-  }
-  .atlas-publishing {
-    text-align: left;
-  }
   .atlas-feature-preview .fg-primary {
     font-size: 22px;
     margin-right: 22px;
@@ -1717,22 +1702,6 @@ body {
   font: 550 1rem var(--fg-serif);
 }
 
-@media (min-width: 1000px) {
-  .atlas-feature-layout:has(.atlas-publishing) {
-    grid-template-columns: minmax(230px, 0.69fr) minmax(0, 1.45fr);
-    padding-top: 2rem;
-  }
-
-  .atlas-feature-preview:has(.atlas-publishing) {
-    padding-inline: 1.35rem 0;
-  }
-
-  .atlas-publishing .atlas-publishing__caption {
-    font-size: clamp(16px, 1.45vw, 23px);
-    line-height: 1.12;
-  }
-}
-
 .byte-lab h3 {
   color: #232031;
 }
@@ -1870,10 +1839,6 @@ body {
 }
 
 @media (min-width: 1000px) {
-  .atlas-publishing svg {
-    max-height: 350px;
-  }
-
   .atlas-feature-preview .fg-primary {
     min-width: 16rem;
   }
@@ -1944,8 +1909,7 @@ body {
 }
 
 /* Keep source labels in reflowable HTML, independent of the artwork scale. */
-.atlas-entry-art,
-.atlas-screen-steps {
+.atlas-entry-art {
   display: grid;
   gap: 0.65rem;
   margin-block: 0.75rem 1rem;
@@ -1979,23 +1943,9 @@ body {
 .atlas-entry-art code {
   font-size: 0.8125rem;
 }
-.atlas-screen-steps {
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-}
-.atlas-screen-steps strong,
 .atlas-entry-art strong {
   display: block;
   font: 650 1rem / 1.3 var(--fg-serif);
-}
-.atlas-publishing__caption {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-@container (width < 40rem) {
-  .atlas-publishing svg text {
-    display: none;
-  }
 }
 @container (width < 28rem) {
   .atlas-entry-art {
@@ -2014,24 +1964,6 @@ body {
   .atlas-entry-art > svg {
     width: 1.5rem;
     transform: rotate(90deg);
-  }
-  .atlas-screen-steps {
-    grid-auto-flow: row;
-    text-align: left;
-    list-style: decimal;
-    padding-left: 1.3rem;
-  }
-  .atlas-publishing {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .atlas-publishing svg {
-    grid-row: 1;
-  }
-  .atlas-publishing .atlas-publishing__caption {
-    grid-row: auto;
-    justify-self: start;
-    max-width: none;
-    font-size: 0.875rem;
   }
 }
 
@@ -2076,17 +2008,6 @@ body {
     gap: 1.5rem;
     padding-top: 2rem;
   }
-  .fg-workspace .atlas-publishing svg {
-    max-height: 340px;
-  }
-  .fg-workspace .atlas-publishing__caption {
-    font-size: clamp(19px, 1.46vw, 24px);
-    max-width: 22ch;
-  }
-  .fg-workspace .atlas-publishing__caption span {
-    width: 1.7em;
-    height: 1.7em;
-  }
   .fg-workspace .atlas-role-filter button {
     font: 500 19px var(--fg-serif);
     padding: 9px 22px;
@@ -2119,27 +2040,12 @@ body {
   }
 }
 
-@media (min-width: 1150px) {
-  .fg-workspace .atlas-publishing__action {
-    max-width: none;
-  }
-  .fg-workspace .atlas-publishing svg {
-    max-height: min(30vh, 310px);
-  }
-  .fg-workspace .atlas-publishing {
-    margin-block: 0 12px;
-  }
-}
-
 @media (min-width: 1150px) and (max-height: 850px) {
   .fg-workspace .fg-lesson-entry h1.fg-lesson-entry__title--long {
     font-size: 2.25vw;
   }
   .fg-workspace .fg-lesson-entry .atlas-feature-layout[data-started="false"] {
     padding-top: 1rem;
-  }
-  .fg-workspace .atlas-publishing__caption {
-    font-size: 17px;
   }
   .fg-workspace .fg-page.fg-today {
     padding-top: 12px;
