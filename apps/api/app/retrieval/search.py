@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased, defer
 
@@ -20,6 +20,8 @@ type SearchMode = Literal["keyword", "semantic", "hybrid", "graph"]
 RESULT_POOL = 40
 EMBED_BATCH = 16
 EXACT_VECTOR_LIMIT = 1000
+CALL_SEED_LIMIT = 8
+CALL_EVIDENCE_LIMIT = 2
 EXCERPT_FIELDS = (
     defer(SourceFile.text),
     defer(CodeChunk.search_vector),
@@ -96,6 +98,8 @@ def search(
         effective = "keyword"
 
     if mode == "graph" and selected and limit > 1:
+        # Follow calls from relevant candidates even if prose or file headers rank higher.
+        callers = selected[: min(limit, CALL_SEED_LIMIT)]
         focused = [
             row
             for row in selected
@@ -111,6 +115,18 @@ def search(
                 + neighbors
                 + [row for row in selected[1:] if row[0].id not in neighbor_ids]
             )[:limit]
+            effective = "graph"
+
+        if limit >= 4 and (linked := _call_evidence(db, base, version_id, callers)):
+            # Reserve a small slice for caller + helper, without replacing the leading hits.
+            reserved = {row[0].id for row in linked}
+            head = selected[:2]
+            leading = {row[0].id for row in head}
+            selected = [
+                *head,
+                *(row for row in linked if row[0].id not in leading),
+                *(row for row in selected[2:] if row[0].id not in reserved),
+            ]
             effective = "graph"
 
     if preferred_path and not path_prefix and limit > 1:
@@ -275,6 +291,65 @@ def _fuse(*streams: Sequence[RankedChunk]) -> list[RankedChunk]:
             scores[chunk.id] += 1 / (60 + rank)
     ordering = sorted(scores, key=lambda key: (-scores[key], key))
     return [(*rows[identifier], scores[identifier]) for identifier in ordering]
+
+
+def _call_evidence(
+    db: Session, base, version_id: UUID, callers: list[RankedChunk]
+) -> list[RankedChunk]:
+    """Follow a bounded set of statically resolved cross-file calls in retrieved spans."""
+    candidates = [
+        (chunk, file, score)
+        for chunk, file, score in callers
+        if file.language not in {"markdown", "json", "text", "yaml", "toml"}
+    ]
+    if not candidates:
+        return []
+    call_spans = [
+        and_(
+            GraphEdge.path == file.path,
+            GraphEdge.start_line.between(chunk.start_line, chunk.end_line),
+        )
+        for chunk, file, _ in candidates
+    ]
+    priority = case(*[(span, rank) for rank, span in enumerate(call_spans)], else_=len(call_spans))
+    target = aliased(GraphNode)
+    linked = db.execute(
+        base.options(*EXCERPT_FIELDS)
+        .join(
+            target,
+            and_(
+                target.version_id == version_id,
+                target.path == SourceFile.path,
+                target.start_line.between(CodeChunk.start_line, CodeChunk.end_line),
+            ),
+        )
+        .join(
+            GraphEdge,
+            and_(GraphEdge.target == target.id, GraphEdge.version_id == target.version_id),
+        )
+        .add_columns(priority.label("caller_rank"))
+        .where(
+            target.kind.in_(("function", "method")),
+            GraphEdge.kind == "calls",
+            GraphEdge.path != target.path,
+            or_(*call_spans),
+        )
+        .order_by(
+            priority, GraphEdge.start_line, SourceFile.path, CodeChunk.start_line, CodeChunk.id
+        )
+        .limit(CALL_SEED_LIMIT * 2)
+    )
+    rows: dict[UUID, RankedChunk] = {}
+    seen_helpers = set()
+    for helper, file, rank in linked:
+        if helper.id not in seen_helpers:
+            seen_helpers.add(helper.id)
+            caller = candidates[rank]
+            rows.setdefault(caller[0].id, caller)
+            rows.setdefault(helper.id, (helper, file, 0.0))
+        if len(seen_helpers) >= CALL_EVIDENCE_LIMIT:
+            break
+    return list(rows.values())
 
 
 def _expand(

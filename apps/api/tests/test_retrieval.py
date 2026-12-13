@@ -22,7 +22,7 @@ from app.repositories.models import Repository, RepositoryVersion, SourceFile, W
 from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import CodeChunk
-from app.retrieval.search import Excerpt, _expand, search
+from app.retrieval.search import Excerpt, _call_evidence, _expand, search
 
 
 def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch):
@@ -47,6 +47,7 @@ def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch)
         return [neighbor]
 
     monkeypatch.setattr(module, "_expand", expand)
+    monkeypatch.setattr(module, "_call_evidence", lambda *_: [])
     db = SimpleNamespace(scalar=lambda *args: uuid4())
     result = search(db, uuid4(), "Explain import_repository", mode="graph")
     assert result.mode == "graph"
@@ -663,6 +664,16 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
             .join(SourceFile, SourceFile.id == CodeChunk.file_id)
             .where(SourceFile.version_id == current.id)
         )
+        linked = _call_evidence(db, base, current.id, [(auth_chunk, files[0], 1.0)])
+        assert [(file.path, chunk.symbol) for chunk, file, _ in linked] == [
+            (auth.path, "authorize"),
+            (store.path, "lookup"),
+        ]
+        assert not _call_evidence(
+            db, base.where(SourceFile.path == auth.path), current.id, [(auth_chunk, files[0], 1.0)]
+        )
+        assert not _call_evidence(db, base, other.id, [(auth_chunk, files[0], 1.0)])
+
         neighbors = _expand(
             db, base, current.id, [(auth_chunk, files[0], 1.0)], query="How does the form send?"
         )
