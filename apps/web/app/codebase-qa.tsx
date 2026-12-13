@@ -8,15 +8,16 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useState } from "react";
+import styles from "./answer-evidence.module.css";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
+import { CodeDrawer } from "./code-drawer";
 import { useDepth } from "./depth-context";
 import {
   type QuestionBlock,
   QuestionTeaching,
   type TeachingClaim,
 } from "./question-teaching";
-import { SourcePreview } from "./source-preview";
 import type { TeachingVisual } from "./teaching-director";
 
 type Citation = {
@@ -88,10 +89,12 @@ function readLessons(repoId: string): SavedLesson[] {
 
 function CitationButton({
   cite,
+  selected,
   onOpen,
 }: {
   cite: Citation;
-  onOpen: () => void;
+  selected: boolean;
+  onOpen: (opener: HTMLButtonElement) => void;
 }) {
   const range = `${cite.start_line}–${cite.end_line}`;
   return (
@@ -99,7 +102,8 @@ function CitationButton({
       type="button"
       aria-label={`${cite.path}:${range}`}
       className="action min-w-0 max-w-full flex-wrap gap-2 py-2 text-left font-mono text-xs"
-      onClick={onOpen}
+      aria-expanded={selected}
+      onClick={(event) => onOpen(event.currentTarget)}
     >
       <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
         {cite.path}
@@ -119,18 +123,18 @@ export function CodebaseQA({
   snapshots,
   latestPublishedId,
   base,
-  open,
+  openInWorkspace,
 }: {
   repoId: string;
   version: Version;
   snapshots: Version[];
   latestPublishedId?: string;
   base: string;
-  open: (path: string, line: number) => void;
+  openInWorkspace: (path: string, line: number) => void;
 }) {
   const { depth } = useDepth();
   const id = useId();
-  const [view, setView] = useState<"ask" | "saved">("ask");
+  const [view, setActiveView] = useState<"ask" | "saved">("ask");
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -153,10 +157,82 @@ export function CodebaseQA({
   }
   const [saved, setSaved] = useState<SavedLesson[]>([]);
   const [storageError, setStorageError] = useState("");
-  const [preview, setPreview] = useState<{
+  const [evidence, setEvidence] = useState<{
+    turnId: string;
+    versionId: string;
     citation: Citation;
-    version: Version;
+    opener: HTMLButtonElement;
   }>();
+
+  function setView(next: typeof view) {
+    if (next !== view) setEvidence(undefined);
+    setActiveView(next);
+  }
+
+  function renderAnswer(turn: Turn, tab: typeof view, original?: Version) {
+    const { answer, citations } = turn.response;
+    const selected =
+      tab === view &&
+      evidence?.turnId === turn.id &&
+      evidence.versionId === original?.id
+        ? evidence
+        : undefined;
+    const current = original?.id === version.id;
+    return (
+      <div className={styles.pair}>
+        <div className="min-w-0 space-y-3">
+          <div className="whitespace-pre-wrap text-sm leading-relaxed">
+            {answer}
+          </div>
+          {original && citations.length > 0 && (
+            <div className="space-y-1.5 border-t border-line pt-2">
+              <p className="text-xs font-semibold text-muted">
+                Cited source ({citations.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {citations.map((cite) => (
+                  <CitationButton
+                    key={cite.id}
+                    cite={cite}
+                    selected={selected?.citation === cite}
+                    onOpen={(opener) =>
+                      setEvidence(
+                        selected?.opener === opener
+                          ? undefined
+                          : {
+                              turnId: turn.id,
+                              versionId: original.id,
+                              citation: cite,
+                              opener,
+                            },
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        {selected && original && (
+          <CodeDrawer
+            besideAnswer
+            opener={selected.opener}
+            base={
+              current ? base : `/repositories/${repoId}/versions/${original.id}`
+            }
+            revision={`${original.id === latestPublishedId ? "Current" : "Historical"} · ${revisionLabel(original)}`}
+            target={{
+              path: selected.citation.path,
+              line: selected.citation.start_line,
+              endLine: selected.citation.end_line,
+            }}
+            onClose={() => setEvidence(undefined)}
+            onOpenFullWorkspace={current ? openInWorkspace : undefined}
+          />
+        )}
+      </div>
+    );
+  }
 
   useEffect(() => {
     function load() {
@@ -371,25 +447,7 @@ export function CodebaseQA({
                     {turn.response.generation_error}
                   </p>
                 )}
-                <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                  {turn.response.answer}
-                </div>
-                {turn.response.citations.length > 0 && (
-                  <div className="space-y-1.5 border-t border-line pt-2">
-                    <p className="text-xs font-semibold text-muted">
-                      Cited source ({turn.response.citations.length})
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {turn.response.citations.map((cite) => (
-                        <CitationButton
-                          key={cite.id}
-                          cite={cite}
-                          onOpen={() => open(cite.path, cite.start_line)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {renderAnswer(turn, "ask", version)}
                 {turn.response.teaching &&
                   turn.response.teaching.length > 0 &&
                   turn.response.claims && (
@@ -402,7 +460,18 @@ export function CodebaseQA({
                       base={base}
                       identity={turn.id}
                       initialDepth={depth}
-                      open={open}
+                      open={(path, line, opener) => {
+                        const citation = turn.response.citations.find(
+                          (ref) => ref.path === path && ref.start_line === line,
+                        );
+                        if (citation)
+                          setEvidence({
+                            turnId: turn.id,
+                            versionId: version.id,
+                            citation,
+                            opener,
+                          });
+                      }}
                     />
                   )}
               </article>
@@ -455,66 +524,32 @@ export function CodebaseQA({
                     Remove
                   </button>
                 </div>
-                <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                  {item.response.answer}
-                </div>
-                {item.response.citations.length > 0 &&
-                  (original ? (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {item.response.citations.map((cite) => (
-                        <CitationButton
-                          key={cite.id}
-                          cite={cite}
-                          onOpen={() =>
-                            original.id === version.id
-                              ? open(cite.path, cite.start_line)
-                              : setPreview({
-                                  citation: cite,
-                                  version: original,
-                                })
-                          }
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-2 text-sm">
-                      <p className="text-muted">
-                        {item.versionId
-                          ? "Original snapshot unavailable."
-                          : "Saved before snapshot tracking."}{" "}
-                        Only the saved evidence is shown.
-                      </p>
-                      {item.response.citations.map((cite) => (
-                        <details key={cite.id}>
-                          <summary className="cursor-pointer break-all font-mono text-xs">
-                            {cite.path}:{cite.start_line}
-                          </summary>
-                          <pre className="overflow-auto text-xs">
-                            {cite.text || "No excerpt was saved."}
-                          </pre>
-                        </details>
-                      ))}
-                    </div>
-                  ))}
+                {renderAnswer(item, "saved", original)}
+                {item.response.citations.length > 0 && !original && (
+                  <div className="space-y-2 text-sm">
+                    <p className="text-muted">
+                      {item.versionId
+                        ? "Original snapshot unavailable."
+                        : "Saved before snapshot tracking."}{" "}
+                      Only the saved evidence is shown.
+                    </p>
+                    {item.response.citations.map((cite) => (
+                      <details key={cite.id}>
+                        <summary className="cursor-pointer break-all font-mono text-xs">
+                          {cite.path}:{cite.start_line}
+                        </summary>
+                        <pre className="overflow-auto text-xs">
+                          {cite.text || "No excerpt was saved."}
+                        </pre>
+                      </details>
+                    ))}
+                  </div>
+                )}
               </article>
             );
           })
         )}
       </div>
-      {preview && (
-        <SourcePreview
-          root={`/repositories/${repoId}/versions`}
-          version={preview.version}
-          latestPublishedId={latestPublishedId}
-          citation={{
-            ...preview.citation,
-            side: "after",
-            content: preview.citation.text,
-            version_id: preview.version.id,
-          }}
-          close={() => setPreview(undefined)}
-        />
-      )}
     </section>
   );
 }

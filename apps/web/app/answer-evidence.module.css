@@ -1,0 +1,12 @@
+.pair:has(> aside) {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(0.875rem, 1.8vw, 1.75rem);
+  align-items: start;
+}
+
+.pair button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-panel));
+  border-color: var(--color-accent);
+  box-shadow: inset 3px 0 var(--color-accent);
+}

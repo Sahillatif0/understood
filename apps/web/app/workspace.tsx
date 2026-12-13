@@ -1205,7 +1205,7 @@ function ProjectExperience({
                 version={version}
                 snapshots={snapshots}
                 latestPublishedId={repository.latest_version?.id}
-                open={(path, line) => showAdvanced({ path, line })}
+                openInWorkspace={openInWorkspace}
               />
             </AtlasPanel>
             <div className="fg-lesson-entry__tools">

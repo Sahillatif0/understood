@@ -33,6 +33,12 @@ export type QuestionBlock = {
   scene?: ExperienceId | null;
 };
 
+type OpenSource = (
+  path: string,
+  line: number,
+  opener: HTMLButtonElement,
+) => void;
+
 type Reference = {
   id: string;
   path: string;
@@ -63,7 +69,7 @@ export function QuestionTeaching({
   claims: TeachingClaim[];
   references: Reference[];
   uncertainties: string[];
-  open?: (path: string, line: number) => void;
+  open?: OpenSource;
   identity: string;
   visual?: TeachingVisual | null;
   base: string;
@@ -232,7 +238,7 @@ function ReadingBlock({
   depth: Depth;
   claims: TeachingClaim[];
   citations: Map<string, Reference>;
-  open?: (path: string, line: number) => void;
+  open?: OpenSource;
   analogy?: string | null;
 }) {
   const [active, setActive] = useState(0);
@@ -312,7 +318,7 @@ function ClaimSources({
   claim: TeachingClaim;
   citations: Map<string, Reference>;
   depth: Depth;
-  open?: (path: string, line: number) => void;
+  open?: OpenSource;
 }) {
   return (
     <div className="fg-journey-description fg-lesson-reading">
@@ -333,7 +339,9 @@ function ClaimSources({
             type="button"
             title={fullLabel}
             key={id}
-            onClick={() => open(ref.path, ref.start_line)}
+            onClick={(event) =>
+              open(ref.path, ref.start_line, event.currentTarget)
+            }
           >
             {label}
           </button>
