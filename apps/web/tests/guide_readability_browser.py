@@ -160,7 +160,7 @@ def verify(browser, url, width, captures=None):
         return route.fulfill(status=404, json={"message": "No fixture"})
 
     page.route("**/*", replay)
-    page.goto(url, wait_until="domcontentloaded", timeout=90000)
+    page.goto(url + "/?tab=Today", wait_until="domcontentloaded", timeout=90000)
     masthead = page.locator(".workbench-masthead")
     expect(masthead).to_contain_text("Indexed revision")
     expect(masthead.locator("code")).to_have_text(VERS["commit_sha"][:10])

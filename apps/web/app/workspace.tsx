@@ -99,7 +99,7 @@ function Explorer() {
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
-  const [atlasView, setAtlasView] = useState<AtlasView>("features");
+  const [atlasView, setAtlasView] = useState<AtlasView>("ask");
   const [routeReady, setRouteReady] = useState(false);
   const [destination, setDestination] = useState<
     "heading" | "search" | "ask"
@@ -111,11 +111,17 @@ function Explorer() {
     if (repoParam) selectRepository(repoParam);
     if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
     const view = params.get("atlas");
-    if (
-      tabParam === "Today" &&
-      (view === "briefing" || view === "ask" || view === "system")
-    )
-      setAtlasView(view);
+    // A legacy ?tab=Today link (without atlas) opens Features & Flows.
+    if (!tabParam || tabParam === "Today") {
+      if (
+        view === "features" ||
+        view === "briefing" ||
+        view === "ask" ||
+        view === "system"
+      )
+        setAtlasView(view);
+      else if (tabParam === "Today" && !view) setAtlasView("features");
+    }
     setRouteReady(true);
   }, []);
   const settings = useQuery({
@@ -145,6 +151,15 @@ function Explorer() {
         ? 1800
         : false,
   });
+  function openRepository(id: string) {
+    setMenuOpen(false);
+    selectRepository(id);
+    selectSnapshot(undefined);
+    setImportOpen(false);
+    setAtlasView("ask");
+    setTab("Today");
+  }
+
   const enqueue = useMutation({
     mutationFn: () =>
       api<Handle>("/repositories", {
@@ -154,12 +169,11 @@ function Explorer() {
           branch: branch.trim() || null,
         }),
       }),
-    onSuccess: (result) => {
-      selectRepository(result.repository_id);
-      setImportOpen(false);
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ["repositories"] });
+      openRepository(result.repository_id);
       setUrl("");
       setBranch("");
-      return client.invalidateQueries({ queryKey: ["repositories"] });
     },
   });
   const localAccess = useQuery({
@@ -177,11 +191,10 @@ function Explorer() {
         method: "POST",
         body: JSON.stringify({ path: localRoot, authorized: localAuthorized }),
       }),
-    onSuccess: (result) => {
-      selectRepository(result.repository_id);
-      setImportOpen(false);
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ["repositories"] });
+      openRepository(result.repository_id);
       setLocalAuthorized(false);
-      return client.invalidateQueries({ queryKey: ["repositories"] });
     },
   });
   const sharing = useMutation({
@@ -383,14 +396,7 @@ function Explorer() {
                 aria-label="Project"
                 className="action"
                 value={repository.id}
-                onChange={(event) => {
-                  setMenuOpen(false);
-                  selectRepository(event.target.value);
-                  selectSnapshot(undefined);
-                  setImportOpen(false);
-                  setAtlasView("features");
-                  setTab("Today");
-                }}
+                onChange={(event) => openRepository(event.target.value)}
               >
                 {repositories.data?.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -828,7 +834,8 @@ function Explorer() {
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
-                Your briefing will appear after the first revision is indexed.
+                Once indexing finishes, ask a question or browse the Feature
+                Atlas.
               </p>
             )}
           </div>
@@ -839,7 +846,7 @@ function Explorer() {
 }
 
 const navigation = ["Today", "Understand", "Changes", "Knowledge"] as const;
-const pageLinks = [...navigation, "Ask"] as const;
+const pageLinks = ["Ask", ...navigation] as const;
 const pageLabels = {
   Today: "Feature Atlas",
   Understand: "Code Guide",
@@ -1079,7 +1086,9 @@ function ProjectExperience({
             <div className="workbench-masthead">
               <div>
                 <p className="fg-lesson-entry__label">
-                  {projectDisplayName(repository)} / Feature Atlas
+                  {atlasView === "ask"
+                    ? "Source-grounded Q&A"
+                    : `${projectDisplayName(repository)} / Feature Atlas`}
                 </p>
                 <h1
                   tabIndex={-1}
@@ -1089,7 +1098,9 @@ function ProjectExperience({
                       : undefined
                   }
                 >
-                  What can you do in {projectDisplayName(repository)}?
+                  {atlasView === "ask"
+                    ? `Ask about ${projectDisplayName(repository)}`
+                    : `What can you do in ${projectDisplayName(repository)}?`}
                 </h1>
               </div>
               <p className="workbench-revision">

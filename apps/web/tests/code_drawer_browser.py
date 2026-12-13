@@ -95,7 +95,7 @@ def verify(browser, url, width, height):
     )
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/*", replay)
-    page.goto(url, wait_until="domcontentloaded", timeout=90000)
+    page.goto(url + "/?tab=Today", wait_until="domcontentloaded", timeout=90000)
     trigger = page.get_by_role("button", name="View source", exact=True)
     trigger.click(timeout=20000)
     drawer = page.get_by_role(
