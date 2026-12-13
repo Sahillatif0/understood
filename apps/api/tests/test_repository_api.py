@@ -68,6 +68,12 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                         SourceFile(
                             "lib.py", Language.PYTHON, "def hello():\n    return 1\n", "b" * 64
                         ),
+                        SourceFile(
+                            "ui.py",
+                            Language.PYTHON,
+                            "def checked_state(saved):\n    return bool(saved)\n",
+                            "c" * 64,
+                        ),
                     ),
                 )
                 monkeypatch.setattr(
@@ -125,6 +131,53 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 assert supported.status_code == 200
                 assert supported.json()["evidence_status"] == "sufficient"
                 assert not supported.json()["insufficient_evidence"]
+                calls = []
+
+                class MultiPart:
+                    def generate_structured(self, _system, payload):
+                        files = {item["path"]: item["id"] for item in payload["evidence"]}
+                        calls.append(set(files))
+                        answer = {
+                            "insufficient_evidence": False,
+                            "claims": [
+                                {"text": "hello returns 1.", "citation_ids": [files["lib.py"]]}
+                            ],
+                        }
+                        if "ui.py" in files:
+                            answer["claims"].append(
+                                {
+                                    "text": "The checked state follows the saved selection.",
+                                    "citation_ids": [files["ui.py"]],
+                                }
+                            )
+                        else:
+                            answer["limitation"] = (
+                                "The checkbox implementation is outside this file."
+                            )
+                        return answer
+
+                monkeypatch.setattr(
+                    "app.retrieval.routes.configured_v3_generator", lambda: MultiPart()
+                )
+                parts = {
+                    "question": (
+                        "What value does the hello function return? "
+                        "When does the picker mark a saved value checked?"
+                    ),
+                    "director": True,
+                }
+                combined = await client.post(base + "/questions", json=parts)
+                assert combined.status_code == 200, combined.text
+                assert combined.json()["evidence_status"] == "sufficient"
+                assert combined.json()["diagnostics"]["question_parts"] == 2
+                assert calls == [{"lib.py", "ui.py"}]
+                scoped = await client.post(
+                    base + "/questions", json={**parts, "path_prefix": "lib.py"}
+                )
+                assert scoped.status_code == 200, scoped.text
+                assert scoped.json()["evidence_status"] == "partial"
+                assert calls == [{"lib.py", "ui.py"}, {"lib.py"}]
+
                 wrong_version = base.rsplit("/", 1)[0] + f"/{uuid4()}"
                 assert (
                     await client.post(wrong_version + "/questions", json=question)

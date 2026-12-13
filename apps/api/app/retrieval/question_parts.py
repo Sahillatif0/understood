@@ -8,6 +8,7 @@ from app.retrieval.search import Excerpt
 
 MAX_QUESTION_PARTS = 3
 MAX_EVIDENCE = 8
+CONTEXT_CHARACTERS = 10_000
 BOUNDARY = re.compile(r"`+[^`\n]+`+|\?(?=\s|$)")
 
 
@@ -27,6 +28,10 @@ def multipart_questions(question: str) -> list[str]:
     return parts if len(parts) >= 2 else []
 
 
+def excerpt_context_size(item: Excerpt) -> int:
+    return len(item.text) + len(item.path) + 100
+
+
 def cover_question_parts(
     full: Sequence[Excerpt], parts: Sequence[Sequence[Excerpt]]
 ) -> list[Excerpt]:
@@ -36,10 +41,24 @@ def cover_question_parts(
     # Single-term symbol mentions can dominate normal search (e.g. "classes"
     # inside "Add Classes"). Clause-local lexical scores are more specific here.
     per_part = (MAX_EVIDENCE - 2) // len(parts)
-    ranked = [sorted(group, key=lambda item: -item.score)[:per_part] for group in parts]
+    part_budget = (CONTEXT_CHARACTERS * 9 // 10) // len(parts)
+    packed = []
+    for group in parts:
+        remaining = part_budget
+        selected = {}
+        for item in sorted(group, key=lambda item: -item.score):
+            location = (item.path, item.start_line, item.end_line)
+            cost = excerpt_context_size(item)
+            if location in selected or cost > remaining:
+                continue
+            remaining -= cost
+            selected[location] = item
+            if len(selected) == per_part:
+                break
+        packed.append(list(selected.values()))
     evidence: dict[tuple[str, int, int], Excerpt] = {}
     for index in range(per_part):
-        for group in ranked:
+        for group in packed:
             if index < len(group):
                 item = group[index]
                 evidence.setdefault((item.path, item.start_line, item.end_line), item)

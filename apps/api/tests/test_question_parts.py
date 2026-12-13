@@ -1,6 +1,11 @@
 from uuid import uuid4
 
-from app.retrieval.question_parts import cover_question_parts, multipart_questions
+from app.retrieval.question_parts import (
+    CONTEXT_CHARACTERS,
+    cover_question_parts,
+    excerpt_context_size,
+    multipart_questions,
+)
 from app.retrieval.search import Excerpt
 
 
@@ -49,3 +54,17 @@ def test_coverage_reserves_evidence_for_both_parts_and_deduplicates():
     assert actual[:2] == [table[0], checkbox]
     assert actual.count(checkbox) == 1 and len(actual) == 8
     assert cover_question_parts(table, [table, []]) == table
+
+
+def test_each_part_can_keep_small_decisive_excerpt_within_prompt_budget():
+    table_one = _excerpt("table.tsx", 1, 4).model_copy(update={"text": "t" * 1900})
+    table_two = _excerpt("table.tsx", 2, 3).model_copy(update={"text": "t" * 2100})
+    picker_ui = _excerpt("picker.tsx", 100, 5).model_copy(update={"text": "p" * 2200})
+    noisy_picker = _excerpt("picker.tsx", 50, 4).model_copy(update={"text": "p" * 2800})
+    predicate = _excerpt("picker.tsx", 24, 3).model_copy(update={"text": "p" * 1100})
+    actual = cover_question_parts(
+        [table_one, table_two, picker_ui, noisy_picker],
+        [[table_one, table_two], [picker_ui, noisy_picker, predicate]],
+    )
+    assert actual[:4] == [table_one, picker_ui, table_two, predicate]
+    assert sum(excerpt_context_size(item) for item in actual[:4]) <= CONTEXT_CHARACTERS

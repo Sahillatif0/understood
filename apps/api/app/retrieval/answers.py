@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
+from app.retrieval.question_parts import CONTEXT_CHARACTERS, excerpt_context_size
 from app.retrieval.search import Excerpt
 from app.retrieval.teaching_visual import (
     DIRECTOR,
@@ -17,7 +18,6 @@ from app.retrieval.teaching_visual import (
     normalize_visual,
 )
 
-CONTEXT_CHARACTERS = 10_000
 DIRECTED_VISUAL_FIELDS = frozenset({"visual", "story", "experiment", "illustration", "prediction"})
 logger = logging.getLogger(__name__)
 SYSTEM = (
@@ -35,8 +35,10 @@ SYSTEM = (
     "If only part is supported, return insufficient_evidence false with the supported claims "
     "and a limitation stating what the evidence does not establish. Do not add uncited items "
     "to claims; put uncertainty in limitation instead. For multiple questions, answer each "
-    "supported part separately. For a question with example inputs, trace each input through "
-    "the actual comparison before stating the outcome. Lead with what the behavior means. "
+    "supported part separately. For a question about whether two example values match, "
+    "show each value after the code's transformations, then apply the exact comparison operator "
+    "from the stated branch. Keep letters and digits unless the code removes them. "
+    "Do not call distinct values equal. Lead with what the behavior means. "
     "For a teaching answer you may include teaching blocks. A story, decision, comparison, "
     "or annotated_source block lists zero-based claim_indices in reading order. An analogy "
     "has illustrative_text and claim_indices to connect it to the implementation. An experiment "
@@ -205,7 +207,7 @@ def answer_question(
         for result in results:
             # Preserve the ranked selection made by the original budget. Removing an
             # overlap should make the request smaller, rather than introduce weaker hits.
-            original_size = len(result.text) + len(result.path) + 100
+            original_size = excerpt_context_size(result)
             if original_size > budget:
                 continue
             budget -= original_size
@@ -236,9 +238,7 @@ def answer_question(
                         }
                     )
                 parts.append(part)
-            if len(parts) > 1 and (
-                sum(len(p.text) + len(p.path) + 100 for p in parts) > original_size
-            ):
+            if len(parts) > 1 and (sum(excerpt_context_size(p) for p in parts) > original_size):
                 parts = [result]
             for part in parts:
                 evidence.append(
@@ -266,7 +266,7 @@ def answer_question(
                     }
                     for result in chosen.values()
                 ],
-                "input_characters": sum(len(e.text) + len(e.path) + 100 for e in chosen.values()),
+                "input_characters": sum(excerpt_context_size(e) for e in chosen.values()),
                 "instructions_hash": sha256(instructions.encode()).hexdigest(),
                 "provider": type(generator).__name__,
                 "model": getattr(generator, "model", None),
