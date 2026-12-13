@@ -26,6 +26,7 @@ type Citation = {
   start_line: number;
   end_line: number;
   text: string;
+  symbol?: string | null;
 };
 
 type AnswerResponse = {
@@ -47,7 +48,18 @@ type Turn = {
   response: AnswerResponse;
 };
 
-type Session = { input: string; thread: Turn[] };
+type AskScope = {
+  turnId: string;
+  citation: Citation;
+};
+type Session = {
+  input: string;
+  thread: Turn[];
+  inspected?: AskScope;
+  scopeChoice?: { turnId: string; useSource: boolean };
+};
+const followUpStart =
+  /^(?:if\b|what (?:if|about)\b|(?:why|how|what|(?:which|where|when))\b[^?]{0,90}\b(?:it|that|those|these)\b|(?:and|then)\b|(?:does|do|can|could|would|will|is|are) (?:it|that|they|these|those)\b)/i;
 const emptySession: Session = { input: "", thread: [] };
 
 type SavedLesson = Turn & {
@@ -148,6 +160,34 @@ export function CodebaseQA({
   // Cache notifications are batched; controlled inputs need synchronous feedback.
   const [draft, setDraft] = useState<string>();
   const input = draft ?? session.input;
+  const recent = thread[0];
+  const recentCitation =
+    session.inspected?.turnId === recent?.id
+      ? session.inspected?.citation
+      : recent?.response.citations[0];
+  // An explicit file in the question should not silently reuse the old file.
+  const scoped =
+    !!recentCitation &&
+    recentCitation.path.length <= 512 &&
+    (session.scopeChoice?.turnId === recent?.id
+      ? session.scopeChoice?.useSource
+      : followUpStart.test(input.trim()) &&
+        !/\b[\w.-]+\.(?:tsx?|jsx?|py|mjs|go|rs|md|sql|vue|svelte)\b/i.test(
+          input,
+        ));
+  function chooseScope(useSource: boolean) {
+    if (!recent) return;
+    client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+      ...prev,
+      scopeChoice: { turnId: recent.id, useSource },
+    }));
+  }
+  function rememberSource(turnId: string, citation: Citation) {
+    client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+      ...prev,
+      inspected: { turnId, citation },
+    }));
+  }
   function edit(value: string) {
     setDraft(value);
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
@@ -195,7 +235,9 @@ export function CodebaseQA({
                     key={cite.id}
                     cite={cite}
                     selected={selected?.citation === cite}
-                    onOpen={(opener) =>
+                    onOpen={(opener) => {
+                      if (tab === "ask" && turn.id === thread[0]?.id)
+                        rememberSource(turn.id, cite);
                       setEvidence(
                         selected?.opener === opener
                           ? undefined
@@ -205,8 +247,8 @@ export function CodebaseQA({
                               citation: cite,
                               opener,
                             },
-                      )
-                    }
+                      );
+                    }}
                   />
                 ))}
               </div>
@@ -274,16 +316,29 @@ export function CodebaseQA({
 
   const ask = useMutation({
     mutationKey: sessionKey,
-    mutationFn: (question: string) =>
+    mutationFn: ({
+      question,
+      source,
+    }: {
+      question: string;
+      source?: Citation;
+    }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
         body: JSON.stringify({
           question,
           director: true,
           depth,
+          ...(source && {
+            path_prefix: source.path,
+            context:
+              source.symbol && source.symbol.trim().length <= 160
+                ? source.symbol
+                : undefined,
+          }),
         }),
       }),
-    onSuccess: (response, question) => {
+    onSuccess: (response, { question }) => {
       const reply = { id: crypto.randomUUID(), question, response };
       client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
         thread: [reply, ...prev.thread.slice(0, 29)],
@@ -299,7 +354,7 @@ export function CodebaseQA({
     event.preventDefault();
     const q = input.trim();
     if (!q || pending) return;
-    ask.mutate(q);
+    ask.mutate({ question: q, source: scoped ? recentCitation : undefined });
   };
 
   const toggleSave = (item: Turn) => {
@@ -393,6 +448,23 @@ export function CodebaseQA({
           >
             {pending ? "Searching source…" : "Ask"}
           </button>
+          {recentCitation && recentCitation.path.length <= 512 && (
+            <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              {scoped && (
+                <p className="min-w-0 [overflow-wrap:anywhere]">
+                  Follow-up source: <code>{recentCitation.path}</code>
+                </p>
+              )}
+              <button
+                type="button"
+                className="action px-2 py-1 text-xs"
+                onClick={() => chooseScope(!scoped)}
+                disabled={pending}
+              >
+                {scoped ? "Search entire repository" : "Use previous source"}
+              </button>
+            </div>
+          )}
         </form>
 
         <span role="status" className="sr-only">
@@ -464,13 +536,16 @@ export function CodebaseQA({
                         const citation = turn.response.citations.find(
                           (ref) => ref.path === path && ref.start_line === line,
                         );
-                        if (citation)
+                        if (citation) {
+                          if (turn.id === thread[0]?.id)
+                            rememberSource(turn.id, citation);
                           setEvidence({
                             turnId: turn.id,
                             versionId: version.id,
                             citation,
                             opener,
                           });
+                        }
                       }}
                     />
                   )}
