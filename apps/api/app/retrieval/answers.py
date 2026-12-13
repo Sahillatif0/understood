@@ -18,6 +18,7 @@ from app.retrieval.teaching_visual import (
 )
 
 CONTEXT_CHARACTERS = 10_000
+DIRECTED_VISUAL_FIELDS = frozenset({"visual", "story", "experiment", "illustration", "prediction"})
 logger = logging.getLogger(__name__)
 SYSTEM = (
     "Answer a question about source code using only evidence provided as JSON. "
@@ -293,12 +294,12 @@ def answer_question(
                 payload["preferred_depth"] = depth
             raw = generator.generate_structured(instructions, payload)
             optional = raw.get("teaching", []) if isinstance(raw, dict) else []
+            optional_fields = DIRECTED_VISUAL_FIELDS if director else frozenset()
+            misplaced_parts = (
+                len((raw.keys() & optional_fields) - {"visual"}) if isinstance(raw, dict) else 0
+            )
             core = (
-                {
-                    k: v
-                    for k, v in raw.items()
-                    if k != "teaching" and (not director or k != "visual")
-                }
+                {k: v for k, v in raw.items() if k != "teaching" and k not in optional_fields}
                 if isinstance(raw, dict)
                 else raw
             )
@@ -370,8 +371,8 @@ def answer_question(
                     },
                     allow_prediction=director and prediction_pilot,
                 )
-                if rejected:
-                    diagnostics["discarded_visual_parts"] = rejected
+                if rejected or misplaced_parts:
+                    diagnostics["discarded_visual_parts"] = rejected + misplaced_parts
                 if director and prediction_pilot:
                     if visual and "prediction" in visual:
                         diagnostics["prediction_status"] = "accepted"

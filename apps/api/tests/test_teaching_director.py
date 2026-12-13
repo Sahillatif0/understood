@@ -100,6 +100,42 @@ def test_director_uses_current_citations_and_quarantines_optional_parts():
     assert normal.diagnostics["discarded_visual_parts"] == 3
 
 
+@pytest.mark.parametrize(
+    ("extras", "bad_claim", "mode"),
+    [
+        ({"story": {"nodes": "malformed"}, "illustration": "wrong place"}, False, "generated"),
+        ({"story": {}}, True, "extractive"),
+        ({"unexpected": {}}, False, "extractive"),
+    ],
+)
+def test_misplaced_optional_visuals_do_not_hide_valid_answer(extras, bad_claim, mode):
+    snippet = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="helper.py",
+        language="python",
+        start_line=1,
+        end_line=1,
+        symbol=None,
+        text="return customer_id",
+        score=1,
+    )
+    identifier = str(uuid4() if bad_claim else snippet.id)
+    provider = SimpleNamespace(
+        generate_structured=lambda *_: {
+            "insufficient_evidence": False,
+            "claims": [{"text": "Returns the customer ID.", "citation_ids": [identifier]}],
+            **extras,
+        }
+    )
+    answer = answer_question("What is returned?", [snippet], provider, director=True)
+    assert answer.mode == mode
+    assert answer.visual is None
+    if mode == "generated":
+        assert answer.citations == [snippet]
+        assert answer.diagnostics["discarded_visual_parts"] == len(extras)
+
+
 def test_director_drops_links_to_unknown_nodes_and_unresolved_claims():
     story = {
         "title": "Find it",
