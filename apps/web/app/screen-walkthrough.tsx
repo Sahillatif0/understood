@@ -31,6 +31,33 @@ type Walkthrough = {
   }[];
 };
 
+export function useScreenWalkthrough(
+  base: string,
+  path: string,
+  line: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [base, "screen-walkthrough", path, line],
+    queryFn: () =>
+      api<{ walkthrough: Walkthrough | null }>(
+        `${base}/intelligence/screen-walkthrough?${new URLSearchParams({ path, line: String(line) })}`,
+      ),
+    enabled,
+    staleTime: Infinity,
+  });
+}
+
+// Keep the preview and the full walkthrough on the same source-backed action.
+export function previewActionIndex(lesson: Walkthrough) {
+  const outcome = lesson.actions.findIndex((item) => item.outcomes?.length);
+  if (outcome !== -1) return outcome;
+  return Math.max(
+    0,
+    lesson.actions.findIndex((item) => item.requests?.length),
+  );
+}
+
 export function ScreenWalkthrough({
   base,
   path,
@@ -54,7 +81,7 @@ export function ScreenWalkthrough({
     setWaypoint(undefined);
     selectStep(value);
   }
-  const [choice, setChoice] = useState(0);
+  const [selectedAction, setChoice] = useState<number>();
   const practice = useRef<HTMLDivElement>(null);
   const { depth: globalDepth } = useDepth();
   const [depth, setDepth] = useState<"Simple" | "Detailed" | "Technical">(
@@ -73,14 +100,7 @@ export function ScreenWalkthrough({
           : "Simple",
     );
   }, [globalDepth]);
-  const query = useQuery({
-    queryKey: [base, "screen-walkthrough", path, line],
-    queryFn: () =>
-      api<{ walkthrough: Walkthrough | null }>(
-        `${base}/intelligence/screen-walkthrough?${new URLSearchParams({ path, line: String(line) })}`,
-      ),
-    staleTime: Infinity,
-  });
+  const query = useScreenWalkthrough(base, path, line);
   if (query.isPending)
     return <p role="status">Following the screen into its code…</p>;
   if (query.isError)
@@ -93,6 +113,7 @@ export function ScreenWalkthrough({
         route source.
       </p>
     );
+  const choice = selectedAction ?? previewActionIndex(lesson);
   const action = lesson.actions[choice];
   const source = (at: number, label: string, filename = lesson.path) => (
     <button
