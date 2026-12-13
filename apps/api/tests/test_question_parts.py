@@ -1,5 +1,9 @@
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
+from app.retrieval.answers import answer_question
 from app.retrieval.question_parts import (
     CONTEXT_CHARACTERS,
     cover_question_parts,
@@ -68,3 +72,31 @@ def test_each_part_can_keep_small_decisive_excerpt_within_prompt_budget():
     )
     assert actual[:4] == [table_one, picker_ui, table_two, predicate]
     assert sum(excerpt_context_size(item) for item in actual[:4]) <= CONTEXT_CHARACTERS
+
+
+@pytest.mark.parametrize("label", ["S2", "S99", "s2"])
+def test_multipart_citation_labels_resolve_only_inside_the_current_evidence(label):
+    a, b = _excerpt("a.py", 1, 1), _excerpt("b.py", 2, 1)
+
+    def reply(instructions, payload):
+        assert "short evidence labels" in instructions
+        assert [item["id"] for item in payload["evidence"]] == ["S1", "S2"]
+        return {
+            "insufficient_evidence": False,
+            "claims": [{"text": "A supported answer.", "citation_ids": [label]}],
+        }
+
+    result = answer_question(
+        "Two questions?",
+        [a, b],
+        SimpleNamespace(generate_structured=reply),
+        version_id=uuid4(),
+        diagnostics={"question_parts": 2},
+    )
+    if label == "S2":
+        assert result.mode == "generated"
+        assert result.citations == [b]
+        assert result.claims[0].citation_ids == [b.id]
+    else:
+        assert result.mode == "extractive"
+        assert not result.claims

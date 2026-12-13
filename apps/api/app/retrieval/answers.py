@@ -36,9 +36,9 @@ SYSTEM = (
     "and a limitation stating what the evidence does not establish. Do not add uncited items "
     "to claims; put uncertainty in limitation instead. For multiple questions, answer each "
     "supported part separately. For a question about whether two example values match, "
-    "show each value after the code's transformations, then apply the exact comparison operator "
-    "from the stated branch. Keep letters and digits unless the code removes them. "
-    "Do not call distinct values equal. Lead with what the behavior means. "
+    "start the claim with each transformed value, then state whether they match using "
+    "the comparison operator from the stated branch. Keep letters and digits unless the code "
+    "removes them. Never say the values match if the comparison you just showed is false. "
     "For a teaching answer you may include teaching blocks. A story, decision, comparison, "
     "or annotated_source block lists zero-based claim_indices in reading order. An analogy "
     "has illustrative_text and claim_indices to connect it to the implementation. An experiment "
@@ -200,6 +200,13 @@ def answer_question(
             instructions += PREDICTION_PILOT
             if practice_requested:
                 instructions += PRACTICE_PRIORITY
+        references: dict[str, UUID] = {}
+        short_references = bool(diagnostics.get("question_parts"))
+        if short_references:
+            instructions += (
+                " In citation_ids, copy the short evidence labels exactly as supplied, "
+                'for example ["S1"]. Do not invent labels or use source paths as IDs.'
+            )
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -241,9 +248,11 @@ def answer_question(
             if len(parts) > 1 and (sum(excerpt_context_size(p) for p in parts) > original_size):
                 parts = [result]
             for part in parts:
+                label = f"S{len(evidence) + 1}" if short_references else str(part.id)
+                references[label] = part.id
                 evidence.append(
                     {
-                        "id": str(part.id),
+                        "id": label,
                         "path": part.path,
                         "start_line": part.start_line,
                         "end_line": part.end_line,
@@ -305,6 +314,14 @@ def answer_question(
                 if isinstance(raw, dict)
                 else raw
             )
+            if short_references and isinstance(core, dict) and isinstance(core.get("claims"), list):
+                for claim in core["claims"]:
+                    if isinstance(claim, dict) and isinstance(claim.get("citation_ids"), list):
+                        # Exact, request-local aliases only. Never guess what a bad citation meant.
+                        claim["citation_ids"] = [
+                            references.get(alias) if isinstance(alias, str) else None
+                            for alias in claim["citation_ids"]
+                        ]
             generated = GeneratedAnswer.model_validate(core)
             dropped = 0
             if isinstance(optional, list):
