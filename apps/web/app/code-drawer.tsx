@@ -17,10 +17,13 @@ const WALKTHROUGH_EXTENSIONS = [
   ".cjs",
 ];
 
-type Target = { path: string; line: number };
+type Target = { path: string; line: number; endLine?: number };
 type DrawerProps = {
   base: string;
   onClose: () => void;
+  besideAnswer?: boolean;
+  revision?: string;
+  opener?: HTMLButtonElement;
   onOpenFullWorkspace?: (path: string, line: number) => void;
 };
 
@@ -30,7 +33,7 @@ export function CodeDrawer({
 }: DrawerProps & { target: Target | null }) {
   if (!target) return null;
   return (
-    <SourceDialog
+    <SourceInspector
       key={`${props.base}:${target.path}:${target.line}`}
       target={target}
       {...props}
@@ -60,31 +63,54 @@ function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-function SourceDialog({
+function SourceInspector({
   base,
   target,
   onClose,
   onOpenFullWorkspace,
+  besideAnswer = false,
+  revision,
+  opener,
 }: DrawerProps & { target: Target }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const [docked, setDocked] = useState(
+    () =>
+      besideAnswer &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 64rem)").matches,
+  );
+  useLayoutEffect(() => {
+    if (!besideAnswer) return;
+    const media = window.matchMedia("(min-width: 64rem)");
+    const update = () => setDocked(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [besideAnswer]);
   const closeButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (!element) return;
-    const trigger = document.activeElement;
+    const side = docked ? panel.current : null;
+    const trigger = opener ?? document.activeElement;
     const root = document.documentElement;
     const overflow = root.style.overflow;
-    root.style.overflow = "hidden";
-    element.showModal();
+    if (element) {
+      root.style.overflow = "hidden";
+      element.showModal();
+    }
     closeButton.current?.focus({ preventScroll: true });
+    side?.scrollIntoView({ block: "nearest" });
     return () => {
-      element.close();
-      root.style.overflow = overflow;
-      if (trigger instanceof HTMLElement && trigger.isConnected) {
+      const restore = element || side?.contains(document.activeElement);
+      if (element) {
+        element.close();
+        root.style.overflow = overflow;
+      }
+      if (restore && trigger instanceof HTMLElement && trigger.isConnected) {
         trigger.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [docked, opener]);
 
   // Anchor every page to the original citation, not to line 1. A partial
   // page at the beginning must lead back to the same ten lines of context.
@@ -129,22 +155,14 @@ function SourceDialog({
     target.path.toLowerCase().endsWith(ext),
   );
 
-  return (
-    <dialog
-      ref={dialog}
-      className={styles.drawer}
-      aria-modal="true"
-      onKeyDown={keepFocus}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      aria-label={`Source code inspector for ${target.path}`}
-    >
+  const label = `Source code inspector for ${target.path}`;
+  const contents = (
+    <>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-4 py-3">
         <div className="min-w-0 max-w-full">
           <p className="text-[11px] uppercase tracking-wide text-muted">
             Source Inspector · Line {target.line}
+            {revision && <span className="block normal-case">{revision}</span>}
           </p>
           <h2
             className="truncate font-mono text-sm font-semibold"
@@ -277,6 +295,12 @@ function SourceDialog({
                       key={lineNum}
                       ref={isTarget ? citedLine : null}
                       aria-current={isTarget ? "location" : undefined}
+                      data-cited={
+                        lineNum > target.line &&
+                        lineNum <= (target.endLine ?? target.line)
+                          ? ""
+                          : undefined
+                      }
                     >
                       <span className="min-w-8 select-none text-right text-muted">
                         {lineNum}
@@ -290,6 +314,40 @@ function SourceDialog({
           )}
         </div>
       </section>
+    </>
+  );
+
+  if (docked) {
+    return (
+      <aside
+        ref={panel}
+        className={`${styles.drawer} ${styles.inline}`}
+        aria-label={label}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+        {contents}
+      </aside>
+    );
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.drawer}
+      aria-modal="true"
+      onKeyDown={keepFocus}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      aria-label={label}
+    >
+      {contents}
     </dialog>
   );
 }
