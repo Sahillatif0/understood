@@ -57,3 +57,55 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  beta-smoke:
+    runs-on: ubuntu-latest
+    env:
+      UNDERSTOOD_ALLOW_SOURCE_SHARING: "false"
+      UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: understood
+          POSTGRES_USER: understood
+          POSTGRES_PASSWORD: understood_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U understood -d understood"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: uv sync --locked && uv run --locked alembic upgrade head
+        working-directory: apps/api
+      - run: npm ci && npm run build
+        working-directory: apps/web
+      - run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - name: Run the booking demo against the real stack
+        timeout-minutes: 5
+        run: |
+          (cd apps/api && exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000) > api.log 2>&1 &
+          api=$!
+          (cd apps/api && exec .venv/bin/python -m app.ingestion.worker) > worker.log 2>&1 &
+          worker=$!
+          (cd apps/web && exec ./node_modules/.bin/next start --hostname 127.0.0.1) > web.log 2>&1 &
+          web=$!
+          trap 'kill "$api" "$worker" "$web" 2>/dev/null || true' EXIT
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/readyz
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ -o /dev/null
+          python apps/web/tests/beta_demo_browser.py || { cat api.log worker.log web.log; exit 1; }
