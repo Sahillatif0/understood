@@ -1,0 +1,94 @@
+.rail {
+  display: grid;
+  gap: 0.85rem;
+  margin-block: 1rem 0.75rem;
+  padding: 0;
+  color: var(--fg-ink);
+  list-style: none;
+  counter-reset: waypoint;
+  font:
+    0.9375rem / 1.45 "Field Sans",
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.rail > li {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
+  padding-left: 2.5rem;
+  counter-increment: waypoint;
+}
+
+.rail > li::before {
+  content: counter(waypoint, decimal-leading-zero);
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border-radius: 50%;
+  color: #553965;
+  background: #efe7f3;
+  font: 650 0.76rem var(--fg-mono);
+}
+
+.rail > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: 2rem auto -0.62rem 0.9rem;
+  border-left: 1px solid #c5b7c9;
+}
+
+.rail strong {
+  font: 650 1.05rem / 1.45 var(--fg-serif);
+}
+
+.rail code {
+  font: 0.84rem / 1.4 var(--fg-mono);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rail .source {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 32px;
+  padding-block: 0.22rem;
+  border: 0;
+  background: transparent;
+  color: var(--fg-rust);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail .source code {
+  text-decoration: underline;
+  text-decoration-color: #b39abd;
+  text-underline-offset: 0.18em;
+}
+
+.rail .source:hover code,
+.rail .source:focus-visible code {
+  text-decoration-color: currentColor;
+}
+
+.note {
+  margin-block: 0.6rem 1rem;
+  color: var(--fg-muted);
+  font:
+    0.875rem / 1.4 "Field Sans",
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .rail .source {
+    min-height: 44px;
+  }
+}

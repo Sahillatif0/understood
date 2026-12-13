@@ -82,8 +82,24 @@ def verify(browser, url, width, captures=None):
         "route": "/new",
         "line": 40,
     }
+    pending = {
+        **screen,
+        "id": "pending",
+        "line": 55,
+        "label": "Drafts",
+        "route": "/drafts",
+    }
+    menu = {
+        **screen,
+        "id": "menu",
+        "line": 64,
+        "label": "Settings",
+        "route": "/settings",
+    }
     entries = {
-        "screen": [{**entry, "navigation": screen}, {**editor, "navigation": editor}],
+        "screen": [
+            {**item, "navigation": item} for item in (screen, editor, pending, menu)
+        ],
         "api": [{**entry, "label": f"POST /links/{{{param}}}", "handler_line": 31}],
         "worker": [{**entry, "label": "save_async", "inputs": [param]}],
         "command": [{**entry, "label": "save", "inputs": [param]}],
@@ -100,9 +116,26 @@ def verify(browser, url, width, captures=None):
         BASE + "/intelligence/screen-walkthrough": {
             "walkthrough": {
                 **entry,
-                "fields": [{"label": field}],
+                "path": "src/Editor.tsx",
+                "line": 8,
+                "end": 95,
+                "fields": [{"label": field, "line": 53}],
                 "actions": [
-                    {"label": "Save link", "outcomes": [{"label": "Return to list"}]}
+                    {"label": "Reset", "requests": [], "line": 57, "handler_line": 11},
+                    {
+                        "label": "Save link",
+                        "line": 63,
+                        "handler_line": 23,
+                        "requests": [],
+                        "outcomes": [
+                            {
+                                "label": "Return to list",
+                                "detail": "/links",
+                                "path": "src/reducers/links.ts",
+                                "line": 87,
+                            }
+                        ],
+                    },
                 ],
             }
         },
@@ -129,9 +162,43 @@ def verify(browser, url, width, captures=None):
         if req.method != "GET":
             errors.append(f"Unexpected {req.method}: {target.path}")
             return route.abort()
-        if target.path.endswith("/screen-walkthrough") and parse_qs(target.query)[
-            "line"
-        ] == ["40"]:
+        if target.path == BASE + "/file-at":
+            name = parse_qs(target.query)["path"][0]
+            return route.fulfill(json={**FILE, "path": name, "id": "test"})
+        if target.path == BASE + "/files/test":
+            start = int(parse_qs(target.query)["start"][0])
+            return route.fulfill(
+                json={
+                    **FILE,
+                    "text": "\n".join(f"// Source row {i}" for i in range(start, 100)),
+                    "start_line": start,
+                    "end_line": 99,
+                    "total_lines": 99,
+                }
+            )
+        line = parse_qs(target.query).get("line")
+        if target.path.endswith("/screen-walkthrough") and line == ["64"]:
+            return route.fulfill(json={"walkthrough": None})
+        if target.path.endswith("/screen-walkthrough") and line == ["55"]:
+            return route.fulfill(
+                json={
+                    "walkthrough": {
+                        **pending,
+                        "fields": [],
+                        "actions": [
+                            {
+                                "label": "Load drafts",
+                                "line": 70,
+                                "handler_line": 61,
+                                "requests": [
+                                    {"method": "GET", "target": "/drafts", "line": 62}
+                                ],
+                            }
+                        ],
+                    }
+                }
+            )
+        if target.path.endswith("/screen-walkthrough") and line == ["40"]:
             return route.fulfill(
                 json={
                     "walkthrough": {
@@ -140,8 +207,23 @@ def verify(browser, url, width, captures=None):
                         "actions": [
                             {
                                 "label": "Publish article",
+                                "line": 78,
+                                "handler_line": 47,
+                                "requests": [
+                                    {
+                                        "method": "POST",
+                                        "target": "/articles",
+                                        "path": "src/client.ts",
+                                        "line": 9,
+                                    }
+                                ],
                                 "outcomes": [
-                                    {"label": "Redirect", "detail": "/article/slug"}
+                                    {
+                                        "label": "Redirect",
+                                        "detail": "/article/slug",
+                                        "path": "src/reducers/posts.ts",
+                                        "line": 33,
+                                    }
                                 ],
                             }
                         ],
@@ -175,7 +257,8 @@ def verify(browser, url, width, captures=None):
         assert header.bounding_box()["height"] <= 128
     expect(page.get_by_role("tablist", name="Repository atlas views")).to_be_visible()
     preview = page.get_by_label("Selected feature preview")
-    steps = preview.locator(".atlas-screen-steps li")
+    rail = preview.get_by_role("list", name="Flow in the indexed code")
+    steps = rail.get_by_role("listitem")
     expect(steps).to_have_text(
         [re.compile(field), re.compile("Save link"), re.compile("Return to list")]
     )
@@ -184,17 +267,59 @@ def verify(browser, url, width, captures=None):
     if captures:
         captures.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=captures / f"workbench-{width}.png")
+        preview.screenshot(path=captures / f"flow-{width}.png")
+
+    def inspect_step(name, filename, line):
+        trigger = rail.get_by_role("button", name=name, exact=True)
+        check_text(trigger)
+        trigger.press("Enter")
+        drawer = page.get_by_role(
+            "dialog", name=f"Source code inspector for {filename}"
+        )
+        expect(drawer).to_contain_text(f"Source Inspector · Line {line}")
+        expect(drawer).to_contain_text(f"// Source row {line}")
+        page.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+
+    inspect_step("src/Editor.tsx:8", "src/Editor.tsx", 8)
+    inspect_step("Control src/Editor.tsx:63", "src/Editor.tsx", 63)
+    inspect_step("Handler src/Editor.tsx:23", "src/Editor.tsx", 23)
+    inspect_step("src/reducers/links.ts:87", "src/reducers/links.ts", 87)
+    rail.evaluate("""el => {
+        const animate = el.animate.bind(el);
+        el.flowChanges = 0;
+        el.animate = (...args) => {
+            el.flowChanges += 1;
+            return animate(...args);
+        };
+    }""")
     page.get_by_role("button", name="New article", exact=True).click()
-    captions = preview.locator(".atlas-publishing__caption")
-    expect(captions).to_have_text(
+    expect(steps).to_have_text(
         [
-            re.compile("Write a draft"),
+            re.compile(r"/new"),
             re.compile("Publish article"),
-            re.compile("response points"),
+            re.compile("POST /articles"),
+            re.compile(r"Redirect.*?/article/slug"),
         ]
     )
-    for caption in captions.all():
-        check_text(caption)
+    assert rail.evaluate("el => el.flowChanges") == 0
+    for step in steps.all():
+        check_text(step, 14)
+    inspect_step("src/client.ts:9", "src/client.ts", 9)
+    inspect_step("src/reducers/posts.ts:33", "src/reducers/posts.ts", 33)
+    page.emulate_media(reduced_motion="no-preference")
+    page.get_by_role("button", name="Drafts", exact=True).click()
+    page.wait_for_function("el => el.flowChanges === 1", arg=rail.element_handle())
+    page.get_by_role("button", name="Drafts", exact=True).click()
+    assert rail.evaluate("el => el.flowChanges") == 1
+    page.emulate_media(reduced_motion="reduce")
+    expect(rail).to_contain_text("GET /drafts")
+    expect(rail).to_contain_text("No client result")
+    expect(rail).not_to_contain_text("/article/slug")
+    page.locator(".atlas-feature-choice").filter(has_text="Settings").click()
+    expect(preview).to_contain_text("No action could be linked")
+    expect(steps).to_have_count(1)
+    expect(rail).not_to_contain_text("Load drafts")
     for name in ("API endpoints", "Background tasks", "Commands", "Callable functions"):
         page.get_by_role("button", name=name, exact=True).click()
         choice = page.locator('.atlas-feature-choice[aria-pressed="true"]')
@@ -251,5 +376,5 @@ if __name__ == "__main__":
             )
         chromium.close()
     print(
-        "Guide retry, Atlas captions and change evidence passed on phone and desktop."
+        "Guide retry, Atlas flow citations and change evidence passed on phone and desktop."
     )

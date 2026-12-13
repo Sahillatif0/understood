@@ -3,8 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import flow from "./atlas-flow.module.css";
 import { IndexedStepSource } from "./indexed-step-source";
-import { ScreenWalkthrough } from "./screen-walkthrough";
+import {
+  previewActionIndex,
+  ScreenWalkthrough,
+  useScreenWalkthrough,
+} from "./screen-walkthrough";
 import { FunctionWalkthrough, SearchPanel } from "./search-panel";
 
 type Observation = {
@@ -899,11 +904,11 @@ function ScreenEntries({
         >
           {chosen ? (
             <>
-              <p className="atlas-eyebrow">Selected from the project</p>
-              <h3>
+              <p className="atlas-eyebrow">From the indexed code</p>
+              <h3 aria-live="polite">
                 {names.get(chosen.route ?? "")?.label || displayName(chosen)}
               </h3>
-              <AtlasIllustration
+              <AtlasFlow
                 base={base}
                 item={chosen}
                 open={open}
@@ -928,7 +933,7 @@ function ScreenEntries({
   );
 }
 
-function AtlasIllustration({
+function AtlasFlow({
   base,
   item,
   open,
@@ -939,362 +944,169 @@ function AtlasIllustration({
   open: (path: string, line: number) => void;
   start: () => void;
 }) {
-  const query = useQuery({
-    queryKey: [base, "screen-walkthrough", item.path, item.line],
-    queryFn: () =>
-      api<{
-        walkthrough: {
-          path: string;
-          line: number;
-          fields: { label: string }[];
-          actions: {
-            label: string;
-            outcomes?: { label: string; detail?: string }[];
-          }[];
-        } | null;
-      }>(
-        `${base}/intelligence/screen-walkthrough?${new URLSearchParams({ path: item.path, line: String(item.line) })}`,
-      ),
-    enabled: item.kind === "screen" && !item.state_key,
-    staleTime: Infinity,
-  });
-  const walkthrough = query.data?.walkthrough;
-  const publishAction = walkthrough?.actions.find((action) =>
-    /\bpublish\b/i.test(action.label),
-  );
-  const displayAction = publishAction ?? walkthrough?.actions[0];
-  const outcomes = displayAction?.outcomes ?? [];
-  const articleRedirect = publishAction?.outcomes?.some((outcome) =>
-    outcome.detail?.startsWith("/article/"),
-  );
+  const isScreen = item.kind === "screen";
+  const inspect = isScreen && !item.state_key;
+  const query = useScreenWalkthrough(base, item.path, item.line, inspect);
+  const lesson = inspect ? query.data?.walkthrough : null;
+  const action = lesson?.actions[previewActionIndex(lesson)];
+  const screen = lesson ?? item.implementation ?? item;
+  const fields = lesson?.fields ?? item.fields ?? [];
+  const handoff =
+    item.state_key && item.implementation
+      ? item.context_actions?.[0]
+      : undefined;
+  const previous = useRef(item.id);
+  const chapter = useRef<HTMLOListElement>(null);
+  const loading = inspect && query.isPending;
+  useEffect(() => {
+    if (loading || previous.current === item.id) return;
+    previous.current = item.id;
+    const rail = chapter.current;
+    if (
+      !rail?.animate ||
+      !window.matchMedia("(prefers-reduced-motion: no-preference)").matches
+    )
+      return;
+    const motion = rail.animate(
+      [
+        { opacity: 0.64, transform: "translateY(5px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      { duration: 190, easing: "ease-out" },
+    );
+    return () => motion.cancel();
+  }, [item.id, loading]);
+
+  const link = (path: string, line: number, label?: string) =>
+    path && Number.isSafeInteger(line) && line > 0 ? (
+      <button
+        type="button"
+        className={flow.source}
+        onClick={() => open(path, line)}
+      >
+        {label && <span>{label} </span>}
+        <code>
+          {path}:{line}
+        </code>
+      </button>
+    ) : null;
+
   return (
     <>
-      {articleRedirect && publishAction ? (
-        <PublishingIllustration action={publishAction.label} />
-      ) : (
-        <figure className="atlas-screen-path">
-          <svg
-            className="atlas-illustration"
-            viewBox={outcomes.length ? "0 25 800 190" : "0 25 570 190"}
-            aria-hidden="true"
-          >
-            <path
-              d="M45 47Q37 47 37 58v115q0 10 10 10h175q10 0 10-10V58q0-11-10-11Z"
-              fill="#fffaf0"
-              stroke="#294a32"
-              strokeWidth="3"
-            />
-            <path
-              d="M38 74h193M54 60h5m9 0h5m9 0h5"
-              fill="none"
-              stroke="#6b7e62"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M49 203c9-34 26-44 35-47-1 16-6 31-18 47m7 0c15-27 33-29 44-27-9 15-20 24-36 27m410 0c-8-32-23-41-32-45 1 16 7 32 18 45m-5 0c-14-25-30-29-40-26 8 14 18 23 32 26"
-              fill="#dce6cd"
-              stroke="#73885f"
-              strokeWidth="2"
-            />
-            {walkthrough?.fields.slice(0, 2).map((field, index) => (
-              <g key={field.label}>
-                <rect
-                  x="58"
-                  y={88 + index * 32}
-                  width="150"
-                  height="23"
-                  rx="3"
-                  fill="#f8f3e9"
-                  stroke="#b4bca7"
-                />
-                <path
-                  d={`M68 ${100 + index * 32}h${index ? 72 : 104}`}
-                  stroke="#92a184"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              </g>
-            ))}
-            <path
-              d="M245 112h85m-12-9 12 9-12 9"
-              fill="none"
-              stroke="#bd861c"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-            {publishAction ? (
-              <g>
-                <path
-                  d="M405 95c12-14 25-18 25-33a22 22 0 1 1 42 0c0 15 13 19 25 33l-3 13h-86z"
-                  fill="#bd925d"
-                  stroke="#294a32"
-                  strokeWidth="3"
-                />
-                <path
-                  d="M385 111h130l12 39H373z"
-                  fill="#e3ca98"
-                  stroke="#294a32"
-                  strokeWidth="3"
-                />
-                <path
-                  d="M373 150h154v12H373z"
-                  fill="#69825b"
-                  stroke="#294a32"
-                  strokeWidth="3"
-                />
-                <path d="M398 120h104" stroke="#b18248" strokeWidth="2" />
-              </g>
-            ) : (
-              <g>
-                <path
-                  d="M355 55h180v120H355z"
-                  fill="#e8ecd9"
-                  stroke="#294a32"
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="445"
-                  cy="94"
-                  r="20"
-                  fill="#f8f3e9"
-                  stroke="#294a32"
-                  strokeWidth="2"
-                />
-                <path
-                  d="M435 94h20m-7-7 7 7-7 7"
-                  fill="none"
-                  stroke="#294a32"
-                  strokeWidth="2"
-                />
-              </g>
-            )}
-            {outcomes.length > 0 && (
-              <g>
-                <path
-                  d="M545 112h55m-10-8 10 8-10 8"
-                  fill="none"
-                  stroke="#bd861c"
-                  strokeWidth="3"
-                />
-                <rect
-                  x="620"
-                  y="45"
-                  width="145"
-                  height="135"
-                  rx="6"
-                  fill="#fffaf0"
-                  stroke="#294a32"
-                  strokeWidth="3"
-                />
-                <path
-                  d="M620 68h145M638 93h108m-108 17h94m-94 17h101m-101 17h72"
-                  fill="none"
-                  stroke="#92a184"
-                  strokeWidth="2"
-                />
-              </g>
-            )}
-          </svg>
-          <figcaption>
-            <ol className="atlas-screen-steps">
-              <li>
-                <strong>Indexed screen</strong>
-                {walkthrough &&
-                  (walkthrough.fields.length
-                    ? walkthrough.fields
-                        .slice(0, 3)
-                        .map((field) => field.label)
-                        .join(", ")
-                    : "No inputs were established.")}
-              </li>
+      <ol
+        ref={chapter}
+        className={flow.rail}
+        aria-label="Flow in the indexed code"
+      >
+        <li>
+          <strong>{isScreen ? "Screen" : "Navigation link"}</strong>
+          {item.route && <code>{item.route}</code>}
+          {!!fields.length && (
+            <span>
+              Inputs:{" "}
+              {fields
+                .slice(0, 3)
+                .map((field) => field.label)
+                .join(", ")}
+              {fields.length > 3 ? ` + ${fields.length - 3} more` : ""}
+            </span>
+          )}
+          {link(screen.path, screen.line)}
+        </li>
+        {action && lesson ? (
+          <>
+            <li>
+              <strong>Action</strong>
+              <span>{action.label}</span>
+              {link(lesson.path, action.line, "Control")}
+              {action.handler_line !== action.line &&
+                link(lesson.path, action.handler_line, "Handler")}
+            </li>
+            {!!action.requests?.length && (
               <li>
                 <strong>
-                  {displayAction ? "Action in the code" : "Implementation"}
+                  Possible request{action.requests.length === 1 ? "" : "s"}
                 </strong>
-                {displayAction?.label ??
-                  (walkthrough ? "No linked action was established." : null)}
+                {action.requests.map((request) => (
+                  <div
+                    key={`${request.line}:${request.method}:${request.target}`}
+                  >
+                    {request.condition && (
+                      <span>
+                        With {request.condition.label}{" "}
+                        {request.condition.when_present ? "present" : "absent"}:{" "}
+                      </span>
+                    )}
+                    <code>
+                      {request.method} {request.target}
+                    </code>
+                    {link(request.path ?? lesson.path, request.line)}
+                  </div>
+                ))}
               </li>
-              {outcomes.length > 0 && (
-                <li>
-                  <strong>Client result</strong>
-                  {outcomes.map((outcome) => outcome.label).join(" · ")}
-                </li>
+            )}
+            <li>
+              <strong>Client behavior</strong>
+              {action.outcomes?.length ? (
+                action.outcomes.map((outcome) => (
+                  <div key={`${outcome.path}:${outcome.line}:${outcome.label}`}>
+                    {outcome.label}
+                    {outcome.detail && (
+                      <>
+                        {" "}
+                        · <code>{outcome.detail}</code>
+                      </>
+                    )}
+                    {link(outcome.path, outcome.line)}
+                  </div>
+                ))
+              ) : (
+                <span>No client result could be traced from this action.</span>
               )}
-            </ol>
-          </figcaption>
-        </figure>
-      )}
-      {query.isFetching ? (
-        <p role="status">Reading the indexed screen…</p>
-      ) : !walkthrough ? (
-        <p>
-          Follow the indexed source to see what this screen does. A complete
-          behavior may not be available.
-        </p>
-      ) : null}
+            </li>
+          </>
+        ) : handoff && item.implementation ? (
+          <li>
+            <strong>Event</strong>
+            <code>{handoff.event}</code>
+            {link(item.implementation.path, handoff.line)}
+            <span>The event is visible in the code, but its result isn’t.</span>
+          </li>
+        ) : null}
+      </ol>
+      <div className={flow.note} role="status">
+        {loading ? (
+          "Reading the indexed screen…"
+        ) : inspect && query.isError ? (
+          <>
+            The flow couldn’t load.{" "}
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => query.refetch()}
+            >
+              Retry flow
+            </button>
+          </>
+        ) : !isScreen ? (
+          "This link doesn’t establish what happens at its destination."
+        ) : action ? (
+          "Traced in source, not run. Server behavior isn’t verified."
+        ) : !handoff ? (
+          "No action could be linked to this screen in the indexed code."
+        ) : null}
+      </div>
       <button type="button" className="action fg-primary" onClick={start}>
         Start walkthrough
       </button>{" "}
       <button
         type="button"
         className="fg-source-link"
-        disabled={query.isFetching}
-        onClick={() =>
-          open(
-            walkthrough?.path ?? item.implementation?.path ?? item.path,
-            walkthrough?.line ?? item.implementation?.line ?? item.line,
-          )
-        }
+        onClick={() => open(screen.path, screen.line)}
       >
         View source
       </button>
     </>
-  );
-}
-
-function PublishingIllustration({ action }: { action: string }) {
-  return (
-    <figure
-      className="atlas-publishing"
-      aria-label="Draft, publish action, and the client redirect"
-    >
-      <div className="atlas-publishing__caption">
-        <span>1</span> Write a draft in the editor.
-      </div>
-      <div className="atlas-publishing__caption atlas-publishing__action">
-        <span>2</span> Choose {action}.
-      </div>
-      <div className="atlas-publishing__caption">
-        <span>3</span> The response points to the article.
-      </div>
-      <svg viewBox="0 -18 800 350" aria-hidden="true">
-        <path
-          d="M99-13Q67 0 79 42l-12-11m12 11 8-16M717-12q20 22-2 51l-3-14m3 14 15-6M393 327q32-25 15-79l-9 16m9-16 18 8"
-          fill="none"
-          stroke="#ae761c"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-
-        <g stroke="#334637" strokeWidth="2.4" strokeLinejoin="round">
-          <path d="M31 74 220 55l23 219-191 18Z" fill="#e9ddc2" stroke="none" />
-          <path d="M20 61 216 39l23 217-32 25-164 16Z" fill="#fff9ec" />
-          <path d="m207 281 2-29 30 4" fill="#e8ddc3" />
-          <g transform="rotate(-7 120 105)">
-            <rect
-              x="65"
-              y="83"
-              width="109"
-              height="42"
-              rx="6"
-              fill="none"
-              stroke="#b56f53"
-            />
-            <text
-              x="119"
-              y="112"
-              textAnchor="middle"
-              fill="#9e5038"
-              stroke="none"
-              className="atlas-publishing__draft"
-            >
-              Draft
-            </text>
-          </g>
-          <path
-            d="m61 156 134-15m-133 32 130-14m-127 32 112-12m-110 29 136-13m-134 30 109-11m-107 28 71-7"
-            stroke="#9e9b88"
-            strokeLinecap="round"
-          />
-          <path
-            d="M254 169h59m-11-8 11 8-11 8M493 169h58m-10-8 10 8-10 8"
-            fill="none"
-            strokeDasharray="7 6"
-            strokeLinecap="round"
-          />
-          <path d="m339 188 140-23 19 54-141 24-25-13Z" fill="#986639" />
-          <path d="m342 178 133-23 13 47-137 24Z" fill="#d6a266" />
-          <path d="m349 187 120-21 7 29-120 21Z" fill="#f2dfaf" />
-          <path
-            d="M383 155c0-10 9-19 9-37 0-14-15-28-16-44-2-24 16-40 36-39 21 0 36 18 33 41-2 16-19 30-19 44s10 22 11 33c-17 10-38 11-54 2Z"
-            fill="#ba854d"
-          />
-          <path
-            d="M440 59q7 21-13 46t6 47l-12 4q-20-28 0-53t19-44"
-            fill="#926037"
-            stroke="none"
-          />
-          <path
-            d="M389 72c1-12 7-19 18-22m-12 98c10 4 21 3 30-1"
-            stroke="#e8bb7b"
-            strokeLinecap="round"
-            fill="none"
-          />
-          <path
-            d="m475 86 14-21m-3 32 24-12m-20 26 22-1"
-            fill="none"
-            stroke="#b88320"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-          <text
-            x="412"
-            y="196"
-            textAnchor="middle"
-            transform="rotate(-10 412 196)"
-            fill="#213b29"
-            stroke="none"
-            className="atlas-publishing__stamp"
-          >
-            Publish
-          </text>
-          <path d="M577 57 786 67l-4 221-211-1Z" stroke="none" fill="#e9ddc2" />
-          <path d="M571 45q101 0 204 9l-5 223-207-1Z" fill="#fff9ec" />
-          <path d="M571 67q103-1 203 8" fill="none" />
-          <circle cx="584" cy="57" r="3.5" fill="#dca64d" />
-          <circle cx="596" cy="57" r="3.5" fill="#9baa7d" />
-          <circle cx="608" cy="58" r="3.5" fill="#9baa7d" />
-          <text
-            x="669"
-            y="111"
-            textAnchor="middle"
-            fill="#213b29"
-            stroke="none"
-            className="atlas-publishing__draft"
-          >
-            Article page
-          </text>
-          <path d="M588 129h158v69H588Z" fill="#dce8e3" stroke="none" />
-          <path
-            d="M588 174q30-26 59-22 23 4 47 23l52-19v42H588Z"
-            stroke="none"
-            fill="#a7b398"
-          />
-          <path
-            d="M588 183q35-19 72-10t86 5v20H588Z"
-            stroke="none"
-            fill="#718760"
-          />
-          <path
-            d="M588 193q24-16 48-7t42 1 68-5v16H588Z"
-            fill="#586c49"
-            stroke="none"
-          />
-          <path
-            d="M608 147q7-14 19-5 12-4 14 5Z"
-            fill="#f7f2da"
-            stroke="none"
-          />
-          <path
-            d="m588 217 149 2m-149 12 149 2m-149 11 104 3"
-            fill="none"
-            stroke="#9e9b88"
-            strokeLinecap="round"
-          />
-        </g>
-      </svg>
-    </figure>
   );
 }
 
