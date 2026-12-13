@@ -22,6 +22,7 @@ from app.learning.grounded import digest
 from app.repositories.routes import get_version
 from app.retrieval.answers import SYSTEM, Answer, answer_question
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
+from app.retrieval.question_parts import cover_question_parts, multipart_questions
 from app.retrieval.search import SearchMode, SearchResult, search
 from app.retrieval.teaching_images import ImageRequest, lesson_image
 from app.retrieval.teaching_visual import DIRECTOR
@@ -154,6 +155,22 @@ def ask_source(
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
+    # The question and provider call stay whole; only local evidence collection is split.
+    parts = multipart_questions(request.question) if matched_symbol is None else []
+    if parts:
+        per_part = [
+            search(
+                db,
+                version_id,
+                part,
+                mode="keyword",
+                language=request.language,
+                path_prefix=request.path_prefix,
+            ).results
+            for part in parts
+        ]
+        results = cover_question_parts(results, per_part)
+        diagnostics["question_parts"] = len(parts)
     # Explicit search filters must continue to constrain every supplied excerpt.
     if matched_symbol is not None:
         package = compile_context(
