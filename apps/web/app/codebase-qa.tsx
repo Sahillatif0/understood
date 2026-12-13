@@ -135,6 +135,7 @@ export function CodebaseQA({
   version,
   snapshots,
   latestPublishedId,
+  isDemo = false,
   base,
   openInWorkspace,
 }: {
@@ -142,12 +143,15 @@ export function CodebaseQA({
   version: Version;
   snapshots: Version[];
   latestPublishedId?: string;
+  isDemo?: boolean;
   base: string;
   openInWorkspace: (path: string, line: number) => void;
 }) {
   const { depth } = useDepth();
   const id = useId();
-  const [view, setActiveView] = useState<"ask" | "saved" | "watch">("ask");
+  const [view, setActiveView] = useState<"ask" | "saved" | "watch">(
+    isDemo ? "watch" : "ask",
+  );
   const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
@@ -707,6 +711,7 @@ export function CodebaseQA({
           seed={watchSeed}
           clearSeed={() => setWatchSeed(undefined)}
           active={view === "watch"}
+          isDemo={isDemo}
         />
       </div>
     </section>

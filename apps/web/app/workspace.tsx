@@ -176,6 +176,13 @@ function Explorer() {
       setBranch("");
     },
   });
+  const demo = useMutation({
+    mutationFn: () => api<Handle>("/repositories/demo", { method: "POST" }),
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ["repositories"] });
+      openRepository(result.repository_id);
+    },
+  });
   const localAccess = useQuery({
     queryKey: ["local-repository-access"],
     queryFn: () =>
@@ -400,7 +407,7 @@ function Explorer() {
               >
                 {repositories.data?.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.source_kind === "local"
+                    {item.source_kind !== "github"
                       ? item.name
                       : item.source_key.replace("github:", "")}
                   </option>
@@ -475,14 +482,16 @@ function Explorer() {
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="action"
-                    disabled={refresh.isPending}
-                    onClick={() => refresh.mutate(repository.id)}
-                  >
-                    Re-index
-                  </button>
+                  {repository.source_kind !== "demo" && (
+                    <button
+                      type="button"
+                      className="action"
+                      disabled={refresh.isPending}
+                      onClick={() => refresh.mutate(repository.id)}
+                    >
+                      Re-index
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="action"
@@ -560,6 +569,25 @@ function Explorer() {
               or commands with lessons linked to the code. You can also open an
               approved local repository below.
             </p>
+            <div className="mt-5 max-w-lg space-y-2 rounded-lg border border-line bg-panel p-4">
+              <h2 className="text-lg font-semibold">
+                Try it with a sample project
+              </h2>
+              <p className="text-sm text-muted">
+                See how Understood spots a changed booking rule and ignores a
+                source line that only moved. No GitHub login, repository access,
+                or model key required.
+              </p>
+              <button
+                type="button"
+                className="action fg-primary"
+                disabled={demo.isPending}
+                onClick={() => demo.mutate()}
+              >
+                {demo.isPending ? "Opening demo…" : "Open booking rules demo"}
+              </button>
+              <Issue error={demo.error} />
+            </div>
             <form onSubmit={submit} className="mt-7 grid max-w-lg gap-4">
               <label className="field">
                 GitHub URL
@@ -653,7 +681,39 @@ function Explorer() {
         )}
         {repository && !importOpen && (
           <div>
-            {repository.source_kind === "local" && (
+            {repository.source_kind === "demo" && latestVersion && (
+              <section
+                className="fg-worktree space-y-2 text-sm"
+                aria-label="Booking demo steps"
+              >
+                <p className="font-semibold">
+                  Booking rules demo · built-in sample
+                </p>
+                <p className="text-muted">
+                  {latestVersion.branch === "demo-after"
+                    ? "Sample update indexed. Compare the watched rules against the latest revision."
+                    : "Start in Watched Behaviors. Load the two sample rules, then index the sample update."}
+                </p>
+                {latestVersion.branch !== "demo-after" &&
+                  job?.status !== "failed" && (
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => refresh.mutate(repository.id)}
+                      disabled={
+                        refresh.isPending ||
+                        job?.status === "queued" ||
+                        job?.status === "running"
+                      }
+                    >
+                      Index sample update
+                    </button>
+                  )}
+                <Issue error={refresh.error} />
+              </section>
+            )}
+            {(repository.source_kind === "local" ||
+              (snapshots.data?.length ?? 0) > 1) && (
               <details className="fg-worktree text-sm text-muted space-y-2">
                 <summary>
                   Latest index ·{" "}
@@ -661,17 +721,22 @@ function Explorer() {
                     ? revisionLabel(latestVersion, true)
                     : "Not indexed"}
                 </summary>
-                <p>Local repository · {repository.local_path}</p>
-                <p>
-                  Branch · {latestVersion?.branch ?? "detached"} · HEAD ·{" "}
-                  {latestVersion?.commit_sha.slice(0, 10) ?? "not indexed"}
-                </p>
-                <p>
-                  Indexed worktree ·{" "}
-                  {latestVersion?.snapshot_hash?.slice(0, 12) ?? "not indexed"}{" "}
-                  · {latestVersion?.worktree_changes?.length ?? 0} recorded
-                  changes
-                </p>
+                {repository.source_kind === "local" && (
+                  <>
+                    <p>Local repository · {repository.local_path}</p>
+                    <p>
+                      Branch · {latestVersion?.branch ?? "detached"} · HEAD ·{" "}
+                      {latestVersion?.commit_sha.slice(0, 10) ?? "not indexed"}
+                    </p>
+                    <p>
+                      Indexed worktree ·{" "}
+                      {latestVersion?.snapshot_hash?.slice(0, 12) ??
+                        "not indexed"}{" "}
+                      · {latestVersion?.worktree_changes?.length ?? 0} recorded
+                      changes
+                    </p>
+                  </>
+                )}
                 {snapshots.data && snapshots.data.length > 1 && (
                   <label className="flex flex-wrap items-center gap-2">
                     View snapshot
@@ -709,51 +774,56 @@ function Explorer() {
                   </label>
                 )}
                 <Issue error={snapshots.error} />
-                {repository.latest_job?.indexing_metrics && (
-                  <p>
-                    {repository.latest_job.indexing_metrics.files} files ·{" "}
-                    {repository.latest_job.indexing_metrics.parsed} parsed ·{" "}
-                    {repository.latest_job.indexing_metrics.reused} reused
-                  </p>
-                )}
-                {latestVersion?.change_inventory && (
-                  <p>
-                    Since the prior snapshot ·{" "}
-                    {latestVersion.change_inventory.files.added.length} added ·{" "}
-                    {latestVersion.change_inventory.files.modified.length}{" "}
-                    modified ·{" "}
-                    {latestVersion.change_inventory.files.removed.length}{" "}
-                    removed
-                  </p>
-                )}
-                {latestVersion?.change_inventory?.previous_version_id &&
-                  latestVersion.change_inventory.files.added.length +
-                    latestVersion.change_inventory.files.modified.length +
-                    latestVersion.change_inventory.files.removed.length >
-                    0 && (
-                    <p role="status">
-                      Source changed since the previous snapshot. Earlier
-                      explanations require matching evidence before reuse;
-                      otherwise generate them again.
+                {repository.source_kind === "local" && (
+                  <>
+                    {repository.latest_job?.indexing_metrics && (
+                      <p>
+                        {repository.latest_job.indexing_metrics.files} files ·{" "}
+                        {repository.latest_job.indexing_metrics.parsed} parsed ·{" "}
+                        {repository.latest_job.indexing_metrics.reused} reused
+                      </p>
+                    )}
+                    {latestVersion?.change_inventory && (
+                      <p>
+                        Since the prior snapshot ·{" "}
+                        {latestVersion.change_inventory.files.added.length}{" "}
+                        added ·{" "}
+                        {latestVersion.change_inventory.files.modified.length}{" "}
+                        modified ·{" "}
+                        {latestVersion.change_inventory.files.removed.length}{" "}
+                        removed
+                      </p>
+                    )}
+                    {latestVersion?.change_inventory?.previous_version_id &&
+                      latestVersion.change_inventory.files.added.length +
+                        latestVersion.change_inventory.files.modified.length +
+                        latestVersion.change_inventory.files.removed.length >
+                        0 && (
+                        <p role="status">
+                          Source changed since the previous snapshot. Earlier
+                          explanations require matching evidence before reuse;
+                          otherwise generate them again.
+                        </p>
+                      )}
+                    <p>
+                      Source changes after the last refresh are not reflected
+                      until indexing completes.
                     </p>
-                  )}
-                <p>
-                  Source changes after the last refresh are not reflected until
-                  indexing completes.
-                </p>
-                <p>
-                  Generated explanations are scoped to their indexed snapshot;
-                  generate updated explanations when needed.
-                </p>
-                <button
-                  type="button"
-                  className="action"
-                  disabled={refresh.isPending}
-                  onClick={() => refresh.mutate(repository.id)}
-                >
-                  Refresh worktree
-                </button>
-                <Issue error={refresh.error} />
+                    <p>
+                      Generated explanations are scoped to their indexed
+                      snapshot; generate updated explanations when needed.
+                    </p>
+                    <button
+                      type="button"
+                      className="action"
+                      disabled={refresh.isPending}
+                      onClick={() => refresh.mutate(repository.id)}
+                    >
+                      Refresh worktree
+                    </button>
+                    <Issue error={refresh.error} />
+                  </>
+                )}
               </details>
             )}
             {job && (
@@ -1205,6 +1275,7 @@ function ProjectExperience({
                 version={version}
                 snapshots={snapshots}
                 latestPublishedId={repository.latest_version?.id}
+                isDemo={repository.source_kind === "demo"}
                 openInWorkspace={openInWorkspace}
               />
             </AtlasPanel>

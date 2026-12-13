@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import {
@@ -21,6 +21,24 @@ export type WatchSeed = {
   evidence: EvidenceSelection;
   key: string;
 };
+
+const sampleRules = [
+  {
+    id: "sample-booking-cutoff",
+    expected:
+      "Bookings must be made at least 60 minutes before the appointment.",
+    example: "A request 45 minutes before the appointment is rejected.",
+    start_line: 3,
+    end_line: 5,
+  },
+  {
+    id: "sample-party-size",
+    expected: "Party size must be a whole number between 1 and 6.",
+    example: "A party of 6 is valid. A party of 7 is not.",
+    start_line: 7,
+    end_line: 9,
+  },
+] as const;
 
 const inputClass =
   "w-full min-w-0 rounded-md border border-line bg-bg px-2 py-1.5 text-sm";
@@ -543,6 +561,7 @@ export function BehaviorWatch({
   seed,
   clearSeed,
   active,
+  isDemo = false,
 }: {
   repoId: string;
   version: Version;
@@ -551,6 +570,7 @@ export function BehaviorWatch({
   seed?: WatchSeed;
   clearSeed: () => void;
   active: boolean;
+  isDemo?: boolean;
 }) {
   const key = ruleKey(repoId);
   const [rules, setRules] = useState<BehaviorRule[]>([]);
@@ -596,6 +616,59 @@ export function BehaviorWatch({
   const options = [
     ...new Map([version, ...snapshots].map((v) => [v.id, v])).values(),
   ].sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
+  const demoBaseline = isDemo
+    ? options.find((v) => v.branch === "demo-before")
+    : undefined;
+  const missingExamples = sampleRules.some(
+    (sample) => !rules.some((r) => r.id === sample.id),
+  );
+  const loadExample = useMutation({
+    mutationFn: async (baseline: Version) => {
+      const signal = AbortSignal.timeout(15_000);
+      const { id, commit_sha, snapshot_hash, published_at } = baseline;
+      return Promise.all(
+        sampleRules.map(
+          async (sample): Promise<BehaviorRule> => ({
+            id: sample.id,
+            history: [
+              {
+                revision: { id, commit_sha, snapshot_hash, published_at },
+                expected: sample.expected,
+                example: sample.example,
+                testReference: "",
+                outcome: "Created",
+                reviewedAt: new Date().toISOString(),
+                evidence: await readEvidence(
+                  repoId,
+                  id,
+                  {
+                    path: "src/booking.ts",
+                    start_line: sample.start_line,
+                    end_line: sample.end_line,
+                  },
+                  signal,
+                ),
+              },
+            ],
+          }),
+        ),
+      );
+    },
+    onSuccess: (examples) => {
+      if (
+        update((old) => {
+          const additions = examples.filter(
+            (sample) => !old.some((r) => r.id === sample.id),
+          );
+          if (old.length + additions.length > 20)
+            throw new Error("Remove a rule before adding the sample rules.");
+          return [...additions, ...old];
+        })
+      )
+        setStatus("Sample rules saved from the original demo revision.");
+    },
+  });
+
   return (
     <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
       <div className="space-y-1">
@@ -618,6 +691,27 @@ export function BehaviorWatch({
         <p role="alert" className="text-sm text-warn">
           {error}
         </p>
+      )}
+      {demoBaseline && missingExamples && (
+        <div className="space-y-2 rounded-lg border border-line bg-bg p-3">
+          <p className="text-sm">
+            Start with two sample rules: the booking cutoff and the party-size
+            limit.
+          </p>
+          <button
+            type="button"
+            className="action"
+            disabled={loadExample.isPending}
+            onClick={() => loadExample.mutate(demoBaseline)}
+          >
+            {loadExample.isPending ? "Loading rules…" : "Load sample rules"}
+          </button>
+          {loadExample.error && (
+            <p role="alert" className="text-sm text-warn">
+              {loadExample.error.message}
+            </p>
+          )}
+        </div>
       )}
       {seed || manual ? (
         <RuleEditor
@@ -653,7 +747,7 @@ export function BehaviorWatch({
           New watched behavior
         </button>
       )}
-      {!rules.length && !error && (
+      {!rules.length && !error && !demoBaseline && (
         <p className="text-sm text-muted">
           No watched behaviors yet. Start with a rule a teammate might
           accidentally change.
