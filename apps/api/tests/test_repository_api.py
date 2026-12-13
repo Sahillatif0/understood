@@ -89,8 +89,8 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 excerpt = (await client.get(base + f"/files/{data[0]['id']}?start=2")).json()
                 assert excerpt["text"] == "    return 1"
                 symbol_data = (await client.get(base + "/symbols")).json()
-                assert symbol_data[0]["label"] == "hello"
-                graph = await client.get(base + "/graph", params={"focus": symbol_data[0]["id"]})
+                hello = next(item for item in symbol_data if item["label"] == "hello")
+                graph = await client.get(base + "/graph", params={"focus": hello["id"]})
                 assert graph.status_code == 200, graph.text
                 assert graph.json()["edges"]
                 repeat = await client.post(PREFIX + repository + "/reindex")
