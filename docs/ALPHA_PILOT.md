@@ -4,6 +4,20 @@ The current build is suitable for a supervised offline UX pilot, not a release c
 saved lesson and a fixture practice exercise; do not present fixture content as live output.
 Use disposable data with source sharing disabled. Don't ask anyone to upload private code.
 
+## Run a five-minute Ask-first check
+
+Give one person an indexed, public repo they have not seen, with source sharing disabled.
+Keep the wording neutral: “A project row has a title but no address. Find out whether the
+row is still clickable, and show me the exact code that tells you.” Use this scenario only
+with a pinned fixture where the answer is known, or pick an equivalent behavior from the
+repository being tested.
+
+Start them from the default workspace without explaining the navigation. Note their first
+click, time to the first relevant answer, whether they reach the right file and line without
+help, and any wrong turns. Have them explain what changes if the address is present. If they
+get stuck, write down where before helping. Do not record personal information. This quick
+check is qualitative and does not replace the learner session or release gates below.
+
 ## Run a 15-minute learner session
 
 Start with at least two people new to the code and two experienced developers. Treat the

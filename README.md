@@ -64,7 +64,7 @@ disabled. GitHub imports remain available on Windows.
 Set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` for offline verification. Keep
 the same setting in both API and worker environments.
 
-Open `http://127.0.0.1:3000` and import a public GitHub repository. Today shows the project briefing and what to explore next. Understand explains the system and guides you through features with expandable source evidence. Changes compares Git revisions. Knowledge shows concepts, practice history, and suggested reviews. Open Advanced for files, the dependency graph, and direct search.
+Open `http://127.0.0.1:3000` and import a public GitHub repository. When the index is ready, start in **Ask codebase**. Pick a starting question or write your own, then open a citation to see its exact lines. **Feature Atlas** is there when you want to browse what the app does and trace a feature back to its source. **Code Guide** explains the system; **Changes** compares Git revisions, and **Knowledge** shows practice and reviews. Open **Advanced** for files, the dependency graph, and direct search.
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 
