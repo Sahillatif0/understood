@@ -1,6 +1,7 @@
 """Run against a freshly migrated, disposable Understood stack. No API mocking."""
 
 import argparse
+import os
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -14,8 +15,14 @@ def verify(url, chromium):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url, wait_until="domcontentloaded")
         expect(page.get_by_role("button", name="Open booking rules demo")).to_be_visible()
+        capture = os.getenv("UNDERSTOOD_BETA_CAPTURE_DIR")
+        if capture:
+            Path(capture).mkdir(parents=True, exist_ok=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.screenshot(path=Path(capture) / "start.png")
+            page.set_viewport_size({"width": 390, "height": 844})
         page.get_by_role("button", name="Open booking rules demo").click()
-        watch = page.get_by_role("tabpanel", name="Watched Behaviors")
+        watch = page.get_by_role("region", name="Watched Behaviors")
         expect(watch).to_be_visible(timeout=30000)
         watch.get_by_role("button", name="Load sample rules").click()
         expect(watch.get_by_role("article")).to_have_count(2)
@@ -26,8 +33,22 @@ def verify(url, chromium):
         size = watch.get_by_role("article").filter(has_text="Party size must")
         expect(cutoff.get_by_text("Needs review", exact=True)).to_be_visible()
         expect(size.get_by_text("Evidence unchanged · reanchored", exact=True)).to_be_visible()
+        expect(watch.get_by_text("1 needs review", exact=True)).to_be_visible()
+        expect(watch.get_by_text("Evidence unchanged", exact=False).first).to_be_visible()
+        if capture:
+            page.set_viewport_size({"width": 1440, "height": 980})
+            page.evaluate("window.scrollTo(0, 0)")
+            page.screenshot(path=Path(capture) / "watch-overview.png")
+            page.set_viewport_size({"width": 390, "height": 844})
+            cutoff.get_by_text("Show comparison evidence").click()
+        size.get_by_text("Show matched evidence").click()
         expect(size.get_by_text("Matched excerpt · Lines 9–11", exact=True)).to_be_visible()
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        for width in (320, 390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            if capture and width in (390, 1440):
+                page.evaluate("window.scrollTo(0, 0)")
+                page.screenshot(path=Path(capture) / f"watch-{width}.png", full_page=True)
         page.reload(wait_until="domcontentloaded")
         watch.get_by_role("button", name="Compare all with latest").click()
         expect(cutoff.get_by_text("Needs review", exact=True)).to_be_visible()

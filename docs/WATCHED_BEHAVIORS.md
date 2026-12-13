@@ -5,7 +5,7 @@ Use a coding agent to investigate or implement a change. Use the watchlist to
 revisit what you previously verified, against the revision you have now.
 
 1. Import or open a repository. In **Ask codebase**, open a citation and select
-   **Watch this behavior**. You can also start with **Watched Behaviors → New
+   **Watch this behavior**. You can also open **Watched Behaviors** from the project navigation and select **New
    watched behavior**.
 2. Write the expected behavior and a concrete input/outcome. Optionally record
    a test path or link. Narrow the suggested lines, preview the exact source,

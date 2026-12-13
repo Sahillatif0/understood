@@ -1,6 +1,7 @@
 """Exercise the watched-behavior UI on deterministic snapshot responses."""
 
 import argparse
+import re
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -94,9 +95,10 @@ def verify(url, chromium, width):
         qa.get_by_role("textbox").fill("How do saved classes match?")
         qa.get_by_role("textbox").press("Enter")
         qa.get_by_role("button", name="Watch this behavior").click()
-        watch = qa.get_by_role("tab", name="Watched Behaviors")
-        expect(watch).to_be_focused()
-        panel = qa.get_by_role("tabpanel", name="Watched Behaviors")
+        panel = page.get_by_role("region", name="Watched Behaviors")
+        expect(panel).to_be_visible()
+        expect(page).to_have_url(re.compile(r"[?&]tab=Watch(?:&|$)"))
+        assert panel.evaluate("el => el.contains(document.activeElement)")
 
         def edit_behavior(form, expected, example):
             form.get_by_role("textbox", name="Expected behavior", exact=True).fill(expected)
@@ -124,14 +126,16 @@ def verify(url, chromium, width):
 
         latest = NEW
         page.reload(wait_until="domcontentloaded")
-        watch.click()
+        expect(panel).to_be_visible()
         saved = panel.get_by_role("article").filter(has_text="Saved classes match by substring")
         search = panel.get_by_role("article").filter(has_text="Free-text search matches a substring")
         saved.get_by_role("button", name="Compare evidence").click()
         search.get_by_role("button", name="Compare evidence").click()
         expect(saved.get_by_text("Needs review", exact=True)).to_be_visible()
+        saved.get_by_text("Show comparison evidence").click()
         expect(saved.get_by_text("Nearby lines only · not a match", exact=False)).to_be_visible()
         expect(search.get_by_text("Evidence unchanged · reanchored", exact=True)).to_be_visible()
+        search.get_by_text("Show matched evidence").click()
         expect(search.get_by_text("Matched excerpt · Lines 83–83", exact=True)).to_be_visible()
         saved.get_by_role("button", name="Review newer snapshot").click()
         saved.get_by_label("Review outcome").select_option("changed")
