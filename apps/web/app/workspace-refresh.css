@@ -598,21 +598,11 @@
   padding: 38px 14px;
   border-right: 1px solid var(--fg-rule);
   align-content: start;
-  background: var(--fg-paper);
 }
 .fg-workspace .fg-nav-item {
   min-height: 50px;
-  color: #273a2a;
-  border-radius: 4px;
-  font-family: var(--fg-serif);
-  font-size: 1rem;
-}
-.fg-workspace .fg-nav-item[aria-current="page"] {
-  color: #173625;
-  box-shadow: inset 4px 0 #315b39;
 }
 .fg-workspace .fg-nav-item::before {
-  background: #e9ebdc;
   border: 0;
 }
 .fg-workspace .fg-command-trigger,

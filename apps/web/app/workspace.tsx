@@ -16,18 +16,16 @@ import {
   useState,
 } from "react";
 import {
-  allPages,
   api,
   type Handle,
   type Repository,
   revisionLabel,
   type Version,
 } from "./api";
-import { ruleKey } from "./behavior-rules";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { CodeGuide } from "./code-guide";
-import { CodebaseQA, storageKey } from "./codebase-qa";
+import { CodebaseQA } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
@@ -52,6 +50,7 @@ import {
   saveTeaching,
   type TeachingCitation,
 } from "./teaching";
+import { useProjects, useSnapshots } from "./use-projects";
 import { FeaturedCodeLesson } from "./visual-decision";
 import {
   AtlasPanel,
@@ -141,17 +140,21 @@ function Explorer() {
   const [branch, setBranch] = useState("");
   const [localRoot, setLocalRoot] = useState("");
   const [localAuthorized, setLocalAuthorized] = useState(false);
-  const repositories = useQuery({
-    queryKey: ["repositories"],
-    queryFn: ({ signal }) => allPages<Repository>("/repositories", signal),
-    refetchInterval: (query) =>
-      query.state.data?.some(
-        (item) =>
-          item.latest_job?.status === "queued" ||
-          item.latest_job?.status === "running",
-      )
-        ? 1800
-        : false,
+  const {
+    repositories,
+    sharing,
+    requestedRefresh,
+    refresh,
+    cleanupError,
+    remove,
+  } = useProjects((id) => {
+    if (selectedId && selectedId !== id) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("repo");
+    window.history.replaceState(null, "", url);
+    selectRepository(undefined);
+    selectSnapshot(undefined);
+    setWatchSeed(undefined);
   });
   function openRepository(
     id: string,
@@ -211,57 +214,6 @@ function Explorer() {
       setLocalAuthorized(false);
     },
   });
-  const sharing = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      api(`/repositories/${id}/source-sharing`, {
-        method: "PUT",
-        body: JSON.stringify({ enabled, authorized: enabled }),
-      }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["repositories"] }),
-  });
-  const [requestedRefresh, setRequestedRefresh] = useState<{
-    jobId: string;
-    previousVersionId?: string;
-  }>();
-  const refresh = useMutation({
-    mutationFn: (id: string) =>
-      api<Handle>(`/repositories/${id}/reindex`, { method: "POST" }),
-    onMutate: (id) =>
-      client
-        .getQueryData<Repository[]>(["repositories"])
-        ?.find((item) => item.id === id)?.latest_version?.id,
-    onSuccess: (result, _id, previousVersionId) => {
-      setRequestedRefresh({ jobId: result.job_id, previousVersionId });
-      return client.invalidateQueries({ queryKey: ["repositories"] });
-    },
-  });
-  const [cleanupError, setCleanupError] = useState("");
-  const remove = useMutation({
-    mutationFn: (id: string) =>
-      api<void>(`/repositories/${id}`, { method: "DELETE" }),
-    onSuccess: (_, id) => {
-      setCleanupError("");
-      for (const key of [ruleKey(id), storageKey(id)]) {
-        try {
-          window.localStorage.removeItem(key);
-        } catch {
-          setCleanupError(
-            "Project deleted. Browser storage was blocked. Clear site data to remove saved lessons and rule excerpts.",
-          );
-        }
-      }
-      client.removeQueries({
-        predicate: ({ queryKey }) =>
-          queryKey.some(
-            (part) =>
-              typeof part === "string" &&
-              (part === id || part.startsWith(`/repositories/${id}/`)),
-          ),
-      });
-      selectRepository(undefined);
-      return client.invalidateQueries({ queryKey: ["repositories"] });
-    },
-  });
   const repository = selectedId
     ? repositories.data?.find((item) => item.id === selectedId)
     : repositories.data?.[0];
@@ -281,14 +233,7 @@ function Explorer() {
       window.history.replaceState(null, "", next);
   }, [routeReady, repositoryId, tab, defaultDepth, atlasView]);
   const latestVersion = repository?.latest_version;
-  const snapshots = useQuery({
-    queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
-    queryFn: ({ signal }) =>
-      allPages<Version>(`/repositories/${repository?.id}/versions`, signal),
-    enabled: !!latestVersion,
-    placeholderData: (previous, query) =>
-      query?.queryKey[1] === repository?.id ? previous : undefined,
-  });
+  const snapshots = useSnapshots(repository);
   const version =
     (selectedSnapshot?.repositoryId === repository?.id
       ? snapshots.data?.find((item) => item.id === selectedSnapshot?.versionId)
