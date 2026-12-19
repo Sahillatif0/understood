@@ -426,23 +426,40 @@ def _expand(
     query: str,
     symbols_only: bool = False,
 ) -> list[RankedChunk]:
-    source, target = aliased(GraphNode), aliased(GraphNode)
     paths = {row[1].path for row in seeds}
-    seed_symbols = {row[0].symbol for row in seeds if row[0].symbol}
-    candidates = db.execute(
-        select(target.path, target.start_line, target.kind)
-        .select_from(GraphEdge)
-        .join(source, (source.version_id == GraphEdge.version_id) & (source.id == GraphEdge.source))
-        .join(target, (target.version_id == GraphEdge.version_id) & (target.id == GraphEdge.target))
-        .where(
-            GraphEdge.version_id == version_id,
-            GraphEdge.kind.in_(("calls", "imports", "reexports")),
-            source.path.in_(paths),
-            target.path.not_in(paths),
-            target.path.is_not(None),
-            source.label.in_(seed_symbols) if symbols_only else source.path.in_(paths),
+    # Edges already carry the source path. Resolve only the requested symbols and
+    # their target IDs before reading definitions, even on a freshly built index
+    # where the planner has no statistics for this snapshot.
+    edges = select(GraphEdge.target).where(
+        GraphEdge.version_id == version_id,
+        GraphEdge.kind.in_(("calls", "imports", "reexports")),
+        GraphEdge.path.in_(paths),
+        GraphEdge.provenance != "unresolved",
+    )
+    if symbols_only:
+        seed_symbols = {row[0].symbol for row in seeds if row[0].symbol}
+        source_ids = list(
+            db.scalars(
+                select(GraphNode.id).where(
+                    GraphNode.version_id == version_id,
+                    GraphNode.path.in_(paths),
+                    GraphNode.label.in_(seed_symbols),
+                )
+            )
         )
-        .order_by(target.path, (target.kind == "file"), target.start_line)
+        edges = edges.where(GraphEdge.source.in_(source_ids))
+    targets = list(db.scalars(edges.distinct()))
+    if not targets:
+        return []
+    candidates = db.execute(
+        select(GraphNode.path, GraphNode.start_line, GraphNode.kind)
+        .where(
+            GraphNode.version_id == version_id,
+            GraphNode.id.in_(targets),
+            GraphNode.path.not_in(paths),
+            GraphNode.path.is_not(None),
+        )
+        .order_by(GraphNode.path, (GraphNode.kind == "file"), GraphNode.start_line)
         .limit(8)
     )
     selected = {}
