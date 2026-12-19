@@ -27,9 +27,10 @@ import {
   type SourceSlice,
   type Version,
 } from "./api";
+import { ruleKey } from "./behavior-rules";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
-import { CodebaseQA } from "./codebase-qa";
+import { CodebaseQA, storageKey } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
@@ -235,10 +236,29 @@ function Explorer() {
       return client.invalidateQueries({ queryKey: ["repositories"] });
     },
   });
+  const [cleanupError, setCleanupError] = useState("");
   const remove = useMutation({
     mutationFn: (id: string) =>
       api<void>(`/repositories/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
+      setCleanupError("");
+      for (const key of [ruleKey(id), storageKey(id)]) {
+        try {
+          window.localStorage.removeItem(key);
+        } catch {
+          setCleanupError(
+            "Project deleted. Browser storage was blocked. Clear site data to remove saved lessons and rule excerpts.",
+          );
+        }
+      }
+      client.removeQueries({
+        predicate: ({ queryKey }) =>
+          queryKey.some(
+            (part) =>
+              typeof part === "string" &&
+              (part === id || part.startsWith(`/repositories/${id}/`)),
+          ),
+      });
       selectRepository(undefined);
       return client.invalidateQueries({ queryKey: ["repositories"] });
     },
@@ -513,7 +533,7 @@ function Explorer() {
                     onClick={() => {
                       if (
                         window.confirm(
-                          "Delete this project and its indexed revisions?",
+                          "Delete this project, all indexed revisions, and its saved lessons and rules in this browser?",
                         )
                       )
                         remove.mutate(repository.id);
@@ -557,6 +577,7 @@ function Explorer() {
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
+        {cleanupError && <p role="alert">{cleanupError}</p>}
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
             Loading projects…
