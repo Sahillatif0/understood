@@ -36,6 +36,10 @@ type AnswerResponse = {
   answer: string;
   citations: Citation[];
   insufficient_evidence: boolean;
+  evidence_status?: "sufficient" | "partial" | "insufficient" | "unverified";
+  diagnostics?: {
+    semantic_coverage?: { indexed: number; total: number } | null;
+  };
   generation_error?: string | null;
   claims?: TeachingClaim[];
   uncertainties?: string[];
@@ -101,6 +105,46 @@ function readLessons(repoId: string): SavedLesson[] {
     throw new Error("Invalid saved lessons");
   }
   return items;
+}
+
+function AnswerEvidence({ response }: { response: AnswerResponse }) {
+  const coverage = response.diagnostics?.semantic_coverage;
+  const insufficient =
+    response.insufficient_evidence ||
+    response.evidence_status === "insufficient";
+  const partial = response.evidence_status === "partial";
+  const inferred = response.claims?.some(
+    (claim) => claim.support === "inferred",
+  );
+  const limited = coverage && coverage.indexed < coverage.total;
+  if (!insufficient && !partial && !inferred && !limited) return null;
+  return (
+    <div className="space-y-1 border-l-2 border-line pl-3 text-sm text-muted">
+      {insufficient ? (
+        <p>
+          <strong>More evidence needed.</strong> Try naming a file, function or
+          route. If you searched one file, try searching the entire project.
+        </p>
+      ) : partial ? (
+        <p>
+          <strong>Partial answer.</strong> Some details could not be confirmed
+          from this snapshot.
+        </p>
+      ) : null}
+      {inferred && (
+        <p>
+          Some conclusions are inferred from the code. Check the cited lines
+          before relying on them.
+        </p>
+      )}
+      {limited && (
+        <p>
+          Semantic search covered {coverage.indexed} of {coverage.total} code
+          sections. Relevant matches may be missing.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function CitationButton({
@@ -242,6 +286,7 @@ export function CodebaseQA({
           <div className="whitespace-pre-wrap text-sm leading-relaxed">
             {answer}
           </div>
+          <AnswerEvidence response={turn.response} />
           {original && citations.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-2">
               <p className="text-xs font-semibold text-muted">
@@ -576,7 +621,7 @@ export function CodebaseQA({
           {pending
             ? "Searching source…"
             : thread[0] &&
-              `Answer ready for ${thread[0].question}. ${thread[0].response.citations.length} citations.`}
+              `${thread[0].response.insufficient_evidence ? "Insufficient evidence" : "Answer ready"} for ${thread[0].question}. ${thread[0].response.citations.length} citations.`}
         </span>
 
         {view === "ask" && !thread.length && !input && !pending && (
