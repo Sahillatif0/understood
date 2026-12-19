@@ -112,3 +112,21 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+/** These endpoints return UUID-ordered pages with an exclusive cursor. */
+export async function allPages<T extends { id: string }>(
+  path: string,
+  signal: AbortSignal,
+): Promise<T[]> {
+  const rows: T[] = [];
+  const params = new URLSearchParams({ limit: "200" });
+  while (true) {
+    const page = await api<T[]>(path + "?" + params, { signal });
+    rows.push(...page);
+    if (page.length < 200) return rows;
+    const cursor = page[page.length - 1].id;
+    if (cursor === params.get("after"))
+      throw new Error("The project list could not advance.");
+    params.set("after", cursor);
+  }
+}

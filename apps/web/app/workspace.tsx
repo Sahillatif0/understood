@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import {
+  allPages,
   api,
   type Graph,
   type GraphNode,
@@ -142,7 +143,7 @@ function Explorer() {
   const [localAuthorized, setLocalAuthorized] = useState(false);
   const repositories = useQuery({
     queryKey: ["repositories"],
-    queryFn: () => api<Repository[]>("/repositories?limit=200"),
+    queryFn: ({ signal }) => allPages<Repository>("/repositories", signal),
     refetchInterval: (query) =>
       query.state.data?.some(
         (item) =>
@@ -263,8 +264,8 @@ function Explorer() {
   const latestVersion = repository?.latest_version;
   const snapshots = useQuery({
     queryKey: ["worktree-snapshots", repository?.id, latestVersion?.id],
-    queryFn: () =>
-      api<Version[]>(`/repositories/${repository?.id}/versions?limit=200`),
+    queryFn: ({ signal }) =>
+      allPages<Version>(`/repositories/${repository?.id}/versions`, signal),
     enabled: !!latestVersion,
     placeholderData: (previous, query) =>
       query?.queryKey[1] === repository?.id ? previous : undefined,
