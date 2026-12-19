@@ -19,6 +19,7 @@ import {
   QuestionTeaching,
   type TeachingClaim,
 } from "./question-teaching";
+import { type Depth, DepthSelect } from "./teaching";
 import type { TeachingVisual } from "./teaching-director";
 
 type Citation = {
@@ -46,6 +47,7 @@ type AnswerResponse = {
 type Turn = {
   id: string;
   question: string;
+  depth?: Depth;
   response: AnswerResponse;
 };
 
@@ -55,6 +57,7 @@ type AskScope = {
 };
 type Session = {
   input: string;
+  depth?: Depth;
   thread: Turn[];
   inspected?: AskScope;
   scopeChoice?: { turnId: string; mode: "prefer" | "only" | "none" };
@@ -147,7 +150,7 @@ export function CodebaseQA({
   base: string;
   openInWorkspace: (path: string, line: number) => void;
 }) {
-  const { depth } = useDepth();
+  const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">("ask");
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
@@ -160,6 +163,7 @@ export function CodebaseQA({
   });
   const pending = useIsMutating({ mutationKey: sessionKey }) > 0;
   const { thread } = session;
+  const depth = session.depth ?? defaultDepth;
   // Cache notifications are batched; controlled inputs need synchronous feedback.
   const [draft, setDraft] = useState<string>();
   const input = draft ?? session.input;
@@ -348,10 +352,12 @@ export function CodebaseQA({
     mutationKey: sessionKey,
     mutationFn: ({
       question,
+      depth,
       source,
       onlySource,
     }: {
       question: string;
+      depth: Depth;
       source?: Citation;
       onlySource: boolean;
     }) =>
@@ -376,9 +382,10 @@ export function CodebaseQA({
                 })),
         }),
       }),
-    onSuccess: (response, { question }) => {
-      const reply = { id: crypto.randomUUID(), question, response };
+    onSuccess: (response, { question, depth }) => {
+      const reply = { id: crypto.randomUUID(), question, depth, response };
       client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+        depth: prev.depth,
         thread: [reply, ...prev.thread.slice(0, 29)],
         input: prev.input.trim() === question ? "" : prev.input,
       }));
@@ -394,6 +401,7 @@ export function CodebaseQA({
     if (!q || pending) return;
     ask.mutate({
       question: q,
+      depth,
       source: sourceMode !== "none" ? recentCitation : undefined,
       onlySource: sourceMode === "only",
     });
@@ -482,6 +490,7 @@ export function CodebaseQA({
           <input
             id={`${id}-prompt`}
             type="text"
+            maxLength={800}
             value={input}
             onChange={(event) => edit(event.target.value)}
             placeholder="Ask a question…"
@@ -495,9 +504,41 @@ export function CodebaseQA({
           >
             {pending ? "Searching source…" : "Ask"}
           </button>
+          <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+            <DepthSelect
+              label="Next answer"
+              value={depth}
+              change={(value) =>
+                client.setQueryData<Session>(
+                  sessionKey,
+                  (prev = emptySession) => ({
+                    ...prev,
+                    depth: value,
+                  }),
+                )
+              }
+            />
+            <span className="text-xs text-muted">
+              {depth === "simple"
+                ? "Start with the main idea in plain language."
+                : depth === "detailed"
+                  ? "Follow the steps and decisions."
+                  : "Focus on implementation details and edge cases."}
+            </span>
+          </div>
           {sourceAvailable && recentCitation && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-              {sourceMode !== "none" && (
+              {sourceMode === "none" ? (
+                <button
+                  type="button"
+                  className="action min-w-0 max-w-full flex-wrap text-left text-xs [overflow-wrap:anywhere]"
+                  disabled={pending}
+                  onClick={() => chooseScope("prefer")}
+                >
+                  Prefer {recentCitation.path} (line {recentCitation.start_line}
+                  )
+                </button>
+              ) : (
                 <p className="min-w-0 [overflow-wrap:anywhere]">
                   {sourceMode === "only"
                     ? "Only this file: "
@@ -595,7 +636,7 @@ export function CodebaseQA({
                       visual={turn.response.visual}
                       base={base}
                       identity={turn.id}
-                      initialDepth={depth}
+                      initialDepth={turn.depth ?? depth}
                       open={(path, line, opener) => {
                         const citation = turn.response.citations.find(
                           (ref) => ref.path === path && ref.start_line === line,
