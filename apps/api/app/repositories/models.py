@@ -101,6 +101,7 @@ class IngestionJob(Base):
             "repository_id",
             unique=True,
             postgresql_where=text("status IN ('queued', 'running')"),
+            sqlite_where=text("status IN ('queued', 'running')"),
         ),
         Index("ix_ingestion_jobs_repository_id", "repository_id"),
     )

@@ -4,7 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from app.core.config import get_settings
 from app.core.http import Database, fail
@@ -150,22 +151,49 @@ def get_version(db: Database, repository_id: UUID, version_id: UUID) -> Reposito
     return version
 
 
-def _summary(db: Database, repository: Repository) -> RepositorySummary:
-    jobs = select(IngestionJob).where(IngestionJob.repository_id == repository.id)
-    latest_job = db.scalar(
-        jobs.order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc()).limit(1)
-    )
-    last_published = db.scalar(
-        jobs.where(IngestionJob.status == "succeeded")
-        .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
-        .limit(1)
-    )
-    latest = db.scalar(
-        _versions(repository.id)
-        .where(RepositoryVersion.id == last_published.version_id if last_published else True)
+def _summaries(db: Database, query) -> list[RepositorySummary]:
+    # Each lookup is scoped to the outer repository, including on a page with
+    # pending or failed jobs after the last successful publication.
+    def job_id(order, *, succeeded=False):
+        jobs = select(IngestionJob.id).where(IngestionJob.repository_id == Repository.id)
+        if succeeded:
+            jobs = jobs.where(IngestionJob.status == "succeeded")
+        return (
+            jobs.order_by(order.desc(), IngestionJob.id.desc())
+            .limit(1)
+            .correlate(Repository)
+            .scalar_subquery()
+        )
+
+    latest_job = aliased(IngestionJob)
+    published_job = aliased(IngestionJob)
+    fallback = (
+        _versions(Repository.id)
+        .with_only_columns(RepositoryVersion.id)
         .order_by(RepositoryVersion.published_at.desc(), RepositoryVersion.id.desc())
         .limit(1)
+        .correlate(Repository)
+        .scalar_subquery()
     )
+    rows = db.execute(
+        query.add_columns(latest_job, RepositoryVersion)
+        .outerjoin(latest_job, latest_job.id == job_id(IngestionJob.created_at))
+        .outerjoin(
+            published_job, published_job.id == job_id(IngestionJob.updated_at, succeeded=True)
+        )
+        .outerjoin(
+            RepositoryVersion,
+            (RepositoryVersion.id == func.coalesce(published_job.version_id, fallback))
+            & (RepositoryVersion.repository_id == Repository.id)
+            & RepositoryVersion.published_at.is_not(None),
+        )
+    )
+    return [_summary(*row) for row in rows]
+
+
+def _summary(
+    repository: Repository, latest_job: IngestionJob | None, latest: RepositoryVersion | None
+) -> RepositorySummary:
     return RepositorySummary(
         id=repository.id,
         name=repository.name,
@@ -243,12 +271,15 @@ def repositories(
     query = _repositories().order_by(Repository.id).limit(limit)
     if after is not None:
         query = query.where(Repository.id > after)
-    return [_summary(db, repository) for repository in db.scalars(query)]
+    return _summaries(db, query)
 
 
 @router.get("/repositories/{repository_id}")
 def repository(repository_id: UUID, db: Database) -> RepositorySummary:
-    return _summary(db, get_repository(db, repository_id))
+    rows = _summaries(db, _repositories().where(Repository.id == repository_id))
+    if not rows:
+        raise fail(404, "repository_not_found", "Repository was not found.")
+    return rows[0]
 
 
 @router.delete("/repositories/{repository_id}", status_code=204)
