@@ -243,9 +243,9 @@ function Explorer() {
       return client.invalidateQueries({ queryKey: ["repositories"] });
     },
   });
-  const repository =
-    repositories.data?.find((item) => item.id === selectedId) ??
-    repositories.data?.[0];
+  const repository = selectedId
+    ? repositories.data?.find((item) => item.id === selectedId)
+    : repositories.data?.[0];
   // Wait for both URL restoration (including DepthProvider) and a real project.
   // selectedId is optional, so serialize the repository actually being shown.
   const repositoryId = repository?.id;
@@ -574,7 +574,29 @@ function Explorer() {
             </button>
           </div>
         )}
-        {(importOpen || (repositories.isSuccess && !repository)) && (
+        {selectedId && repositories.isSuccess && !repository && !importOpen && (
+          <section className="p-6 space-y-3">
+            <h1 tabIndex={-1}>Project unavailable</h1>
+            <p role="alert">
+              This project may have been deleted or the link belongs to another
+              workspace.
+            </p>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete("repo");
+                window.history.replaceState(null, "", url);
+                selectRepository(undefined);
+              }}
+            >
+              Return to workspace
+            </button>
+          </section>
+        )}
+        {(importOpen ||
+          (repositories.isSuccess && !repository && !selectedId)) && (
           <section
             className="fg-import-panel welcome-workbench"
             aria-label="Add a project"
