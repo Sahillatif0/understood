@@ -39,6 +39,13 @@ type AnswerResponse = {
   evidence_status?: "sufficient" | "partial" | "insufficient" | "unverified";
   diagnostics?: {
     semantic_coverage?: { indexed: number; total: number } | null;
+    call_links?: {
+      from_path: string;
+      from_line: number;
+      to_path: string;
+      to_line: number;
+      support: "direct" | "inferred";
+    }[];
   };
   generation_error?: string | null;
   claims?: TeachingClaim[];
@@ -144,6 +151,69 @@ function AnswerEvidence({ response }: { response: AnswerResponse }) {
         </p>
       )}
     </div>
+  );
+}
+
+function CallLinks({
+  response,
+  inspect,
+}: {
+  response: AnswerResponse;
+  inspect: (citation: Citation, opener: HTMLButtonElement) => void;
+}) {
+  const links = response.diagnostics?.call_links;
+  if (!Array.isArray(links)) return null;
+  function endpoint(path: string, line: number) {
+    const cite = response.citations.find(
+      (entry) =>
+        entry.path === path &&
+        entry.start_line <= line &&
+        entry.end_line >= line,
+    );
+    if (!cite) return null;
+    return (
+      <button
+        type="button"
+        className="max-w-full text-left font-mono text-xs text-accent underline underline-offset-4 [overflow-wrap:anywhere]"
+        onClick={(event) =>
+          inspect(
+            { ...cite, start_line: line, end_line: line },
+            event.currentTarget,
+          )
+        }
+      >
+        {path}:{line}
+      </button>
+    );
+  }
+  const rows = links.map((link) => {
+    const from = endpoint(link.from_path, link.from_line);
+    const to = endpoint(link.to_path, link.to_line);
+    if (!from || !to) return null;
+    return (
+      <li
+        key={JSON.stringify(link)}
+        className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm"
+      >
+        {from}
+        <span>
+          {link.support === "direct" ? "calls" : "may call (inferred)"}
+        </span>
+        {to}
+      </li>
+    );
+  });
+  if (!rows.some(Boolean)) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold">
+        Trace calls in the cited code
+      </summary>
+      <p className="my-2 text-xs text-muted">
+        These links come from source analysis. Runtime order may differ.
+      </p>
+      <ul className="space-y-2">{rows}</ul>
+    </details>
   );
 }
 
@@ -276,6 +346,17 @@ export function CodebaseQA({
         ? evidence
         : undefined;
     const current = original?.id === version.id;
+    function inspect(citation: Citation, opener: HTMLButtonElement) {
+      if (!original) return;
+      setLastSource({ turnId: turn.id, citation });
+      if (tab === "ask" && turn.id === thread[0]?.id)
+        rememberSource(turn.id, citation);
+      setEvidence(
+        selected?.opener === opener
+          ? undefined
+          : { turnId: turn.id, versionId: original.id, citation, opener },
+      );
+    }
     const watchCitation =
       selected?.citation ??
       (lastSource?.turnId === turn.id ? lastSource.citation : undefined) ??
@@ -287,6 +368,7 @@ export function CodebaseQA({
             {answer}
           </div>
           <AnswerEvidence response={turn.response} />
+          {original && <CallLinks response={turn.response} inspect={inspect} />}
           {original && citations.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-2">
               <p className="text-xs font-semibold text-muted">
@@ -298,21 +380,7 @@ export function CodebaseQA({
                     key={cite.id}
                     cite={cite}
                     selected={selected?.citation === cite}
-                    onOpen={(opener) => {
-                      setLastSource({ turnId: turn.id, citation: cite });
-                      if (tab === "ask" && turn.id === thread[0]?.id)
-                        rememberSource(turn.id, cite);
-                      setEvidence(
-                        selected?.opener === opener
-                          ? undefined
-                          : {
-                              turnId: turn.id,
-                              versionId: original.id,
-                              citation: cite,
-                              opener,
-                            },
-                      );
-                    }}
+                    onOpen={(opener) => inspect(cite, opener)}
                   />
                 ))}
               </div>
