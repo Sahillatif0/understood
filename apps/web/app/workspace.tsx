@@ -1241,7 +1241,14 @@ function ProjectExperience({
                 type="button"
                 className={tab === view ? "action fg-primary" : "action"}
                 aria-current={tab === view ? "page" : undefined}
-                onClick={() => setTab(view)}
+                onClick={() => {
+                  setTab(view);
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLElement>("#guide-main h1")
+                      ?.focus(),
+                  );
+                }}
               >
                 {view === "Changes" ? "Revision history" : "Tracked Rules"}
               </button>

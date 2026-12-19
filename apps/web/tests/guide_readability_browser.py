@@ -335,7 +335,7 @@ def verify(browser, url, width, captures=None):
         for label in caption.locator("strong, code, span").all():
             check_text(label)
         assert preview.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    page.get_by_role("button", name="Open Code Guide", exact=True).click()
+    page.get_by_role("button", name="Code Guide", exact=True).click()
     expect(page.get_by_role("main").get_by_role("alert")).to_contain_text(
         "Index temporarily unavailable."
     )
