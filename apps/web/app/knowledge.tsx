@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 import {
+  type Activity,
   LearningHistory,
   LearningReviews,
   type LessonFocus,
@@ -56,6 +57,48 @@ const statusLabels: Record<string, string> = {
   demonstrated: "Demonstrated in an exercise",
 };
 
+function nextLesson(concepts: Concept[], activity: Activity) {
+  const review = activity.reviews.find((item) =>
+    concepts.some((concept) => concept.id === item.concept_id),
+  );
+  if (review) {
+    return {
+      focus: { id: review.concept_id, ...review.focus },
+      title: review.name,
+      reason:
+        review.reason === "source_changed"
+          ? "The source changed since your last review."
+          : "Your next review is due.",
+    };
+  }
+  const unfinished = activity.recent.find(
+    (item) =>
+      activity.states[item.id] === "explored" &&
+      concepts.some((concept) => concept.id === item.id),
+  );
+  if (unfinished) {
+    return {
+      focus: { id: unfinished.id },
+      title: unfinished.name,
+      reason: "Try the exercise for a concept you recently explored.",
+    };
+  }
+  const candidates = concepts.filter(
+    (topic) => !activity.states[topic.id] && topic.evidence.length > 0,
+  );
+  const topic =
+    candidates.find((candidate) =>
+      candidate.prerequisites.every((id) => Boolean(activity.states[id])),
+    ) ?? candidates[0];
+  return (
+    topic && {
+      title: topic.name,
+      focus: { id: topic.id },
+      reason: "Start a new concept with an example from this snapshot.",
+    }
+  );
+}
+
 export function Knowledge({
   base,
   versionId,
@@ -96,6 +139,10 @@ export function Knowledge({
     );
   });
   const error = concepts.error ?? activity.error;
+  const next =
+    concepts.data &&
+    activity.data &&
+    nextLesson(concepts.data.concepts, activity.data);
   return (
     <div className="space-y-7">
       {error && (
@@ -137,6 +184,43 @@ export function Knowledge({
       ) : (
         <section className="space-y-3">
           <h2 className="text-xl font-semibold">Ideas from this project</h2>
+          {next && !search && knowledgeTab === "concepts" && (
+            <div className="space-y-2 border-l-2 border-accent pl-3">
+              <h3 className="font-semibold">Up next · {next.title}</h3>
+              <p className="text-sm text-muted">{next.reason}</p>
+              <button
+                type="button"
+                className="action fg-primary"
+                onClick={() => choose(next.focus)}
+              >
+                Open suggested lesson
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 pt-2">
+            {versionId ? (
+              <button
+                type="button"
+                className="action fg-primary"
+                onClick={() =>
+                  setKnowledgeTab(knowledgeTab === "quiz" ? "concepts" : "quiz")
+                }
+              >
+                {knowledgeTab === "quiz"
+                  ? "Hide practice quiz"
+                  : "Open practice quiz & reviews"}
+              </button>
+            ) : (
+              <button type="button" className="action" onClick={practice}>
+                Open quick practice
+              </button>
+            )}
+          </div>
+          {versionId && knowledgeTab === "quiz" && (
+            <div className="mt-4 rounded-lg border border-line bg-panel/40 p-4">
+              <LearningPanel base={base} versionId={versionId} open={open} />
+            </div>
+          )}
           {!!activity.data?.recent.length && (
             <details className="fg-teaching-check">
               <summary>Recently encountered</summary>
@@ -191,30 +275,6 @@ export function Knowledge({
               </li>
             ))}
           </ul>
-          <div className="flex flex-wrap gap-2 pt-2">
-            {versionId ? (
-              <button
-                type="button"
-                className="action fg-primary"
-                onClick={() =>
-                  setKnowledgeTab(knowledgeTab === "quiz" ? "concepts" : "quiz")
-                }
-              >
-                {knowledgeTab === "quiz"
-                  ? "Hide practice quiz"
-                  : "Open practice quiz & reviews"}
-              </button>
-            ) : (
-              <button type="button" className="action" onClick={practice}>
-                Open quick practice
-              </button>
-            )}
-          </div>
-          {versionId && knowledgeTab === "quiz" && (
-            <div className="mt-4 rounded-lg border border-line bg-panel/40 p-4">
-              <LearningPanel base={base} versionId={versionId} open={open} />
-            </div>
-          )}
           <details className="fg-lesson-reading">
             <summary>Illustrative practice examples</summary>
             <QueueExperiment />
