@@ -1,0 +1,166 @@
+"""Offline checks for Ask evidence controls and personalized practice."""
+
+import argparse
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from v45_workspace_citation_browser import BASE, CITATION, CODE, FILE, VERS
+
+
+def verify(browser, url, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    page.set_default_timeout(10000)
+    errors, questions, exercises = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    topic = {
+        "id": "functions",
+        "name": "Functions",
+        "description": "Call a function.",
+        "aliases": [],
+        "prerequisites": [],
+        "evidence": [CITATION],
+    }
+    fixtures = {
+        "/api/v1/repositories": [
+            {
+                "id": "fixture-repository",
+                "name": "Fixture",
+                "source_kind": "github",
+                "source_key": "test/fixture",
+                "latest_version": VERS,
+            }
+        ],
+        "/api/v1/repositories/fixture-repository/versions": [VERS],
+        "/api/v1/experience/settings": {"source_sharing": False},
+        BASE + "/learning": {
+            "states": {"functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [{"id": "functions", "name": "Functions"}],
+        },
+        BASE + "/concepts": {"concepts": [topic]},
+        BASE + "/knowledge-map": {"nodes": []},
+        BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
+        BASE + "/intelligence/capability-map": {
+            "entries": {
+                k: [] for k in ("screen", "api", "worker", "command", "function")
+            },
+        },
+        BASE + "/visual-decisions": {"examples": []},
+        BASE + "/file-at": FILE,
+        BASE + "/files/" + FILE["id"]: {
+            **FILE,
+            "text": CODE,
+            "start_line": 28,
+            "end_line": 28,
+            "total_lines": 28,
+        },
+        "/api/v1/progress": {"items": []},
+        "/api/v1/reviews": {"items": []},
+    }
+
+    def replay(route):
+        request = route.request
+        if not request.url.startswith(url + "/"):
+            return route.abort()
+        path = urlsplit(request.url).path
+        if not path.startswith("/api/"):
+            return route.continue_()
+        if path == BASE + "/questions":
+            questions.append(request.post_data_json)
+            if len(questions) > 1:
+                return route.fulfill(
+                    json={
+                        "insufficient_evidence": True,
+                        "answer": "Unknown.",
+                        "citations": [],
+                    }
+                )
+            return route.fulfill(
+                json={
+                    "answer": "The row links to its destination.",
+                    "citations": [
+                        CITATION,
+                        {**CITATION, "path": "link.ts", "id": "target"},
+                    ],
+                    "diagnostics": {
+                        "semantic_coverage": {"indexed": 4, "total": 10},
+                        "call_links": [
+                            {
+                                "from_path": FILE["path"],
+                                "from_line": 28,
+                                "to_path": "link.ts",
+                                "to_line": 28,
+                                "support": "inferred",
+                            }
+                        ],
+                    },
+                }
+            )
+        if path == "/api/v1/assessments":
+            exercises.append(request.post_data_json)
+            return route.fulfill(
+                json={
+                    "id": "quiz",
+                    "prompt": "What does the function return?",
+                    "choices": [{"id": "1", "label": "A link"}],
+                    "evidence": [],
+                    "hint_count": 0,
+                }
+            )
+        if path in fixtures:
+            return route.fulfill(json=fixtures[path])
+        return route.fulfill(status=404, json={"message": "No fixture"})
+
+    page.route("**/*", replay)
+    page.goto(url, wait_until="domcontentloaded")
+    prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    page.get_by_label("Next answer", exact=True).select_option("technical")
+    prompt.fill("How does the row work?")
+    prompt.press("Enter")
+    expect(page.get_by_text("Semantic search covered", exact=False)).to_be_visible()
+    assert questions[0]["depth"] == "technical"
+    page.get_by_text("Trace calls in the cited code").click()
+    expect(page.get_by_text("may call (inferred)")).to_be_visible()
+    page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()
+    expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Prefer " + FILE["path"]).click()
+    prompt.fill("Explain the implementation.")
+    prompt.press("Enter")
+    expect(page.get_by_text("More evidence needed.")).to_be_visible()
+    assert questions[-1]["preferred_line"] == 28 and "path_prefix" not in questions[-1]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+    expect(page.get_by_text("Up next · Functions")).to_be_visible()
+    page.get_by_role("button", name="Open practice quiz & reviews").click()
+    page.get_by_role("button", name="Functions", exact=True).and_(
+        page.locator("[aria-pressed]")
+    ).click()
+    page.get_by_label("Difficulty").select_option("hard")
+    page.get_by_role("button", name="Generate assessment").click()
+    question = page.get_by_text("What does the function return?")
+    expect(question).to_be_visible()
+    assert (
+        exercises[0]["difficulty"] == "hard"
+        and exercises[0]["concept_id"] == "functions"
+    )
+    page.get_by_role("button", name="Any concept").click()
+    expect(question).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors, errors
+    page.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.chromium)
+        for width in (390, 1280):
+            verify(browser, f"http://127.0.0.1:{args.port}", width)
+        browser.close()
+    print("Ask and Learn passed on phone and desktop.")
