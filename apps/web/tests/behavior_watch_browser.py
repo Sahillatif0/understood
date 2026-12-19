@@ -66,6 +66,8 @@ def verify(url, chromium, width):
             return route.fulfill(json={
                 "state": "excerpt_unchanged", "baseline": excerpt(79, SEARCH),
                 "target": excerpt(83, SEARCH), "target_context": None,
+                "changed_dependencies": ["src/helpers.js"] if len(comparisons) > 2 else [],
+                "dependencies_truncated": False,
             })
         for base in (NEW_BASE, BASE):
             if path == base + "/file-at":
@@ -156,7 +158,10 @@ def verify(url, chromium, width):
             content = export.read()
         assert VERS["commit_sha"] in content and NEW["commit_sha"] in content
         assert OLD_MATCH in content and NEW_MATCH in content
-        assert len(asks) == 1 and len(comparisons) == 2
+        search.get_by_role("button", name="Compare evidence").click()
+        expect(search.get_by_text("Needs review", exact=True)).to_be_visible()
+        expect(search.get_by_text("src/helpers.js", exact=True)).to_be_visible()
+        assert len(asks) == 1 and len(comparisons) == 3
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not errors, errors
         browser.close()

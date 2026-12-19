@@ -114,6 +114,47 @@ def verify(browser, url, width):
     page.close()
 
 
+def verify_project_lifecycle(browser, url):
+    page = browser.new_page()
+    target = "repo-200"
+    repositories = [
+        {"id": f"repo-{i:03}", "name": f"Project {i}", "source_kind": "github",
+         "source_key": f"github:sample/{i}", "latest_version": VERS if i == 200 else None}
+        for i in range(201)
+    ]
+    versions = [VERS] + [{**VERS, "id": f"version-{i:03}"} for i in range(200)]
+    deleted = []
+
+    def replay(route):
+        request = route.request
+        parsed = urlsplit(request.url)
+        if not parsed.path.startswith("/api/"):
+            return route.continue_()
+        if request.method == "DELETE" and parsed.path == f"/api/v1/repositories/{target}":
+            deleted.append(repositories.pop()["id"])
+            return route.fulfill(status=204)
+        if parsed.path in ("/api/v1/repositories", f"/api/v1/repositories/{target}/versions"):
+            items = versions if parsed.path.endswith("/versions") else repositories
+            cursor = parse_qs(parsed.query).get("after", [None])[0]
+            start = 1 + next((i for i, item in enumerate(items) if item["id"] == cursor), -1)
+            return route.fulfill(json=items[start:start + 200])
+        return route.fulfill(status=404, json={"message": "No fixture"})
+
+    page.route("**/*", replay)
+    page.goto(f"{url}/?repo={target}", wait_until="domcontentloaded")
+    expect(page.get_by_label("Project", exact=True)).to_have_value(target)
+    expect(page.locator('select option[value^="version-"]')).to_have_count(200)
+    keys = [f"understood:saved-lessons:{target}", f"understood:behavior-rules:v1:{target}"]
+    page.evaluate("keys => keys.forEach(k => localStorage.setItem(k, '[]'))", keys + ["unrelated"])
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.get_by_text("Settings", exact=True).click()
+    page.get_by_role("button", name="Delete project").click()
+    expect(page.get_by_label("Project", exact=True)).to_have_value("repo-000")
+    assert deleted == [target]
+    assert page.evaluate("keys => keys.map(k => localStorage.getItem(k))", keys + ["unrelated"]) == [None, None, "[]"]
+    page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3000)
@@ -123,5 +164,6 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=args.chromium)
         for width in (320, 1280):
             verify(browser, f"http://127.0.0.1:{args.port}", width)
+        verify_project_lifecycle(browser, f"http://127.0.0.1:{args.port}")
         browser.close()
     print("Ask-first entry, grounded drafts, legacy links and indexing passed.")

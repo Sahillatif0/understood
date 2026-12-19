@@ -78,7 +78,7 @@ def verify(url, chromium):
         expect(watch.get_by_role("article")).to_have_count(2)
         assert not errors, errors
         browser.close()
-        print("Real stack: first run → demo → index → compare → review → export passed.")
+        print("Real stack passed from demo import through review and Markdown export.")
 
 
 if __name__ == "__main__":
