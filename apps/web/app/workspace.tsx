@@ -175,7 +175,7 @@ function Explorer() {
     mutationFn: () => api<Handle>("/repositories/demo", { method: "POST" }),
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: ["repositories"] });
-      openRepository(result.repository_id, "Watch");
+      openRepository(result.repository_id);
       setDestination("heading");
     },
   });
@@ -609,8 +609,8 @@ function Explorer() {
               <p className="workbench-eyebrow">Developer workspace</p>
               <h1 tabIndex={-1}>Understand a new project.</h1>
               <p>
-                Find the code behind a behavior. Save what matters, then review
-                what changes.
+                Ask how the project works, trace an answer to its source, and
+                follow changes across revisions.
               </p>
             </header>
             <div className="welcome-grid">
@@ -619,18 +619,19 @@ function Explorer() {
                 aria-labelledby="welcome-demo-heading"
               >
                 <p className="workbench-eyebrow">Built-in demo</p>
-                <h2 id="welcome-demo-heading">Two rules. One real change.</h2>
+                <h2 id="welcome-demo-heading">Explore a booking app.</h2>
                 <p>
-                  Follow a booking update from the old code to the new rule.
+                  Start with a question, inspect the TypeScript behind the
+                  answer, then try a change.
                 </p>
                 <div className="welcome-example">
                   <div className="welcome-example-row">
-                    <span>Booking cutoff</span>
-                    <strong>60 → 30 min</strong>
+                    <span>How late can I book?</span>
+                    <strong>Trace the cutoff</strong>
                   </div>
                   <div className="welcome-example-row">
-                    <span>Party-size limit</span>
-                    <strong>Still 6</strong>
+                    <span>Can I book for seven?</span>
+                    <strong>Check the limit</strong>
                   </div>
                 </div>
                 <button
@@ -997,8 +998,7 @@ function Explorer() {
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
-                Once indexing finishes, ask a question or browse the Feature
-                Atlas.
+                Once indexing finishes, ask a question or explore the code.
               </p>
             )}
           </div>
@@ -1431,6 +1431,22 @@ function ProjectExperience({
               />
             </AtlasPanel>
             <AtlasPanel id="ask" active={atlasView}>
+              {repository.source_kind === "demo" && (
+                <div className="watch-demo-step">
+                  <p>
+                    This sample checks how far ahead you book and how many
+                    people can attend. Try a question below or compare the two
+                    rules.
+                  </p>
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => setTab("Watch")}
+                  >
+                    Review sample rules
+                  </button>
+                </div>
+              )}
               <CodebaseQA
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
