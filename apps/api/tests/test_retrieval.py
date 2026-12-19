@@ -21,7 +21,7 @@ from app.investigation.service import Turn, final_schema
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
-from app.retrieval.models import CodeChunk
+from app.retrieval.models import ChunkEmbedding, CodeChunk
 from app.retrieval.search import Excerpt, _call_evidence, _expand, search
 
 
@@ -681,6 +681,24 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert {chunk.start_line for chunk in related} == {3, 7}
         assert any("preventDefault" in chunk.text for chunk in related)
         assert any("onSubmit={sendForm}" in chunk.text for chunk in related)
+
+        # The only aligned vector sorts after more than a thousand irrelevant chunks.
+        digest = uuid4().hex * 2
+        db.add(ChunkEmbedding(content_hash=digest, provider_key=embedder.key, vector=[0.0, 1.0]))
+        db.add_all(
+            CodeChunk(
+                file_id=form.id,
+                start_line=line,
+                end_line=line,
+                text="unrelated",
+                search_text="unrelated",
+                content_hash=digest,
+            )
+            for line in range(10, 1011)
+        )
+        db.flush()
+        late = search(db, current.id, "access", mode="semantic", embedder=embedder)
+        assert [item.path for item in late.results] == [auth.path]
 
 
 @pytest.mark.parametrize(

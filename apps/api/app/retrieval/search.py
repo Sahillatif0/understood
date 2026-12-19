@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict
 from collections.abc import Sequence
+from heapq import nsmallest
 from typing import Literal
 from uuid import UUID
 
@@ -19,7 +20,7 @@ type SearchMode = Literal["keyword", "semantic", "hybrid", "graph"]
 
 RESULT_POOL = 40
 EMBED_BATCH = 16
-EXACT_VECTOR_LIMIT = 1000
+VECTOR_FETCH_SIZE = 128
 CALL_SEED_LIMIT = 8
 CALL_EVIDENCE_LIMIT = 2
 EXCERPT_FIELDS = (
@@ -262,18 +263,19 @@ def _semantic(
     candidates = db.execute(
         base.join(ChunkEmbedding, embedding_match)
         .with_only_columns(CodeChunk.id, ChunkEmbedding.vector)
-        .order_by(SourceFile.path, CodeChunk.start_line)
-        .limit(EXACT_VECTOR_LIMIT)
+        .execution_options(yield_per=VECTOR_FETCH_SIZE)
     )
     match = vectors[0]
-    ranked = sorted(
+    # Stream all scoped vectors. Keep only the best hits, independent of file order.
+    ranked = nsmallest(
+        RESULT_POOL,
         (
             (identifier, sum(a * b for a, b in zip(match, vector, strict=True)))
             for identifier, vector in candidates
             if len(match) == len(vector)
         ),
         key=lambda row: (-row[1], row[0]),
-    )[:RESULT_POOL]
+    )
     ranked = [(identifier, score) for identifier, score in ranked if score > 0]
     rows = db.execute(
         base.options(*EXCERPT_FIELDS).where(CodeChunk.id.in_([item[0] for item in ranked]))
