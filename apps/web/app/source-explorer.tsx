@@ -4,14 +4,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import {
-  allPages,
   api,
   type Graph,
   type GraphNode,
   type SourceFile,
   type SourceSlice,
 } from "./api";
-import { ruleKey } from "./behavior-rules";
+
 import { Issue } from "./issue";
 import { LearningPanel } from "./learning-panel";
 import { SearchPanel } from "./search-panel";
@@ -89,9 +88,17 @@ export function SourceExplorer({
     function navigate(event: Event) {
       const detail = (
         event as CustomEvent<
-          { path: string; line: number } | "practice" | "search"
+          | { path: string; line: number }
+          | "practice"
+          | "search"
+          | "graph"
+          | "source"
         >
       ).detail;
+      if (detail === "source" || detail === "graph") {
+        setView(detail);
+        return;
+      }
       if (detail === "practice") {
         setView("learn");
         return;
