@@ -59,6 +59,7 @@ export function LearningPanel({
   const client = useQueryClient();
   const [concept, setConcept] = useState<Concept>();
   const [category, setCategory] = useState("explain");
+  const [difficulty, setDifficulty] = useState("easy");
   const [choice, setChoice] = useState("");
   const [attemptKey, setAttemptKey] = useState("");
   const concepts = useQuery({
@@ -84,6 +85,7 @@ export function LearningPanel({
         body: JSON.stringify({
           version_id: versionId,
           category,
+          difficulty,
           concept_id: concept?.id,
         }),
       }),
@@ -110,6 +112,14 @@ export function LearningPanel({
     onSuccess: () => client.invalidateQueries({ queryKey: ["practice"] }),
   });
   const error = concepts.error ?? create.error ?? hint.error ?? evaluate.error;
+  const busy = create.isPending || evaluate.isPending || hint.isPending;
+
+  function resetExercise() {
+    create.reset();
+    hint.reset();
+    evaluate.reset();
+    setChoice("");
+  }
 
   function evidenceLinks(evidence: Evidence[]) {
     return evidence.map((entry) => (
@@ -143,13 +153,29 @@ export function LearningPanel({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="action"
+            aria-pressed={!concept}
+            disabled={busy}
+            onClick={() => {
+              if (concept) resetExercise();
+              setConcept(undefined);
+            }}
+          >
+            Any concept
+          </button>
           {concepts.data?.concepts.map((item) => (
             <button
               type="button"
               key={item.id}
               aria-pressed={concept?.id === item.id}
               className="action"
-              onClick={() => setConcept(item)}
+              disabled={busy}
+              onClick={() => {
+                if (concept?.id !== item.id) resetExercise();
+                setConcept(item);
+              }}
             >
               {item.name}
               {knowledge.data?.nodes.find((entry) => entry.id === item.id)
@@ -173,6 +199,122 @@ export function LearningPanel({
               </p>
             )}
             {evidenceLinks(concept.evidence)}
+          </article>
+        )}
+      </section>
+      <section className="space-y-3 border-t border-line pt-5">
+        <h2 className="text-lg font-semibold">Practice</h2>
+        <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Category
+            <select
+              className="action"
+              value={category}
+              disabled={busy}
+              onChange={(event) => {
+                resetExercise();
+                setCategory(event.target.value);
+              }}
+            >
+              <option value="explain">Explain</option>
+              <option value="predict">Predict</option>
+              <option value="debug">Debug</option>
+              <option value="defend">Defend</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Difficulty
+            <select
+              className="action"
+              value={difficulty}
+              disabled={busy}
+              onChange={(event) => {
+                resetExercise();
+                setDifficulty(event.target.value);
+              }}
+            >
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="action primary"
+            disabled={busy}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending
+              ? "Preparing…"
+              : evaluate.data
+                ? "Next exercise"
+                : "Generate assessment"}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-warn">
+            {error.message}
+          </p>
+        )}
+        {create.data && (
+          <article className="max-w-prose space-y-3">
+            <fieldset className="grid gap-2">
+              <legend className="mb-3 text-sm font-medium">
+                {create.data.prompt}
+              </legend>
+              {create.data.choices.map((item) => (
+                <label key={item.id} className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="assessment-choice"
+                    value={item.id}
+                    checked={choice === item.id}
+                    disabled={busy || !!evaluate.data}
+                    onChange={() => setChoice(item.id)}
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </fieldset>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="action primary"
+                disabled={!choice || busy || !!evaluate.data}
+                onClick={() => evaluate.mutate()}
+              >
+                Submit answer
+              </button>
+              <button
+                type="button"
+                className="action"
+                disabled={
+                  busy ||
+                  hint.data?.remaining === 0 ||
+                  create.data.hint_count === 0 ||
+                  !!evaluate.data
+                }
+                onClick={() => hint.mutate()}
+              >
+                {hint.data?.remaining === 0 ? "No more hints" : "Show hint"}
+              </button>
+            </div>
+            {hint.data && (
+              <p className="text-sm text-muted">{hint.data.hint}</p>
+            )}
+            {evidenceLinks(create.data.evidence)}
+            {evaluate.data && (
+              <div
+                className="space-y-1 border-t border-line pt-3 text-sm"
+                role="status"
+              >
+                <p className="font-semibold">
+                  {evaluate.data.correct ? "Correct" : "Review this answer"}
+                </p>
+                <p>{evaluate.data.feedback}</p>
+                <p className="text-muted">{evaluate.data.expected_answer}</p>
+              </div>
+            )}
           </article>
         )}
       </section>
@@ -221,98 +363,6 @@ export function LearningPanel({
             </p>
           </article>
         ))}
-      </section>
-      <section className="space-y-3 border-t border-line pt-5">
-        <h2 className="text-lg font-semibold">Practice</h2>
-        <div className="flex flex-wrap gap-2">
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Category
-            <select
-              className="action"
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
-            >
-              <option value="explain">Explain</option>
-              <option value="predict">Predict</option>
-              <option value="debug">Debug</option>
-              <option value="defend">Defend</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className="action primary"
-            disabled={create.isPending}
-            onClick={() => create.mutate()}
-          >
-            {create.isPending ? "Preparing…" : "Generate assessment"}
-          </button>
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-warn">
-            {error.message}
-          </p>
-        )}
-        {create.data && (
-          <article className="max-w-prose space-y-3">
-            <fieldset className="grid gap-2">
-              <legend className="mb-3 text-sm font-medium">
-                {create.data.prompt}
-              </legend>
-              {create.data.choices.map((item) => (
-                <label key={item.id} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="assessment-choice"
-                    value={item.id}
-                    checked={choice === item.id}
-                    disabled={!!evaluate.data}
-                    onChange={() => setChoice(item.id)}
-                  />
-                  {item.label}
-                </label>
-              ))}
-            </fieldset>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="action primary"
-                disabled={!choice || evaluate.isPending || !!evaluate.data}
-                onClick={() => evaluate.mutate()}
-              >
-                Submit answer
-              </button>
-              <button
-                type="button"
-                className="action"
-                disabled={
-                  hint.isPending ||
-                  hint.data?.remaining === 0 ||
-                  create.data.hint_count === 0 ||
-                  !!evaluate.data
-                }
-                onClick={() => hint.mutate()}
-              >
-                Show hint
-              </button>
-            </div>
-            {hint.data && (
-              <p className="text-sm text-muted">{hint.data.hint}</p>
-            )}
-            {evidenceLinks(create.data.evidence)}
-            {evaluate.data && (
-              <div
-                className="space-y-1 border-t border-line pt-3 text-sm"
-                role="status"
-              >
-                <p className="font-semibold">
-                  {evaluate.data.correct ? "Correct" : "Review this answer"}
-                </p>
-                <p>{evaluate.data.feedback}</p>
-                <p className="text-muted">{evaluate.data.expected_answer}</p>
-              </div>
-            )}
-          </article>
-        )}
       </section>
     </div>
   );
