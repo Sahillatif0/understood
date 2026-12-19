@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -101,14 +102,17 @@ def search_source(
     )
 
 
-@router.post("/questions")
-def ask_source(
-    db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
-) -> Answer:
-    get_version(db, repository_id, version_id)
-    matched_symbol = None
-    if request.context and not request.language:
-        name = request.context.casefold()
+def resolve_question_symbol(
+    db: Database, version_id: UUID, request: QuestionRequest
+) -> GraphNode | Answer | None:
+    """Resolve explicit context or a single named call without guessing between symbols."""
+    context = request.context
+    if context is None:
+        calls = set(re.findall(r"(?<![\w.])([A-Za-z_]\w*(?:\.\w+)*)\(\)", request.question))
+        if len(calls) == 1 and len(multipart_questions(request.question)) <= 1:
+            context = calls.pop()
+    if context and not request.language:
+        name = context.casefold()
         label = func.lower(GraphNode.label)
         candidates = select(GraphNode).where(
             GraphNode.version_id == version_id,
@@ -155,7 +159,18 @@ def ask_source(
                 diagnostics={"answerability": "ambiguous_symbol"},
             )
         if matching:
-            matched_symbol = matching[0]
+            return matching[0]
+    return None
+
+
+@router.post("/questions")
+def ask_source(
+    db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
+) -> Answer:
+    get_version(db, repository_id, version_id)
+    matched_symbol = resolve_question_symbol(db, version_id, request)
+    if isinstance(matched_symbol, Answer):
+        return matched_symbol
     question = (
         f"About {request.context}: {request.question}" if request.context else request.question
     )

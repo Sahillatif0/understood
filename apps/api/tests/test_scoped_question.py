@@ -81,6 +81,18 @@ def test_scoped_question_compiles_selected_symbol_without_leaking_other_paths(mo
         assert ambiguous.diagnostics["answerability"] == "ambiguous_symbol"
         assert "frontend/staff/page.tsx:10" in ambiguous.answer
         assert "frontend/helper/old.tsx" not in ambiguous.answer
+        assert (
+            routes.ask_source(
+                db, repository, version, routes.QuestionRequest(question="What does save() do?")
+            ).diagnostics["answerability"]
+            == "ambiguous_symbol"
+        )
+        assert (
+            routes.resolve_question_symbol(
+                db, version, routes.QuestionRequest(question="Compare save() with cancel()")
+            )
+            is None
+        )
         routes.ask_source(
             db,
             repository,
