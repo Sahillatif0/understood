@@ -344,6 +344,9 @@ with Session(engine) as db:
     with factory.begin() as db:
         assert scoped_job(db, second.id).version_id == first_version
         assert scoped_job(db, second.id).indexing_metrics["reused"] == 1
+        unchanged = scoped_job(db, second.id).comparison
+        assert unchanged["previous_version_id"] == str(first_version)
+        assert unchanged["files"]["modified"] == []
         assert db.scalar(select(func.count()).select_from(FileAnalysisCache)) == 1
         third = enqueue_reindex(db, first.repository_id)
     current[0] = snapshot(
@@ -370,6 +373,19 @@ with Session(engine) as db:
             select(models.SourceFile).where(models.SourceFile.version_id == first_version)
         )
         assert old_source.text == "def value():\n    return 1\n"
+        revert = enqueue_reindex(db, first.repository_id)
+
+    current[0] = snapshot("def value():\n    return 1\n", "b")
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        reverted = scoped_job(db, revert.id)
+        assert reverted.version_id == first_version
+        assert reverted.comparison["previous_version_id"] == str(third_version)
+        assert reverted.comparison["files"]["modified"] == ["app.py"]
+        assert "source_diffs" not in reverted.comparison
+        assert "git_patches" not in reverted.comparison
+        original = db.get(models.RepositoryVersion, first_version)
+        assert original.change_inventory["previous_version_id"] is None
         fourth = enqueue_reindex(db, first.repository_id)
 
     def fail_fetch(*args, **kwargs):

@@ -320,7 +320,8 @@ def publish_snapshot(
         session.add(version)
         session.flush()
 
-    if version.published_at is None:
+    reused = version.published_at is not None
+    if not reused:
         if snapshot.files:
             session.execute(
                 insert(SourceFile),
@@ -350,6 +351,24 @@ def publish_snapshot(
     elif repair_projection is not None and version.index_revision < index_revision:
         repair_projection(session, version)
         version.index_revision = index_revision
+
+    if working and reused and previous_id is not None:
+        # A -> B -> A reuses A's immutable source. Its original inventory
+        # describes a different transition, so store this delta on the job.
+        if previous_id == version.id:
+            job.comparison = {
+                "previous_version_id": str(previous_id),
+                "files": {"added": [], "modified": [], "removed": [], "renamed": []},
+            }
+        else:
+            from app.ingestion.inventory import snapshot_inventory
+
+            inventory = snapshot_inventory(session, previous_id, version.id, snapshot.changes)
+            job.comparison = {
+                key: value
+                for key, value in inventory.items()
+                if key not in {"source_diffs", "git_patches"}
+            }
 
     job.version_id = version.id
     job.indexing_metrics = indexing_metrics
