@@ -401,7 +401,7 @@ function GuideReadError({
   );
 }
 
-export function V3Understanding({
+export function CodeGuide({
   base,
   version,
   feature,

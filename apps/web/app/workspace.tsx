@@ -26,6 +26,7 @@ import {
 import { ruleKey } from "./behavior-rules";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
+import { CodeGuide } from "./code-guide";
 import { CodebaseQA, storageKey } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { DepthProvider, useDepth } from "./depth-context";
@@ -51,8 +52,17 @@ import {
   saveTeaching,
   type TeachingCitation,
 } from "./teaching";
-import { V3Understanding } from "./v3-understand";
 import { FeaturedCodeLesson } from "./visual-decision";
+import {
+  AtlasPanel,
+  type AtlasTab,
+  type AtlasView,
+  atlasTabs,
+  guideSections,
+  navigation,
+  pageLabels,
+  pageLinks,
+} from "./workspace-navigation";
 
 function projectDisplayName(repository: Repository) {
   return repository.source_key ===
@@ -1009,61 +1019,6 @@ function Explorer() {
   );
 }
 
-const navigation = [
-  "Today",
-  "Understand",
-  "Watch",
-  "Changes",
-  "Knowledge",
-] as const;
-const pageLinks = ["Ask", "Today", "Changes", "Knowledge"] as const;
-const pageLabels = {
-  Today: "Explore",
-  Understand: "Code Guide",
-  Changes: "Changes",
-  Knowledge: "Learn",
-  Ask: "Ask",
-  Watch: "Tracked Rules",
-};
-const atlasTabs = [
-  { id: "features", label: "Features & Flows" },
-  { id: "system", label: "Architecture, Data & Runtime" },
-  { id: "ask", label: "Ask & Saved Lessons" },
-] as const;
-type AtlasTab = (typeof atlasTabs)[number]["id"];
-type AtlasView = AtlasTab | "briefing";
-
-function AtlasPanel({
-  id,
-  active,
-  children,
-}: {
-  id: AtlasTab;
-  active: AtlasView;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      id={`atlas-panel-${id}`}
-      role="tabpanel"
-      aria-labelledby={`atlas-tab-${id}`}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: Tab should reach the panel before its first control.
-      tabIndex={0}
-      hidden={active !== id}
-    >
-      {active === id && children}
-    </div>
-  );
-}
-
-const guideSections = {
-  Today: { label: "Project briefing" },
-  Understand: { label: "Learn from your code" },
-  Changes: { label: "Project history" },
-  Watch: { label: "Tracked Rules" },
-  Knowledge: { label: "Your learning library" },
-};
-
 function ProjectExperience({
   repository,
   version,
@@ -1716,7 +1671,7 @@ function ProjectExperience({
           />
         )}
         {tab === "Understand" && !guided && (
-          <V3Understanding
+          <CodeGuide
             base={base}
             version={version}
             feature={feature}
