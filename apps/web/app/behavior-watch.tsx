@@ -188,7 +188,7 @@ function RuleEditor({
       }}
     >
       <h4 className="text-base font-semibold" tabIndex={-1} ref={heading}>
-        {previous ? "Review and pin new evidence" : "Save a behavior to watch"}
+        {previous ? "Review and pin new evidence" : "Track a rule"}
       </h4>
       <p className="text-xs text-muted">
         {revisionLabel(version)} · Use the narrowest source range that supports
@@ -343,7 +343,7 @@ function RuleEditor({
           className="action fg-primary"
           disabled={!ready || evidence.isFetching}
         >
-          {previous ? "Save reviewed revision" : "Save watched behavior"}
+          {previous ? "Save reviewed revision" : "Save rule"}
         </button>
         <button type="button" className="action" onClick={onCancel}>
           Cancel
@@ -808,7 +808,7 @@ export function BehaviorWatch({
                 setStatus("");
               }}
             >
-              New watched behavior
+              New rule
             </button>
           )}
           {latest && eligible.length > 0 && (
@@ -889,23 +889,24 @@ export function BehaviorWatch({
               update((old) => {
                 if (old.length >= 20)
                   throw new Error(
-                    "This repository has 20 watched behaviors. Remove one to add another.",
+                    "This repository has 20 tracked rules. Remove one to add another.",
                   );
                 return [{ id: crypto.randomUUID(), history: [entry] }, ...old];
               })
             ) {
               closeEditor();
-              setStatus("Watched behavior saved.");
+              setStatus("Rule saved.");
             }
           }}
         />
       ) : null}
       {!rules.length && !error && !demoBaseline && !seed && !manual && (
         <div className="watch-empty">
-          <h3>No rules watched yet</h3>
+          <h3>Which rule would you want to review?</h3>
           <p>
-            Start with one behavior you would notice if it changed. Add it here
-            or pin the source directly from an Ask answer.
+            For example, cancelling a booking should release its time slot.
+            Choose Track rule on an Ask citation, or add the rule here.
+            After indexing an update, compare the saved lines to see what needs review.
           </p>
         </div>
       )}
@@ -921,7 +922,7 @@ export function BehaviorWatch({
           }
           onRemove={() => {
             if (update((old) => old.filter((r) => r.id !== rule.id)))
-              setStatus("Watched behavior removed.");
+              setStatus("Rule removed.");
           }}
           onReview={(entry, from) =>
             update((old) => {
@@ -943,8 +944,8 @@ export function BehaviorWatch({
         />
       ))}
       <p className="watch-privacy">
-        Rules stay in this browser. Comparisons check code excerpts, not runtime
-        behavior.
+        Rules stay in this browser. Comparisons flag source changes for review.
+        They do not run tests or verify runtime behavior.
       </p>
     </div>
   );
