@@ -600,6 +600,8 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         embedder = _Embedder()
         semantic = search(db, current.id, "access", mode="semantic", embedder=embedder)
         assert semantic.mode == "semantic"
+        assert semantic.semantic_coverage.model_dump() == {"indexed": 2, "total": 2}
+        assert keyword.semantic_coverage is None
         assert [item.path for item in semantic.results] == [auth.path]
         hybrid = search(db, current.id, "authorize", mode="hybrid", embedder=embedder)
         assert hybrid.mode == "hybrid"
@@ -699,6 +701,22 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         db.flush()
         late = search(db, current.id, "access", mode="semantic", embedder=embedder)
         assert [item.path for item in late.results] == [auth.path]
+        db.add_all(
+            CodeChunk(
+                file_id=form.id,
+                start_line=line,
+                end_line=line,
+                text=f"pending {line}",
+                search_text="pending",
+                content_hash=uuid4().hex * 2,
+            )
+            for line in range(1100, 1120)
+        )
+        db.flush()
+        partial = search(db, current.id, "access", path_prefix=form.path, embedder=embedder)
+        coverage = partial.semantic_coverage
+        assert coverage.total - coverage.indexed == 4
+        assert not partial.results
 
 
 @pytest.mark.parametrize(

@@ -42,9 +42,15 @@ class Excerpt(BaseModel):
     score: float
 
 
+class SemanticCoverage(BaseModel):
+    indexed: int = 0
+    total: int = 0
+
+
 class SearchResult(BaseModel):
     mode: SearchMode
     results: list[Excerpt]
+    semantic_coverage: SemanticCoverage | None = None
 
 
 def search(
@@ -81,9 +87,10 @@ def search(
         else _keyword(db, base, query)
     )
     semantic = []
+    coverage = None
     if mode != "keyword" and embedder is not None:
         try:
-            semantic = _semantic(db, base, query, keywords, embedder)
+            semantic, coverage = _semantic(db, base, query, keywords, embedder)
         except ProviderUnavailable:
             # The local index remains available when a configured provider fails.
             pass
@@ -169,7 +176,7 @@ def search(
         )
         if len(excerpts) >= limit:
             break
-    return SearchResult(mode=effective, results=excerpts)
+    return SearchResult(mode=effective, results=excerpts, semantic_coverage=coverage)
 
 
 type RankedChunk = tuple[CodeChunk, SourceFile, float]
@@ -233,7 +240,7 @@ def _semantic(
     query: str,
     keywords: list[RankedChunk],
     embedder: Embedder,
-) -> list[RankedChunk]:
+) -> tuple[list[RankedChunk], SemanticCoverage]:
     embedding_match = and_(
         ChunkEmbedding.content_hash == CodeChunk.content_hash,
         ChunkEmbedding.provider_key == embedder.key,
@@ -261,19 +268,25 @@ def _semantic(
         db.execute(insert(ChunkEmbedding).on_conflict_do_nothing(), records)
 
     candidates = db.execute(
-        base.join(ChunkEmbedding, embedding_match)
+        base.outerjoin(ChunkEmbedding, embedding_match)
         .with_only_columns(CodeChunk.id, ChunkEmbedding.vector)
         .execution_options(yield_per=VECTOR_FETCH_SIZE)
     )
     match = vectors[0]
+    coverage = SemanticCoverage()
+
+    def scores():
+        for identifier, vector in candidates:
+            coverage.total += 1
+            if vector is None or len(match) != len(vector):
+                continue
+            coverage.indexed += 1
+            yield identifier, sum(a * b for a, b in zip(match, vector, strict=True))
+
     # Stream all scoped vectors. Keep only the best hits, independent of file order.
     ranked = nsmallest(
         RESULT_POOL,
-        (
-            (identifier, sum(a * b for a, b in zip(match, vector, strict=True)))
-            for identifier, vector in candidates
-            if len(match) == len(vector)
-        ),
+        scores(),
         key=lambda row: (-row[1], row[0]),
     )
     ranked = [(identifier, score) for identifier, score in ranked if score > 0]
@@ -281,7 +294,7 @@ def _semantic(
         base.options(*EXCERPT_FIELDS).where(CodeChunk.id.in_([item[0] for item in ranked]))
     )
     by_id = {chunk.id: (chunk, file) for chunk, file in rows}
-    return [(*by_id[identifier], score) for identifier, score in ranked]
+    return [(*by_id[identifier], score) for identifier, score in ranked], coverage
 
 
 def _fuse(*streams: Sequence[RankedChunk]) -> list[RankedChunk]:

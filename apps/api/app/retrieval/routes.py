@@ -157,6 +157,8 @@ def ask_source(
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
+    if evidence.semantic_coverage is not None:
+        diagnostics["semantic_coverage"] = evidence.semantic_coverage.model_dump()
     # The question and provider call stay whole; only local evidence collection is split.
     parts = multipart_questions(request.question) if matched_symbol is None else []
     if parts:

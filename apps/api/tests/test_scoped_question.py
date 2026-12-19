@@ -33,7 +33,7 @@ def test_scoped_question_compiles_selected_symbol_without_leaking_other_paths(mo
         db.flush()
         monkeypatch.setattr(routes, "get_version", lambda *_: None)
         monkeypatch.setattr(
-            routes, "search", lambda *a, **k: SimpleNamespace(results=[], mode="keyword")
+            routes, "search", lambda *a, **k: routes.SearchResult(results=[], mode="keyword")
         )
         monkeypatch.setattr(routes, "configured_embedder", lambda: None)
         monkeypatch.setattr(routes, "configured_v3_generator", lambda: None)

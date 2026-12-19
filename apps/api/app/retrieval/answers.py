@@ -198,7 +198,7 @@ def answer_question(
 ) -> Answer:
     diagnostics = dict(diagnostics or {})
     if not results:
-        return _missing()
+        return _missing().model_copy(update={"diagnostics": diagnostics})
     generation_error = None
     if generator is not None:
         instructions = SYSTEM + DIRECTOR if director else SYSTEM
