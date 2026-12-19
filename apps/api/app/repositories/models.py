@@ -116,6 +116,8 @@ class IngestionJob(Base):
     stage: Mapped[str] = mapped_column(String(24), default="queued")
     error_message: Mapped[str | None] = mapped_column(Text)
     indexing_metrics: Mapped[dict | None] = mapped_column(JSON)
+    # Only populated when an existing worktree snapshot is revisited.
+    comparison: Mapped[dict | None] = mapped_column(JSON)
     attempt: Mapped[int] = mapped_column(default=0)
     claim_token: Mapped[UUID | None]
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
