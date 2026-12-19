@@ -69,7 +69,7 @@ type SavedLesson = Turn & {
   versionId?: string;
 };
 
-function storageKey(repoId: string) {
+export function storageKey(repoId: string) {
   return `understood:saved-lessons:${repoId}`;
 }
 
@@ -279,7 +279,7 @@ export function CodebaseQA({
                     });
                   }}
                 >
-                  Watch this behavior
+                  Track rule
                 </button>
               )}
             </div>
