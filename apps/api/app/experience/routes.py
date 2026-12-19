@@ -60,7 +60,7 @@ from app.learning.contextual import event_view
 from app.learning.grounded import digest
 from app.learning.models import ConceptEvidence, LearningEvent
 from app.parsing.javascript import GRAMMARS
-from app.repositories.models import RepositoryVersion, SourceFile
+from app.repositories.models import IngestionJob, RepositoryVersion, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
@@ -121,7 +121,22 @@ def _development(db, repository_id, version_id, baseline, *, generate):
     if baseline:
         before = get_version(db, repository_id, baseline)
     else:
-        previous = (target.change_inventory or {}).get("previous_version_id")
+        comparison = None
+        if target.snapshot_hash:
+            # The active worktree may have returned to a previously indexed
+            # version. Keep historical snapshot comparisons as first published.
+            publication = db.execute(
+                select(IngestionJob.version_id, IngestionJob.comparison)
+                .where(
+                    IngestionJob.repository_id == repository_id,
+                    IngestionJob.status == "succeeded",
+                )
+                .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
+                .limit(1)
+            ).first()
+            if publication and publication.version_id == target.id:
+                comparison = publication.comparison
+        previous = (comparison or target.change_inventory or {}).get("previous_version_id")
         before = db.scalar(
             select(RepositoryVersion)
             .where(

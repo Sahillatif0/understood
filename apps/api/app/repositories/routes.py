@@ -94,8 +94,10 @@ class RepositorySummary(BaseModel):
     allow_remote_source: bool
 
 
-def _version_summary(version: RepositoryVersion) -> Version:
+def _version_summary(version: RepositoryVersion, comparison: dict | None = None) -> Version:
     result = Version.model_validate(version)
+    if comparison is not None:
+        result.change_inventory = comparison
     if result.change_inventory:
         result.change_inventory = {
             key: value
@@ -176,7 +178,7 @@ def _summaries(db: Database, query) -> list[RepositorySummary]:
         .scalar_subquery()
     )
     rows = db.execute(
-        query.add_columns(latest_job, RepositoryVersion)
+        query.add_columns(latest_job, RepositoryVersion, published_job.comparison)
         .outerjoin(latest_job, latest_job.id == job_id(IngestionJob.created_at))
         .outerjoin(
             published_job, published_job.id == job_id(IngestionJob.updated_at, succeeded=True)
@@ -192,13 +194,16 @@ def _summaries(db: Database, query) -> list[RepositorySummary]:
 
 
 def _summary(
-    repository: Repository, latest_job: IngestionJob | None, latest: RepositoryVersion | None
+    repository: Repository,
+    latest_job: IngestionJob | None,
+    latest: RepositoryVersion | None,
+    comparison: dict | None,
 ) -> RepositorySummary:
     return RepositorySummary(
         id=repository.id,
         name=repository.name,
         source_key=repository.source_key,
-        latest_version=_version_summary(latest) if latest else None,
+        latest_version=_version_summary(latest, comparison) if latest else None,
         latest_job=JobStatus.model_validate(latest_job, from_attributes=True)
         if latest_job
         else None,

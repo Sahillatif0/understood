@@ -386,6 +386,16 @@ with Session(engine) as db:
         assert "git_patches" not in reverted.comparison
         original = db.get(models.RepositoryVersion, first_version)
         assert original.change_inventory["previous_version_id"] is None
+
+        from app.experience import routes
+        from app.repositories.routes import repository
+
+        summary = repository(first.repository_id, db)
+        assert summary.latest_version.change_inventory == reverted.comparison
+        monkeypatch.setattr(routes, "explain_changes", lambda db, target, result, **kw: result)
+        changes = routes._development(db, first.repository_id, first_version, None, generate=False)
+        assert changes["baseline_id"] == str(third_version)
+        assert changes["target_id"] == str(first_version)
         fourth = enqueue_reindex(db, first.repository_id)
 
     def fail_fetch(*args, **kwargs):
