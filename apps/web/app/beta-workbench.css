@@ -531,3 +531,8 @@
   text-align: start;
   max-inline-size: 100%;
 }
+
+/* Commands from a citation or practice can reveal the explorer immediately. */
+.fg-workspace details.fg-advanced[data-secondary="true"]:not([open]) {
+  display: none;
+}

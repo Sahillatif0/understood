@@ -1351,6 +1351,41 @@ function ProjectExperience({
                 </code>
               </p>
             </div>
+            {atlasView !== "ask" && (
+              <nav
+                aria-label="Explore code"
+                className="flex flex-wrap gap-2 mb-4"
+              >
+                <button type="button" className="action" onClick={() => open()}>
+                  Code Guide
+                </button>
+                {(["source", "graph", "search"] as const).map((view) => (
+                  <button
+                    type="button"
+                    className="action"
+                    key={view}
+                    aria-controls="advanced"
+                    onClick={() => {
+                      const panel = document.getElementById("advanced");
+                      panel?.setAttribute("open", "");
+                      window.dispatchEvent(
+                        new CustomEvent("understood:source", { detail: view }),
+                      );
+                      panel?.querySelector("summary")?.focus();
+                      panel?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    {
+                      {
+                        source: "Files",
+                        graph: "Dependencies",
+                        search: "Search",
+                      }[view]
+                    }
+                  </button>
+                ))}
+              </nav>
+            )}
             <div
               className="workbench-atlas-tabs"
               role="tablist"
@@ -1397,41 +1432,6 @@ function ProjectExperience({
                 </button>
               ))}
             </div>
-            {atlasView !== "ask" && (
-              <nav
-                aria-label="Explore code"
-                className="flex flex-wrap gap-2 mb-4"
-              >
-                <button type="button" className="action" onClick={() => open()}>
-                  Code Guide
-                </button>
-                {(["source", "graph", "search"] as const).map((view) => (
-                  <button
-                    type="button"
-                    className="action"
-                    key={view}
-                    aria-controls="advanced"
-                    onClick={() => {
-                      const panel = document.getElementById("advanced");
-                      panel?.setAttribute("open", "");
-                      window.dispatchEvent(
-                        new CustomEvent("understood:source", { detail: view }),
-                      );
-                      panel?.querySelector("summary")?.focus();
-                      panel?.scrollIntoView({ block: "start" });
-                    }}
-                  >
-                    {
-                      {
-                        source: "Files",
-                        graph: "Dependencies",
-                        search: "Search",
-                      }[view]
-                    }
-                  </button>
-                ))}
-              </nav>
-            )}
             <AtlasPanel id="features" active={atlasView}>
               <CapabilityMap
                 key={`navigation:${base}`}
@@ -1789,7 +1789,7 @@ function ProjectExperience({
       <details
         id="advanced"
         className="fg-advanced border-y border-line"
-        hidden={!advancedOpen && !(tab === "Today" && atlasView !== "ask")}
+        data-secondary={!(tab === "Today" && atlasView !== "ask")}
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
       >
         <summary className="fg-engineering-entry">
