@@ -123,16 +123,31 @@ def ask_source(
                     GraphNode.path.startswith(prefix + "/", autoescape=True),
                 )
             )
+        # A follow-up can identify one of several same-named symbols via an inspected file.
+        # Keep exact labels ahead of suffix matches and never let a hint escape a filter.
+        order = [(label == name).desc()]
+        if request.preferred_path:
+            order.append((GraphNode.path == request.preferred_path).desc().nulls_last())
         matching = list(
-            db.scalars(candidates.order_by((label == name).desc(), GraphNode.id).limit(2))
+            db.scalars(candidates.order_by(*order, GraphNode.path, GraphNode.id).limit(3))
         )
-        if len(matching) == 2 and (
-            matching[0].label.casefold() != name or matching[1].label.casefold() == name
-        ):
+
+        def priority(node):
+            return node.label.casefold() == name, bool(
+                request.preferred_path and node.path == request.preferred_path
+            )
+
+        if len(matching) > 1 and priority(matching[0]) == priority(matching[1]):
+            examples = [
+                f"{node.label} in {node.path}:{node.start_line}"
+                for node in matching
+                if node.path and priority(node) == priority(matching[0])
+            ]
             return Answer(
                 mode="extractive",
                 answer=(
                     "More than one indexed symbol matches this context. Specify its class or file."
+                    + (" Matches include " + ", ".join(examples) + "." if examples else "")
                 ),
                 citations=[],
                 insufficient_evidence=True,

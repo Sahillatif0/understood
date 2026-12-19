@@ -79,3 +79,21 @@ def test_scoped_question_compiles_selected_symbol_without_leaking_other_paths(mo
             routes.QuestionRequest(question="What happens?", context="save"),
         )
         assert ambiguous.diagnostics["answerability"] == "ambiguous_symbol"
+        assert "frontend/staff/page.tsx:10" in ambiguous.answer
+        assert "frontend/helper/old.tsx" not in ambiguous.answer
+        routes.ask_source(
+            db,
+            repository,
+            version,
+            routes.QuestionRequest(
+                question="What happens?", context="save", preferred_path="frontend/staff/page.tsx"
+            ),
+        )
+        assert seen["seed"][2]["seed_symbol_id"] == "staff"
+        routes.ask_source(
+            db,
+            repository,
+            version,
+            request.model_copy(update={"preferred_path": "frontend/staff/page.tsx"}),
+        )
+        assert seen["seed"][2]["seed_symbol_id"] == "helper"
