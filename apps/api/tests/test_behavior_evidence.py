@@ -180,6 +180,8 @@ def test_compare_published_timetable_snapshots_and_enforce_repository_scope():
             assert same.status_code == 200, same.text
             assert same.json()["state"] == "excerpt_unchanged"
             assert same.json()["target"]["start_line"] == 83
+            assert same.json()["changed_dependencies"] == ["added.js", "changed.js", "removed.js"]
+            assert same.json()["dependencies_truncated"] is False
             assert same.json()["baseline"]["text"] == same.json()["target"]["text"]
             query = {**payload, "start_line": 79, "end_line": 79}
             assert (await client.post(route(foreign), json=query)).status_code == 404

@@ -25,7 +25,12 @@ from app.intelligence.providers import (
     remote_source_repository,
 )
 from app.mastery.scheduling import remove_repository_history
-from app.repositories.behavior_evidence import EvidenceRange, compare_evidence, evidence_range
+from app.repositories.behavior_evidence import (
+    EvidenceRange,
+    changed_dependencies,
+    compare_evidence,
+    evidence_range,
+)
 from app.repositories.models import (
     IngestionJob,
     Repository,
@@ -338,6 +343,8 @@ class EvidenceComparison(BaseModel):
     baseline: EvidenceRange
     target: EvidenceRange | None = None
     target_context: EvidenceRange | None = None
+    changed_dependencies: list[str]
+    dependencies_truncated: bool
 
 
 @router.post(VERSION_PATH + "/compare-behavior-evidence")
@@ -371,7 +378,17 @@ def compare_behavior_evidence(
         # Do not pass off same-numbered lines as corresponding evidence.
         hint = min(start, len(target_lines))
         context = evidence_range(target_lines, max(1, hint - 5), min(len(target_lines), hint + 12))
-    return EvidenceComparison(state=state, baseline=baseline, target=target, target_context=context)
+    paths, truncated = changed_dependencies(
+        db, payload.baseline_version_id, version_id, payload.path
+    )
+    return EvidenceComparison(
+        state=state,
+        baseline=baseline,
+        target=target,
+        target_context=context,
+        changed_dependencies=paths,
+        dependencies_truncated=truncated,
+    )
 
 
 @router.get(VERSION_PATH + "/file-at")
