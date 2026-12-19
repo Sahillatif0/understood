@@ -23,6 +23,7 @@ type Excerpt = {
 };
 
 type Result = {
+  semantic_coverage?: { indexed: number; total: number } | null;
   mode: string;
   results: Excerpt[];
   answer?: string;
@@ -206,6 +207,15 @@ export function SearchPanel({
       )}
       {search.data && (
         <div className="space-y-4">
+          {search.data.semantic_coverage &&
+            search.data.semantic_coverage.indexed <
+              search.data.semantic_coverage.total && (
+              <p role="status" className="text-sm text-muted">
+                Semantic search covered {search.data.semantic_coverage.indexed}{" "}
+                of {search.data.semantic_coverage.total} indexed excerpts.
+                Keyword results can include other excerpts.
+              </p>
+            )}
           {search.data.answer && !hasGroundedLesson && (
             <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
               {search.data.answer}

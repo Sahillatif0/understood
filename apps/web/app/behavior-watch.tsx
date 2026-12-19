@@ -382,8 +382,9 @@ function WatchCard({
   const choices = targets.filter(
     (version) =>
       version.id !== approved.revision.id &&
-      Date.parse(version.published_at) >
-        Date.parse(approved.revision.published_at),
+      (version.id === latestId ||
+        Date.parse(version.published_at) >
+          Date.parse(approved.revision.published_at)),
   );
   const [selectedTarget, setTarget] = useState("");
   const [compared, setCompared] = useState("");
@@ -739,12 +740,7 @@ export function BehaviorWatch({
     : undefined;
   const latest = options.find((v) => v.id === latestId);
   const eligible = latest
-    ? rules.filter(
-        ({ history: [entry] }) =>
-          entry.revision.id !== latest.id &&
-          Date.parse(entry.revision.published_at) <
-            Date.parse(latest.published_at),
-      )
+    ? rules.filter(({ history: [entry] }) => entry.revision.id !== latest.id)
     : [];
   const comparisons = useQueries({
     queries: eligible.map((rule) => ({
