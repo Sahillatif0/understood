@@ -4,12 +4,13 @@ from collections.abc import Callable
 from time import monotonic, sleep
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.architecture.analysis_cache import cached_analyses
 from app.architecture.indexing import persist_projection, prepare_snapshot
+from app.architecture.models import GraphNode
 from app.core.database import get_session_factory
 from app.ingestion.demo import DEMO_KEY, load_demo_snapshot
 from app.ingestion.github import load_github_snapshot
@@ -26,7 +27,7 @@ from app.retrieval.index import index_snapshot
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
-INDEX_REVISION = 2
+INDEX_REVISION = 3
 
 
 def run_once(
@@ -176,7 +177,11 @@ def _repair(
             for file in files
         ),
     )
-    prepare(snapshot)(session, version.id)
+    write = prepare(snapshot)
+    # Node removal cascades to stale edges and symbol evidence. The writer
+    # rebuilds both in the same transaction as the index revision update.
+    session.execute(delete(GraphNode).where(GraphNode.version_id == version.id))
+    write(session, version.id)
 
 
 if __name__ == "__main__":

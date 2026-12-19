@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from app.architecture.models import GraphNode
 from app.core.database import Base, get_engine
 from app.ingestion.models import Language, Snapshot, SourceFile
 from app.ingestion.worker import INDEX_REVISION, _prepare, run_once
@@ -93,12 +94,24 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 graph = await client.get(base + "/graph", params={"focus": hello["id"]})
                 assert graph.status_code == 200, graph.text
                 assert graph.json()["edges"]
+                with factory.begin() as session:
+                    session.add(
+                        GraphNode(
+                            id="stale",
+                            version_id=UUID(version_id),
+                            kind="external",
+                            label="outdated module",
+                            provenance="unresolved",
+                        )
+                    )
                 repeat = await client.post(PREFIX + repository + "/reindex")
                 assert repeat.status_code == 202, repeat.text
                 assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
                 with factory() as session:
                     saved = session.get(RepositoryVersion, UUID(version_id))
                     assert saved is not None and saved.index_revision == INDEX_REVISION
+                    assert session.get(GraphNode, (UUID(version_id), "stale")) is None
+                    assert session.get(GraphNode, (UUID(version_id), hello["id"])) is not None
                 search = await client.post(base + "/search", json={"query": "hello"})
                 assert search.status_code == 200, search.text
                 assert search.json()["results"][0]["path"] == "lib.py"
