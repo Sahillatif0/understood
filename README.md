@@ -1,8 +1,8 @@
 # Understood
 
-**Know what changed in the code your team relies on.**
+**Understand a codebase, follow the source, and review what changes.**
 
-Understood is a local workbench for reviewing an unfamiliar codebase and keeping track of important product behaviors as it changes. Pin a rule to its actual source, compare it against a newer snapshot, and keep a record of what you reviewed. Ask, Feature Atlas, and Code Guide help you find the code to watch.
+Understood is a local workspace for exploring unfamiliar repositories. Ask a question, inspect the lines behind the answer, and practice what you learned. Save important rules when you need to review them across revisions.
 
 **New here?** Start the local stack below, then click **Open booking rules demo**. You can compare two real indexed sample snapshots in the app without a GitHub login, repository permissions, or a model key. Follow the [developer beta guide](docs/DEVELOPER_BETA.md).
 
@@ -66,10 +66,14 @@ disabled. GitHub imports remain available on Windows.
 Set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` for offline verification. Keep
 the same setting in both API and worker environments.
 
-Open `http://127.0.0.1:3000` and import a public GitHub repository. When the index is ready, start in **Ask codebase**. Pick a starting question or write your own, then open a citation to see its exact lines. **Feature Atlas** is there when you want to browse what the app does and trace a feature back to its source. **Code Guide** explains the system; **Changes** compares Git revisions, and **Knowledge** shows practice and reviews. Open **Advanced** for files, the dependency graph, and direct search.
+Open `http://127.0.0.1:3000` and import a public GitHub repository. After indexing, choose a starting question or follow an entry point from the project overview.
 
+- **Ask** explains code at your chosen depth. Inspect a citation, ask a follow-up or save a lesson.
+- **Explore** brings together features, Code Guide, files, dependencies and source search.
+- **Changes** compares revisions. Open **Tracked Rules** to check saved source excerpts and changes in direct dependencies. See the [rule walkthrough](docs/WATCHED_BEHAVIORS.md).
+- **Learn** suggests lessons and practice based on previous attempts and upcoming reviews.
 
-**Watched Behaviors** saves a source-backed rule, compares it across indexed snapshots, and keeps reviewed revisions available for Markdown export. See the [pilot and FAST Timetable walkthrough](docs/WATCHED_BEHAVIORS.md).
+Deleting a project removes its indexed revisions and clears its rules and saved lessons in the current browser. Other browser profiles retain their local copies.
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 

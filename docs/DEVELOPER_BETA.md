@@ -10,7 +10,7 @@ to product behaviors. It is designed to complement your coding tools.
    for the demo.
 2. At `http://127.0.0.1:3000`, choose **Open booking rules demo**. If there is
    already an open project, find it under **Import project**.
-3. Choose **Load sample rules**, then **Index sample update**.
+3. In Ask, try a suggested question and open a citation. Choose **Review sample rules**, then **Load sample rules**, then **Index sample update**.
 4. Choose **Compare all with latest**. The booking cutoff changes from 60 to
    30 minutes (**Needs review**); the party-size evidence moves down two lines
    unchanged.

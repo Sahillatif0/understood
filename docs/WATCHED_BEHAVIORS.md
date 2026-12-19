@@ -1,19 +1,15 @@
-# Pilot: Watch a behavior
+# Review tracked rules
 
-Understood records a team's expected behavior and the code it was based on.
-Use a coding agent to investigate or implement a change. Use the watchlist to
-revisit what you previously verified, against the revision you have now.
+Save a rule with its supporting code, then check it after the next index. For example, a booking may require at least an hour of notice.
 
-1. Import or open a repository. In **Ask codebase**, open a citation and select
-   **Watch this behavior**. You can also open **Watched Behaviors** from the project navigation and select **New
-   watched behavior**.
+1. In **Ask**, open a citation and select **Track rule**. To start manually, open **Changes**, choose **Tracked Rules**, then **New rule**.
 2. Write the expected behavior and a concrete input/outcome. Optionally record
    a test path or link. Narrow the suggested lines, preview the exact source,
    confirm it supports the rule, and save.
-3. Re-index after a change. In **Watched Behaviors**, choose a newer indexed
+3. Re-index after a change. In **Tracked Rules**, choose a newer indexed
    snapshot and select **Compare evidence**, or use **Compare all with latest**
    to check every eligible watch against the newest published snapshot.
-4. If the original excerpt appears exactly once in the same file, Understood
+4. If the excerpt appears exactly once in the same file and no direct dependency change is detected, Understood
    shows its current lines without flagging it for review. Changed, missing,
    and duplicate excerpts get **Needs review**. Nearby lines are only a hint.
 5. Select **Review newer snapshot**, choose the review outcome, and confirm a
@@ -33,12 +29,7 @@ of that same checkout. Both examples use `src/component/Timetable.js`:
 | Saved-class matching: saved BCS-7 matches BCS-7A | 76–78 | Needs review. The newer logic uses normalized equality so BCS-7 no longer matches BCS-7A. |
 | Free-text class search: the query can match a substring | 79 | Evidence unchanged. That exact line is now at 83. |
 
-The comparison does not prove behavior: unchanged code can call a changed
-helper, and changed code can implement the same behavior. This pilot matches
-text in one path, not across dependencies or renames. Missing or duplicate
-evidence needs human review, and tests are referenced but not run. Rules are
-browser-local, per repository. No automatic notifications, shared accounts,
-external writes, or generation calls.
+Comparisons check exact lines in one file and flag changes to its directly linked files, including added and removed dependencies. Up to 20 paths are shown. A dependency can affect unrelated lines, and indirect or unresolved dependencies can be missed. Review the source and run relevant tests separately. Rules and excerpts are stored in this browser per project. Export history before deleting a project.
 
 For a pilot, ask developers to save three important behaviors on one active
 repository and use the watchlist on their next change. Record how many reviews
