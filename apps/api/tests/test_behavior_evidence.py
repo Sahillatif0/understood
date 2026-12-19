@@ -8,9 +8,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.architecture.models import GraphEdge, GraphNode
 from app.core.http import session
 from app.main import app
-from app.repositories.behavior_evidence import EvidenceRange, compare_evidence
+from app.repositories.behavior_evidence import EvidenceRange, changed_dependencies, compare_evidence
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 
 PATH = "src/component/Timetable.js"
@@ -50,7 +51,7 @@ def test_compare_published_timetable_snapshots_and_enforce_repository_scope():
     engine = create_engine(
         "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )
-    tables = (Workspace, Repository, RepositoryVersion, SourceFile)
+    tables = (Workspace, Repository, RepositoryVersion, SourceFile, GraphNode, GraphEdge)
     for model in tables:
         model.__table__.create(engine)
     factory = sessionmaker(engine)
@@ -101,6 +102,60 @@ def test_compare_published_timetable_snapshots_and_enforce_repository_scope():
                 for i, (version, code) in enumerate([(old, OLD), (new, NEW)])
             ]
         )
+
+        for version, changed_hash, exclusive in [(old, "a", "removed"), (new, "b", "added")]:
+            db.add(
+                GraphNode(
+                    version_id=version,
+                    id="caller",
+                    kind="file",
+                    path=PATH,
+                    label=PATH,
+                    provenance="static",
+                )
+            )
+            for name, digest in [("stable", "c"), ("changed", changed_hash), (exclusive, "d")]:
+                path = name + ".js"
+                db.add(
+                    SourceFile(
+                        version_id=version,
+                        path=path,
+                        language="javascript",
+                        content_hash=digest * 64,
+                        text=digest,
+                    )
+                )
+                db.add(
+                    GraphNode(
+                        version_id=version,
+                        id=name,
+                        kind="file",
+                        path=path,
+                        label=path,
+                        provenance="static",
+                    )
+                )
+                for kind in ("calls", "imports"):
+                    db.add(
+                        GraphEdge(
+                            version_id=version,
+                            id=kind + name,
+                            source="caller",
+                            target=name,
+                            kind=kind,
+                            path=PATH,
+                            start_line=1,
+                            end_line=1,
+                            provenance="static",
+                        )
+                    )
+        db.flush()
+        assert changed_dependencies(db, old, new, PATH, limit=2) == (
+            ["added.js", "changed.js"],
+            True,
+        )
+        assert changed_dependencies(db, old, old, PATH) == ([], False)
+        assert changed_dependencies(db, old, new, "other.js") == ([], False)
 
     def use_fixture_db():
         with factory.begin() as db:

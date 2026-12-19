@@ -1,6 +1,13 @@
 """Read-only comparison of evidence; never infer behavior from matching text."""
 
+from uuid import UUID
+
 from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.architecture.models import GraphEdge, GraphNode
+from app.repositories.models import SourceFile
 
 
 class EvidenceRange(BaseModel):
@@ -34,3 +41,45 @@ def compare_evidence(
     return "excerpt_unchanged", evidence_range(
         target, start, start + baseline.end_line - baseline.start_line
     )
+
+
+def changed_dependencies(
+    db: Session, baseline_id: UUID, target_id: UUID, path: str, *, limit: int = 20
+) -> tuple[list[str], bool]:
+    """Find direct file dependencies added, removed or edited since the baseline."""
+    if baseline_id == target_id:
+        return [], False
+    paths = list(
+        db.scalars(
+            select(SourceFile.path)
+            .select_from(GraphEdge)
+            .join(
+                GraphNode,
+                and_(
+                    GraphNode.version_id == GraphEdge.version_id, GraphNode.id == GraphEdge.target
+                ),
+            )
+            .join(
+                SourceFile,
+                and_(
+                    SourceFile.version_id == GraphNode.version_id, SourceFile.path == GraphNode.path
+                ),
+            )
+            .where(
+                GraphEdge.version_id.in_((baseline_id, target_id)),
+                GraphEdge.path == path,
+                GraphEdge.kind.in_(("imports", "reexports", "calls")),
+                SourceFile.path != path,
+            )
+            .group_by(SourceFile.path)
+            .having(
+                or_(
+                    func.count(SourceFile.version_id.distinct()) == 1,
+                    func.count(SourceFile.content_hash.distinct()) > 1,
+                )
+            )
+            .order_by(SourceFile.path)
+            .limit(limit + 1)
+        )
+    )
+    return paths[:limit], len(paths) > limit
