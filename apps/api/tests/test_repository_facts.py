@@ -371,7 +371,7 @@ def test_contextual_questions_use_compiler_evidence(indexed, monkeypatch):
         assert not director and depth is None
         assert version_id == package.version_id
         seen.update(question=question, results=results, diagnostics=diagnostics)
-        return seen
+        return routes.Answer(mode="extractive", answer="", citations=[])
 
     monkeypatch.setattr(routes, "answer_question", answer)
     routes.ask_source(

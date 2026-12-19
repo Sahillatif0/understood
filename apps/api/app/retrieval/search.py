@@ -182,6 +182,56 @@ def search(
 type RankedChunk = tuple[CodeChunk, SourceFile, float]
 
 
+def cited_calls(db: Session, version_id: UUID, citations: list[Excerpt]) -> list[dict]:
+    """Only link calls whose call site and definition are both visible to the reader."""
+    if len({item.path for item in citations}) < 2:
+        return []
+
+    def cited(path, line):
+        return or_(
+            *(
+                and_(path == item.path, line.between(item.start_line, item.end_line))
+                for item in citations
+            )
+        )
+
+    links = db.execute(
+        select(
+            GraphEdge.path,
+            GraphEdge.start_line,
+            GraphNode.path,
+            GraphNode.start_line,
+            GraphEdge.provenance,
+        )
+        .join(
+            GraphNode,
+            and_(GraphNode.version_id == GraphEdge.version_id, GraphNode.id == GraphEdge.target),
+        )
+        .where(
+            GraphEdge.version_id == version_id,
+            GraphEdge.kind == "calls",
+            GraphEdge.provenance.in_(("verified", "inferred")),
+            GraphNode.kind.in_(("function", "method")),
+            GraphEdge.path != GraphNode.path,
+            cited(GraphEdge.path, GraphEdge.start_line),
+            cited(GraphNode.path, GraphNode.start_line),
+        )
+        .distinct()
+        .order_by(GraphEdge.path, GraphEdge.start_line, GraphNode.path, GraphNode.start_line)
+        .limit(8)
+    )
+    return [
+        {
+            "from_path": source,
+            "from_line": call,
+            "to_path": target,
+            "to_line": definition,
+            "support": "direct" if provenance == "verified" else "inferred",
+        }
+        for source, call, target, definition, provenance in links
+    ]
+
+
 def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> list[RankedChunk]:
     terms = query_terms(query)
     if not terms:

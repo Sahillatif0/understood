@@ -22,7 +22,7 @@ from app.repositories.models import Repository, RepositoryVersion, SourceFile, W
 from app.retrieval.answers import answer_question
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import ChunkEmbedding, CodeChunk
-from app.retrieval.search import Excerpt, _call_evidence, _expand, search
+from app.retrieval.search import Excerpt, _call_evidence, _expand, cited_calls, search
 
 
 def test_graph_search_expands_exact_symbol_before_unrelated_results(monkeypatch):
@@ -573,6 +573,19 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         graph = search(db, current.id, "authorize", mode="graph")
         assert graph.mode == "graph"
         assert [item.path for item in graph.results] == [auth.path, store.path]
+        assert cited_calls(db, current.id, graph.results) == [
+            {
+                "from_path": auth.path,
+                "from_line": 2,
+                "to_path": store.path,
+                "to_line": 1,
+                "support": "direct",
+            }
+        ]
+        assert not cited_calls(db, other.id, graph.results)
+        assert not cited_calls(
+            db, current.id, [graph.results[0].model_copy(update={"end_line": 1}), graph.results[1]]
+        )
         assert not search(db, current.id, "authorize", path_prefix="private").results
         assert not search(db, current.id, "authorize", language="typescript").results
 

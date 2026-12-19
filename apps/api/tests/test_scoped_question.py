@@ -57,7 +57,7 @@ def test_scoped_question_compiles_selected_symbol_without_leaking_other_paths(mo
         def answer_mock(question, evidence, generator, **kwargs):
             seen["evidence"] = evidence
             seen["diagnostics"] = kwargs["diagnostics"]
-            return SimpleNamespace(mode="extractive", claims=[])
+            return routes.Answer(mode="extractive", answer="", citations=[])
 
         monkeypatch.setattr(routes, "compile_context", compile_mock)
         monkeypatch.setattr(routes, "answer_question", answer_mock)

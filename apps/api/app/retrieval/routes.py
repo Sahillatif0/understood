@@ -25,7 +25,7 @@ from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
-from app.retrieval.search import SearchMode, SearchResult, search
+from app.retrieval.search import SearchMode, SearchResult, cited_calls, search
 from app.retrieval.teaching_images import ImageRequest, lesson_image
 from app.retrieval.teaching_visual import DIRECTOR
 
@@ -255,6 +255,7 @@ def ask_source(
             answer = Answer.model_validate(saved.document)
             answer.cached = True
             answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
+            answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
             return answer
     extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
     answer = answer_question(
@@ -267,6 +268,7 @@ def ask_source(
         depth=request.depth,
         **extra_kwargs,
     )
+    answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
     if key and answer.mode == "generated" and answer.claims:
         db.add(Briefing(version_id=version_id, key=key, document=answer.model_dump(mode="json")))
     return answer
