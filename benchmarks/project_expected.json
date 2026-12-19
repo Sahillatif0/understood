@@ -1,0 +1,16 @@
+{
+  "queries": [
+    {"query": "Where does import_repository call enqueue_import?", "paths": ["app/repositories/routes.py", "app/ingestion/jobs.py"]},
+    {"query": "How does run_once publish_snapshot?", "paths": ["app/ingestion/worker.py", "app/ingestion/jobs.py"]},
+    {"query": "How does ask_source call answer_question?", "paths": ["app/retrieval/routes.py", "app/retrieval/answers.py"]},
+    {"query": "Where does index_snapshot split _chunk_rows?", "paths": ["app/retrieval/index.py"]},
+    {"query": "How does compare_behavior_evidence use compare_evidence?", "paths": ["app/repositories/routes.py", "app/repositories/behavior_evidence.py"]},
+    {"query": "Which function restrict_mutations checks sec-fetch-site?", "paths": ["app/main.py"]},
+    {"query": "Where does _semantic read ChunkEmbedding vectors?", "paths": ["app/retrieval/search.py", "app/retrieval/models.py"]},
+    {"query": "How does prepare_snapshot analyze_snapshot?", "paths": ["app/architecture/indexing.py"]},
+    {"query": "Where does claim_next select IngestionJob?", "paths": ["app/ingestion/jobs.py"]},
+    {"query": "Where is snapshot_inventory computed?", "paths": ["app/ingestion/inventory.py"]}
+  ],
+  "unknown_question": "Where is lunarEphemeris?",
+  "ambiguous_question": "What does main() do?"
+}

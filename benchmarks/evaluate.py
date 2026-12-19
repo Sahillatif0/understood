@@ -23,8 +23,9 @@ from app.ingestion.models import Language, Snapshot, SourceFile
 from app.intelligence.providers import configured_embedder
 from app.repositories.models import Repository, RepositoryVersion, Workspace
 from app.repositories.models import SourceFile as StoredFile
-from app.retrieval.answers import answer_question
+from app.retrieval.answers import Answer, answer_question
 from app.retrieval.index import index_snapshot
+from app.retrieval.routes import QuestionRequest, resolve_question_symbol
 from app.retrieval.search import SearchMode, search
 from sqlalchemy import text
 
@@ -37,11 +38,12 @@ LANGUAGES = {
 TOP_K = 5
 
 
-def load_fixture() -> Snapshot:
-    root = HERE / "fixture"
+def load_fixture(project: bool = False) -> Snapshot:
+    root = HERE.parent / "apps" / "api" if project else HERE / "fixture"
+    paths = (root / "app").rglob("*.py") if project else root.rglob("*")
     files = []
-    for path in sorted(root.rglob("*")):
-        if path.suffix in LANGUAGES and path.is_file():
+    for path in sorted(paths):
+        if path.suffix in LANGUAGES and path.is_file() and not path.is_symlink():
             content = path.read_bytes().replace(b"\r\n", b"\n")
             files.append(
                 SourceFile(
@@ -56,8 +58,8 @@ def load_fixture() -> Snapshot:
     for file in files:
         identity.update(file.path.encode() + b"\0" + file.content_hash.encode())
     return Snapshot(
-        "local:benchmark-orders",
-        "Order history",
+        "local:benchmark-api" if project else "local:benchmark-orders",
+        "Understood API" if project else "Order history",
         None,
         identity.hexdigest(),
         tuple(files),
@@ -222,7 +224,17 @@ def evaluate_retrieval(
             == "\n".join(lines[citation.path][citation.start_line - 1 : citation.end_line])
             for citation in citations
         )
+        answerability = {}
+        if "ambiguous_question" in expected:
+            request = QuestionRequest(question=expected["ambiguous_question"])
+            result = resolve_question_symbol(db, version.id, request)
+            answerability["ambiguous_symbol_refused"] = (
+                isinstance(result, Answer)
+                and result.diagnostics.get("answerability") == "ambiguous_symbol"
+            )
         return {
+            **answerability,
+            "unknown_question_matches": len(unanswerable.results),
             "chunks": chunks,
             "table_row_bytes": storage,
             "modes": statistics,
@@ -236,6 +248,7 @@ def evaluate_retrieval(
 
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--project", action="store_true", help="Evaluate this API checkout offline.")
     cli.add_argument("--runs", type=int, default=5, help="Timed repetitions per query and mode.")
     cli.add_argument(
         "--with-model",
@@ -245,8 +258,11 @@ def main() -> None:
     args = cli.parse_args()
     if not 1 <= args.runs <= 50:
         cli.error("--runs must be between 1 and 50")
-    snapshot = load_fixture()
-    expected = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
+    if args.project and args.with_model:
+        cli.error("--project is offline only")
+    snapshot = load_fixture(args.project)
+    labels = "project_expected.json" if args.project else "expected.json"
+    expected = json.loads((HERE / labels).read_text(encoding="utf-8"))
     start = perf_counter()
     projection = prepare_snapshot(snapshot)
     analysis_ms = (perf_counter() - start) * 1000
@@ -254,11 +270,20 @@ def main() -> None:
         "fixture_revision": snapshot.commit_sha,
         "source_files": len(snapshot.files),
         "static_analysis_ms": round(analysis_ms, 3),
-        "static": graph_results(projection, expected),
+        "static": {} if args.project else graph_results(projection, expected),
         "retrieval": evaluate_retrieval(snapshot, projection, expected, args),
     }
     print(json.dumps(report, indent=2, ensure_ascii=False))
     if any(row["missing"] or row["unexpected"] for row in report["static"].values()):
+        raise SystemExit(1)
+    retrieval = report["retrieval"]
+    if args.project and (
+        not retrieval["ambiguous_symbol_refused"]
+        or retrieval["unknown_question_matches"]
+        or not retrieval["unanswerable_question_refused"]
+        or retrieval["extractive_citations"]["valid"] != retrieval["extractive_citations"]["total"]
+        or not retrieval["extractive_citations"]["total"]
+    ):
         raise SystemExit(1)
 
 
