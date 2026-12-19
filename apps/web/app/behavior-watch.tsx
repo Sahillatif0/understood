@@ -353,6 +353,14 @@ function RuleEditor({
   );
 }
 
+function requiresReview(result: Comparison) {
+  return (
+    result.state !== "excerpt_unchanged" ||
+    !!result.changed_dependencies?.length ||
+    !!result.dependencies_truncated
+  );
+}
+
 function WatchCard({
   rule,
   repoId,
@@ -417,7 +425,7 @@ function WatchCard({
   const result =
     target && comparedId === target.id ? comparison.data : undefined;
   const targetPreview = result?.target ?? result?.target_context;
-  const needsReview = result && result.state !== "excerpt_unchanged";
+  const needsReview = result && requiresReview(result);
   const tone = needsReview
     ? "review"
     : result
@@ -568,6 +576,23 @@ function WatchCard({
       {result && target && !comparison.isError && (
         <div className="watch-result">
           <p className="watch-result-note">{notes[result.state]}</p>
+          {(!!result.changed_dependencies?.length ||
+            result.dependencies_truncated) && (
+            <div className="watch-result-note">
+              <strong>Direct dependencies changed</strong>
+              <p>Review these files for possible effects on the rule.</p>
+              <ul>
+                {result.changed_dependencies?.map((path) => (
+                  <li key={path}>
+                    <code>{path}</code>
+                  </li>
+                ))}
+              </ul>
+              {result.dependencies_truncated && (
+                <p>More changed dependencies are outside this list.</p>
+              )}
+            </div>
+          )}
           {!review && (
             <button
               type="button"
@@ -736,7 +761,7 @@ export function BehaviorWatch({
     const result = query.data as Comparison | undefined;
     if (query.isFetching) pending++;
     else if (query.isError) failed++;
-    else if (result?.state === "excerpt_unchanged") matched++;
+    else if (result && !requiresReview(result)) matched++;
     else if (result) changed++;
   }
   const missingExamples = sampleRules.some(
@@ -905,8 +930,9 @@ export function BehaviorWatch({
           <h3>Which rule would you want to review?</h3>
           <p>
             For example, cancelling a booking should release its time slot.
-            Choose Track rule on an Ask citation, or add the rule here.
-            After indexing an update, compare the saved lines to see what needs review.
+            Choose Track rule on an Ask citation, or add the rule here. After
+            indexing an update, compare the saved lines to see what needs
+            review.
           </p>
         </div>
       )}

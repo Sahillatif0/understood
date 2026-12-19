@@ -27,6 +27,8 @@ export type RuleRevision = {
 export type BehaviorRule = { id: string; history: RuleRevision[] };
 
 export type Comparison = {
+  changed_dependencies?: string[];
+  dependencies_truncated?: boolean;
   state:
     | "excerpt_unchanged"
     | "excerpt_changed"
