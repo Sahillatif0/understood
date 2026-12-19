@@ -73,6 +73,14 @@ type SystemOverviewData = {
 
 type OverviewTab = "architecture" | "data" | "runtime";
 
+export function useSystemOverview(base: string) {
+  return useQuery({
+    queryKey: [`${base}/intelligence/system-overview`],
+    queryFn: () =>
+      api<SystemOverviewData>(`${base}/intelligence/system-overview`),
+    staleTime: 60_000,
+  });
+}
 export function SystemOverview({
   base,
   open,
@@ -83,13 +91,7 @@ export function SystemOverview({
   const [section, setSection] = useState<OverviewTab>("architecture");
   const [selectedSub, setSelectedSub] = useState<string | null>(null);
 
-  const query = useQuery({
-    queryKey: [`${base}/intelligence/system-overview`],
-    queryFn: () =>
-      api<SystemOverviewData>(`${base}/intelligence/system-overview`),
-    staleTime: 60_000,
-  });
-
+  const query = useSystemOverview(base);
   if (query.isPending) {
     return (
       <section className="fg-system-overview rounded-lg border border-line bg-panel p-5">

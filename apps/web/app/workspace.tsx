@@ -35,6 +35,7 @@ import { Issue } from "./issue";
 import { Knowledge } from "./knowledge";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
+import { ProjectIntro } from "./project-intro";
 import { SearchPanel } from "./search-panel";
 import { SourceExplorer } from "./source-explorer";
 import { SourcePreview } from "./source-preview";
@@ -1431,6 +1432,13 @@ function ProjectExperience({
               />
             </AtlasPanel>
             <AtlasPanel id="ask" active={atlasView}>
+              {repository.source_kind !== "demo" && (
+                <ProjectIntro
+                  base={base}
+                  open={(path, line) => showAdvanced({ path, line })}
+                  explore={showAtlas}
+                />
+              )}
               {repository.source_kind === "demo" && (
                 <div className="watch-demo-step">
                   <p>
