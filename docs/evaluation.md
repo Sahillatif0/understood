@@ -14,6 +14,33 @@ uv run --project apps/api --locked python benchmarks/evaluate.py
 
 The script emits JSON with predicted and expected graph counts, mismatches, per-query results and measured latency. It exits with an error for static label mismatches. Fixture revision `3fc0e1036bb7189fe4668d88f3b9436103b3eff7` identifies the fixture by its paths and file hashes.
 
+## Evaluate the current API checkout
+
+Run the following from the repository root with the migrated database available.
+
+```shell
+uv run --project apps/api --locked python benchmarks/evaluate.py --project --runs 1
+```
+
+This offline run indexes Python files under `apps/api/app` as a temporary snapshot.
+The [project labels](../benchmarks/project_expected.json) cover ten retrieval questions
+including cross-file calls between routes, ingestion jobs and retrieval code. Separate
+checks require clarification for a name with multiple definitions and no keyword
+matches for an unsupported topic. The command exits unsuccessfully if either check
+fails or returned excerpts do not match the source. It rejects `--with-model`.
+
+Use the content hash printed as `fixture_revision` to compare like snapshots.
+The checkout can change between runs, including uncommitted Python edits. Recall and
+reciprocal rank measure retrieval for explicitly named symbols. They do not measure
+the correctness of a generated answer or understanding of paraphrased questions.
+
+One local run on snapshot `847ce13eb64e13a121b27b32d47e7e5acd8bcf76` indexed 94 Python
+files and 1,147 chunks. All 30 returned citation slices matched. The two answerability
+checks passed. Keyword retrieval achieved Recall@5 of 1.00 and MRR@5 of 0.90.
+Graph expansion achieved 0.95 and 0.875 respectively. Its top five missed one
+expected path for the question about `ask_source` and `answer_question`. The graph
+strategy did not improve ranking on this set of named-symbol questions.
+
 ## Measured results
 
 | Static check | Expected | Found | Precision | Recall |
@@ -35,6 +62,13 @@ Recall@5 counts distinct relevant paths represented in the first five excerpts. 
 All 15 citations returned by the extractive answer path matched their labeled source slices. One question with no evidence returned an insufficient-evidence result. Graph expansion changed the effective retrieval mode on one of five queries and left the measured quality scores unchanged.
 
 ## Model-dependent checks
+
+Semantic lookup embeds at most 16 missing chunks per request. It scores all available
+vectors in the selected scope in batches and retains only the best 40 candidates.
+The search response reports usable and total chunks as `semantic_coverage.indexed`
+and `semantic_coverage.total`. Ask includes the same figures in `diagnostics` when
+semantic retrieval runs. A partial index can miss relevant code. Keyword-only searches
+and provider failures have no coverage figures.
 
 This run used PostgreSQL 17 and CPU-only local execution with no model configured for the run. Semantic retrieval, hybrid ranking with real vectors, generated-answer correctness and unsupported claims remain unmeasured here. Provider integration tests use controlled responses and check source-sharing opt-in and citation validation.
 
