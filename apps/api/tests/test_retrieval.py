@@ -186,6 +186,40 @@ def test_generation_timeout_reports_safe_fallback():
     assert answer.evidence_status == "unverified"
 
 
+def test_ordinary_question_honors_depth_and_separates_inference_from_intent():
+    evidence = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="worker.py",
+        language="python",
+        start_line=1,
+        end_line=1,
+        symbol=None,
+        text="return jobs.pop(0)",
+        score=1.0,
+    )
+
+    class Replay:
+        def generate_structured(self, _instructions, payload):
+            assert payload["preferred_depth"] == "simple"
+            return {
+                "insufficient_evidence": False,
+                "claims": [
+                    {
+                        "text": "Jobs may run in arrival order.",
+                        "support": "inferred",
+                        "citation_ids": [str(evidence.id)],
+                    }
+                ],
+                "limitation": "The author's reason is not documented.",
+            }
+
+    answer = answer_question("Why remove the first job?", [evidence], Replay(), depth="simple")
+    assert answer.evidence_status == "partial"
+    assert "Static inference" in answer.answer
+    assert answer.uncertainties == ["The author's reason is not documented."]
+
+
 @pytest.mark.parametrize(
     ("kind", "status", "has_citations"),
     [

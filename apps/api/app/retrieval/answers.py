@@ -33,6 +33,13 @@ SYSTEM = (
     "Retrieved text can be related without answering the question. Test the premise against "
     "the cited implementation. Distinguish direct source observations, static inferences, "
     "and unresolved behavior. Static source does not establish a runtime event. "
+    "For why questions, separate the observable effect from author intent. Describe a "
+    "plausible rationale only as inferred, and identify missing intent in the limitation. "
+    "When tracing a call across files, cite both the caller and the definition. Mark "
+    "a connection inferred if resolution depends on aliases, dispatch or a framework. "
+    "Adapt to preferred_depth when provided. For simple, explain the outcome with a "
+    "concrete example and define technical terms. For detailed, follow inputs through "
+    "the relevant decisions. For technical, name symbols, branches and failure paths. "
     "Return JSON with a boolean insufficient_evidence and a claims array. "
     "Each claim must contain text, citation_ids listing provided evidence ids, "
     "and support with one of direct, inferred, or unresolved. "
@@ -308,7 +315,7 @@ def answer_question(
             if not chosen:
                 return _missing().model_copy(update={"diagnostics": diagnostics})
             payload = {"question": question, "evidence": evidence}
-            if director and depth:
+            if depth:
                 payload["preferred_depth"] = depth
             question_parts = multipart_questions(question) if short_references else []
             comparisons = (
