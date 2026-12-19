@@ -292,8 +292,15 @@ function Explorer() {
     event.preventDefault();
     enqueue.mutate();
   }
-  const activePage = tab === "Today" && atlasView === "ask" ? "Ask" : tab;
-  function openPage(item: (typeof pageLinks)[number]) {
+  const activePage =
+    tab === "Watch"
+      ? "Changes"
+      : tab === "Understand"
+        ? "Today"
+        : tab === "Today" && atlasView === "ask"
+          ? "Ask"
+          : tab;
+  function openPage(item: (typeof navigation)[number] | "Ask") {
     setMenuOpen(false);
     setImportOpen(false);
     if (item === "Today" || item === "Ask")
@@ -398,18 +405,6 @@ function Explorer() {
                       viewBox="0 0 24 24"
                     >
                       <path d="M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 8h8m-8 5h5" />
-                    </svg>
-                  ) : item === "Watch" ? (
-                    <svg
-                      aria-hidden="true"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="1.55"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M4 5h16v14H4zM8 10h4m-4 5h3m3-2 2 2 3-4" />
                     </svg>
                   ) : (
                     <GuideIcon name={item} />
@@ -1020,21 +1015,14 @@ const navigation = [
   "Changes",
   "Knowledge",
 ] as const;
-const pageLinks = [
-  "Ask",
-  "Watch",
-  "Today",
-  "Understand",
-  "Changes",
-  "Knowledge",
-] as const;
+const pageLinks = ["Ask", "Today", "Changes", "Knowledge"] as const;
 const pageLabels = {
-  Today: "Feature Atlas",
+  Today: "Explore",
   Understand: "Code Guide",
   Changes: "Changes",
-  Knowledge: "Knowledge",
-  Ask: "Ask codebase",
-  Watch: "Watched Behaviors",
+  Knowledge: "Learn",
+  Ask: "Ask",
+  Watch: "Tracked Rules",
 };
 const atlasTabs = [
   { id: "features", label: "Features & Flows" },
@@ -1071,7 +1059,7 @@ const guideSections = {
   Today: { label: "Project briefing" },
   Understand: { label: "Learn from your code" },
   Changes: { label: "Project history" },
-  Watch: { label: "Watched Behaviors" },
+  Watch: { label: "Tracked Rules" },
   Knowledge: { label: "Your learning library" },
 };
 
@@ -1244,17 +1232,32 @@ function ProjectExperience({
         data-lesson-focus={Boolean(guided)}
         key={tab}
       >
+        {(tab === "Changes" || tab === "Watch") && (
+          <nav aria-label="Change views" className="flex flex-wrap gap-2 mb-4">
+            {(["Changes", "Watch"] as const).map((view) => (
+              <button
+                key={view}
+                type="button"
+                className={tab === view ? "action fg-primary" : "action"}
+                aria-current={tab === view ? "page" : undefined}
+                onClick={() => setTab(view)}
+              >
+                {view === "Changes" ? "Revision history" : "Tracked Rules"}
+              </button>
+            ))}
+          </nav>
+        )}
         {tab !== "Watch" &&
           tab !== "Changes" &&
           !(tab === "Today" && showIntent) && (
             <div className="fg-page-heading">
-              {tab === "Today" && (
+              {(tab === "Today" || tab === "Understand") && (
                 <button
                   type="button"
                   className="fg-source-link"
                   onClick={showAtlas}
                 >
-                  Back to Feature Atlas
+                  Back to Explore
                 </button>
               )}
               <p className="fg-kicker">{guideSections[tab].label}</p>
@@ -1282,7 +1285,7 @@ function ProjectExperience({
                   {projectDisplayName(repository)}
                 </p>
                 <h1 id="watch-page-title" tabIndex={-1}>
-                  Watched Behaviors
+                  Tracked Rules
                 </h1>
                 <p>
                   Pin the rules your team relies on and review the evidence when
@@ -1318,7 +1321,7 @@ function ProjectExperience({
                 <p className="fg-lesson-entry__label">
                   {atlasView === "ask"
                     ? "Source-grounded Q&A"
-                    : `${projectDisplayName(repository)} / Feature Atlas`}
+                    : `${projectDisplayName(repository)} / Explore`}
                 </p>
                 <h1
                   tabIndex={-1}
