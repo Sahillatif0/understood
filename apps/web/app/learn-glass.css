@@ -413,3 +413,30 @@
 .studio .practice-date + .practice-date {
   border-top: 1px solid var(--learn-divider);
 }
+
+.studio .learn-library .fg-lesson-hero {
+  padding: var(--learn-pad);
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.studio .fg-lesson-hero::before,
+.studio .fg-lesson-hero::after {
+  content: none;
+}
+.studio .learn-library .fg-lesson-hero h2 {
+  font-size: clamp(1.45rem, 2.2vw, 2rem);
+  font-style: normal;
+  color: var(--ink);
+}
+.studio .fg-lesson-hero .fg-lesson-lede {
+  font: inherit;
+  line-height: 1.55;
+  max-width: 68ch;
+}
+.studio .fg-lesson-hero :is(.fg-lesson-status, .text-muted, .fg-kicker) {
+  color: var(--quiet);
+  font-size: 0.83rem;
+}
