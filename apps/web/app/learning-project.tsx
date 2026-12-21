@@ -2,12 +2,19 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import {
+  type ArchitectureEvidence,
+  type ArchitectureFact,
+  LearningArchitecture,
+  type ProjectArchitecture,
+} from "./learning-architecture";
 
 type Location = { path: string; start: number };
 type ProjectLearning = {
   project: {
     purpose: { text: string; evidence: Location } | null;
     documented_journey: { steps: string[]; evidence: Location } | null;
+    limitations?: string[];
   } | null;
   features: {
     id: string;
@@ -15,14 +22,11 @@ type ProjectLearning = {
     description: string;
     trace_target?: string | null;
   }[];
-  architecture: {
-    components: {
-      id: string;
-      responsibility: string;
-      member_files: string[];
-    }[];
-  } | null;
+  architecture: ProjectArchitecture | null;
+  facts?: ArchitectureFact[];
+  evidence?: ArchitectureEvidence[];
   limitations: string[];
+  status?: string | null;
 };
 
 export function LearningProject({
@@ -45,11 +49,28 @@ export function LearningProject({
         Project context could not be loaded. {query.error.message}
       </p>
     );
-  const { project, features, architecture, limitations } = query.data;
+  const {
+    project,
+    features,
+    architecture,
+    facts,
+    evidence,
+    limitations,
+    status,
+  } = query.data;
   const purpose = project?.purpose;
   const journey = project?.documented_journey;
+  const mergedLimitations = [
+    ...new Set([...(limitations ?? []), ...(project?.limitations ?? [])]),
+  ];
+
   return (
     <div className="learning-project space-y-4">
+      {status === "failed" && (
+        <p role="alert">
+          Project context could not be verified from the indexed snapshot.
+        </p>
+      )}
       {purpose && (
         <section className="learning-track">
           <h3>What this project describes</h3>
@@ -110,32 +131,18 @@ export function LearningProject({
         </section>
       )}
       {!!architecture?.components.length && (
-        <section className="learning-track">
-          <h3>Project architecture</h3>
-          <ul>
-            {architecture.components.map((component) => (
-              <li key={component.id}>
-                <p>{component.responsibility}</p>
-                {component.member_files.slice(0, 3).map((path) => (
-                  <button
-                    type="button"
-                    className="lesson-citation"
-                    key={path}
-                    onClick={() => open(path, 1)}
-                  >
-                    {path}
-                  </button>
-                ))}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <LearningArchitecture
+          architecture={architecture}
+          facts={facts}
+          evidence={evidence}
+          open={open}
+        />
       )}
-      {!!limitations.length && (
+      {!!mergedLimitations.length && (
         <details>
           <summary>Coverage and limitations</summary>
           <ul>
-            {limitations.map((item) => (
+            {mergedLimitations.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
