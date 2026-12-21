@@ -423,6 +423,19 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
         )
     ]
     walkthrough = _saved_walkthrough(db, version.id, concept, evidence)
+    # This outline is deterministic and useful even when generation is disabled.
+    # The observation comes from the index and is deliberately labelled as such.
+    outline = {
+        "definition": concept.description,
+        "observation": evidence[0]["observation"],
+        "evidence_id": evidence[0]["id"],
+        "walkthrough": [
+            "Read the surrounding source and identify its inputs.",
+            "Find the operation that illustrates this concept.",
+            "Trace its result and inspect callers before drawing conclusions.",
+        ],
+        "limitation": "The indexed occurrence alone may not describe the full runtime behavior.",
+    }
     return {
         "concept": {
             "id": concept.id,
@@ -431,6 +444,7 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
             "aliases": concept.aliases or list(ALIASES.get(concept.id, ())),
         },
         "generation": outcome,
+        "outline": outline,
         "exercise": exercise,
         "evidence": evidence,
         "capabilities": capabilities[:6],
