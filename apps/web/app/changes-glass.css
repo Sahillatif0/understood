@@ -47,3 +47,11 @@
 .studio .watch-revision code{color:var(--ink)}
 .studio .watch-page .watch-toolbar h2{font:600 20px/1.3 var(--fg-sans)}
 
+
+
+.studio .watch-page :is(.watch-card,.watch-empty,.watch-editor){background:var(--glass);border:1px solid var(--edge);border-radius:22px;box-shadow:var(--shadow);color:var(--ink);padding:clamp(14px,2vw,24px)}
+.studio .watch-card-header h3,.studio .watch-empty h3{font:600 18px/1.35 var(--fg-sans);color:var(--ink);letter-spacing:-.02em}
+.studio .watch-card-header p,.studio .watch-card-revision,.studio .watch-toolbar p,.studio .watch-privacy,.studio .watch-empty p{color:var(--quiet)}
+.studio .watch-status{border-radius:30px;padding:6px 12px;font-size:13px}
+.studio .watch-page .watch-board-summary{border-radius:15px;background:var(--wash);color:var(--ink);border:0}
+
