@@ -85,3 +85,10 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio .welcome-example,.studio .welcome-example-row+.welcome-example-row{border-color:var(--fg-rule)}
 .studio .welcome-example-row strong{color:var(--violet)}
 
+
+
+.studio.fg-workspace[data-theme] .welcome-workbench :is(input:not([type=checkbox]),select),.studio .studio-settings select{background:var(--solid);border:1px solid var(--fg-rule);border-radius:12px;padding:10px;color:var(--ink);height:auto}
+.studio.fg-workspace[data-theme] .welcome-workbench .action:is(.welcome-demo-action,[type=submit]){background:var(--violet);color:var(--solid);min-height:44px}
+.studio .welcome-workbench :is(label,summary){color:var(--ink)}
+.studio .welcome-workbench input::placeholder{color:var(--quiet)}
+
