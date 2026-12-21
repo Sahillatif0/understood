@@ -165,7 +165,12 @@ def _evidence(db, version, concept_id, path, line):
         (lower_path.like("%/generated/%"), 1),
         else_=0,
     )
-    order = [boilerplate, ConceptEvidence.path, ConceptEvidence.start_line, ConceptEvidence.end_line]
+    order = [
+        boilerplate,
+        ConceptEvidence.path,
+        ConceptEvidence.start_line,
+        ConceptEvidence.end_line,
+    ]
     if path:
         order.insert(0, case((ConceptEvidence.path == path, 0), else_=1))
         if line:
