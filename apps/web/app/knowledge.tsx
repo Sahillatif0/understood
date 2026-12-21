@@ -185,7 +185,7 @@ export function Knowledge({
         <section className="learn-home space-y-3">
           <h2 className="text-xl font-semibold">Ideas from this project</h2>
           {next && !search && knowledgeTab === "concepts" && (
-            <div className="space-y-2 border-l-2 border-accent pl-3">
+            <div className="learn-next">
               <h3 className="font-semibold">Up next · {next.title}</h3>
               <p className="text-sm text-muted">{next.reason}</p>
               <button
