@@ -98,3 +98,12 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio .fg-worktree summary{font-weight:550;color:var(--ink)}
 .studio .fg-worktree select{max-width:100%}
 
+
+
+.studio.fg-workspace[data-theme] .fg-lesson-entry,.studio.fg-workspace[data-theme] .fg-page-heading{padding:0;margin:0 0 18px;background:none;color:var(--ink);border:0;box-shadow:none}
+.studio.fg-workspace[data-theme] :is(.fg-page-heading,.workbench-masthead) h1{font:650 clamp(22px,2.4vw,34px)/1.2 var(--fg-sans);color:var(--ink);letter-spacing:-.04em}
+.studio.fg-workspace[data-theme] :is(.fg-page-heading p,.workbench-revision,.fg-lesson-entry__label,.fg-kicker){color:var(--quiet)}
+.studio .workbench-revision code{color:var(--violet)}
+.studio .fg-lesson-entry .project-intro{background:var(--glass);border:1px solid var(--edge);border-radius:18px;padding:16px 20px;box-shadow:var(--shadow)}
+.studio.fg-workspace[data-theme] .fg-source-link{color:var(--violet)}
+
