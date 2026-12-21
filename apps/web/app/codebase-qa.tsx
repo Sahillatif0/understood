@@ -231,7 +231,7 @@ function CitationButton({
     <button
       type="button"
       aria-label={`${cite.path}:${range}`}
-      className="action min-w-0 max-w-full flex-wrap gap-2 py-2 text-left font-mono text-xs"
+      className="action ask-citation min-w-0 max-w-full flex-wrap gap-2 py-2 text-left font-mono text-xs"
       aria-expanded={selected}
       onClick={(event) => onOpen(event.currentTarget)}
     >

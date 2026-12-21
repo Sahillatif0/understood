@@ -179,3 +179,31 @@
   background: var(--wash);
   border-color: var(--ask-stroke);
 }
+.studio [data-workbench-ask] .ask-sheet .action.ask-citation {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--ask-tint);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  border-radius: 13px;
+  line-height: 1.45;
+  padding: 8px 10px;
+}
+.studio [data-workbench-ask] .ask-citation > span:last-child {
+  border: none;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+  border-radius: 7px;
+  background: var(--wash);
+  color: var(--ask-accent);
+  padding: 3px 7px;
+}
+.studio
+  [data-workbench-ask]
+  .ask-sheet
+  .action.ask-citation:is(:hover, [aria-expanded="true"]) {
+  background: var(--solid);
+  border-color: var(--violet);
+  box-shadow: inset 3px 0 var(--violet);
+}
