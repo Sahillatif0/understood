@@ -16,6 +16,7 @@ import { LearnHomeProgress } from "./learn-home-progress";
 import { LearningPanel } from "./learning-panel";
 import { LearningPath } from "./learning-path";
 import { LearningProject } from "./learning-project";
+import type { Depth } from "./teaching";
 
 type Concept = {
   id: string;
@@ -41,7 +42,10 @@ type Review = {
 export function useConcepts(base: string) {
   return useQuery({
     queryKey: [base, "concepts"],
-    queryFn: () => api<{ concepts: Concept[] }>(`${base}/concepts`),
+    queryFn: () =>
+      api<{ concepts: Concept[]; truncated?: boolean }>(
+        `${base}/concepts?limit=100`,
+      ),
   });
 }
 
@@ -81,7 +85,7 @@ export function Knowledge({
   openCapability: (id: string) => void;
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
-  askLesson: (question: string) => void;
+  askLesson: (question: string, depth: Depth) => void;
 }) {
   const [mode, setMode] = useState<"path" | "concepts" | "practice">("path");
   const concepts = useConcepts(base);
@@ -226,6 +230,11 @@ export function Knowledge({
           )}
           {mode === "concepts" && (
             <>
+              {concepts.data?.truncated && (
+                <p role="status">
+                  Only the first 100 indexed concepts are shown.
+                </p>
+              )}
               {concepts.isPending && (
                 <p role="status">Reading indexed concepts…</p>
               )}
