@@ -1105,7 +1105,7 @@ export function CodeGuide({
                 No capability was established from the selected evidence.
               </p>
             )}
-            <ul className="divide-y divide-line border-y border-line">
+            <ul className="guide-capabilities">
               {data.features.map((item) => (
                 <li key={item.id} className="py-3">
                   <button

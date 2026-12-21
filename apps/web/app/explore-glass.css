@@ -383,3 +383,36 @@
   line-height: 1.6;
   color: var(--ink);
 }
+
+.studio .guide-capabilities {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.studio .guide-capabilities li {
+  border-block-start: 1px solid var(--explore-rule);
+  padding: 14px 0;
+}
+.studio .guide-capabilities button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 32px;
+  color: var(--ink);
+  font: 600 0.96rem / 1.42 var(--explore-font);
+}
+.studio .guide-capabilities button::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  margin-inline-end: 7px;
+  flex: none;
+}
+.studio .guide-capabilities button:hover {
+  color: var(--explore-active);
+}
