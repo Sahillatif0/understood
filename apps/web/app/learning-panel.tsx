@@ -121,6 +121,11 @@ export function LearningPanel({
   const attempts = progress.data?.items ?? [];
   const correctAttempts = attempts.filter((attempt) => attempt.correct).length;
   const dueReviews = reviews.data?.items.filter((item) => item.due).length ?? 0;
+  const nextReview = reviews.data?.items.find(
+    (item) =>
+      item.due &&
+      concepts.data?.concepts.some((entry) => entry.id === item.concept_id),
+  );
 
   function resetExercise() {
     create.reset();
@@ -182,7 +187,7 @@ export function LearningPanel({
               className="action"
               disabled={busy}
               onClick={() => {
-                if (concept?.id !== item.id) resetExercise();
+                if (concept?.id !== item.id || sourcePath) resetExercise();
                 setConcept(item);
                 setSourcePath("");
               }}
@@ -239,8 +244,8 @@ export function LearningPanel({
       <section className="space-y-3 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Practice</h2>
         <p className="text-sm text-muted">
-          {attempts.length} evaluated attempts · {correctAttempts} correct ·{" "}
-          {dueReviews} reviews due
+          Recent workspace activity · {attempts.length} evaluated attempts ·{" "}
+          {correctAttempts} correct · {dueReviews} reviews due in this list
         </p>
         <p className="text-sm text-muted">
           Pick a concept and exercise type, then use the linked source to check
@@ -382,6 +387,15 @@ export function LearningPanel({
       )}
       <section className="space-y-2 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Review schedule</h2>
+        <p className="text-sm text-muted">
+          Reviews reflect evaluated attempts across your workspace. Select a
+          concept available in this snapshot to practice it again.
+        </p>
+        {nextReview && (
+          <p className="text-sm">
+            Suggested next review · {nextReview.concept_name}
+          </p>
+        )}
         {reviews.error && (
           <p role="alert" className="text-sm text-warn">
             {reviews.error.message}
