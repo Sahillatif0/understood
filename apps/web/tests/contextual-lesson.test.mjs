@@ -66,9 +66,20 @@ test("depth and focus changes isolate hint and reset mutation errors", () => {
   );
 });
 
-test("reflection success invalidates mastery-evidence query", () => {
+test("explore, reflection, and review events invalidate mastery-evidence and curriculum", () => {
+  // Explore handler
   assert.match(
     source,
-    /onSuccess: \(data, variables\) => \{[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "learning-activity"\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \["mastery-evidence", base\] \}\);/,
+    /recordExplored[\s\S]*?setQueryData\(\[base, "learning-activity"\], data\);[\s\S]*?invalidateQueries\(\{\s*queryKey: \["mastery-evidence", base\],\s*\}\);[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "curriculum"\] \}\);/,
+  );
+  // Reflection submission handler
+  assert.match(
+    source,
+    /onSuccess: \(data, variables\) => \{[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "learning-activity"\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \["mastery-evidence", base\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "curriculum"\] \}\);/,
+  );
+  // Review action handler
+  assert.match(
+    source,
+    /export function LearningReviews[\s\S]*?setQueryData\(\[base, "learning-activity"\], data\);[\s\S]*?invalidateQueries\(\{ queryKey: \["mastery-evidence", base\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "curriculum"\] \}\);/,
   );
 });

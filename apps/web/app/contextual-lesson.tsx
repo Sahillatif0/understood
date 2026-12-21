@@ -250,7 +250,13 @@ export function LessonPanel({
     void recordExplored
       .current(root, { path: focus.path, line: focus.line, depth })
       .then(
-        (data) => client.setQueryData([base, "learning-activity"], data),
+        (data) => {
+          client.setQueryData([base, "learning-activity"], data);
+          void client.invalidateQueries({
+            queryKey: ["mastery-evidence", base],
+          });
+          void client.invalidateQueries({ queryKey: [base, "curriculum"] });
+        },
         () => {
           if (lastMarked.current === markKey) lastMarked.current = undefined;
         },
@@ -286,6 +292,7 @@ export function LessonPanel({
       setShare(false);
       void client.invalidateQueries({ queryKey: [base, "learning-activity"] });
       void client.invalidateQueries({ queryKey: ["mastery-evidence", base] });
+      void client.invalidateQueries({ queryKey: [base, "curriculum"] });
     },
   });
   const { reset: resetGenerate } = generate;
@@ -786,7 +793,11 @@ export function LearningReviews({
         method: "POST",
         body: JSON.stringify({ action }),
       }),
-    onSuccess: (data) => client.setQueryData([base, "learning-activity"], data),
+    onSuccess: (data) => {
+      client.setQueryData([base, "learning-activity"], data);
+      void client.invalidateQueries({ queryKey: ["mastery-evidence", base] });
+      void client.invalidateQueries({ queryKey: [base, "curriculum"] });
+    },
   });
   if (!activity?.reviews.length) return null;
   return (
