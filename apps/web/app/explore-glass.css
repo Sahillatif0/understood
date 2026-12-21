@@ -46,7 +46,7 @@
   text-underline-offset: 0.2em;
 }
 
-.studio
+.studio.fg-workspace[data-theme]
   :is(
     .atlas-surfaces,
     .journey-depth,
@@ -65,7 +65,7 @@
   border-radius: 22px;
   box-shadow: var(--shadow);
 }
-.studio
+.studio.fg-workspace[data-theme]
   :is(
     .atlas-surfaces,
     .journey-depth,
@@ -81,7 +81,7 @@
   font: 520 0.875rem / 1.4 var(--explore-font);
   box-shadow: none;
 }
-.studio
+.studio.fg-workspace[data-theme]
   :is(
     .atlas-surfaces,
     .journey-depth,
@@ -121,7 +121,7 @@
 }
 
 .studio .capability-map input[type="search"],
-.studio .capability-map input[placeholder] {
+.studio.fg-workspace .fg-lesson-entry .capability-map input[placeholder] {
   min-height: 40px;
   max-width: 100%;
   border-radius: 14px;
