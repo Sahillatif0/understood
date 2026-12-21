@@ -573,3 +573,34 @@
   margin-inline: -12px;
   padding-inline: 9px 12px;
 }
+
+.studio .visual-decision {
+  border: 1px solid var(--edge);
+  background: var(--glass);
+  border-radius: 20px;
+  padding: clamp(14px, 2vw, 22px);
+}
+.studio .visual-decision__screen,
+.studio .visual-decision__result {
+  border: 1px solid var(--explore-rule);
+  background: var(--glass);
+  border-radius: 16px;
+  color: var(--ink);
+}
+.studio .visual-decision__choice {
+  background: var(--solid);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  accent-color: var(--violet);
+  color: var(--ink);
+}
+.studio .visual-decision__choice:has(input:checked) {
+  border-color: var(--violet);
+  background: var(--wash);
+}
+.studio .visual-decision__technical code {
+  background: var(--solid);
+  border-radius: 12px;
+  color: var(--ink);
+  padding: 12px;
+}
