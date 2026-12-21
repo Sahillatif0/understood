@@ -36,3 +36,15 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio.fg-workspace[data-theme] :is(input,textarea,select) {accent-color:var(--violet);color:var(--ink)}
 .studio option{background:var(--solid);color:var(--ink)}
 
+
+
+.studio .studio-bar,.studio-tools,.studio-nav,.studio-brand,.studio-project{display:flex;align-items:center;gap:10px}
+.studio .studio-bar{justify-content:space-between;position:relative;z-index:15;margin-bottom:20px}
+.studio .studio-brand{font-size:21px;letter-spacing:-.8px;font-weight:680}
+.studio-brand svg{width:40px;color:#8465d5}
+.studio-nav,.studio-tools>button,.studio-tools>details>summary,.studio-project{border:1px solid var(--edge);background:var(--glass);border-radius:40px;box-shadow:var(--shadow)}
+.studio-nav{padding:6px;gap:3px}
+.studio-nav button{font:500 14px/1.4 var(--fg-sans);padding:11px clamp(12px,1.55vw,26px);border-radius:30px;color:var(--quiet)}
+.studio-nav button:is([aria-current],:hover){background:var(--solid);color:var(--ink);box-shadow:0 4px 12px #47386b0e}
+.studio-menu{display:none}
+
