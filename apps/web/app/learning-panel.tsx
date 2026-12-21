@@ -31,6 +31,8 @@ type Evaluation = {
   expected_answer: string;
   score: number;
   method: string;
+  hints_used: number;
+  rubric: { criterion: string; met: boolean }[];
 };
 type Review = {
   concept_id: string;
@@ -61,6 +63,7 @@ export function LearningPanel({
   const [category, setCategory] = useState("explain");
   const [difficulty, setDifficulty] = useState("easy");
   const [choice, setChoice] = useState("");
+  const [sourcePath, setSourcePath] = useState("");
   const [attemptKey, setAttemptKey] = useState("");
   const concepts = useQuery({
     queryKey: [base, "concepts"],
@@ -87,6 +90,7 @@ export function LearningPanel({
           category,
           difficulty,
           concept_id: concept?.id,
+          path: sourcePath || undefined,
         }),
       }),
     onSuccess: () => {
@@ -164,6 +168,7 @@ export function LearningPanel({
             onClick={() => {
               if (concept) resetExercise();
               setConcept(undefined);
+              setSourcePath("");
             }}
           >
             Any concept
@@ -178,6 +183,7 @@ export function LearningPanel({
               onClick={() => {
                 if (concept?.id !== item.id) resetExercise();
                 setConcept(item);
+                setSourcePath("");
               }}
             >
               {item.name}
@@ -201,7 +207,31 @@ export function LearningPanel({
                   .join(", ")}
               </p>
             )}
-            {evidenceLinks(concept.evidence)}
+            <label className="field">
+              Source for the next exercise
+              <select
+                className="action"
+                value={sourcePath}
+                disabled={busy}
+                onChange={(event) => {
+                  resetExercise();
+                  setSourcePath(event.target.value);
+                }}
+              >
+                <option value="">Choose automatically</option>
+                {[...new Set(concept.evidence.map((item) => item.path))].map(
+                  (path) => (
+                    <option key={path} value={path}>
+                      {path}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <details>
+              <summary>Browse indexed examples</summary>
+              {evidenceLinks(concept.evidence)}
+            </details>
           </article>
         )}
       </section>
@@ -227,10 +257,10 @@ export function LearningPanel({
                 setCategory(event.target.value);
               }}
             >
-              <option value="explain">Explain</option>
-              <option value="predict">Predict</option>
-              <option value="debug">Debug</option>
-              <option value="defend">Defend</option>
+              <option value="explain">Explain the code</option>
+              <option value="predict">Predict the result</option>
+              <option value="debug">Find a mistake</option>
+              <option value="defend">Compare approaches</option>
             </select>
           </label>
           <label className="flex items-center gap-2 text-xs text-muted">
@@ -327,6 +357,20 @@ export function LearningPanel({
                 </p>
                 <p>{evaluate.data.feedback}</p>
                 <p className="text-muted">{evaluate.data.expected_answer}</p>
+                {evaluate.data.rubric?.length > 0 && (
+                  <ul aria-label="Evaluation criteria">
+                    {evaluate.data.rubric.map((item) => (
+                      <li key={item.criterion}>
+                        {item.met ? "✓" : "○"} {item.criterion}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {evaluate.data.hints_used > 0 && (
+                  <p className="text-muted">
+                    Hints used: {evaluate.data.hints_used}
+                  </p>
+                )}
               </div>
             )}
           </article>
@@ -361,6 +405,7 @@ export function LearningPanel({
               }
               onClick={() => {
                 resetExercise();
+                setSourcePath("");
                 setConcept(
                   concepts.data?.concepts.find(
                     (entry) => entry.id === item.concept_id,
