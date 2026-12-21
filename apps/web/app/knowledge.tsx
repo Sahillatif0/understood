@@ -138,6 +138,11 @@ export function Knowledge({
       a.name.localeCompare(b.name)
     );
   });
+  const practiced =
+    concepts.data?.concepts.filter(({ id }) => {
+      const state = activity.data?.states[id];
+      return state === "practiced" || state === "demonstrated";
+    }).length ?? 0;
   const error = concepts.error ?? activity.error;
   const next =
     concepts.data &&
@@ -184,6 +189,21 @@ export function Knowledge({
       ) : (
         <section className="learn-home space-y-3">
           <h2 className="text-xl font-semibold">Ideas from this project</h2>
+          {activity.data &&
+            concepts.data &&
+            concepts.data.concepts.length > 0 && (
+              <div className="learn-progress">
+                <strong>Concepts practiced</strong>
+                <span>
+                  {practiced} of {concepts.data.concepts.length}
+                </span>
+                <progress
+                  aria-label="Concepts practiced"
+                  value={practiced}
+                  max={concepts.data.concepts.length}
+                />
+              </div>
+            )}
           {next && !search && knowledgeTab === "concepts" && (
             <div className="learn-next">
               <h3 className="font-semibold">Up next · {next.title}</h3>
