@@ -552,3 +552,24 @@
   padding-top: 8px;
   border-top: 1px solid var(--explore-rule);
 }
+
+.studio :is(.journey-source, .function-trace__source) {
+  border-color: var(--fg-rule);
+  color: var(--ink);
+}
+.studio :is(.journey-source, .function-trace__source) pre {
+  background: var(--solid);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  font: 0.82rem / 1.65 var(--fg-mono);
+  color: var(--ink);
+  padding: 12px;
+  tab-size: 2;
+}
+.studio .journey-source code[data-active="true"] {
+  background: var(--wash);
+  color: var(--ink);
+  border-inline-start: 3px solid var(--violet);
+  margin-inline: -12px;
+  padding-inline: 9px 12px;
+}
