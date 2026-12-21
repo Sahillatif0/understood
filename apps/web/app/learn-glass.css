@@ -720,3 +720,38 @@
 .studio .fg-teacher .fg-teaching-check[open] > summary {
   margin-bottom: 12px;
 }
+
+.studio .fg-teacher .field {
+  max-width: 40rem;
+  margin-block: 12px;
+  color: var(--quiet);
+  font-size: 0.88rem;
+  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio .fg-teacher .field :is(input, select),
+.studio .fg-teaching-depth select {
+  min-height: 40px;
+  padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--solid);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  font-size: 0.92rem;
+}
+.studio .fg-teacher .fg-teaching-options {
+  gap: 8px;
+  margin-block: 12px;
+}
+.studio .fg-teacher .fg-teaching-options button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.studio .fg-teacher .fg-teaching-depth {
+  color: var(--quiet);
+  font-size: 0.86rem;
+}
