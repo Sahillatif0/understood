@@ -386,3 +386,30 @@
 .studio .practice-feedback[data-correct="false"] {
   background: color-mix(in srgb, #f5ad48 14%, var(--learn-inset));
 }
+
+.studio .practice-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+}
+.studio .practice-date span {
+  background: var(--learn-inset);
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+.studio .practice-date[data-due="true"] span {
+  color: var(--ink);
+  background: var(--wash);
+  font-weight: 600;
+}
+.studio .practice-attempt {
+  padding-block: 10px;
+}
+.studio .practice-attempt + .practice-attempt,
+.studio .practice-date + .practice-date {
+  border-top: 1px solid var(--learn-divider);
+}

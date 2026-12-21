@@ -334,8 +334,12 @@ export function LearningPanel({
           </p>
         )}
         {reviews.data?.items.map((item) => (
-          <p key={item.concept_id} className="text-sm">
-            {item.concept_name} ·{" "}
+          <p
+            key={item.concept_id}
+            className="practice-date text-sm"
+            data-due={item.due}
+          >
+            {item.concept_name}
             <span className="text-muted">
               {item.due
                 ? "Due now"
@@ -355,10 +359,7 @@ export function LearningPanel({
           <p className="text-sm text-muted">No evaluated attempts yet.</p>
         )}
         {progress.data?.items.map((item) => (
-          <article
-            className="border-b border-line pb-2 text-sm"
-            key={item.attempt_id}
-          >
+          <article className="practice-attempt text-sm" key={item.attempt_id}>
             <p>{item.prompt}</p>
             <p className="mt-1 text-xs capitalize text-muted">
               {item.category} · {item.correct ? "Correct" : "Needs review"} ·{" "}
