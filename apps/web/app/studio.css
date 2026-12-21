@@ -60,3 +60,8 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 16px;flex-wrap:wrap}
 .studio-context strong{font-size:20px;letter-spacing:-.6px;font-weight:600}
 
+
+
+@media(max-width:1050px){.studio .studio-bar{flex-wrap:wrap}.studio-nav{order:3;justify-content:space-between;width:100%}.studio-nav button{flex:1}}
+@media(max-width:800px){.studio-menu{display:block;font-size:14px}.studio-nav[data-expanded=false]{display:none}.studio-nav{flex-wrap:wrap}.studio-nav button{padding:9px 8px}.studio .studio-brand{font-size:0;gap:0}.studio-brand svg{width:31px}.studio-tools{gap:5px}.studio .studio-tools>button,.studio .studio-tools .fg-command-trigger,.studio-tools>details>summary{width:36px;height:36px}.studio.fg-workspace[data-theme]{border-radius:20px}.studio-context{gap:7px}.studio-context strong{font-size:18px}}
+
