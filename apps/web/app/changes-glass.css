@@ -65,3 +65,14 @@
 .studio .watch-details summary{color:var(--violet)}
 .studio .watch-result-note{color:var(--quiet);overflow-wrap:anywhere}
 
+
+
+.studio .watch-page :is(input:not([type=checkbox]),textarea,select){background:var(--solid);color:var(--ink);border:1px solid var(--fg-rule);border-radius:12px;max-width:100%;padding:9px 12px}
+.studio .watch-editor :is(label,h3){color:var(--ink)}
+@media(max-width:620px){
+.studio .watch-toolbar-actions,.studio .watch-target,.studio .watch-card-header,.studio .watch-page-heading{flex-direction:column;align-items:stretch;gap:10px}
+.studio .watch-status{align-self:flex-start}
+.studio .fg-before-after,.studio .watch-evidence-grid{grid-template-columns:minmax(0,1fr)}
+.studio .fg-snapshot-controls>*{min-width:0}
+}
+
