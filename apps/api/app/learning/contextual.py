@@ -155,7 +155,17 @@ def _evidence(db, version, concept_id, path, line):
     start = select(ConceptEvidence).where(
         ConceptEvidence.version_id == version.id, ConceptEvidence.concept_id == concept_id
     )
-    order = [ConceptEvidence.path, ConceptEvidence.start_line, ConceptEvidence.end_line]
+    # Prefer application code for the first lesson example. Explicit source
+    # links still take precedence over this default ordering below.
+    lower_path = func.lower(ConceptEvidence.path)
+    boilerplate = case(
+        (lower_path.like("%/migrations/%"), 1),
+        (lower_path.like("%/alembic/%"), 1),
+        (lower_path.like("%/tests/%"), 1),
+        (lower_path.like("%/generated/%"), 1),
+        else_=0,
+    )
+    order = [boilerplate, ConceptEvidence.path, ConceptEvidence.start_line, ConceptEvidence.end_line]
     if path:
         order.insert(0, case((ConceptEvidence.path == path, 0), else_=1))
         if line:
