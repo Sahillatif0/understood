@@ -8,6 +8,11 @@ import {
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
+import {
+  deriveLessonFillCodeExercise,
+  fillCodeExerciseKey,
+  LessonFillCodeExercise,
+} from "./lesson-fill-code";
 import { type Depth, DepthSelect } from "./teaching";
 
 export type LessonFocus = {
@@ -304,6 +309,12 @@ export function LessonPanel({
   }, [focusKey, resetGenerate, resetSubmit]);
   const lesson = query.data;
   const detail = lesson?.generation.data;
+  const fillCodeExercise = lesson
+    ? deriveLessonFillCodeExercise(lesson.evidence, focus.path, {
+        focusLine: focus.line,
+        conceptId: lesson.concept.id,
+      })
+    : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
     return (
@@ -590,6 +601,13 @@ export function LessonPanel({
             </section>
           )}
           {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
+          {fillCodeExercise && (
+            <LessonFillCodeExercise
+              key={fillCodeExerciseKey(fillCodeExercise)}
+              exercise={fillCodeExercise}
+              onOpen={open}
+            />
+          )}
           <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>
