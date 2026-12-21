@@ -144,3 +144,24 @@
   background: var(--solid);
   border-color: var(--violet);
 }
+.studio [data-workbench-ask] [role="tabpanel"] .ask-sheet {
+  border-radius: 22px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  padding: clamp(15px, 2vw, 26px);
+  box-shadow: var(--shadow);
+  min-inline-size: 0;
+}
+.studio [data-workbench-ask] .ask-sheet h3.text-sm {
+  font-size: clamp(1rem, 1.25vw, 1.2rem);
+  font-weight: 620;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.studio [data-workbench-ask] .ask-answer {
+  line-height: 1.68;
+  font-size: 0.96rem;
+  max-inline-size: 78ch;
+  color: var(--ink);
+}

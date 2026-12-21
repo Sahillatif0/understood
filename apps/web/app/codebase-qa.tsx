@@ -366,7 +366,7 @@ export function CodebaseQA({
     return (
       <div className={styles.pair}>
         <div className="min-w-0 space-y-3">
-          <div className="whitespace-pre-wrap text-sm leading-relaxed">
+          <div className="ask-answer whitespace-pre-wrap text-sm leading-relaxed">
             {answer}
           </div>
           <AnswerEvidence response={turn.response} />
@@ -730,10 +730,7 @@ export function CodebaseQA({
           {thread.map((turn, index) => {
             const isSaved = saved.some((s) => s.id === turn.id);
             return (
-              <article
-                key={turn.id}
-                className="space-y-3 rounded-lg border border-line bg-bg p-4"
-              >
+              <article key={turn.id} className="ask-sheet space-y-3">
                 {thread.length > 1 && (
                   <p className="text-xs font-semibold text-muted">
                     Question {thread.length - index}
@@ -812,10 +809,7 @@ export function CodebaseQA({
                 ? version
                 : snapshots.find((snapshot) => snapshot.id === item.versionId);
             return (
-              <article
-                key={item.id}
-                className="space-y-2 rounded-lg border border-line bg-bg p-4"
-              >
+              <article key={item.id} className="ask-sheet space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold">{item.question}</h3>
