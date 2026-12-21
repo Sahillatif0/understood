@@ -15,6 +15,7 @@ from app.core.http import Database, fail
 from app.learning.contextual import knowledge_activity, lesson_view, submit_reflection
 from app.learning.curriculum import build_curriculum, project_sections
 from app.learning.grounded import digest, structured_learning
+from app.learning.indexing import _ranked_evidence
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
 from app.mastery.models import ConceptMastery
@@ -353,7 +354,7 @@ def concepts(
                 topic.category,
                 tuple(topic.aliases or ALIASES.get(topic.id, ())),
                 tuple(parents[topic.id]),
-                tuple(evidence[topic.id]),
+                tuple(_ranked_evidence(evidence[topic.id])),
             )
             for topic in items
         ),
