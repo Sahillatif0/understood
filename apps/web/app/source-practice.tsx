@@ -29,8 +29,16 @@ export function SourcePractice({
   });
   const concept = candidates[round % Math.max(candidates.length, 1)];
   if (!concept) return null;
-  const correct = concept.evidence[round % concept.evidence.length];
-  const known = new Set(concept.evidence.map((entry) => entry.path));
+  const examples: { path: string; start_line: number }[] = [];
+  const known = new Set<string>();
+  for (const entry of concept.evidence) {
+    if (!known.has(entry.path)) {
+      known.add(entry.path);
+      examples.push(entry);
+    }
+  }
+  const correct =
+    examples[Math.floor(round / candidates.length) % examples.length];
   const distractors = [
     ...new Set(
       concepts.flatMap((item) => item.evidence.map((entry) => entry.path)),

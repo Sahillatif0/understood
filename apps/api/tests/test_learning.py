@@ -289,7 +289,21 @@ def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
             )
             for repo in (repositories[0], repositories[0], repositories[1])
         ]
+        versions[1].published_at = versions[0].published_at + timedelta(days=2)
         db.add_all(versions)
+        db.flush()
+        between = RepositoryVersion(
+            repository_id=repositories[0].id,
+            commit_sha=uuid4().hex,
+            published_at=versions[0].published_at
+            + (versions[1].published_at - versions[0].published_at) / 2,
+        )
+        historical = RepositoryVersion(
+            repository_id=repositories[0].id,
+            commit_sha=uuid4().hex,
+            published_at=versions[0].published_at - timedelta(days=1),
+        )
+        db.add_all([between, historical])
         db.flush()
         payload = {
             "evidence": [{"id": "E1", "hash": "hash", "version_id": str(versions[0].id)}],
@@ -322,7 +336,21 @@ def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
             )
         )
         db.flush()
+        db.add(
+            Briefing(
+                version_id=between.id,
+                key=reuse_key,
+                document={
+                    "data": {"invalid": True},
+                    "usage": {"requests": 1},
+                    "status": "generated",
+                },
+            )
+        )
+        db.flush()
         def validate(raw):
+            if raw.get("invalid"):
+                raise ValueError("invalid")
             return raw, False
 
         def read(version, evidence_hash="hash", validator=validate):
@@ -332,6 +360,8 @@ def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
             )
 
         assert read(versions[1])["cached"] is True
+        assert read(versions[1])["usage"] == {"requests": 0, "provider": "test", "model": "model"}
+        assert read(historical)["cached"] is False
         assert read(versions[1], "changed")["cached"] is False
         assert read(versions[2])["cached"] is False
 
@@ -339,3 +369,100 @@ def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
             raise ValueError("stale citation")
 
         assert read(versions[1], validator=reject)["cached"] is False
+
+        exact_key = "v3-learning:lesson:" + grounded.digest(
+            [
+                "lesson",
+                "prompt",
+                payload,
+                schema,
+                "test",
+                "model",
+                grounded.digest("endpoint"),
+                "low",
+                1300,
+            ]
+        )
+        db.add(
+            Briefing(
+                version_id=versions[1].id,
+                key=exact_key,
+                document={"data": {"answer": "exact"}, "status": "generated"},
+            )
+        )
+        db.flush()
+        exact = read(versions[1])
+        assert exact["cached"] is True
+        assert exact["data"] == {"answer": "exact"}
+        assert exact["usage"] == {"requests": 0, "provider": "test", "model": "model"}
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_knowledge_activity_preserves_progress_beyond_300_events():
+    from app.learning.contextual import knowledge_activity
+    from app.learning.models import ConceptEvidence, LearningEvent
+
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"activity-cap-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Activity cap",
+        )
+        db.add(repo)
+        db.flush()
+        base = datetime.now(UTC)
+        version = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=base,
+        )
+        db.add(version)
+        db.flush()
+        db.add(
+            ConceptEvidence(
+                version_id=version.id,
+                concept_id="async",
+                path="app.py",
+                start_line=1,
+                end_line=2,
+                explanation="Async function.",
+                detection_method="ast",
+                confidence="direct",
+            )
+        )
+        db.add(
+            LearningEvent(
+                version_id=version.id,
+                concept_id="async",
+                kind="practiced",
+                created_at=base - timedelta(days=10),
+                details={
+                    "evidence": [],
+                    "evaluation": {"data": {"outcome": "correct"}},
+                },
+            )
+        )
+        db.add_all(
+            [
+                LearningEvent(
+                    version_id=version.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=base - timedelta(minutes=i),
+                    details={"evidence": []},
+                )
+                for i in range(305)
+            ]
+        )
+        db.flush()
+
+        activity = knowledge_activity(db, version)
+        assert activity["states"]["async"] == "demonstrated"
+        assert activity["states"]["functions"] == "practiced"
+        assert len(activity["attempts"]) == 30

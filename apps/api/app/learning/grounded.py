@@ -60,32 +60,35 @@ def structured_learning(
         saved = db.get(Briefing, (version_id, key))
         if saved:
             value = saved.document
-            result.update(value, cached=True, usage={**value["usage"], "requests": 0})
-        if saved:
+            result.update(
+                value,
+                cached=True,
+                usage={"requests": 0, "provider": provider, "model": model},
+            )
             return True
         if reuse_key:
             version = db.get(RepositoryVersion, version_id)
             if version and version.published_at is not None:
-                previous = db.scalar(
+                previous = db.scalars(
                     select(Briefing)
                     .join(RepositoryVersion, Briefing.version_id == RepositoryVersion.id)
                     .where(
                         Briefing.key == reuse_key,
                         RepositoryVersion.repository_id == version.repository_id,
-                        RepositoryVersion.published_at.is_not(None),
+                        RepositoryVersion.published_at < version.published_at,
                         RepositoryVersion.id != version_id,
                     )
                     .order_by(RepositoryVersion.published_at.desc(), RepositoryVersion.id)
-                    .limit(1)
                 )
-                if previous:
-                    value = previous.document
+                for candidate in previous:
+                    value = candidate.document
                     try:
                         data, _ = validate(value["data"])
                     except (KeyError, ValueError, ValidationError):
-                        return False
+                        continue
                     result.update(
-                        value, data=data, cached=True, usage={**value["usage"], "requests": 0}
+                        value, data=data, cached=True,
+                        usage={"requests": 0, "provider": provider, "model": model},
                     )
                     return True
         return False
