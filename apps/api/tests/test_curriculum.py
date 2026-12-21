@@ -56,6 +56,28 @@ def test_prerequisite_cycles_do_not_drop_topics():
     assert [topic["id"] for topic in result["tracks"][0]["topics"]] == ["a", "b"]
 
 
+def test_cross_track_prerequisites_are_listed_before_dependents():
+    result = build_curriculum(
+        [
+            concept("ui", "Components", ["frontend/view.tsx"], ("functions",)),
+            concept("functions", "Functions", ["backend/app.py"]),
+        ],
+        {},
+    )
+    assert [track["id"] for track in result["tracks"]] == ["backend", "frontend"]
+
+
+def test_cross_track_cycles_still_show_every_track():
+    result = build_curriculum(
+        [
+            concept("a", "A", ["frontend/a.tsx"], ("b",)),
+            concept("b", "B", ["backend/b.py"], ("a",)),
+        ],
+        {},
+    )
+    assert {track["id"] for track in result["tracks"]} == {"frontend", "backend"}
+
+
 def test_project_sections_preserve_source_and_do_not_invent_entries():
     from app.learning.curriculum import project_sections
 
