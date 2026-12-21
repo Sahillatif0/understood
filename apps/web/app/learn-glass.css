@@ -115,6 +115,66 @@
   background: var(--wash);
   border-color: var(--violet);
 }
+.studio .learn-mode .action[aria-pressed="true"] {
+  background: var(--wash);
+  border-color: var(--violet);
+}
+.studio .learning-path {
+  display: grid;
+  gap: 14px;
+  margin-block: 24px;
+}
+.studio .learning-path-intro p {
+  color: var(--quiet);
+  margin-top: 5px;
+}
+.studio .learning-track {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  padding: var(--learn-pad);
+}
+.studio .learning-track-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.studio .learning-track-heading > span:first-child {
+  color: var(--violet);
+  font-weight: 700;
+}
+.studio .learning-track-heading h4 {
+  flex: 1;
+  font-weight: 650;
+}
+.studio .learning-track-heading > span:last-child {
+  color: var(--quiet);
+  font-size: 0.8rem;
+}
+.studio .learning-track ul {
+  margin-top: 12px;
+}
+.studio .learning-track li + li {
+  border-top: 1px solid var(--learn-divider);
+}
+.studio .learning-track li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  padding: 12px 0;
+  gap: 16px;
+}
+.studio .learning-track li button:hover strong {
+  color: var(--violet);
+}
+.studio .learning-track li small {
+  display: block;
+  color: var(--quiet);
+  margin-top: 3px;
+}
 
 .studio .learn-home .learn-search {
   display: flex;
