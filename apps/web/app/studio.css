@@ -92,3 +92,9 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio .welcome-workbench :is(label,summary){color:var(--ink)}
 .studio .welcome-workbench input::placeholder{color:var(--quiet)}
 
+
+
+.studio.fg-workspace[data-theme] #guide-main :is(.fg-worktree,.fg-index-status){background:var(--glass);box-shadow:var(--shadow);color:var(--quiet);border:1px solid var(--edge);border-radius:18px;padding:12px 18px;margin:0 0 14px;max-width:100%;overflow-wrap:anywhere}
+.studio .fg-worktree summary{font-weight:550;color:var(--ink)}
+.studio .fg-worktree select{max-width:100%}
+
