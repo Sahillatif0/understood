@@ -545,3 +545,36 @@
   background: var(--learn-inset);
   border-radius: 14px;
 }
+
+.studio .learn-library :is(.fg-lesson-reading, .fg-teaching-check),
+.studio .learn-reflection {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 12px 17px;
+  color: var(--ink);
+}
+.studio :is(.learn-library, .learn-reflection) summary {
+  cursor: pointer;
+  font-weight: 580;
+}
+.studio
+  .learn-library
+  :is(.fg-lesson-reading, .fg-teaching-check)[open]
+  > summary {
+  margin-bottom: 14px;
+}
+.studio .learn-library .fg-optional-experiment {
+  padding: 16px 0;
+  border: 0;
+}
+.studio .learn-library .fg-optional-experiment + .fg-optional-experiment {
+  border-block-start: 1px solid var(--learn-divider);
+}
+.studio .learn-library .fg-optional-experiment output {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--learn-inset);
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}

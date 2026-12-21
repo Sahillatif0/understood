@@ -325,14 +325,14 @@ export function Reflection({
   const [showHint, setHint] = useState(false);
   const [showAnswer, setAnswer] = useState(false);
   return (
-    <details className="my-4 rounded-lg border border-line px-4 py-3">
+    <details className="learn-reflection my-4">
       <summary className="cursor-pointer text-sm">Pause and reflect</summary>
       <div className="mt-3 space-y-3">
         <p className="text-sm">
           In your own words, what responsibility does this step take on in{" "}
           {title}?
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className="action"
