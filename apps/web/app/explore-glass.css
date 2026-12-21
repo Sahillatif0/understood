@@ -500,13 +500,55 @@
   color: var(--explore-active);
 }
 
-.studio .screen-walkthrough .journey-map{
- background:radial-gradient(var(--explore-rule) .7px,transparent .9px) 0 0/11px 11px;
- border:1px solid var(--explore-rule);border-radius:16px;padding:clamp(8px,1.5vw,18px)
+.studio .screen-walkthrough .journey-map {
+  background:
+    radial-gradient(var(--explore-rule) 0.7px, transparent 0.9px) 0 0 / 11px
+    11px;
+  border: 1px solid var(--explore-rule);
+  border-radius: 16px;
+  padding: clamp(8px, 1.5vw, 18px);
 }
-.studio .screen-walkthrough .journey-node{
- border-radius:16px;border:1px solid var(--edge);background:var(--solid);color:var(--quiet);box-shadow:var(--shadow);
+.studio .screen-walkthrough .journey-node {
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  background: var(--solid);
+  color: var(--quiet);
+  box-shadow: var(--shadow);
 }
-.studio .screen-walkthrough .journey-node[aria-current=step]{border-color:var(--violet);box-shadow:inset 0 0 0 2px var(--explore-tint)}
-.studio .screen-walkthrough .journey-node svg path{stroke:var(--explore-active)}
-.studio .screen-walkthrough .journey-node strong{color:var(--ink);font:600 .92rem/1.4 var(--explore-font)}
+.studio .screen-walkthrough .journey-node[aria-current="step"] {
+  border-color: var(--violet);
+  box-shadow: inset 0 0 0 2px var(--explore-tint);
+}
+.studio .screen-walkthrough .journey-node svg path {
+  stroke: var(--explore-active);
+}
+.studio .screen-walkthrough .journey-node strong {
+  color: var(--ink);
+  font: 600 0.92rem / 1.4 var(--explore-font);
+}
+
+.studio.fg-workspace[data-theme]
+  .screen-walkthrough__rail
+  button[aria-current="step"] {
+  border-color: var(--violet);
+  color: var(--explore-active);
+  background: var(--explore-tint);
+  box-shadow: none;
+}
+.studio .screen-walkthrough .journey-controls {
+  border-color: var(--explore-rule);
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block-start: 14px;
+}
+.studio .screen-walkthrough .screen-walkthrough__fields {
+  border-color: var(--explore-rule);
+  color: var(--ink);
+  background: var(--glass);
+  border-radius: 14px;
+  padding: 12px 18px;
+}
+.studio .screen-walkthrough .screen-walkthrough__fields li + li {
+  padding-top: 8px;
+  border-top: 1px solid var(--explore-rule);
+}
