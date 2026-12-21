@@ -300,12 +300,15 @@ export function LearningPanel({
               </button>
             </div>
             {hint.data && (
-              <p className="text-sm text-muted">{hint.data.hint}</p>
+              <p className="practice-hint text-sm" role="status">
+                {hint.data.hint}
+              </p>
             )}
             {evidenceLinks(create.data.evidence)}
             {evaluate.data && (
               <div
-                className="space-y-1 border-t border-line pt-3 text-sm"
+                className="practice-feedback space-y-1 text-sm"
+                data-correct={evaluate.data.correct}
                 role="status"
               >
                 <p className="font-semibold">

@@ -366,3 +366,23 @@
   width: 16px;
   height: 16px;
 }
+
+.studio .practice-question .practice-hint {
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--violet);
+  background: var(--wash);
+  color: var(--ink);
+  border-radius: 4px 13px 13px 4px;
+}
+.studio .practice-question .practice-feedback {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  background: var(--learn-inset);
+}
+.studio .practice-feedback[data-correct="true"] {
+  background: color-mix(in srgb, #35bb84 12%, var(--learn-inset));
+}
+.studio .practice-feedback[data-correct="false"] {
+  background: color-mix(in srgb, #f5ad48 14%, var(--learn-inset));
+}
