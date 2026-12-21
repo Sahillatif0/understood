@@ -88,3 +88,25 @@
  outline:3px solid var(--violet);outline-offset:2px;
 }
 .studio .atlas-toolbar details[open]{flex-basis:100%}
+
+.studio .capability-map .atlas-feature-layout {
+ gap:18px; border-color:var(--explore-rule);padding-block-start:16px;
+}
+.studio .capability-map .atlas-feature-layout .atlas-feature-choice {
+ padding:12px 14px;
+ border:1px solid transparent;
+ border-radius:14px;
+ font:520 .95rem/1.4 var(--explore-font);
+ color:var(--ink);text-align:start;
+}
+.studio .capability-map .atlas-feature-layout[data-started=false] .atlas-feature-choice[aria-pressed=true] {
+ color:var(--explore-active);background:var(--explore-tint);border-color:var(--edge);
+}
+.studio .capability-map .atlas-feature-layout[data-started=false] .atlas-feature-preview {
+ background:var(--glass);border:1px solid var(--edge);border-radius:20px;
+ padding:clamp(14px,2vw,24px); color:var(--ink);box-shadow:var(--shadow);
+}
+.studio .capability-map .atlas-feature-preview h3 {
+ font:620 clamp(1.12rem,2vw,1.4rem)/1.3 var(--explore-font);
+ letter-spacing:-.025em;
+}
