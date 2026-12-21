@@ -236,3 +236,30 @@
 .studio .ask-library-empty strong {
   color: var(--ink);
 }
+@media (max-width: 540px) {
+  .studio [data-workbench-ask] [role="tablist"] {
+    display: grid;
+    grid-template-columns: auto auto;
+    width: 100%;
+  }
+  .studio [data-workbench-ask] [role="tablist"] .action[role="tab"] {
+    font-size: 0.8rem;
+    line-height: 1.25;
+    padding-inline: 6px;
+    white-space: normal;
+  }
+  .studio .ask-composer button[aria-busy="true"] {
+    flex-basis: 100%;
+  }
+  .studio [data-workbench-ask] .ask-composer input[type="text"] {
+    font-size: 16px;
+    padding-inline: 0;
+  }
+  .studio .ask-sheet .action.ask-citation {
+    width: 100%;
+    min-height: 44px;
+  }
+  .studio .ask-composer > div:first-of-type {
+    row-gap: 7px;
+  }
+}
