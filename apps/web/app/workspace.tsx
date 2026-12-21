@@ -29,6 +29,7 @@ import { CodeDrawer } from "./code-drawer";
 import { CodeGuide } from "./code-guide";
 import { CodebaseQA } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
+import {Dashboard} from "./dashboard";
 import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
@@ -92,7 +93,8 @@ function Explorer() {
  const {mode,toggle}=useAppearance();
   const client = useQueryClient();
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
-  const [selectedId, selectRepository] = useState<string>();
+  const [savedView,setSavedView]=useState(false);
+const [selectedId, selectRepository] = useState<string>();
   const [selectedSnapshot, selectSnapshot] = useState<{
     repositoryId: string;
     versionId: string;
@@ -164,6 +166,7 @@ function Explorer() {
     page: (typeof navigation)[number] = "Today",
   ) {
     setMenuOpen(false);
+    setSavedView(false);
     selectRepository(id);
     selectSnapshot(undefined);
     setImportOpen(false);
@@ -262,6 +265,7 @@ function Explorer() {
   function openPage(item: (typeof navigation)[number] | "Ask") {
     setMenuOpen(false);
     setImportOpen(false);
+    setSavedView(false);
     if (item === "Today" || item === "Ask")
       setAtlasView(item === "Ask" ? "ask" : "features");
     setTab(item === "Ask" ? "Today" : item);
@@ -370,7 +374,8 @@ function Explorer() {
                       action: () => {
                         setImportOpen(false);
                         setMenuOpen(false);
-                        setDestination("search");
+                        if(tab==="Dashboard"){setTab("Today");setAtlasView("features")}
+ setDestination("search");
                       },
                     },
                   ]
@@ -479,7 +484,7 @@ function Explorer() {
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
-{repository && !importOpen && <div className="studio-context"><strong>{projectDisplayName(repository)}</strong>          {repository && (
+{repository && !importOpen && <div className="studio-context">{tab==="Dashboard"?<h1 tabIndex={-1}>Welcome back</h1>:<strong>{projectDisplayName(repository)}</strong>}          {repository && (
             <label className="studio-project">
               <GuideIcon name="Understand" />
               <select
@@ -818,7 +823,7 @@ function Explorer() {
                 )}
               </details>
             )}
-            {job && (tab !== "Watch" || job.status !== "succeeded") && (
+            {job && (job.status !== "succeeded" || unchanged) && (
               <div className="fg-index-status text-sm text-muted" role="status">
                 {job.status === "queued"
                   ? "Index queued. Waiting for a worker."
@@ -850,8 +855,12 @@ function Explorer() {
                 )}
               </div>
             )}
-            {version ? (
-              <ProjectExperience
+            {version && tab==="Dashboard"?<Dashboard key={version.id} version={version} repository={repository} versions={snapshots.data??[version]} open={(page,index)=>{
+ if(page==="saved"){setSavedView(true);setTab("Today");setAtlasView("ask");setDestination("heading");return}
+ openPage(page)
+ if(index!==undefined){setDestination(undefined);requestAnimationFrame(()=>{const heading=document.querySelectorAll<HTMLElement>("#atlas-panel-ask .ask-sheet h3")[index];if(heading){heading.tabIndex=-1;heading.focus();heading.scrollIntoView({block:"center"})}})}
+}}/>:version ? (
+              <ProjectExperience initialSaved={savedView}
                 key={version.id}
                 repository={repository}
                 version={version}
@@ -949,6 +958,7 @@ function Explorer() {
 }
 
 function ProjectExperience({
+ initialSaved,
   repository,
   version,
   snapshots,
@@ -978,6 +988,7 @@ function ProjectExperience({
   watchSeed?: WatchSeed;
   onWatch: (seed: WatchSeed) => void;
   clearWatchSeed: () => void;
+  initialSaved:boolean;
   demoStep?: ReactNode;
   showBriefing: () => void;
   tab: (typeof navigation)[number];
@@ -1381,7 +1392,7 @@ function ProjectExperience({
                   </button>
                 </div>
               )}
-              <CodebaseQA
+              <CodebaseQA initialView={initialSaved?"saved":"ask"}
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
                 base={base}
