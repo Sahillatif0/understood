@@ -89,7 +89,7 @@ def verify(browser, url, width):
             "architecture": None,
             "limitations": [],
         },
-        BASE + "/knowledge-map": {"nodes": []},
+        BASE + "/knowledge-map": {"nodes": [], "edges": [], "related": []},
         BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
         BASE + "/intelligence/capability-map": {
             "entries": {
@@ -152,10 +152,15 @@ def verify(browser, url, width):
     expect(page.get_by_label("Lesson depth")).to_have_value("technical")
 
     # 2. Existing draft and explicit depth are preserved; user can explicitly replace or clear scope.
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    if menu.is_visible():
+        menu.click()
     page.get_by_role("button", name="Ask", exact=True).click()
     page.get_by_label("Next answer", exact=True).select_option("simple")
     prompt.fill("My existing draft")
 
+    if menu.is_visible():
+        menu.click()
     page.get_by_role("button", name="Learn", exact=True).click()
     expect(page.get_by_role("heading", name="Functions")).to_be_visible()
     page.get_by_label("Lesson depth").select_option("technical")
