@@ -359,9 +359,9 @@ def test_js_ts_tsx_generate_grounded_explain_and_defend_across_indexed_concepts(
             document.title = open ? "Open" : "Closed";
           }, [open]);
           return (
-            <section>
-              <button onClick={() => setOpen(!open)}>Toggle</button>
-            </section>
+            <Card>
+              <ActionButton onClick={() => setOpen(!open)}>Toggle</ActionButton>
+            </Card>
           );
         }
         """
@@ -692,17 +692,265 @@ def test_routes_no_predict_debug_fallback_and_report_unsupported(monkeypatch) ->
             assert res.status_code == 422
             assert "Path 'missing.py' was not found" in res.json()["detail"]
 
-            # 5. Manifest file supports dependency-management assessments.
+            # 5. Manifest file supports dependency-management assessments and stores
+            # actual draft difficulty rather than echoing an unmatched requested difficulty.
             res = await client.post(
                 "/api/v1/assessments",
                 json={
                     "version_id": str(version_id),
                     "category": "explain",
+                    "difficulty": "hard",
                     "concept_id": "dependency-management",
                 },
             )
             assert res.status_code == 201, res.text
             assert res.json()["concept_ids"] == ["dependency-management"]
             assert res.json()["evidence"][0]["path"] == "package.json"
+            assert res.json()["difficulty"] == "easy"
 
     asyncio.run(scenario())
+
+
+def test_http_routing_rejects_http_clients_and_mock_patch() -> None:
+    js_client = SourceFile(
+        path="client.ts",
+        language="typescript",
+        text=(
+            "axios.get('/api/users');\n"
+            "client.post('/api/users', { name: 'a' });\n"
+            "apiClient.delete('/api/users/1', { headers: {} });\n"
+        ),
+    )
+    assert source_drafts(js_client, "explain", "easy", concept_id="http-routing") == []
+    assert source_drafts(js_client, "defend", "medium", concept_id="http-routing") == []
+
+    py_mock = SourceFile(
+        path="test_db.py",
+        language="python",
+        text=(
+            "from unittest import mock\n"
+            "@mock.patch('app.db.connect')\n"
+            "def test_connect(patched):\n"
+            "    return patched\n"
+        ),
+    )
+    assert source_drafts(py_mock, "explain", "easy", concept_id="http-routing") == []
+    assert source_drafts(py_mock, "defend", "medium", concept_id="http-routing") == []
+
+
+def test_closures_exclude_python_super_class_and_js_block_shadowing() -> None:
+    py_super = SourceFile(
+        path="sub.py",
+        language="python",
+        text=(
+            "class Base:\n"
+            "    def run(self):\n"
+            "        return 1\n"
+            "class Child(Base):\n"
+            "    def run(self):\n"
+            "        return super().run()\n"
+        ),
+    )
+    assert source_drafts(py_super, "explain", "medium", concept_id="closures") == []
+    assert source_drafts(py_super, "defend", "hard", concept_id="closures") == []
+
+    js_shadow = SourceFile(
+        path="shadow.js",
+        language="javascript",
+        text=(
+            "function outer(x) {\n"
+            "  return () => {\n"
+            "    if (true) {\n"
+            "      const x = 1;\n"
+            "      return x;\n"
+            "    }\n"
+            "  };\n"
+            "}\n"
+        ),
+    )
+    assert source_drafts(js_shadow, "explain", "medium", concept_id="closures") == []
+    assert source_drafts(js_shadow, "defend", "hard", concept_id="closures") == []
+
+
+def test_try_finally_without_handler_and_exception_tuples() -> None:
+    py_finally = SourceFile(
+        path="cleanup.py",
+        language="python",
+        text="def f():\n    try:\n        work()\n    finally:\n        cleanup()\n",
+    )
+    py_defend = source_drafts(py_finally, "defend", "medium", concept_id="exceptions")
+    assert len(py_defend) == 1
+    assert "finally" in py_defend[0].prompt
+    assert "broad exception handler" not in py_defend[0].prompt
+
+    js_finally = SourceFile(
+        path="cleanup.js",
+        language="javascript",
+        text="function f() {\n  try {\n    work();\n  } finally {\n    cleanup();\n  }\n}\n",
+    )
+    js_defend = source_drafts(js_finally, "defend", "medium", concept_id="exceptions")
+    assert len(js_defend) == 1
+    assert "finally" in js_defend[0].prompt
+    assert "catching errors" not in js_defend[0].prompt
+
+    py_tuple_broad = SourceFile(
+        path="broad.py",
+        language="python",
+        text="try:\n    work()\nexcept (ValueError, Exception):\n    pass\n",
+    )
+    broad_draft = source_drafts(py_tuple_broad, "defend", "hard", concept_id="exceptions")
+    assert len(broad_draft) == 1
+    assert "broad exception handler" in broad_draft[0].prompt
+
+    py_trystar = SourceFile(
+        path="group.py",
+        language="python",
+        text="try:\n    work()\nexcept* ValueError:\n    pass\n",
+    )
+    assert source_drafts(py_trystar, "explain", "easy", concept_id="exceptions") == []
+
+
+def test_concept_filter_prevents_per_file_cap_starvation() -> None:
+    filler = "\n".join(
+        f"import mod{i}\nclass C{i}(Base):\n    x: int = {i}\n"
+        f"def fn{i}(a: int) -> int:\n    return a\n"
+        for i in range(15)
+    )
+    tail = "\ndef outer(secret):\n    def inner():\n        return secret\n    return inner\n"
+    source = SourceFile(path="big.py", language="python", text=filler + tail)
+    drafts = source_drafts(source, "explain", "medium", concept_id="closures")
+    assert len(drafts) == 1
+    assert drafts[0].concept_id == "closures"
+    assert "secret" in drafts[0].prompt
+
+
+def test_debug_arithmetic_precedence_unambiguous_and_typed_strings() -> None:
+    py_prec = SourceFile(
+        path="prec.py",
+        language="python",
+        text="def f(a, b):\n    return a - b + 0\n",
+    )
+    assert source_drafts(py_prec, "debug", "easy") == []
+
+    py_ambig = SourceFile(
+        path="ambig.py",
+        language="python",
+        text="def g(n):\n    return n * 1\n",
+    )
+    assert source_drafts(py_ambig, "debug", "easy") == []
+
+    js_prec = SourceFile(
+        path="prec.js",
+        language="javascript",
+        text="const f = (a, b) => a - b + 0;\n",
+    )
+    assert source_drafts(js_prec, "debug", "easy") == []
+
+    ts_string = SourceFile(
+        path="concat.ts",
+        language="typescript",
+        text="export function concat(a: string, b: string): string {\n  return a + b;\n}\n",
+    )
+    assert source_drafts(ts_string, "predict", "easy") == []
+    assert source_drafts(ts_string, "debug", "easy") == []
+
+
+def test_manifest_recursion_error_and_exact_dependency_line() -> None:
+    deep_json = SourceFile(path="package.json", language="json", text="[" * 2000 + "]" * 2000)
+    assert source_drafts(deep_json, "explain", "easy") == []
+
+    pkg = SourceFile(
+        path="package.json",
+        language="json",
+        text=(
+            "{\n"
+            '  "name": "react-app",\n'
+            '  "version": "1.0.0",\n'
+            '  "dependencies": {\n'
+            '    "react": "^19.0.0"\n'
+            "  }\n"
+            "}\n"
+        ),
+    )
+    drafts = source_drafts(pkg, "explain", "easy")
+    assert len(drafts) == 1
+    assert drafts[0].start_line == 5
+
+
+def test_grounded_edge_cases_across_languages() -> None:
+    # Dotted import binds top-level package `os`.
+    dotted = SourceFile(path="paths.py", language="python", text="import os.path\n")
+    mod_draft = source_drafts(dotted, "explain", "easy", concept_id="modules")[0]
+    assert "`os`" in mod_draft.expected
+    assert "`os.path`" not in mod_draft.expected
+
+    # TS abstract class & anonymous class expression avoid false `new` phrasing.
+    ts_abs = SourceFile(
+        path="abs.ts",
+        language="typescript",
+        text="export abstract class Base {\n  constructor() {}\n}\n",
+    )
+    abs_draft = source_drafts(ts_abs, "explain", "medium", concept_id="classes")[0]
+    assert "cannot be instantiated directly" in abs_draft.expected
+    assert "new Base" not in abs_draft.prompt
+
+    js_anon = SourceFile(
+        path="anon.js",
+        language="javascript",
+        text="export default class {\n  constructor() {}\n};\n",
+    )
+    anon_draft = source_drafts(js_anon, "explain", "easy", concept_id="classes")[0]
+    assert "new this class" not in anon_draft.prompt
+
+    # useEffect with identifier dependency array does not falsely claim missing deps.
+    eff = SourceFile(
+        path="eff.tsx",
+        language="tsx",
+        text="useEffect(() => { run(); }, myDeps);\n",
+    )
+    assert source_drafts(eff, "explain", "medium", concept_id="react-effects") == []
+
+    # Async generator describes AsyncGenerator / for await...of.
+    agen = SourceFile(
+        path="agen.ts",
+        language="typescript",
+        text="async function* stream() {\n  yield 1;\n}\n",
+    )
+    agen_draft = source_drafts(agen, "explain", "medium", concept_id="generators")[0]
+    assert "for await...of" in agen_draft.expected
+
+    # Pure intrinsic HTML JSX is not treated as custom component composition.
+    intrinsic = SourceFile(
+        path="div.tsx",
+        language="tsx",
+        text="export const Box = () => <div><span>hi</span></div>;\n",
+    )
+    assert source_drafts(intrinsic, "explain", "easy", concept_id="component-composition") == []
+
+    # Empty Depends() does not fabricate Depends(the declared provider).
+    empty_di = SourceFile(
+        path="di.py",
+        language="python",
+        text="def route(svc: Service = Depends()):\n    return svc\n",
+    )
+    di_draft = source_drafts(empty_di, "explain", "medium", concept_id="dependency-injection")[0]
+    assert "`Depends()`" in di_draft.prompt
+    assert "Depends(the declared provider)" not in di_draft.prompt
+
+    # Annotated function with return statement still emits type-annotations.
+    annotated = SourceFile(
+        path="typed.py",
+        language="python",
+        text="def echo(x: int) -> int:\n    return x\n",
+    )
+    type_drafts = source_drafts(annotated, "explain", "easy", concept_id="type-annotations")
+    assert len(type_drafts) >= 1
+
+    # Overly long interpolated snippet is declined.
+    long_type = "dict[str, tuple[int, str, float, bool, list[bytes], set[str]]]"
+    long_src = SourceFile(
+        path="long.py",
+        language="python",
+        text=f"def huge() -> {long_type}:\n    return {{}}\n",
+    )
+    assert source_drafts(long_src, "explain", "easy", concept_id="type-annotations") == []
