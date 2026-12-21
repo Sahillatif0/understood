@@ -78,6 +78,13 @@ apply newer source-selection improvements to a new snapshot. Documentation,
 inferred relationships and generated explanations are identified separately from
 verified source excerpts, and a partial index may omit relevant examples.
 
+In Learn, use **Concepts** to explore prerequisites and examples, **Learn from
+changes** to compare snapshots, and **Practice** for source-based questions and
+quizzes. Progress distinguishes opening a lesson from evaluated practice. The
+exercise evidence panel explains the criteria and limits behind its status and
+review suggestions. Asking about a lesson carries the source location as a
+preference, which can be changed in the question composer.
+
 Deleting a project removes its indexed revisions and clears its rules and saved lessons in the current browser. Other browser profiles retain their local copies.
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
