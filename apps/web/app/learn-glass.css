@@ -498,3 +498,21 @@
   cursor: pointer;
   line-height: 1.55;
 }
+
+.studio .learn-library .reflection-feedback {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  background: var(--learn-inset);
+}
+.studio .reflection-feedback li {
+  padding: 10px 0;
+  border-block-start: 1px solid var(--learn-divider);
+}
+.studio .reflection-feedback li p {
+  margin-block-start: 4px;
+  line-height: 1.5;
+}
+.studio .reflection-feedback ul {
+  margin-block: 14px;
+}

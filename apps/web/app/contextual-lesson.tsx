@@ -124,7 +124,10 @@ export function ReflectionFeedback({
     );
   }
   return (
-    <section className="space-y-2" aria-label="Reflection feedback">
+    <section
+      className="reflection-feedback space-y-2"
+      aria-label="Reflection feedback"
+    >
       <h3 className="font-semibold">{labels[feedback.outcome]}</h3>
       <p>{feedback.feedback}</p>
       <ul className="space-y-2">
