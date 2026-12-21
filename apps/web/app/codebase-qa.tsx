@@ -205,7 +205,7 @@ function CallLinks({
   });
   if (!rows.some(Boolean)) return null;
   return (
-    <details>
+    <details className="ask-trace">
       <summary className="cursor-pointer text-sm font-semibold">
         Trace calls in the cited code
       </summary>

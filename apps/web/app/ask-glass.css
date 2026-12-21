@@ -207,3 +207,20 @@
   border-color: var(--violet);
   box-shadow: inset 3px 0 var(--violet);
 }
+.studio .ask-sheet .ask-trace {
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: var(--ask-tint);
+  border: 1px solid var(--edge);
+}
+.studio .ask-trace summary {
+  color: var(--ask-accent);
+}
+.studio .ask-trace li + li {
+  padding-top: 10px;
+  border-top: 1px solid var(--ask-stroke);
+}
+.studio .ask-trace li button {
+  color: var(--ask-accent);
+  text-decoration-color: var(--violet);
+}
