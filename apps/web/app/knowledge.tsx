@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { api } from "./api";
 import {
@@ -75,6 +76,7 @@ export function Knowledge({
   openChanges,
   openHistoricalLesson,
   askLesson,
+  changesContent,
 }: {
   base: string;
   versionId?: string;
@@ -86,8 +88,11 @@ export function Knowledge({
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
   askLesson: (question: string, depth: Depth) => void;
+  changesContent?: (back: () => void) => ReactNode;
 }) {
-  const [mode, setMode] = useState<"path" | "concepts" | "practice">("path");
+  const [mode, setMode] = useState<
+    "path" | "concepts" | "practice" | "changes"
+  >("path");
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
   const [search, setSearch] = useState("");
@@ -155,6 +160,7 @@ export function Knowledge({
               [
                 ["path", "Learning path"],
                 ["concepts", "Concepts"],
+                ["changes", "Learn from changes"],
                 ["practice", "Practice"],
               ] as const
             ).map(([value, label]) => (
@@ -168,10 +174,15 @@ export function Knowledge({
                 {label}
               </button>
             ))}
-            <button type="button" className="action" onClick={openChanges}>
-              Learn from changes
-            </button>
           </nav>
+          {mode === "changes" &&
+            (changesContent ? (
+              changesContent(() => setMode("path"))
+            ) : (
+              <button type="button" className="action" onClick={openChanges}>
+                Open changes
+              </button>
+            ))}
           {mode === "path" && concepts.data && (
             <LearnHomeProgress
               base={base}

@@ -34,6 +34,7 @@ import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
 import { Issue } from "./issue";
 import { Knowledge } from "./knowledge";
+import { LearningChanges } from "./learning-changes";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { ProjectIntro } from "./project-intro";
@@ -1585,6 +1586,27 @@ function ProjectExperience({
             openCapability={open}
             openChanges={() => setTab("Changes")}
             openHistoricalLesson={study}
+            changesContent={(back) => (
+              <LearningChanges
+                repositoryId={repository.id}
+                current={version}
+                snapshots={snapshots}
+                latestPublishedId={repository.latest_version?.id}
+                target={target}
+                baseline={baseline}
+                onTargetChange={setTarget}
+                onBaselineChange={setBaseline}
+                depth={defaultDepth}
+                openCapability={(revision, id) => {
+                  if (revision === version.id) open(id);
+                  else openSnapshotCapability(revision, id);
+                }}
+                studyConcept={study}
+                teach={teach}
+                openChanges={() => setTab("Changes")}
+                openLearningPath={back}
+              />
+            )}
           />
         )}
         {((tab === "Today" && !showIntent) || tab === "Changes") && (
