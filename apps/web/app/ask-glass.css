@@ -409,3 +409,10 @@
 .studio .fg-graph .react-flow__node-default{background:var(--solid);color:var(--ink);border:1px solid var(--fg-rule);border-radius:13px;box-shadow:var(--shadow)}
 .studio .fg-graph .react-flow__node-default.selected{border-color:var(--violet);background:var(--wash)}
 
+
+
+.studio .source-browser>section>div:first-child{background:var(--glass);border-color:var(--edge)}
+.studio .source-browser [aria-label^="Source code"] pre{font:13px/1.75 var(--fg-mono);background:var(--solid);color:var(--ink);border-radius:16px;margin:10px}
+.studio .source-browser [aria-label^="Source code"] mark{background:var(--wash);color:var(--violet)}
+.studio .source-browser .field input{border-color:var(--fg-rule);color:var(--ink);background:var(--solid)}
+
