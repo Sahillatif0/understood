@@ -144,7 +144,7 @@ export function Knowledge({
     activity.data &&
     nextLesson(concepts.data.concepts, activity.data);
   return (
-    <div className="space-y-7">
+    <div className="learn-library space-y-7">
       {error && (
         <p role="alert" className="text-warn">
           {error.message}
@@ -182,7 +182,7 @@ export function Knowledge({
           />
         </div>
       ) : (
-        <section className="space-y-3">
+        <section className="learn-home space-y-3">
           <h2 className="text-xl font-semibold">Ideas from this project</h2>
           {next && !search && knowledgeTab === "concepts" && (
             <div className="space-y-2 border-l-2 border-accent pl-3">

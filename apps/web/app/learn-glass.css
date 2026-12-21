@@ -1,0 +1,30 @@
+.studio .learn-library,
+.studio .practice-board,
+.studio .fg-teaching-story,
+.studio .fg-teacher {
+  --learn-divider: color-mix(in srgb, var(--quiet) 19%, transparent);
+  --learn-inset: color-mix(in srgb, var(--solid) 58%, transparent);
+  --learn-pad: clamp(16px, 2vw, 26px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.studio .learn-library :is(h2, h3),
+.studio .practice-board h2 {
+  font-family: inherit;
+  font-weight: 620;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.studio .learn-library .text-muted,
+.studio .practice-board .text-muted {
+  color: var(--quiet);
+}
+.studio .fg-knowledge .fg-page-heading h1::after {
+  content: none;
+}
+.studio .learn-home > h2 {
+  margin-bottom: 16px;
+}
