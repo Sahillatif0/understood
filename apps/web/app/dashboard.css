@@ -49,3 +49,13 @@
 .studio .dash-progress i{background:var(--solid);height:22px;border-radius:5px;flex:1}
 .studio .dash-progress i[data-current=true]{background:repeating-linear-gradient(-30deg,#fff2 0 3px,transparent 3px 7px),#9d84e7}
 
+
+
+.studio .dash-learning{flex:1}
+.studio .dash-meter{position:relative;margin:auto 0;text-align:center;padding-top:20px}
+.studio .dash-meter svg{width:100%;max-width:252px;margin:auto}
+.studio .dash-meter strong{position:absolute;bottom:0;left:0;width:100%;font-size:38px;letter-spacing:-.045em}
+.studio .dash-learning>p{text-align:center;padding:12px 0 22px}
+.studio .dash-counts{justify-content:space-around;color:var(--quiet);text-align:center;font-size:13px}
+.studio .dash-counts strong{font-size:22px;display:block;color:var(--ink)}
+
