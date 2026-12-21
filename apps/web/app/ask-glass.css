@@ -38,3 +38,38 @@
   color: var(--ink);
   box-shadow: 0 3px 12px #392b5f10;
 }
+.studio [data-workbench-ask] .ask-composer {
+  padding: clamp(12px, 2vw, 20px);
+  align-items: center;
+  gap: 12px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+}
+.studio [data-workbench-ask] .ask-composer:focus-within {
+  border-color: var(--violet);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--violet) 14%, transparent),
+    var(--shadow);
+}
+.studio [data-workbench-ask] .ask-composer input[type="text"] {
+  font-size: 1rem;
+  color: var(--ink);
+  padding: 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.studio [data-workbench-ask] .ask-composer input[type="text"]:focus {
+  outline: none;
+}
+.studio [data-workbench-ask] .ask-composer input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.studio .ask-composer > div:first-of-type {
+  border-top: 1px solid var(--ask-stroke);
+  padding-top: 10px;
+}

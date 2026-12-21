@@ -601,7 +601,7 @@ export function CodebaseQA({
         hidden={view !== "ask"}
         className="space-y-4 [overflow-wrap:anywhere]"
       >
-        <form onSubmit={submit} className="flex flex-wrap gap-2">
+        <form onSubmit={submit} className="ask-composer flex flex-wrap gap-2">
           <input
             id={`${id}-prompt`}
             type="text"
