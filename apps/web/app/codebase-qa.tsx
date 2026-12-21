@@ -255,7 +255,9 @@ export function CodebaseQA({
   onWatch,
   base,
   openInWorkspace,
+  initialView = "ask",
 }: {
+  initialView?: "ask" | "saved";
   repoId: string;
   version: Version;
   snapshots: Version[];
@@ -266,7 +268,7 @@ export function CodebaseQA({
 }) {
   const { depth: defaultDepth } = useDepth();
   const id = useId();
-  const [view, setActiveView] = useState<"ask" | "saved">("ask");
+  const [view, setActiveView] = useState<"ask" | "saved">(initialView);
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
