@@ -55,3 +55,13 @@
 .studio .watch-status{border-radius:30px;padding:6px 12px;font-size:13px}
 .studio .watch-page .watch-board-summary{border-radius:15px;background:var(--wash);color:var(--ink);border:0}
 
+
+
+.studio .watch-page .watch-result{border-radius:18px;background:var(--glass);border-color:var(--edge);color:var(--ink)}
+.studio .watch-excerpt{border:1px solid var(--fg-rule);background:var(--solid);border-radius:15px}
+.studio .watch-excerpt-heading{color:var(--ink);background:var(--wash);border-color:var(--fg-rule)}
+.studio .watch-excerpt pre,.studio .watch-excerpt pre code{color:var(--ink);background:var(--solid);font:13px/1.7 var(--fg-mono)}
+.studio .watch-code-line>span:first-child{color:var(--quiet);border-color:var(--fg-rule)}
+.studio .watch-details summary{color:var(--violet)}
+.studio .watch-result-note{color:var(--quiet);overflow-wrap:anywhere}
+
