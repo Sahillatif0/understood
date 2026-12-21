@@ -173,11 +173,19 @@ def test_contextual_practice_persists_and_detects_changed_evidence(factory, monk
                 "meaning": "A comprehension builds a collection from iteration.",
                 "why": "Express a filter without a separate accumulator.",
                 "tradeoffs": ["Complex expressions can be hard to read."],
-                "misconceptions": [],
+                "misconceptions": ["A list comprehension does not mutate the input sequence."],
                 "example": "Filtering [1, 2] for even numbers produces [2].",
                 "observations": [
                     {"text": "The function filters its inputs.", "evidence_ids": [citation]}
                 ],
+                "walkthrough": [
+                    {
+                        "text": "Each item passes through the condition before inclusion.",
+                        "evidence_ids": [citation],
+                    }
+                ],
+                "alternatives": ["An explicit loop can be clearer when steps are complex."],
+                "what_if": "What might change if the comparison operator were inverted?",
                 "exercise": "What does the filter keep and what changes if it is removed?",
                 "hint": "Inspect the condition after if.",
                 "criteria": [
