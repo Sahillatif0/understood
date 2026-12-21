@@ -1,6 +1,7 @@
 import ast
 import symtable
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 from uuid import UUID
@@ -17,6 +18,7 @@ from app.learning.taxonomy import ALIASES, TAXONOMY
 from app.parsing.javascript import GRAMMARS
 
 MAX_EVIDENCE_PER_CONCEPT = 24
+SECONDARY_PATH_PARTS = frozenset({"tests", "test", "migrations", "alembic", "generated"})
 
 PYTHON_SYNTAX = {
     ast.Await: ("async", "An await expression can suspend execution."),
@@ -67,11 +69,40 @@ class Evidence:
     symbol_id: str | None = None
 
 
+def _is_secondary_path(path: str) -> bool:
+    parts = {part.lower() for part in PurePosixPath(path.replace("\\", "/")).parts}
+    return bool(parts & SECONDARY_PATH_PARTS)
+
+
+def _occurrence_key(item: Evidence) -> tuple[int, int, int, int]:
+    """Rank occurrences within a file by teaching relevance, then location."""
+    return (
+        int(item.confidence != "direct"),
+        int(item.symbol_id is None),
+        item.start_line,
+        item.end_line,
+    )
+
+
+def _ranked_evidence(items: Iterable[Evidence]) -> list[Evidence]:
+    """Order evidence with round-robin diversity across files within each tier."""
+    by_path: dict[str, list[Evidence]] = defaultdict(list)
+    for item in items:
+        by_path[item.path].append(item)
+
+    keyed: list[tuple[tuple[int, int, str, tuple[int, int, int, int]], Evidence]] = []
+    for path, group in by_path.items():
+        tier = int(_is_secondary_path(path))
+        group.sort(key=_occurrence_key)
+        for occurrence_rank, item in enumerate(group):
+            keyed.append(((tier, occurrence_rank, path, _occurrence_key(item)), item))
+    keyed.sort(key=lambda pair: pair[0])
+    return [item for _, item in keyed]
+
+
 def evidence_priority(item: Evidence) -> tuple[int, str, int, int]:
     """Favor project code while preserving a stable order within each tier."""
-    parts = {part.lower() for part in PurePosixPath(item.path).parts}
-    secondary = bool(parts & {"tests", "test", "migrations", "alembic", "generated"})
-    return (int(secondary), item.path, item.start_line, item.end_line)
+    return (int(_is_secondary_path(item.path)), item.path, item.start_line, item.end_line)
 
 
 def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Evidence, ...]:
@@ -86,10 +117,12 @@ def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Eviden
     def add(candidate: Evidence) -> None:
         matches = evidence[candidate.concept_id]
         location = (candidate.path, candidate.start_line, candidate.end_line)
-        matches.setdefault(location, candidate)
+        existing = matches.get(location)
+        if existing is None or _occurrence_key(candidate) < _occurrence_key(existing):
+            matches[location] = candidate
         if len(matches) > MAX_EVIDENCE_PER_CONCEPT:
-            least_useful = max(matches, key=lambda key: evidence_priority(matches[key]))
-            del matches[least_useful]
+            least_useful = _ranked_evidence(matches.values())[-1]
+            del matches[(least_useful.path, least_useful.start_line, least_useful.end_line)]
 
     frameworks: dict[str, set[str]] = defaultdict(set)
     for edge in projection.edges:
@@ -170,7 +203,7 @@ def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Eviden
     return tuple(
         item
         for topic in TAXONOMY
-        for item in sorted(evidence[topic.id].values(), key=evidence_priority)
+        for item in _ranked_evidence(evidence[topic.id].values())
     )
 
 
