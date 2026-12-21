@@ -14,3 +14,27 @@
 .studio [data-workbench-ask] > [role="tabpanel"] {
   min-width: 0;
 }
+.studio [data-workbench-ask] [role="tablist"] {
+  border: 1px solid var(--edge);
+  background: var(--glass);
+  border-radius: 24px;
+  padding: 4px;
+  gap: 2px;
+  box-shadow: var(--shadow);
+}
+.studio [data-workbench-ask] [role="tablist"] .action[role="tab"] {
+  border: none;
+  background: transparent;
+  color: var(--quiet);
+  padding: 6px clamp(9px, 2vw, 20px);
+  font-weight: 500;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  border-radius: 22px;
+  box-shadow: none;
+}
+.studio [data-workbench-ask] [role="tablist"] .action[aria-selected="true"] {
+  background: var(--solid);
+  color: var(--ink);
+  box-shadow: 0 3px 12px #392b5f10;
+}
