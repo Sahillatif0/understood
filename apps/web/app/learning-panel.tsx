@@ -152,7 +152,7 @@ export function LearningPanel({
             No concepts were detected for this snapshot.
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
+        <div className="practice-topics flex flex-wrap gap-2">
           <button
             type="button"
             className="action"
