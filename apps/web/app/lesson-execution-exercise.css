@@ -24,6 +24,7 @@
 .fg-exec-code {
   display: block;
   overflow-x: auto;
+  white-space: pre;
   padding: 0.55rem 0.75rem;
   border-radius: 5px;
   border: 1px solid var(--fg-rule);
@@ -57,8 +58,11 @@
   text-align: left;
 }
 
+.fg-exec-choices button[aria-checked="true"],
 .fg-exec-choices button[aria-pressed="true"] {
   border-color: var(--fg-rust);
+  border-width: 2px;
+  font-weight: 600;
   background: color-mix(in srgb, var(--fg-light) 88%, var(--fg-rust) 12%);
 }
 
@@ -104,6 +108,12 @@
   padding: 0.65rem 0.85rem;
   border-left: 3px solid var(--fg-rust);
   background: var(--fg-light);
+}
+
+.fg-exec-feedback:empty {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .fg-exec-feedback[data-correct="true"] {
