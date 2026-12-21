@@ -250,6 +250,7 @@ export function Knowledge({
               base={base}
               activity={activity.data}
               choose={choose}
+              open={open}
             />
           )}
           {mode === "practice" && !versionId && (
@@ -261,7 +262,7 @@ export function Knowledge({
           )}
           {mode === "practice" && versionId && (
             <div className="mt-4">
-              <LearningPanel base={base} versionId={versionId} open={open} />
+              <LearningPanel key={`${base}:${versionId}`} base={base} versionId={versionId} open={open} />
             </div>
           )}
           {!!activity.data?.recent.length && (
