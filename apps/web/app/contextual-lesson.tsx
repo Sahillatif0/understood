@@ -5,10 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useDepth } from "./depth-context";
 import {
-  IndexedFilterExercise,
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
+import {
+  deriveLessonExecutionExercise,
+  LessonExecutionExercise,
+} from "./lesson-execution-exercise";
 import { collectionFilter, filterBehavior } from "./source-behavior";
 import { type Depth, DepthSelect } from "./teaching";
 
@@ -269,6 +272,9 @@ export function LessonPanel({
           return predicate ? [{ item, predicate }] : [];
         })[0]
       : undefined;
+  const executionExercise = lesson
+    ? deriveLessonExecutionExercise(lesson.evidence, focus.path)
+    : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
     return (
@@ -519,10 +525,11 @@ export function LessonPanel({
               <p>{detail.what_if}</p>
             </section>
           )}
-          {indexedFilter ? (
-            <IndexedFilterExercise
-              key={indexedFilter.item.id}
-              predicate={indexedFilter.predicate}
+          {executionExercise ? (
+            <LessonExecutionExercise
+              key={`${executionExercise.evidenceId}:${executionExercise.kind}`}
+              exercise={executionExercise}
+              onOpen={open}
             />
           ) : (
             lesson.concept.id === "comprehensions" && <MembershipPrediction />
