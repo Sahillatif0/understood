@@ -14,6 +14,7 @@ import {
 import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
 import { LearningPanel } from "./learning-panel";
+import { LearningPath } from "./learning-path";
 
 type Concept = {
   id: string;
@@ -126,6 +127,7 @@ export function Knowledge({
   const [knowledgeTab, setKnowledgeTab] = useState<"concepts" | "quiz">(
     "concepts",
   );
+  const [mode, setMode] = useState<"path" | "concepts" | "practice">("path");
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
   const [search, setSearch] = useState("");
@@ -192,7 +194,32 @@ export function Knowledge({
         </div>
       ) : (
         <section className="learn-home space-y-3">
-          <h2 className="text-xl font-semibold">Ideas from this project</h2>
+          <h2 className="text-xl font-semibold">Learn this project</h2>
+          <nav
+            className="learn-mode flex flex-wrap gap-2"
+            aria-label="Learning sections"
+          >
+            {(
+              [
+                ["path", "Learning path"],
+                ["concepts", "Concepts"],
+                ["practice", "Practice"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className="action"
+                aria-pressed={mode === value}
+                onClick={() => setMode(value)}
+              >
+                {label}
+              </button>
+            ))}
+            <button type="button" className="action" onClick={openChanges}>
+              Learn from changes
+            </button>
+          </nav>
           {activity.data &&
             concepts.data &&
             concepts.data.concepts.length > 0 && (
@@ -208,7 +235,7 @@ export function Knowledge({
                 />
               </div>
             )}
-          {next && !search && knowledgeTab === "concepts" && (
+          {next && mode === "path" && !search && (
             <div className="learn-next">
               <h3 className="font-semibold">Up next · {next.title}</h3>
               <p className="text-sm text-muted">{next.reason}</p>
@@ -221,27 +248,38 @@ export function Knowledge({
               </button>
             </div>
           )}
-          <div className="learn-mode flex flex-wrap gap-2 pt-2">
-            {versionId ? (
-              <button
-                type="button"
-                className="action"
-                aria-expanded={knowledgeTab === "quiz"}
-                onClick={() =>
-                  setKnowledgeTab(knowledgeTab === "quiz" ? "concepts" : "quiz")
-                }
-              >
-                {knowledgeTab === "quiz"
-                  ? "Hide practice quiz"
-                  : "Open practice quiz & reviews"}
-              </button>
-            ) : (
-              <button type="button" className="action" onClick={practice}>
-                Open quick practice
-              </button>
-            )}
-          </div>
-          {versionId && knowledgeTab === "quiz" && (
+          {mode === "path" && (
+            <LearningPath
+              base={base}
+              activity={activity.data}
+              choose={choose}
+            />
+          )}
+          {mode === "practice" && (
+            <div className="learn-mode flex flex-wrap gap-2 pt-2">
+              {versionId ? (
+                <button
+                  type="button"
+                  className="action"
+                  aria-expanded={knowledgeTab === "quiz"}
+                  onClick={() =>
+                    setKnowledgeTab(
+                      knowledgeTab === "quiz" ? "concepts" : "quiz",
+                    )
+                  }
+                >
+                  {knowledgeTab === "quiz"
+                    ? "Hide practice quiz"
+                    : "Open practice quiz & reviews"}
+                </button>
+              ) : (
+                <button type="button" className="action" onClick={practice}>
+                  Open quick practice
+                </button>
+              )}
+            </div>
+          )}
+          {mode === "practice" && versionId && knowledgeTab === "quiz" && (
             <div className="mt-4">
               <LearningPanel base={base} versionId={versionId} open={open} />
             </div>
@@ -263,53 +301,60 @@ export function Knowledge({
               </div>
             </details>
           )}
-          {concepts.isPending && <p role="status">Reading indexed concepts…</p>}
-          {concepts.data?.concepts.length === 0 && (
-            <p>No concepts have been indexed in this snapshot.</p>
+          {mode === "concepts" && (
+            <>
+              {concepts.isPending && (
+                <p role="status">Reading indexed concepts…</p>
+              )}
+              {concepts.data?.concepts.length === 0 && (
+                <p>No concepts have been indexed in this snapshot.</p>
+              )}
+              {Boolean(concepts.data?.concepts.length) && (
+                <label className="field learn-search">
+                  Find a concept
+                  <input
+                    placeholder="Name or alias"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </label>
+              )}
+              {search && topics.length === 0 && (
+                <p>No concept matches this search.</p>
+              )}
+              {categories.map((category) => (
+                <section key={category} aria-label={`${category} concepts`}>
+                  <h3 className="font-semibold">{category}</h3>
+                  <ul className="learn-topics">
+                    {topics
+                      .filter((concept) => concept.category === category)
+                      .map((concept) => (
+                        <li key={concept.id}>
+                          <button
+                            className="text-left font-semibold text-accent"
+                            type="button"
+                            onClick={() => choose({ id: concept.id })}
+                          >
+                            {concept.name}
+                          </button>
+                          <span>
+                            {
+                              statusLabels[
+                                activity.data?.states[concept.id] ??
+                                  "not_started"
+                              ]
+                            }
+                          </span>
+                          <p className="text-sm text-muted">
+                            {concept.description}
+                          </p>
+                        </li>
+                      ))}
+                  </ul>
+                </section>
+              ))}
+            </>
           )}
-          {Boolean(concepts.data?.concepts.length) && (
-            <label className="field learn-search">
-              Find a concept
-              <input
-                placeholder="Name or alias"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
-          )}
-          {search && topics.length === 0 && (
-            <p>No concept matches this search.</p>
-          )}
-          {categories.map((category) => (
-            <section key={category} aria-label={`${category} concepts`}>
-              <h3 className="font-semibold">{category}</h3>
-              <ul className="learn-topics">
-                {topics
-                  .filter((concept) => concept.category === category)
-                  .map((concept) => (
-                    <li key={concept.id}>
-                      <button
-                        className="text-left font-semibold text-accent"
-                        type="button"
-                        onClick={() => choose({ id: concept.id })}
-                      >
-                        {concept.name}
-                      </button>
-                      <span>
-                        {
-                          statusLabels[
-                            activity.data?.states[concept.id] ?? "not_started"
-                          ]
-                        }
-                      </span>
-                      <p className="text-sm text-muted">
-                        {concept.description}
-                      </p>
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          ))}
           <details className="fg-lesson-reading">
             <summary>Illustrative practice examples</summary>
             <QueueExperiment />

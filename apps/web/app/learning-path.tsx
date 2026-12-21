@@ -1,0 +1,92 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+import type { Activity, LessonFocus } from "./contextual-lesson";
+
+type Topic = {
+  id: string;
+  name: string;
+  description: string;
+  prerequisites: string[];
+  state: string;
+  source: { path: string; line: number };
+};
+type Track = { id: string; name: string; topics: Topic[] };
+
+export function LearningPath({
+  base,
+  activity,
+  choose,
+}: {
+  base: string;
+  activity?: Activity;
+  choose: (focus: LessonFocus) => void;
+}) {
+  const curriculum = useQuery({
+    queryKey: [base, "curriculum"],
+    queryFn: () => api<{ tracks: Track[] }>(`${base}/curriculum`),
+  });
+  if (curriculum.isPending)
+    return <p role="status">Building your learning path…</p>;
+  if (curriculum.error)
+    return (
+      <p role="alert">
+        Could not load the learning path. {curriculum.error.message}
+      </p>
+    );
+  if (!curriculum.data.tracks.length)
+    return <p>No learning path is available for this snapshot yet.</p>;
+  return (
+    <div className="learning-path">
+      <div className="learning-path-intro">
+        <h3>Your learning path</h3>
+        <p>
+          Explore concepts found in this snapshot, grouped by where they appear.
+        </p>
+      </div>
+      {curriculum.data.tracks.map((track, index) => {
+        const completed = track.topics.filter((topic) =>
+          ["practiced", "demonstrated"].includes(
+            activity?.states[topic.id] ?? topic.state,
+          ),
+        ).length;
+        return (
+          <section key={track.id} className="learning-track">
+            <div className="learning-track-heading">
+              <span aria-hidden="true">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <h4>{track.name}</h4>
+              <span>
+                {completed} / {track.topics.length} practiced
+              </span>
+            </div>
+            <ul>
+              {track.topics.map((topic) => (
+                <li key={topic.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      choose({
+                        id: topic.id,
+                        path: topic.source.path,
+                        line: topic.source.line,
+                      })
+                    }
+                  >
+                    <span>
+                      <strong>{topic.name}</strong>
+                      <small>{topic.description}</small>
+                    </span>
+                    <span aria-hidden="true">↗</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
