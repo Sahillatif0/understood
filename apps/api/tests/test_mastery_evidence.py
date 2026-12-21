@@ -2,6 +2,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -13,8 +18,10 @@ from app.assessments.models import (
     EvaluationResult,
 )
 from app.core.database import Base, get_engine
+from app.core.http import session as db_session
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.mastery.evidence import (
+    CRITERIA_POLICY_NOTE,
     ExerciseAttemptRecord,
     MasterySummaryRecord,
     ReflectionEventRecord,
@@ -22,7 +29,13 @@ from app.mastery.evidence import (
     evaluate_concept_progress,
 )
 from app.mastery.models import ConceptMastery
+from app.mastery.routes import router as mastery_router
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(_type, _compiler, **_kw):
+    return "JSON"
 
 BASE_TIME = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
@@ -324,6 +337,302 @@ def test_summary_without_attempt_rows_reports_limitation() -> None:
     assert report.state == "practiced"
     assert report.mastery_supported is False
     assert any("without matching assessment attempt rows" in item for item in report.limitations)
+
+
+def test_historical_snapshot_excludes_current_workspace_summary() -> None:
+    report = evaluate_concept_progress(
+        concept_id="functions",
+        concept_name="Functions",
+        indexed_in_version=True,
+        assessment_attempts=[_attempt("a1", "ex1", 0, correct=True, hints_used=0)],
+        mastery_summary=_summary(
+            attempts=5, successes=5, streak=5, last_offset_hours=100, due_offset_hours=200
+        ),
+        is_historical_snapshot=True,
+        now=BASE_TIME + timedelta(hours=10),
+    )
+    assert report.is_historical_snapshot is True
+    assert report.state == "demonstrated"
+    assert report.evidence.mastery_summary_attempts is None
+    assert report.evidence.mastery_summary_streak is None
+    assert report.review.source == "none"
+    assert any("Historical snapshot excludes" in item for item in report.limitations)
+
+
+def test_workspace_summary_mismatch_reports_limitation() -> None:
+    report = evaluate_concept_progress(
+        concept_id="functions",
+        concept_name="Functions",
+        indexed_in_version=True,
+        assessment_attempts=[_attempt("a1", "ex1", 0, correct=True, hints_used=0)],
+        mastery_summary=_summary(
+            attempts=3, successes=3, streak=3, last_offset_hours=48, due_offset_hours=120
+        ),
+        is_historical_snapshot=False,
+        now=BASE_TIME + timedelta(hours=50),
+    )
+    assert report.evidence.mastery_summary_attempts == 3
+    assert any("workspace-scoped" in item for item in report.limitations)
+
+
+def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() -> None:
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    tables = [
+        Workspace,
+        Repository,
+        RepositoryVersion,
+        SourceFile,
+        GraphNode,
+        Concept,
+        ConceptEvidence,
+        ConceptPrerequisite,
+        LearningEvent,
+        Assessment,
+        AssessmentConcept,
+        AssessmentAttempt,
+        EvaluationResult,
+        ConceptMastery,
+    ]
+    Base.metadata.create_all(engine, tables=[model.__table__ for model in tables])
+    factory = sessionmaker(engine, expire_on_commit=False)
+
+    with factory.begin() as session:
+        ws = Workspace(slug="local")
+        concept = Concept(
+            id="functions",
+            name="Functions",
+            category="Programming",
+            description="Callable units.",
+        )
+        session.add_all([ws, concept])
+        session.flush()
+
+        repo = Repository(
+            workspace_id=ws.id,
+            source_kind="github",
+            source_key="github:example/history",
+            name="history-repo",
+        )
+        session.add(repo)
+        session.flush()
+
+        v1 = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha="1" * 40,
+            branch="main",
+            published_at=BASE_TIME,
+        )
+        v2 = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha="2" * 40,
+            branch="main",
+            published_at=BASE_TIME + timedelta(hours=30),
+        )
+        session.add_all([v1, v2])
+        session.flush()
+
+        session.add_all(
+            [
+                ConceptEvidence(
+                    version_id=v1.id,
+                    concept_id="functions",
+                    path="app/a.py",
+                    start_line=1,
+                    end_line=5,
+                    explanation="Defines fn.",
+                    detection_method="ast",
+                    confidence="high",
+                ),
+                ConceptEvidence(
+                    version_id=v2.id,
+                    concept_id="functions",
+                    path="app/a.py",
+                    start_line=1,
+                    end_line=5,
+                    explanation="Defines fn.",
+                    detection_method="ast",
+                    confidence="high",
+                ),
+            ]
+        )
+
+        # Exercise 1 created on v1, attempted before v2 publication.
+        ex1 = Assessment(
+            version_id=v1.id,
+            category="predict",
+            difficulty="easy",
+            prompt="Predict v1",
+            choices=[{"id": "1", "label": "a"}, {"id": "2", "label": "b"}],
+            answer="1",
+            explanation="ok",
+            hints=[],
+            evidence=[{"path": "app/a.py", "start_line": 1, "end_line": 5}],
+            rubric="r",
+        )
+        # Exercise 2 created on v2, attempted after v2 publication.
+        ex2 = Assessment(
+            version_id=v2.id,
+            category="explain",
+            difficulty="easy",
+            prompt="Explain v2",
+            choices=[{"id": "1", "label": "x"}, {"id": "2", "label": "y"}],
+            answer="1",
+            explanation="ok",
+            hints=[],
+            evidence=[{"path": "app/b.py", "start_line": 1, "end_line": 5}],
+            rubric="r",
+        )
+        session.add_all([ex1, ex2])
+        session.flush()
+        session.add_all(
+            [
+                AssessmentConcept(assessment_id=ex1.id, concept_id="functions"),
+                AssessmentConcept(assessment_id=ex2.id, concept_id="functions"),
+            ]
+        )
+
+        att1_v1 = AssessmentAttempt(
+            assessment_id=ex1.id,
+            idempotency_key=uuid4(),
+            answer="1",
+            hints_used=0,
+            created_at=BASE_TIME + timedelta(hours=1),
+        )
+        # Late attempt against v1 exercise AFTER v2 was published — must NOT leak into v1!
+        att_late_on_v1 = AssessmentAttempt(
+            assessment_id=ex1.id,
+            idempotency_key=uuid4(),
+            answer="2",
+            hints_used=0,
+            created_at=BASE_TIME + timedelta(hours=32),
+        )
+        att2_v2 = AssessmentAttempt(
+            assessment_id=ex2.id,
+            idempotency_key=uuid4(),
+            answer="1",
+            hints_used=0,
+            created_at=BASE_TIME + timedelta(hours=35),
+        )
+        session.add_all([att1_v1, att_late_on_v1, att2_v2])
+        session.flush()
+        session.add_all(
+            [
+                EvaluationResult(
+                    attempt_id=att1_v1.id,
+                    correct=True,
+                    method="deterministic-choice-v1",
+                    feedback="ok",
+                ),
+                EvaluationResult(
+                    attempt_id=att_late_on_v1.id,
+                    correct=False,
+                    method="deterministic-choice-v1",
+                    feedback="wrong",
+                ),
+                EvaluationResult(
+                    attempt_id=att2_v2.id,
+                    correct=True,
+                    method="deterministic-choice-v1",
+                    feedback="ok",
+                ),
+                # Future reflection event attached to v1 created AFTER v2 was published.
+                LearningEvent(
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    details={
+                        "exercise": {"id": "r1"},
+                        "evaluation": {"data": {"outcome": "correct"}},
+                    },
+                    created_at=BASE_TIME + timedelta(hours=40),
+                ),
+                # Current mutable workspace summary state (must NOT leak into v1!).
+                ConceptMastery(
+                    workspace_id=ws.id,
+                    concept_id="functions",
+                    last_attempt_id=att2_v2.id,
+                    attempts=3,
+                    successes=2,
+                    streak=2,
+                    last_practiced_at=BASE_TIME + timedelta(hours=35),
+                    due_at=BASE_TIME + timedelta(hours=107),
+                ),
+            ]
+        )
+        session.flush()
+
+        # Check historical snapshot v1: only att1_v1 is visible.
+        v1_reports = concept_progress_for_version(
+            session, v1, now=BASE_TIME + timedelta(hours=45)
+        )
+        assert len(v1_reports) == 1
+        r1 = v1_reports[0]
+        assert r1.is_historical_snapshot is True
+        assert r1.state == "demonstrated"
+        assert r1.evidence.assessment_attempts == 1
+        assert r1.evidence.assessment_passes == 1
+        assert r1.evidence.reflection_attempts == 0
+        assert r1.evidence.mastery_summary_attempts is None
+        assert r1.review.source == "none"
+        assert any("Historical snapshot excludes" in msg for msg in r1.limitations)
+
+        # Check latest snapshot v2: all attempts + summary visible, meets criteria!
+        v2_reports = concept_progress_for_version(
+            session, v2, now=BASE_TIME + timedelta(hours=45)
+        )
+        assert len(v2_reports) == 1
+        r2 = v2_reports[0]
+        assert r2.is_historical_snapshot is False
+        assert r2.state == "mastered"
+        assert r2.mastery_supported is True
+        assert r2.evidence.assessment_attempts == 3
+        assert r2.evidence.distinct_independent_exercises_passed == 2
+        assert r2.evidence.reflection_attempts == 1
+        assert r2.evidence.mastery_summary_attempts == 3
+
+        # Verify FastAPI read-only endpoint wiring & criteria_policy note.
+        app = FastAPI()
+        app.include_router(mastery_router)
+
+        def _override_db():
+            yield session
+
+        app.dependency_overrides[db_session] = _override_db
+        client = TestClient(app)
+
+        res_v1 = client.get(
+            f"/api/v1/repositories/{repo.id}/versions/{v1.id}/mastery-evidence"
+        )
+        assert res_v1.status_code == 200
+        body_v1 = res_v1.json()
+        assert body_v1["is_historical_snapshot"] is True
+        assert body_v1["criteria_policy"]["note"] == CRITERIA_POLICY_NOTE
+        assert (
+            "not proof or a guarantee of true understanding"
+            in body_v1["criteria_policy"]["note"]
+        )
+        assert body_v1["items"][0]["evidence"]["assessment_attempts"] == 1
+
+        res_v2 = client.get(
+            f"/api/v1/repositories/{repo.id}/versions/{v2.id}/mastery-evidence",
+            params={"concept_id": "functions"},
+        )
+        assert res_v2.status_code == 200
+        body_v2 = res_v2.json()
+        assert body_v2["is_historical_snapshot"] is False
+        assert len(body_v2["items"]) == 1
+        assert body_v2["items"][0]["evidence"]["assessment_attempts"] == 3
+        assert body_v2["items"][0]["evidence"]["distinct_independent_exercises_passed"] == 2
+        # Route uses real wall-clock time; Jan 2026 due_at is overdue today, capping state.
+        assert body_v2["items"][0]["state"] == "demonstrated"
+        assert "spaced_review_due" in body_v2["items"][0]["unmet_mastery_criteria"]
+
+        res_missing = client.get(
+            f"/api/v1/repositories/{repo.id}/versions/{v2.id}/mastery-evidence",
+            params={"concept_id": "nonexistent"},
+        )
+        assert res_missing.status_code == 200
+        assert res_missing.json()["items"] == []
 
 
 def test_db_integration_reads_assessments_mastery_and_events_read_only() -> None:

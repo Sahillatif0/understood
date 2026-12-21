@@ -20,6 +20,7 @@ from app.intelligence.providers import (
     remote_source_repository,
 )
 from app.learning.routes import router as learning_router
+from app.mastery.routes import router as mastery_router
 from app.repositories.routes import router
 from app.retrieval.routes import router as retrieval_router
 
@@ -29,6 +30,7 @@ app.include_router(router)
 app.include_router(architecture_router)
 app.include_router(retrieval_router)
 app.include_router(learning_router)
+app.include_router(mastery_router)
 app.include_router(assessments_router)
 app.include_router(experience_router)
 

@@ -1,20 +1,23 @@
-"""Truthful concept mastery and spaced-review evidence evaluation.
+"""Mastery-criteria and spaced-review evidence evaluation.
 
-This module computes defensible, read-only learning progress states by combining
-existing ``ConceptMastery`` summaries, immutable ``AssessmentAttempt`` +
+This module computes read-only learning progress states by combining existing
+``ConceptMastery`` summaries, immutable ``AssessmentAttempt`` +
 ``EvaluationResult`` history, and version-scoped ``LearningEvent`` records.
 
 Design constraints:
 - Never mutates existing ``ConceptMastery`` scores, review schedules, or schemas.
-- Never fabricates a ``mastered`` state when existing data cannot prove repeated,
-  independent (unassisted), and spaced exercise evidence.
+- Treats thresholds strictly as *product criteria* for repeated, unassisted,
+  and spaced exercise evidence — not as proof or a guarantee of true understanding.
+- Protects historical repository snapshots from leaking future assessment
+  attempts, future learning events, or current workspace-wide summary rows.
 - Clearly distinguishes:
   - ``encountered``: indexed in the repository version with no learner activity.
   - ``explored``: opened/explored lesson without practice attempts.
   - ``practiced``: attempted exercise(s), not yet verified correct.
-  - ``demonstrated``: at least one verified correct attempt, but repeated
-    independent spaced mastery criteria are not all satisfied.
-  - ``mastered``: all strict policy criteria satisfied with persisted evidence.
+  - ``demonstrated``: at least one verified correct attempt, but product mastery
+    criteria are not all satisfied.
+  - ``mastered``: meets all configured product criteria based on persisted
+    evidence (not a guarantee of true conceptual mastery).
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.assessments.models import (
@@ -40,10 +43,15 @@ from app.repositories.models import Repository, RepositoryVersion
 ProgressState = Literal["encountered", "explored", "practiced", "demonstrated", "mastered"]
 ReviewStatus = Literal["not_scheduled", "scheduled", "due"]
 
+CRITERIA_POLICY_NOTE = (
+    "These thresholds are product criteria for repeated, unassisted, spaced practice "
+    "— not proof or a guarantee of true understanding."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ProgressPolicy:
-    """Thresholds required before a concept can truthfully be labeled ``mastered``."""
+    """Product criteria required before a concept reaches the ``mastered`` state."""
 
     min_distinct_exercises: int = 2
     min_independent_passes: int = 2
@@ -53,6 +61,11 @@ class ProgressPolicy:
 
 
 DEFAULT_POLICY = ProgressPolicy()
+
+
+def policy_payload(policy: ProgressPolicy = DEFAULT_POLICY) -> dict[str, Any]:
+    """Serialize policy thresholds together with an honest product-criteria note."""
+    return asdict(policy) | {"note": CRITERIA_POLICY_NOTE}
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +149,7 @@ class SpacedReviewStatus:
 
 @dataclass(frozen=True, slots=True)
 class ConceptProgressReport:
-    """Full truthful mastery/progress report for one concept."""
+    """Progress report for one concept evaluated against product mastery criteria."""
 
     concept_id: str
     concept_name: str
@@ -144,6 +157,7 @@ class ConceptProgressReport:
     mastery_supported: bool
     evidence: EvidenceBreakdown
     review: SpacedReviewStatus
+    is_historical_snapshot: bool = False
     unmet_mastery_criteria: tuple[str, ...] = field(default_factory=tuple)
     limitations: tuple[str, ...] = field(default_factory=tuple)
 
@@ -182,14 +196,15 @@ def evaluate_concept_progress(
     assessment_attempts: list[ExerciseAttemptRecord] | tuple[ExerciseAttemptRecord, ...] = (),
     learning_events: list[ReflectionEventRecord] | tuple[ReflectionEventRecord, ...] = (),
     mastery_summary: MasterySummaryRecord | None = None,
+    is_historical_snapshot: bool = False,
     now: datetime | None = None,
     policy: ProgressPolicy = DEFAULT_POLICY,
 ) -> ConceptProgressReport:
-    """Compute a truthful ``ConceptProgressReport`` from persisted evidence.
+    """Compute a ``ConceptProgressReport`` from persisted evidence.
 
     This function is pure and deterministic. It never inflates single-attempt
     or assisted success into ``mastered`` and records explicit unmet criteria
-    and schema limitations whenever mastery is not defensibly supported.
+    and schema/snapshot limitations whenever criteria are not satisfied.
     """
     current_time = _as_utc(now or datetime.now(UTC))
     sorted_assessments = sorted(
@@ -215,8 +230,6 @@ def evaluate_concept_progress(
     assisted_passes = [item for item in assessment_passes if item.hints_used > 0]
     independent_by_exercise = _best_independent_by_exercise(sorted_assessments)
 
-    # Also compute spacing across all independent passing timestamps to be transparent,
-    # while mastery strictly checks distinct exercises so repeating one item cannot game it.
     distinct_indep_times = sorted(
         _as_utc(item.created_at) for item in independent_by_exercise.values()
     )
@@ -234,16 +247,8 @@ def evaluate_concept_progress(
         spacing_hours = None
 
     evidence_paths = {
-        path
-        for item in sorted_assessments
-        for path in item.evidence_paths
-        if path
-    } | {
-        path
-        for event in reflection_events
-        for path in event.evidence_paths
-        if path
-    }
+        path for item in sorted_assessments for path in item.evidence_paths if path
+    } | {path for event in reflection_events for path in event.evidence_paths if path}
     categories_passed = tuple(
         sorted({item.category for item in assessment_passes if item.category})
     )
@@ -255,10 +260,12 @@ def evaluate_concept_progress(
         (latest_assessment.hints_used == 0) if latest_assessment else None
     )
 
-    # Determine spaced review status strictly from existing ConceptMastery.
-    if mastery_summary is not None:
-        due_utc = _as_utc(mastery_summary.due_at)
-        last_practiced_utc = _as_utc(mastery_summary.last_practiced_at)
+    # Never attach current workspace-wide ConceptMastery summary to historical snapshots.
+    effective_summary = None if is_historical_snapshot else mastery_summary
+
+    if effective_summary is not None:
+        due_utc = _as_utc(effective_summary.due_at)
+        last_practiced_utc = _as_utc(effective_summary.last_practiced_at)
         if due_utc <= current_time:
             review_state: ReviewStatus = "due"
             overdue_hours: float | None = round(
@@ -305,23 +312,36 @@ def evaluate_concept_progress(
         latest_attempt_at=latest_attempt_at,
         latest_attempt_correct=latest_attempt_correct,
         latest_attempt_independent=latest_attempt_independent,
-        mastery_summary_attempts=mastery_summary.attempts if mastery_summary else None,
-        mastery_summary_successes=mastery_summary.successes if mastery_summary else None,
-        mastery_summary_streak=mastery_summary.streak if mastery_summary else None,
+        mastery_summary_attempts=effective_summary.attempts if effective_summary else None,
+        mastery_summary_successes=effective_summary.successes if effective_summary else None,
+        mastery_summary_streak=effective_summary.streak if effective_summary else None,
     )
 
     unmet: list[str] = []
     limitations: list[str] = []
 
+    if is_historical_snapshot:
+        limitations.append(
+            "Historical snapshot excludes current workspace-wide ConceptMastery summary "
+            "state and activity recorded after a newer repository version was published."
+        )
     if reflection_hints_unknown:
         limitations.append(
             "Reflection learning events do not record hint usage, so reflection passes "
-            "cannot verify independent (unassisted) mastery on their own."
+            "cannot satisfy the unassisted exercise criterion on their own."
         )
-    if mastery_summary is not None and not sorted_assessments:
+    if effective_summary is not None and not sorted_assessments:
         limitations.append(
             "ConceptMastery summary exists without matching assessment attempt rows; "
             "aggregate counters alone cannot verify distinct exercises or spacing."
+        )
+    elif (
+        effective_summary is not None
+        and effective_summary.attempts > len(sorted_assessments)
+    ):
+        limitations.append(
+            "ConceptMastery summary is workspace-scoped and includes attempts outside "
+            "this repository snapshot history."
         )
     if not indexed_in_version and not sorted_assessments and not sorted_events:
         limitations.append(
@@ -339,17 +359,17 @@ def evaluate_concept_progress(
         )
     if spacing_hours is None or spacing_hours < policy.min_spacing_hours:
         actual = 0.0 if spacing_hours is None else spacing_hours
-        unmet.append(
-            f"requires_spacing_hours:{actual:.1f}/{policy.min_spacing_hours:.1f}"
-        )
+        unmet.append(f"requires_spacing_hours:{actual:.1f}/{policy.min_spacing_hours:.1f}")
     if policy.require_latest_correct and latest_attempt_correct is False:
         unmet.append("latest_attempt_incorrect")
     if policy.require_not_overdue and review.status == "due":
         unmet.append("spaced_review_due")
 
-    has_any_practice = bool(sorted_assessments or reflection_events or (
-        mastery_summary is not None and mastery_summary.attempts > 0
-    ))
+    has_any_practice = bool(
+        sorted_assessments
+        or reflection_events
+        or (effective_summary is not None and effective_summary.attempts > 0)
+    )
     has_any_pass = bool(assessment_passes or reflection_passes)
 
     if not unmet and has_any_pass:
@@ -375,6 +395,7 @@ def evaluate_concept_progress(
         mastery_supported=mastery_supported,
         evidence=evidence,
         review=review,
+        is_historical_snapshot=is_historical_snapshot,
         unmet_mastery_criteria=tuple(unmet),
         limitations=tuple(limitations),
     )
@@ -401,6 +422,26 @@ def _extract_assessment_evidence_paths(raw_evidence: Any) -> tuple[str, ...]:
     )
 
 
+def snapshot_boundary(
+    session: Session, version: RepositoryVersion
+) -> tuple[bool, datetime | None]:
+    """Return ``(is_historical_snapshot, next_published_at)`` for a version.
+
+    If a newer published version exists in the same repository, this version is
+    a historical snapshot and its cutoff is ``next_published_at`` (exclusive).
+    """
+    if version.published_at is None:
+        return False, None
+    next_published_at = session.scalar(
+        select(func.min(RepositoryVersion.published_at)).where(
+            RepositoryVersion.repository_id == version.repository_id,
+            RepositoryVersion.published_at.is_not(None),
+            RepositoryVersion.published_at > version.published_at,
+        )
+    )
+    return (next_published_at is not None), next_published_at
+
+
 def concept_progress_for_version(
     session: Session,
     version: RepositoryVersion,
@@ -411,16 +452,19 @@ def concept_progress_for_version(
 ) -> list[ConceptProgressReport]:
     """Load persisted evidence for a repository version and evaluate each concept.
 
-    Read-only: reads ``Concept``, ``ConceptEvidence``, ``ConceptMastery``,
-    ``Assessment`` / ``AssessmentAttempt`` / ``EvaluationResult`` (workspace-scoped),
-    and ``LearningEvent`` (repository history through ``version.published_at``).
-    Does not modify any existing table or score.
+    Read-only: reads ``Concept``, ``ConceptEvidence``, ``ConceptMastery`` (only
+    on non-historical snapshots), ``Assessment`` / ``AssessmentAttempt`` /
+    ``EvaluationResult`` (scoped to avoid future-version leakage), and
+    ``LearningEvent`` (repository history through ``version.published_at`` and
+    before any newer published version).
     """
     workspace_id: UUID | None = session.scalar(
         select(Repository.workspace_id).where(Repository.id == version.repository_id)
     )
     if workspace_id is None:
         return []
+
+    is_historical, next_published_at = snapshot_boundary(session, version)
 
     indexed_ids = set(
         session.scalars(
@@ -442,27 +486,26 @@ def concept_progress_for_version(
     if not concepts:
         return []
 
-    # Existing ConceptMastery summary rows (workspace-scoped).
+    # Exclude current workspace-wide ConceptMastery summary from historical snapshots.
     mastery_by_concept: dict[str, MasterySummaryRecord] = {}
-    for state in session.scalars(
-        select(ConceptMastery).where(
-            ConceptMastery.workspace_id == workspace_id,
-            ConceptMastery.concept_id.in_(concepts.keys()),
-        )
-    ).all():
-        mastery_by_concept[state.concept_id] = MasterySummaryRecord(
-            attempts=state.attempts,
-            successes=state.successes,
-            streak=state.streak,
-            last_practiced_at=state.last_practiced_at,
-            due_at=state.due_at,
-        )
+    if not is_historical and version.published_at is not None:
+        for state in session.scalars(
+            select(ConceptMastery).where(
+                ConceptMastery.workspace_id == workspace_id,
+                ConceptMastery.concept_id.in_(concepts.keys()),
+            )
+        ).all():
+            mastery_by_concept[state.concept_id] = MasterySummaryRecord(
+                attempts=state.attempts,
+                successes=state.successes,
+                streak=state.streak,
+                last_practiced_at=state.last_practiced_at,
+                due_at=state.due_at,
+            )
 
-    # Immutable assessment attempt history (workspace-scoped across repos).
-    attempts_by_concept: dict[str, list[ExerciseAttemptRecord]] = {
-        cid: [] for cid in concepts
-    }
-    assessment_rows = session.execute(
+    # Assessment attempt history scoped to prevent future-version or future-time leakage.
+    attempts_by_concept: dict[str, list[ExerciseAttemptRecord]] = {cid: [] for cid in concepts}
+    assessment_query = (
         select(AssessmentConcept.concept_id, Assessment, AssessmentAttempt, EvaluationResult)
         .select_from(AssessmentConcept)
         .join(Assessment, Assessment.id == AssessmentConcept.assessment_id)
@@ -474,7 +517,20 @@ def concept_progress_for_version(
             Repository.workspace_id == workspace_id,
             AssessmentConcept.concept_id.in_(concepts.keys()),
         )
-        .order_by(AssessmentAttempt.created_at, AssessmentAttempt.id)
+    )
+    if version.published_at is not None:
+        assessment_query = assessment_query.where(
+            RepositoryVersion.published_at.is_not(None),
+            RepositoryVersion.published_at <= version.published_at,
+        )
+    else:
+        assessment_query = assessment_query.where(Assessment.version_id == version.id)
+    if next_published_at is not None:
+        assessment_query = assessment_query.where(
+            AssessmentAttempt.created_at < next_published_at
+        )
+    assessment_rows = session.execute(
+        assessment_query.order_by(AssessmentAttempt.created_at, AssessmentAttempt.id)
     ).all()
     for cid, assessment, attempt, outcome in assessment_rows:
         attempts_by_concept[cid].append(
@@ -490,20 +546,23 @@ def concept_progress_for_version(
             )
         )
 
-    # Version-scoped learning events up to this version's published timestamp.
-    events_by_concept: dict[str, list[ReflectionEventRecord]] = {
-        cid: [] for cid in concepts
-    }
+    # Repository-scoped learning events up to this version and before any newer version.
+    events_by_concept: dict[str, list[ReflectionEventRecord]] = {cid: [] for cid in concepts}
     if version.published_at is not None:
-        event_rows = session.scalars(
+        event_query = (
             select(LearningEvent)
             .join(RepositoryVersion, RepositoryVersion.id == LearningEvent.version_id)
             .where(
                 RepositoryVersion.repository_id == version.repository_id,
+                RepositoryVersion.published_at.is_not(None),
                 RepositoryVersion.published_at <= version.published_at,
                 LearningEvent.concept_id.in_(concepts.keys()),
             )
-            .order_by(LearningEvent.created_at, LearningEvent.id)
+        )
+        if next_published_at is not None:
+            event_query = event_query.where(LearningEvent.created_at < next_published_at)
+        event_rows = session.scalars(
+            event_query.order_by(LearningEvent.created_at, LearningEvent.id)
         ).all()
     else:
         event_rows = session.scalars(
@@ -553,6 +612,7 @@ def concept_progress_for_version(
             assessment_attempts=attempts_by_concept[cid],
             learning_events=events_by_concept[cid],
             mastery_summary=mastery_by_concept.get(cid),
+            is_historical_snapshot=is_historical,
             now=current_time,
             policy=policy,
         )
