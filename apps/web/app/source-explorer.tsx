@@ -183,7 +183,20 @@ export function SourceExplorer({
               onClick={() => open(item)}
               title={item.path}
             >
-              {item.path}
+              <svg
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.6"
+                fill="none"
+              >
+                <path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h4" />
+              </svg>
+              <span className="truncate">{item.path}</span>
             </button>
           ))}
           {inventory.isPending && (

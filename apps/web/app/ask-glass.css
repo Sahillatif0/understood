@@ -380,3 +380,24 @@
   color: var(--ink);
   font: 400 0.86rem / 1.5 var(--fg-mono);
 }
+.studio .source-browser .file-row {
+  border-radius: 10px;
+  color: var(--ink);
+  padding: 9px 10px;
+  min-height: 38px;
+}
+.studio .source-browser .file-row:is(:hover, [aria-pressed="true"]) {
+  background: var(--wash);
+  color: var(--violet);
+}
+.studio .source-browser aside .file-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  overflow: hidden;
+}
+.studio .source-browser aside .file-row svg {
+  flex: none;
+  color: var(--violet);
+}
