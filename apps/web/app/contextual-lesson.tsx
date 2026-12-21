@@ -9,6 +9,8 @@ import {
   MembershipPrediction,
 } from "./field-experiments";
 import { collectionFilter, filterBehavior } from "./source-behavior";
+import { useDepth } from "./depth-context";
+import { DepthSelect } from "./teaching";
 
 export type LessonFocus = { id: string; path?: string; line?: number };
 type Evidence = {
@@ -61,6 +63,13 @@ export type Activity = {
 };
 type Lesson = {
   concept: { id: string; name: string; description: string; aliases: string[] };
+  outline?: {
+    definition: string;
+    observation: string;
+    evidence_id: string;
+    walkthrough: string[];
+    limitation: string;
+  };
   evidence: Evidence[];
   generation: Generation<{
     meaning: string;
@@ -165,10 +174,12 @@ export function LessonPanel({
   openChanges: () => void;
 }) {
   const client = useQueryClient();
+  const { depth, setDepth } = useDepth();
   const root = `${base}/learning/${encodeURIComponent(focus.id)}`;
   const params = new URLSearchParams();
   if (focus.path) params.set("path", focus.path);
   if (focus.line) params.set("line", String(focus.line));
+  params.set("depth", depth);
   const key = [root, params.toString()];
   const query = useQuery({
     queryKey: key,
@@ -201,7 +212,7 @@ export function LessonPanel({
     mutationFn: () =>
       api<Lesson>(`${root}/generate`, {
         method: "POST",
-        body: JSON.stringify({ path: focus.path, line: focus.line }),
+        body: JSON.stringify({ path: focus.path, line: focus.line, depth }),
       }),
     onSuccess: (data) => client.setQueryData(key, data),
   });
@@ -214,7 +225,12 @@ export function LessonPanel({
     }) =>
       api<Attempt>(`${root}/reflections`, {
         method: "POST",
-        body: JSON.stringify({ ...body, path: focus.path, line: focus.line }),
+        body: JSON.stringify({
+          ...body,
+          path: focus.path,
+          line: focus.line,
+          depth,
+        }),
       }),
     onSuccess: (data) => {
       setAttempt(data);
@@ -262,6 +278,7 @@ export function LessonPanel({
           <div className="fg-lesson-hero space-y-2">
             <p className="fg-kicker">Contextual lesson</p>
             <h2 className="text-2xl font-semibold">{lesson.concept.name}</h2>
+            <DepthSelect label="Lesson depth" value={depth} change={setDepth} />
             <p className="fg-lesson-lede">
               {detail?.meaning ?? lesson.concept.description}
             </p>
@@ -293,6 +310,22 @@ export function LessonPanel({
               </button>
             )}
           </div>
+          {!detail && lesson.outline && (
+            <section
+              className="fg-lesson-section space-y-3"
+              aria-label="Source walkthrough"
+            >
+              <h3>Explore the source</h3>
+              <p>{lesson.outline.observation}</p>
+              {cite(lesson.outline.evidence_id)}
+              <ol>
+                {lesson.outline.walkthrough.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+              <p className="text-sm text-muted">{lesson.outline.limitation}</p>
+            </section>
+          )}
           {lesson.concept.id === "comprehensions" && !indexedFilter && (
             <MembershipExperiment />
           )}
