@@ -107,3 +107,12 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio .fg-lesson-entry .project-intro{background:var(--glass);border:1px solid var(--edge);border-radius:18px;padding:16px 20px;box-shadow:var(--shadow)}
 .studio.fg-workspace[data-theme] .fg-source-link{color:var(--violet)}
 
+
+
+.studio.fg-workspace[data-theme] .workbench-atlas-tabs{padding:5px;display:inline-flex;flex-wrap:wrap;background:var(--glass);border-radius:20px;border:1px solid var(--edge);box-shadow:var(--shadow);max-width:100%;gap:3px}
+.studio.fg-workspace[data-theme] .workbench-atlas-tabs .action{background:transparent;border:0;box-shadow:none;color:var(--quiet)}
+.studio.fg-workspace[data-theme] .workbench-atlas-tabs .action[aria-selected=true]{background:var(--solid);color:var(--ink);box-shadow:var(--shadow)}
+.studio.fg-workspace[data-theme] #guide-main .fg-advanced{margin:18px 0;background:var(--glass);border:1px solid var(--edge);border-radius:20px;padding:14px}
+.studio .fg-engineering-entry strong,.studio .fg-engineering-entry small{color:var(--ink)}
+.studio.fg-workspace[data-theme] :is(.fg-project-notes,.fg-editorial-entry){background:var(--glass);border:1px solid var(--edge);border-radius:20px;padding:18px;color:var(--ink)}
+
