@@ -183,3 +183,57 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.studio .learn-library .fg-atlas {
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 21px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.studio .fg-atlas::before,
+.studio .fg-atlas::after,
+.studio .fg-atlas li button[aria-current="page"]::before {
+  content: none;
+}
+.studio .fg-atlas p {
+  font-size: 0.82rem;
+  color: var(--quiet);
+}
+.studio .fg-atlas ul {
+  border: 0;
+  padding: 3px;
+  max-height: 24rem;
+}
+.studio .fg-atlas li button {
+  padding: 10px;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+.studio .fg-atlas li button:hover {
+  background: var(--wash);
+}
+.studio .fg-atlas li button[aria-current="page"] {
+  background: var(--solid);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.studio .fg-atlas button svg {
+  color: var(--violet);
+}
+@media (max-width: 760px) {
+  .studio .fg-atlas ul {
+    display: flex;
+    max-height: none;
+    overflow: auto;
+    gap: 4px;
+  }
+  .studio .fg-atlas li {
+    flex: none;
+    max-width: 85%;
+  }
+}
