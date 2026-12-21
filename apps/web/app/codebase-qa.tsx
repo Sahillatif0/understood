@@ -66,7 +66,7 @@ type AskScope = {
   turnId: string;
   citation: Citation;
 };
-type Session = {
+export type Session = {
   input: string;
   depth?: Depth;
   thread: Turn[];
@@ -87,7 +87,7 @@ export function storageKey(repoId: string) {
   return `understood:saved-lessons:${repoId}`;
 }
 
-function readLessons(repoId: string): SavedLesson[] {
+export function readLessons(repoId: string): SavedLesson[] {
   const raw = window.localStorage.getItem(storageKey(repoId));
   if (raw === null) return [];
   const items = JSON.parse(raw);
