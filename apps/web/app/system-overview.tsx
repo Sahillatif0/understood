@@ -254,7 +254,7 @@ export function SystemOverview({
           </div>
 
           {activeSubsystem && (
-            <div className="rounded-lg border border-accent/50 bg-bg p-4 space-y-3">
+            <div className="system-connections p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs text-muted">
