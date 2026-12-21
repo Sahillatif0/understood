@@ -578,3 +578,37 @@
   margin-top: 12px;
   overflow-wrap: anywhere;
 }
+
+.studio :is(.fg-teaching-story, .fg-teaching-invitation) {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--shadow);
+  border-radius: 24px;
+  color: var(--ink);
+  padding: clamp(16px, 2vw, 26px);
+}
+.studio :is(.fg-teaching-story, .fg-teaching-invitation) h2 {
+  font-family: inherit;
+  font-size: clamp(1.3rem, 2.1vw, 1.8rem);
+  line-height: 1.24;
+  letter-spacing: -0.035em;
+  font-weight: 630;
+}
+.studio .fg-teaching-story .fg-teaching-reading h3 {
+  font-family: inherit;
+  font-weight: 610;
+  letter-spacing: -0.025em;
+  font-size: 1.12rem;
+}
+.studio .fg-teaching-story .fg-teaching-reading pre {
+  max-width: 100%;
+  color: var(--ink);
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--learn-inset);
+  overflow-wrap: anywhere;
+}
+.studio .fg-teaching-story .fg-teaching-spread {
+  border-color: var(--learn-divider);
+  line-height: 1.6;
+}
