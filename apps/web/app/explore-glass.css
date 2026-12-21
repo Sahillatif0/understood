@@ -34,3 +34,32 @@
  color:var(--explore-active);
  text-underline-offset:.2em;
 }
+
+.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) {
+ display:flex;
+ flex-wrap:wrap;
+ gap:4px;
+ max-width:100%;
+ width:fit-content;
+ min-inline-size:0;
+ padding:5px;
+ background:var(--glass);
+ border:1px solid var(--edge);
+ border-radius:22px;
+ box-shadow:var(--shadow);
+}
+.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) > button {
+ background:transparent;
+ border:0;
+ border-radius:18px;
+ padding:8px 14px;
+ color:var(--quiet);
+ font: 520 .875rem/1.4 var(--explore-font);
+ box-shadow:none;
+}
+.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) > button:is([aria-selected=true],[aria-pressed=true]){
+ background:var(--solid);
+ color:var(--ink);
+ box-shadow:var(--shadow);
+}
+.studio .atlas-surfaces button span {color:var(--explore-active);background:var(--explore-tint);border-radius:12px;padding:2px 7px;font-variant-numeric:tabular-nums}
