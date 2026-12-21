@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import { LearningProgress } from "./learning-progress";
 import { SourcePractice } from "./source-practice";
 
 type Evidence = {
@@ -155,6 +156,9 @@ export function LearningPanel({
 
   return (
     <div className="practice-board">
+      {concepts.data && (
+        <LearningProgress base={base} topics={concepts.data.concepts} />
+      )}
       <section>
         <h2 className="mb-3 text-lg font-semibold">Concepts</h2>
         {concepts.isPending && (
