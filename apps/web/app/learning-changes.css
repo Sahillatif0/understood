@@ -203,6 +203,14 @@
   color: var(--lc-ink);
 }
 
+.learn-changes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
 .learn-changes-filters {
   display: flex;
   flex-wrap: wrap;
@@ -210,6 +218,32 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.learn-changes-depth-control {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.learn-changes-depth-control .fg-teaching-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--lc-muted);
+}
+
+.learn-changes-depth-control select {
+  min-height: 34px;
+}
+
+.learn-changes-depth-note {
+  margin: -8px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--lc-muted);
 }
 
 .learn-changes-filter-btn {
@@ -341,6 +375,91 @@
   font-size: 0.83rem;
   line-height: 1.45;
   color: var(--lc-muted);
+}
+
+.learn-changes-depth-details {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--lc-rule);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--lc-solid) 60%, transparent);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--lc-ink);
+}
+
+.learn-changes-depth-details p {
+  margin: 0;
+}
+
+.learn-changes-subhead {
+  margin: 0 0 5px;
+  font-size: 0.72rem;
+  font-weight: 640;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--lc-muted);
+}
+
+.learn-changes-meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-changes-meta-list li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 0.82rem;
+  color: var(--lc-ink);
+}
+
+.learn-changes-meta-list code {
+  font-size: 0.78rem;
+}
+
+.learn-changes-diffs {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.learn-changes-diff-item {
+  display: grid;
+  gap: 6px;
+}
+
+.learn-changes-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.learn-changes-diff-head code {
+  font-size: 0.78rem;
+  color: var(--lc-ink);
+}
+
+.learn-changes-diff {
+  margin: 0;
+  max-height: 20rem;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--lc-rule);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lc-solid) 92%, #000);
+  color: var(--lc-ink);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  white-space: pre;
 }
 
 .learn-changes-links-grid {

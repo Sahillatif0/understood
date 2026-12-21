@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import type { LessonFocus } from "./contextual-lesson";
+import { useDepth } from "./depth-context";
 import { useDevelopment } from "./development";
 import { filterChange } from "./source-behavior";
 import { SourcePreview } from "./source-preview";
@@ -166,6 +167,165 @@ export function formatCommitDate(value: string | null): string | null {
   }).format(parsed);
 }
 
+export function buildDepthDescription(depth: Depth): string {
+  if (depth === "technical") {
+    return "Showing technical detail: indexed symbols, file statuses, line ranges, limits, and available diffs.";
+  }
+  if (depth === "detailed") {
+    return "Showing detailed explanations: implementation notes, symbols, routes, capability signals, and evidence limits.";
+  }
+  return "Showing simple summaries: plain-language overview, before/after shifts, and key evidence gaps.";
+}
+
+export function formatCitationRange(
+  citation: Pick<Citation, "path" | "start_line" | "end_line">,
+): string {
+  const base = fileBasename(citation.path);
+  if (citation.end_line && citation.end_line > citation.start_line) {
+    return `${base}:${citation.start_line}-${citation.end_line}`;
+  }
+  return `${base}:${citation.start_line}`;
+}
+
+export function formatSymbolEntries(symbols: ChangeGroup["symbols"]): Array<{
+  key: string;
+  kind: string;
+  status: string;
+  name: string;
+  label: string;
+}> {
+  return Object.entries(symbols).flatMap(([kind, entries]) =>
+    entries
+      .filter(([, name]) => Boolean(name?.trim()))
+      .map(([status, name], index) => {
+        const cleanStatus = status.trim();
+        const cleanName = name.trim();
+        return {
+          key: `${kind}:${cleanStatus}:${cleanName}:${index}`,
+          kind,
+          status: cleanStatus,
+          name: cleanName,
+          label: cleanStatus
+            ? `${kind} ${cleanName} (${cleanStatus})`
+            : `${kind} ${cleanName}`,
+        };
+      }),
+  );
+}
+
+export function formatRouteEntries(routes: ChangeGroup["routes"]): Array<{
+  key: string;
+  kind: string;
+  path: string;
+  method: string;
+  route: string;
+  label: string;
+}> {
+  return Object.entries(routes).flatMap(([kind, entries]) =>
+    entries.map(([path, method, route]) => ({
+      key: `${kind}:${path}:${method}:${route}`,
+      kind,
+      path,
+      method,
+      route,
+      label: `${method} ${route} (${kind})`,
+    })),
+  );
+}
+
+export function resolveGroupDiffs(group: Pick<ChangeGroup, "diffs">): Array<{
+  path: string;
+  text: string;
+  truncated: boolean;
+  lineCount: number;
+}> {
+  return Object.entries(group.diffs)
+    .filter(([, diff]) => Boolean(diff.text?.trim()))
+    .map(([path, diff]) => ({
+      path,
+      text: diff.text,
+      truncated: diff.truncated,
+      lineCount: diff.text.trimEnd().split("\n").length,
+    }));
+}
+
+export function summarizeGroupAtDepth(
+  group: ChangeGroup,
+  depth: Depth,
+  annotation?: Annotation,
+  behavior?: ReturnType<typeof detectBehavior>,
+) {
+  const summary =
+    annotation?.what_changed ||
+    (group.teaching && filterSummary(group.teaching, depth)) ||
+    behavior?.after ||
+    groupMetadataSummary(group);
+  const beforeText = annotation?.before || behavior?.before;
+  const afterText = annotation?.after || behavior?.after;
+  const implementation = annotation?.implementation?.trim() || undefined;
+  const significance = annotation?.significance?.trim() || undefined;
+  const uncertainty = annotation?.uncertainty?.trim() || undefined;
+  const symbols = formatSymbolEntries(group.symbols);
+  const routes = formatRouteEntries(group.routes);
+  const capabilityChanges = [
+    ...new Set(
+      (group.capability_changes ?? [])
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const limitations = [
+    ...new Set(group.limitations.map((item) => item.trim()).filter(Boolean)),
+  ];
+  const diffs = resolveGroupDiffs(group);
+  const files = Object.entries(group.paths);
+  const hasDetails = Boolean(
+    implementation ||
+      significance ||
+      symbols.length > 0 ||
+      routes.length > 0 ||
+      capabilityChanges.length > 0 ||
+      group.dependency_changes > 0 ||
+      limitations.length > 0,
+  );
+  const hasTechnicalData = Boolean(
+    hasDetails ||
+      uncertainty ||
+      diffs.length > 0 ||
+      files.length > 0 ||
+      group.evidence.length > 0,
+  );
+
+  return {
+    summary,
+    beforeText,
+    afterText,
+    implementation,
+    significance,
+    uncertainty,
+    symbols,
+    routes,
+    capabilityChanges,
+    limitations,
+    diffs,
+    files,
+    hasDetails,
+    hasTechnicalData,
+    showNotesInline: depth !== "simple" && hasDetails,
+    showLimitationsInline: depth !== "simple" && limitations.length > 0,
+    showDiffSection: depth !== "simple" && diffs.length > 0,
+    expandDiffsByDefault: depth === "technical",
+    showLineRanges: depth === "technical",
+    showFileStatuses: depth === "technical" && files.length > 0,
+    showEmptyDepthNote:
+      depth !== "simple" &&
+      !hasDetails &&
+      !uncertainty &&
+      diffs.length === 0 &&
+      (depth !== "technical" || files.length === 0),
+  };
+}
+
 function detectBehavior(group: ChangeGroup) {
   for (const [path, diff] of Object.entries(group.diffs)) {
     if (diff.truncated || !path.endsWith(".py")) continue;
@@ -262,7 +422,7 @@ export function LearningChanges({
   baseline: controlledBaseline,
   onTargetChange,
   onBaselineChange,
-  depth = "simple",
+  depth,
   openSource,
   openCapability,
   studyConcept,
@@ -271,11 +431,19 @@ export function LearningChanges({
   openLearningPath,
 }: LearningChangesProps) {
   const headingId = useId();
+  const depthNoteId = useId();
+  const { depth: contextDepth, setDepth: setContextDepth } = useDepth();
   const [uncontrolledTarget, setUncontrolledTarget] = useState(current.id);
   const [uncontrolledBaseline, setUncontrolledBaseline] = useState("");
   const [studyFilter, setStudyFilter] = useState<StudyFilter>("all");
   const [localDepth, setLocalDepth] = useState<Depth>();
   const [selectedCitation, setSelectedCitation] = useState<Citation>();
+
+  const activeDepth = localDepth ?? depth ?? contextDepth;
+  const handleDepthChange = (next: Depth) => {
+    setLocalDepth(next);
+    setContextDepth(next);
+  };
 
   const targetId = controlledTarget ?? uncontrolledTarget;
   const baselineId = controlledBaseline ?? uncontrolledBaseline;
@@ -389,7 +557,6 @@ export function LearningChanges({
   );
 
   const featuredLesson = groups.find((group) => group.teaching)?.teaching;
-  const activeDepth = localDepth ?? depth;
   const generationNote = model
     ? formatGenerationNote(model.status, model.cache_hit)
     : null;
@@ -684,11 +851,6 @@ export function LearningChanges({
                     Inspect lesson evidence
                   </button>
                 )}
-                <DepthSelect
-                  label="Lesson summary depth"
-                  value={activeDepth}
-                  change={setLocalDepth}
-                />
               </div>
             </section>
           )}
@@ -713,33 +875,52 @@ export function LearningChanges({
             </div>
           )}
 
-          <fieldset
-            className="learn-changes-filters"
-            aria-label="Filter change summaries"
+          <div className="learn-changes-toolbar">
+            <fieldset
+              className="learn-changes-filters"
+              aria-label="Filter change summaries"
+            >
+              <legend className="sr-only">Filter change summaries</legend>
+              {(
+                [
+                  ["all", "All changes"],
+                  ["lessons", "With lessons"],
+                  ["concepts", "With concepts"],
+                  ["behavior", "Behavior & architecture"],
+                  ["tests", "Tests & support"],
+                ] as const
+              )
+                .filter(([value]) => value === "all" || filterCounts[value] > 0)
+                .map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="learn-changes-filter-btn"
+                    aria-pressed={effectiveFilter === value}
+                    onClick={() => setStudyFilter(value)}
+                  >
+                    {label} ({filterCounts[value]})
+                  </button>
+                ))}
+            </fieldset>
+            <div
+              className="learn-changes-depth-control"
+              aria-describedby={depthNoteId}
+            >
+              <DepthSelect
+                label="Explanation depth"
+                value={activeDepth}
+                change={handleDepthChange}
+              />
+            </div>
+          </div>
+          <p
+            id={depthNoteId}
+            className="learn-changes-depth-note"
+            aria-live="polite"
           >
-            <legend className="sr-only">Filter change summaries</legend>
-            {(
-              [
-                ["all", "All changes"],
-                ["lessons", "With lessons"],
-                ["concepts", "With concepts"],
-                ["behavior", "Behavior & architecture"],
-                ["tests", "Tests & support"],
-              ] as const
-            )
-              .filter(([value]) => value === "all" || filterCounts[value] > 0)
-              .map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="learn-changes-filter-btn"
-                  aria-pressed={effectiveFilter === value}
-                  onClick={() => setStudyFilter(value)}
-                >
-                  {label} ({filterCounts[value]})
-                </button>
-              ))}
-          </fieldset>
+            {buildDepthDescription(activeDepth)}
+          </p>
 
           {visibleGroups.length === 0 ? (
             <div className="learn-changes-panel">
@@ -764,27 +945,22 @@ export function LearningChanges({
                   model?.annotations[group.id];
                 const behavior = detectBehavior(group);
                 const title = groupTitle(group, behavior);
-                const summary =
-                  annotation?.what_changed ||
-                  (group.teaching &&
-                    filterSummary(group.teaching, activeDepth)) ||
-                  behavior?.after ||
-                  groupMetadataSummary(group);
-                const hasGroundedAnnotation = Boolean(annotation);
-                const beforeText = annotation?.before || behavior?.before;
-                const afterText = annotation?.after || behavior?.after;
-                const citations = group.evidence.slice(0, 4);
-                const files = Object.entries(group.paths).slice(0, 4);
-                const routes = Object.entries(group.routes).flatMap(
-                  ([kind, entries]) =>
-                    entries.map(([path, method, route]) => ({
-                      key: `${kind}:${path}:${method}:${route}`,
-                      label: `${method} ${route} (${kind})`,
-                    })),
+                const presentation = summarizeGroupAtDepth(
+                  group,
+                  activeDepth,
+                  annotation,
+                  behavior,
                 );
+                const hasGroundedAnnotation = Boolean(annotation);
+                const citations = group.evidence.slice(0, 4);
+                const files = presentation.files.slice(0, 4);
 
                 return (
-                  <li className="learn-changes-card" key={group.id}>
+                  <li
+                    className="learn-changes-card"
+                    key={group.id}
+                    data-depth={activeDepth}
+                  >
                     <div className="learn-changes-card-head">
                       <div>
                         <p className="learn-changes-kicker">
@@ -813,57 +989,202 @@ export function LearningChanges({
                               : "concepts"}
                           </span>
                         )}
+                        {activeDepth === "technical" &&
+                          presentation.diffs.length > 0 && (
+                            <span className="learn-changes-badge">
+                              {presentation.diffs.length}{" "}
+                              {presentation.diffs.length === 1
+                                ? "diff"
+                                : "diffs"}
+                            </span>
+                          )}
                       </div>
                     </div>
 
-                    <p className="learn-changes-summary">{summary}</p>
+                    <p className="learn-changes-summary">
+                      {presentation.summary}
+                    </p>
 
-                    {(beforeText || afterText) && (
+                    {(presentation.beforeText || presentation.afterText) && (
                       <dl
                         className="learn-changes-contrast"
                         aria-label="Before and after summary"
                       >
-                        {beforeText && (
+                        {presentation.beforeText && (
                           <div>
                             <dt>Before</dt>
-                            <dd>{beforeText}</dd>
+                            <dd>{presentation.beforeText}</dd>
                           </div>
                         )}
-                        {afterText && (
+                        {presentation.afterText && (
                           <div>
                             <dt>After</dt>
-                            <dd>{afterText}</dd>
+                            <dd>{presentation.afterText}</dd>
                           </div>
                         )}
                       </dl>
                     )}
 
-                    {annotation?.uncertainty && (
+                    {presentation.uncertainty && (
                       <p className="learn-changes-uncertainty">
-                        <strong>Evidence gap:</strong> {annotation.uncertainty}
+                        <strong>Evidence gap:</strong>{" "}
+                        {presentation.uncertainty}
                       </p>
                     )}
 
-                    {(annotation?.implementation ||
-                      annotation?.significance ||
-                      routes.length > 0 ||
-                      group.dependency_changes > 0 ||
-                      group.limitations.length > 0) && (
+                    {presentation.showNotesInline && (
+                      <div className="learn-changes-depth-details">
+                        {presentation.implementation && (
+                          <p>
+                            <strong>Implementation:</strong>{" "}
+                            {presentation.implementation}
+                          </p>
+                        )}
+                        {presentation.significance && (
+                          <p>
+                            <strong>Why it may matter:</strong>{" "}
+                            {presentation.significance}
+                          </p>
+                        )}
+                        {presentation.symbols.length > 0 && (
+                          <div>
+                            <h4 className="learn-changes-subhead">
+                              Changed symbols
+                            </h4>
+                            <ul className="learn-changes-meta-list">
+                              {presentation.symbols.map((sym) => (
+                                <li key={sym.key}>
+                                  <code>{sym.name}</code>{" "}
+                                  <span className="learn-changes-side-tag">
+                                    {sym.kind}
+                                    {activeDepth === "technical" && sym.status
+                                      ? ` · ${sym.status}`
+                                      : ""}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {presentation.routes.length > 0 && (
+                          <div>
+                            <h4 className="learn-changes-subhead">Routes</h4>
+                            <ul className="learn-changes-meta-list">
+                              {presentation.routes.map((route) => (
+                                <li key={route.key}>
+                                  <code>{route.method}</code> {route.route}{" "}
+                                  <span className="learn-changes-side-tag">
+                                    {route.kind}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {presentation.capabilityChanges.length > 0 && (
+                          <p>
+                            <strong>Capability changes:</strong>{" "}
+                            {presentation.capabilityChanges.join(", ")}
+                          </p>
+                        )}
+                        {group.dependency_changes > 0 && (
+                          <p>
+                            <strong>Dependencies:</strong>{" "}
+                            {group.dependency_changes} indexed dependency{" "}
+                            {group.dependency_changes === 1
+                              ? "change"
+                              : "changes"}
+                            .
+                          </p>
+                        )}
+                        {presentation.showLimitationsInline && (
+                          <div>
+                            <h4 className="learn-changes-subhead">
+                              Evidence limits
+                            </h4>
+                            <ul className="learn-changes-meta-list">
+                              {presentation.limitations.map((item) => (
+                                <li key={item}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {presentation.showFileStatuses && (
+                      <div className="learn-changes-depth-details">
+                        <h4 className="learn-changes-subhead">
+                          Indexed file status
+                        </h4>
+                        <ul className="learn-changes-meta-list">
+                          {presentation.files.map(([path, status]) => (
+                            <li key={path}>
+                              <code>{path}</code>{" "}
+                              <span className="learn-changes-side-tag">
+                                {status}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {presentation.showDiffSection && (
+                      <details
+                        className="learn-changes-details"
+                        open={presentation.expandDiffsByDefault}
+                      >
+                        <summary>
+                          Indexed source{" "}
+                          {presentation.diffs.length === 1 ? "diff" : "diffs"} (
+                          {presentation.diffs.length})
+                        </summary>
+                        <div className="learn-changes-diffs">
+                          {presentation.diffs.map((diff) => (
+                            <div
+                              className="learn-changes-diff-item"
+                              key={diff.path}
+                            >
+                              <div className="learn-changes-diff-head">
+                                <code>{diff.path}</code>
+                                <span className="learn-changes-side-tag">
+                                  {diff.lineCount} lines
+                                  {diff.truncated ? " · truncated" : ""}
+                                </span>
+                              </div>
+                              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff */}
+                              <pre className="learn-changes-diff" tabIndex={0}>
+                                {diff.text}
+                              </pre>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+
+                    {activeDepth === "simple" && presentation.hasDetails && (
                       <details className="learn-changes-details">
                         <summary>
                           Implementation notes & evidence limits
                         </summary>
                         <div className="learn-changes-details-body">
-                          {annotation?.implementation && (
+                          {presentation.implementation && (
                             <p>
                               <strong>Implementation:</strong>{" "}
-                              {annotation.implementation}
+                              {presentation.implementation}
                             </p>
                           )}
-                          {annotation?.significance && (
+                          {presentation.significance && (
                             <p>
                               <strong>Why it may matter:</strong>{" "}
-                              {annotation.significance}
+                              {presentation.significance}
+                            </p>
+                          )}
+                          {presentation.capabilityChanges.length > 0 && (
+                            <p>
+                              <strong>Capability changes:</strong>{" "}
+                              {presentation.capabilityChanges.join(", ")}
                             </p>
                           )}
                           {group.dependency_changes > 0 && (
@@ -875,14 +1196,21 @@ export function LearningChanges({
                               .
                             </p>
                           )}
-                          {routes.map((route) => (
+                          {presentation.routes.map((route) => (
                             <p key={route.key}>{route.label}</p>
                           ))}
-                          {[...new Set(group.limitations)].map((item) => (
+                          {presentation.limitations.map((item) => (
                             <p key={item}>{item}</p>
                           ))}
                         </div>
                       </details>
+                    )}
+
+                    {presentation.showEmptyDepthNote && (
+                      <p className="learn-changes-uncertainty">
+                        No additional implementation notes, routes, or diffs are
+                        indexed for this group.
+                      </p>
                     )}
 
                     <div className="learn-changes-links-grid">
@@ -899,8 +1227,9 @@ export function LearningChanges({
                                   onClick={() => setSelectedCitation(citation)}
                                 >
                                   <code>
-                                    {fileBasename(citation.path)}:
-                                    {citation.start_line}
+                                    {presentation.showLineRanges
+                                      ? formatCitationRange(citation)
+                                      : `${fileBasename(citation.path)}:${citation.start_line}`}
                                   </code>
                                   <span className="learn-changes-side-tag">
                                     {citation.side === "before"
