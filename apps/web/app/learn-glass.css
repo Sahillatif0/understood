@@ -440,3 +440,32 @@
   color: var(--quiet);
   font-size: 0.83rem;
 }
+
+.studio .learn-library .fg-lesson-section {
+  padding: var(--learn-pad);
+  border: 1px solid var(--edge);
+  border-radius: 21px;
+  background: var(--glass);
+  line-height: 1.6;
+  color: var(--ink);
+}
+.studio .learn-library .fg-lesson-section p {
+  max-width: 75ch;
+}
+.studio .learn-library .lesson-citation {
+  display: inline-block;
+  max-width: 100%;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  background: var(--solid);
+  color: var(--ink);
+  border-radius: 10px;
+  margin: 4px 8px 4px 0;
+}
+.studio .learn-library .lesson-citation:hover {
+  background: var(--wash);
+  text-decoration: underline;
+}

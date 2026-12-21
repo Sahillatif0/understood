@@ -237,7 +237,7 @@ export function LessonPanel({
         <button
           key={id}
           type="button"
-          className="mr-3 break-all text-left text-sm text-accent underline"
+          className="lesson-citation"
           onClick={() => open(evidence.path, evidence.start_line)}
         >
           {evidence.path}:{evidence.start_line}
