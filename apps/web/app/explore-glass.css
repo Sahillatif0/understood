@@ -636,3 +636,47 @@
   background: var(--solid);
   color: var(--quiet);
 }
+
+.studio .visual-journey .visual-journey__masthead {
+  color: var(--ink);
+  background: transparent;
+  border-color: var(--explore-rule);
+}
+.studio .visual-journey .visual-journey__masthead h3 {
+  font: 640 1.25rem / 1.32 var(--explore-font);
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.studio .visual-journey .visual-journey__steps li {
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+}
+.studio .visual-journey .visual-journey__steps li[aria-current="step"] {
+  border-color: var(--violet);
+  background: var(--wash);
+}
+.studio .visual-journey .visual-journey__steps li button {
+  color: inherit;
+  font-family: var(--explore-font);
+}
+.studio .visual-journey .visual-journey__map {
+  border: 1px solid var(--explore-rule);
+  border-radius: 18px;
+  background:
+    radial-gradient(var(--explore-rule) 0.8px, transparent 1px) 0 0 / 12px 12px,
+    var(--explore-tint);
+}
+.studio .visual-journey .visual-journey__map > button {
+  color: var(--ink);
+  font-family: var(--explore-font);
+}
+.studio
+  .visual-journey
+  .visual-journey__map
+  :is(.visual-journey__branch, .visual-journey__revisit) {
+  background: var(--solid);
+  color: var(--explore-active);
+  border-radius: 12px;
+}
