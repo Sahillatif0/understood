@@ -102,3 +102,23 @@
     transform: rotate(360deg);
   }
 }
+.studio
+  [data-workbench-ask]
+  .ask-composer
+  > div:last-child:not(:first-of-type) {
+  border-radius: 15px;
+  background: var(--ask-tint);
+  padding: 8px 12px;
+  gap: 8px;
+}
+.studio .ask-composer > div:last-child:not(:first-of-type) .action {
+  border-radius: 18px;
+  border: 1px solid var(--ask-stroke);
+  background: var(--solid);
+  color: var(--ask-accent);
+}
+.studio .ask-composer > div:last-child:not(:first-of-type) code {
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--ink);
+}
