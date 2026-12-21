@@ -113,6 +113,9 @@ export function LearningPanel({
   });
   const error = concepts.error ?? create.error ?? hint.error ?? evaluate.error;
   const busy = create.isPending || evaluate.isPending || hint.isPending;
+  const attempts = progress.data?.items ?? [];
+  const correctAttempts = attempts.filter((attempt) => attempt.correct).length;
+  const dueReviews = reviews.data?.items.filter((item) => item.due).length ?? 0;
 
   function resetExercise() {
     create.reset();
@@ -204,6 +207,14 @@ export function LearningPanel({
       </section>
       <section className="space-y-3 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Practice</h2>
+        <p className="text-sm text-muted">
+          {attempts.length} evaluated attempts · {correctAttempts} correct ·{" "}
+          {dueReviews} reviews due
+        </p>
+        <p className="text-sm text-muted">
+          Pick a concept and exercise type, then use the linked source to check
+          your reasoning.
+        </p>
         <div className="practice-controls">
           <label className="flex items-center gap-2 text-xs text-muted">
             Category
@@ -334,18 +345,37 @@ export function LearningPanel({
           </p>
         )}
         {reviews.data?.items.map((item) => (
-          <p
+          <div
             key={item.concept_id}
             className="practice-date text-sm"
             data-due={item.due}
           >
-            {item.concept_name}
+            <button
+              type="button"
+              className="fg-source-link"
+              disabled={
+                busy ||
+                !concepts.data?.concepts.some(
+                  (entry) => entry.id === item.concept_id,
+                )
+              }
+              onClick={() => {
+                resetExercise();
+                setConcept(
+                  concepts.data?.concepts.find(
+                    (entry) => entry.id === item.concept_id,
+                  ),
+                );
+              }}
+            >
+              {item.concept_name}
+            </button>
             <span className="text-muted">
               {item.due
                 ? "Due now"
                 : new Date(item.due_at).toLocaleDateString()}
             </span>
-          </p>
+          </div>
         ))}
       </section>
       <section className="space-y-2 border-t border-line pt-5">
