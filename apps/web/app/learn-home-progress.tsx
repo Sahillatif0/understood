@@ -1,8 +1,16 @@
 "use client";
 
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
+import type { Depth } from "./teaching";
 
 type Topic = { id: string; name: string; prerequisites: string[] };
+type ExploredFocus = { path?: string; line?: number; depth?: Depth };
+type RecentlyExplored = {
+  id: string;
+  name: string;
+  explored_at: string;
+  focus?: ExploredFocus | null;
+};
 
 /** Suggestions use the current index and recorded project learning activity. */
 export function LearnHomeProgress({
@@ -25,9 +33,21 @@ export function LearnHomeProgress({
   const indexed = new Set(topics.map((topic) => topic.id));
   const due = data.reviews.filter((review) => indexed.has(review.concept_id));
   const review = due[0];
-  const recent = data.recent.find(
-    (topic) => indexed.has(topic.id) && data.states[topic.id] === "explored",
-  );
+  const recentlyExplored = (
+    data as typeof data & { recently_explored?: RecentlyExplored[] }
+  ).recently_explored;
+  const recent =
+    recentlyExplored !== undefined
+      ? recentlyExplored.find(
+          (topic) =>
+            indexed.has(topic.id) && data.states[topic.id] === "explored",
+        )
+      : data.recent.find(
+          (topic) =>
+            indexed.has(topic.id) && data.states[topic.id] === "explored",
+        );
+  const recentFocus =
+    recent && "focus" in recent && recent.focus ? recent.focus : undefined;
   const unstarted = topics.filter((topic) => !data.states[topic.id]);
   const next =
     unstarted.find((topic) =>
@@ -37,10 +57,10 @@ export function LearnHomeProgress({
           ["practiced", "demonstrated"].includes(data.states[id] ?? ""),
       ),
     ) ?? unstarted[0];
-  const focus = review
+  const focus: LessonFocus | undefined = review
     ? { id: review.concept_id, ...review.focus }
     : recent
-      ? { id: recent.id }
+      ? { id: recent.id, ...recentFocus }
       : next
         ? { id: next.id }
         : undefined;
