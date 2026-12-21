@@ -354,3 +354,32 @@
   max-width: 100%;
   font-size: 0.8rem;
 }
+
+.studio .fg-understand-overview > section,
+.studio .fg-understand-overview #project-technical > section,
+.studio .fg-feature .fg-feature-material,
+.studio .fg-understand-overview .fg-journey {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  padding: clamp(15px, 2vw, 26px);
+  box-shadow: var(--shadow);
+}
+.studio .fg-understand-overview :is(h2, h3),
+.studio .fg-feature-material h2 {
+  color: var(--ink);
+  font: 630 clamp(1.1rem, 1.7vw, 1.35rem) / 1.35 var(--explore-font);
+  letter-spacing: -0.028em;
+}
+.studio .fg-understand-overview .text-muted,
+.studio .fg-feature-material .text-muted {
+  color: var(--quiet);
+}
+.studio .fg-understand-overview :is(.text-accent, .fg-source-link) {
+  color: var(--explore-active);
+}
+.studio #project-overview > p:first-of-type {
+  max-width: 72ch;
+  line-height: 1.6;
+  color: var(--ink);
+}
