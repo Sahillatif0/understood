@@ -13,3 +13,11 @@
 .studio .fg-snapshot-controls select{border-radius:12px;background:var(--solid);border-color:var(--fg-rule);padding:9px;min-width:0;max-width:100%}
 .studio .fg-compare-arrow{color:var(--violet)}
 
+
+
+.studio .fg-change-story,.studio .fg-change-group{color:var(--ink);border-color:var(--fg-rule)}
+.studio .fg-change-group:before{background:var(--violet);border:2px solid var(--solid);box-shadow:0 0 0 4px var(--wash)}
+.studio .fg-change-group>h3{font:620 21px/1.3 var(--fg-sans);letter-spacing:-.025em}
+.studio .fg-change-date{font:500 13px/1.5 var(--fg-sans);color:var(--quiet)}
+.studio .fg-change-group .fg-kicker{color:var(--violet)}
+
