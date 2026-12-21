@@ -63,3 +63,13 @@
  box-shadow:var(--shadow);
 }
 .studio .atlas-surfaces button span {color:var(--explore-active);background:var(--explore-tint);border-radius:12px;padding:2px 7px;font-variant-numeric:tabular-nums}
+
+.studio .capability-map .atlas-role-filter{min-inline-size:0;gap:6px;flex-wrap:wrap}
+.studio .capability-map .atlas-role-filter button{
+ border:1px solid var(--explore-rule);
+ color:var(--quiet);
+ border-radius:18px;
+ background:transparent; padding:7px 13px;
+ font:500 .84rem/1.4 var(--explore-font)
+}
+.studio .capability-map .atlas-role-filter button[aria-pressed=true]{background:var(--explore-tint);color:var(--explore-active);border-color:var(--violet)}
