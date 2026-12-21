@@ -76,18 +76,42 @@ test("settings gate exercise tracks individual env vars and avoids claiming deli
     API_URL: true,
   });
   assert.equal(allPresent.correctId, "fetch");
-  assert.match(allPresent.explanation, /does not establish delivery/);
+  assert.match(allPresent.explanation, /whether delivery succeeds/);
+  assert.match(allPresent.explanation, /depend on the code inside the block/);
+  assert.doesNotMatch(allPresent.options[1].label, /Proceeds to attempt/);
+
+  const withExtraProp = [
+    "const { API_KEY, API_URL, API_SECRET } = process.env;",
+    "if (!API_KEY || !API_URL || !API_SECRET) {",
+    '  return { status: "error", message: "Missing config" };',
+    "}",
+    "try {",
+    "  const res = await fetch(API_URL);",
+    "}",
+  ].join("\n");
+  const extraExercise = buildExecutionExercise(
+    ev("s2", "send.ts", withExtraProp),
+    parsers,
+  );
+  assert.equal(extraExercise?.kind, "settings-gate");
+  assert.match(extraExercise.expression, /message: "Missing config"/);
+
+  const missingAll = resolveSettingsGate(extraExercise, {});
+  assert.equal(missingAll.correctId, "error");
+  assert.match(missingAll.explanation, /API_KEY, API_URL, API_SECRET are missing/);
 });
 
-test("string normalization and number total exercises are derived from supported source", () => {
+test("string normalization handles CRLF endings and both scenarios", () => {
   const norm = buildExecutionExercise(
-    ev("n1", "label.ts", "  return label.trim().toLowerCase();"),
+    ev("n1", "label.ts", "  return label.trim().toLowerCase();\r\n"),
     parsers,
   );
   assert.equal(norm?.kind, "choice-scenario");
   assert.equal(norm.variant, "string-normalization");
+  assert.equal(norm.expression, "return label.trim().toLowerCase();");
   assert.equal(norm.scenarios.length, 2);
   assert.equal(norm.scenarios[0].resolution.correctId, "trimmed-lower");
+  assert.equal(norm.scenarios[1].resolution.correctId, "trimmed-lower");
   assert.equal(norm.scenarios[0].resolution.trace.length, 3);
 
   const total = buildExecutionExercise(
@@ -98,6 +122,7 @@ test("string normalization and number total exercises are derived from supported
   assert.equal(total.variant, "number-total");
   assert.match(total.note, /ordinary whole numbers/);
   assert.equal(total.scenarios[0].resolution.correctId, "7");
+  assert.equal(total.scenarios[1].resolution.correctId, "8");
 });
 
 test("type guard, not-found, 202 acceptance, and row claim exercises preserve evidence limits", () => {
@@ -124,6 +149,15 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   );
   assert.equal(notFound?.kind, "choice-scenario");
   assert.equal(notFound.variant, "not-found-404");
+  const missingScenario = notFound.scenarios[0].resolution;
+  const foundScenario = notFound.scenarios[1].resolution;
+  assert.equal(missingScenario.correctId, "status-404");
+  assert.match(missingScenario.trace[1].label, /!item/);
+  assert.match(missingScenario.trace[0].value, /null or undefined/);
+  assert.equal(foundScenario.correctId, "json");
+  assert.match(foundScenario.trace[1].label, /!item/);
+  assert.doesNotMatch(foundScenario.options[1].label, /Returns the found JSON result/);
+  assert.match(foundScenario.explanation, /exact response payload depends/);
 
   const accepted = buildExecutionExercise(
     ev(
@@ -135,6 +169,8 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   );
   assert.equal(accepted?.kind, "choice-scenario");
   assert.equal(accepted.variant, "job-202");
+  assert.match(accepted.expression, /status_code=202/);
+  assert.match(accepted.expression, /job_id=job\.id/);
   assert.match(
     accepted.scenarios[0].resolution.explanation,
     /Completion depends on subsequent processing/,
@@ -150,8 +186,12 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   );
   assert.equal(claim?.kind, "choice-scenario");
   assert.equal(claim.variant, "claim-work");
+  assert.match(claim.expression, /with_for_update\(/);
+  assert.match(claim.expression, /\.status = "running"/);
+  assert.doesNotMatch(claim.prompt, /waiting row/i);
+  assert.doesNotMatch(claim.prompt, /After locking/i);
   assert.equal(claim.scenarios[0].resolution.correctId, "running");
-  assert.match(claim.note, /cannot confirm any particular job ran/);
+  assert.match(claim.note, /cannot confirm.*any particular job ran/i);
 });
 
 test("returns undefined gracefully for unsupported source or empty content", () => {

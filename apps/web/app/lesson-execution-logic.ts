@@ -136,13 +136,13 @@ export function resolveSettingsGate(
   const stops = missing.length > 0;
   return {
     options: [
-      { id: "error", label: 'Returns { status: "error" } early' },
-      { id: "fetch", label: "Proceeds to attempt await fetch(...)" },
+      { id: "error", label: 'Returns { status: "error", ... } early' },
+      { id: "fetch", label: "Passes guard into the try { ... await fetch(...) } block" },
     ],
     correctId: stops ? "error" : "fetch",
     explanation: stops
-      ? `Because ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing, the guard stops and returns an error before attempting the external request.`
-      : "All required settings are present, so execution passes the guard and attempts await fetch(...). Attempting a request does not establish delivery.",
+      ? `Because ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing, the guard stops and returns an error before the try block.`
+      : "All checked settings are present, so execution passes this guard into the try block containing await fetch(...). Whether fetch executes and whether delivery succeeds depend on the code inside the block and the external service.",
     trace: [
       {
         label: "Read process.env",
@@ -157,20 +157,51 @@ export function resolveSettingsGate(
       {
         label: "Branch taken",
         value: stops
-          ? 'Early return { status: "error" }'
-          : "Continues to try { ... await fetch(...) }",
+          ? 'Early return { status: "error", ... }'
+          : "Continues past guard into try { ... await fetch(...) }",
       },
     ],
   };
+}
+
+function normalizeLines(source: string): string[] {
+  return source.split(/\r?\n/);
 }
 
 function firstMatchingLine(
   source: string,
   pattern: RegExp,
 ): string | undefined {
-  for (const line of source.split("\n")) {
+  for (const line of normalizeLines(source)) {
     if (pattern.test(line)) return line.trim();
   }
+}
+
+function matchedLines(
+  source: string,
+  patterns: RegExp[],
+): string | undefined {
+  const lines = normalizeLines(source);
+  const picked: string[] = [];
+  for (const pattern of patterns) {
+    const line = lines.find((candidate) => pattern.test(candidate))?.trim();
+    if (line && !picked.includes(line)) picked.push(line);
+  }
+  return picked.length > 0 ? picked.join("\n") : undefined;
+}
+
+function settingsGateExpression(
+  source: string,
+  settings: string[],
+): string {
+  const match =
+    /if\s*\((!\w+(?:\s*\|\|\s*!\w+)+)\)\s*\{\s*return \{\s*status:\s*["']error["'][^}]*}\s*;\s*}/m.exec(
+      source.replace(/\r\n/g, "\n"),
+    );
+  if (match) {
+    return match[0].replace(/\s+/g, " ").trim();
+  }
+  return `if (${settings.map((key) => `!${key}`).join(" || ")}) { return { status: "error", ... }; }`;
 }
 
 export function buildExecutionExercise(
@@ -219,7 +250,7 @@ export function buildExecutionExercise(
       evidenceId: item.id,
       path: item.path,
       startLine: item.start_line,
-      expression: `if (${settings.map((key) => `!${key}`).join(" || ")}) { return { status: "error" }; }`,
+      expression: settingsGateExpression(source, settings),
       prompt: "With the settings toggled above, what does this guard do next?",
       hint: "The || (OR) condition stops execution as soon as any single required setting is missing.",
       note: `${BASE_NOTE} An attempted fetch does not confirm external delivery.`,
@@ -235,7 +266,7 @@ export function buildExecutionExercise(
     const expr =
       firstMatchingLine(
         source,
-        /^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)\s*;?$/,
+        /^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)[ \t]*;?[ \t]*$/,
       ) ?? "return value.trim().toLowerCase()";
     return {
       kind: "choice-scenario",
@@ -415,11 +446,13 @@ export function buildExecutionExercise(
   }
 
   if (observation.title === "Return a result or say it was not found") {
+    const guardPattern =
+      /if\s*\(!(\w+)\)\s*return \w+\.status\(404\)\.json\(/;
     const expr =
-      firstMatchingLine(
-        source,
-        /if\s*\(!\w+\)\s*return \w+\.status\(404\)\.json\(/,
-      ) ?? "if (!item) return res.status(404).json(...)";
+      firstMatchingLine(source, guardPattern) ??
+      "if (!item) return res.status(404).json(...)";
+    const guardMatch = guardPattern.exec(source);
+    const guardVar = guardMatch?.[1] ?? "item";
     return {
       kind: "choice-scenario",
       variant: "not-found-404",
@@ -439,14 +472,13 @@ export function buildExecutionExercise(
           resolution: {
             options: [
               { id: "status-404", label: "Returns HTTP 404 JSON" },
-              { id: "json", label: "Returns the found JSON result" },
+              { id: "json", label: "Takes the follow-up JSON response path" },
             ],
             correctId: "status-404",
-            explanation:
-              "When the lookup yields a falsy value, !result is true and the handler returns HTTP 404 immediately.",
+            explanation: `When ${guardVar} is falsy, !${guardVar} is true and the handler returns HTTP 404 immediately.`,
             trace: [
-              { label: "Lookup result", value: "null (falsy)" },
-              { label: "Guard check (!result)", value: "true" },
+              { label: "Lookup result", value: "null or undefined (falsy)" },
+              { label: `Guard check (!${guardVar})`, value: "true" },
               { label: "Response", value: "Early return HTTP 404 JSON" },
             ],
           },
@@ -457,15 +489,14 @@ export function buildExecutionExercise(
           resolution: {
             options: [
               { id: "status-404", label: "Returns HTTP 404 JSON" },
-              { id: "json", label: "Returns the found JSON result" },
+              { id: "json", label: "Takes the follow-up JSON response path" },
             ],
             correctId: "json",
-            explanation:
-              "When the lookup yields a truthy object, the 404 guard is skipped and the following JSON response runs.",
+            explanation: `When ${guardVar} is truthy, the 404 guard is skipped. This snippet also contains a JSON return, though the exact response payload depends on surrounding code.`,
             trace: [
               { label: "Lookup result", value: "{ id: 1 } (truthy)" },
-              { label: "Guard check (!result)", value: "false" },
-              { label: "Response", value: "Follow-up JSON response" },
+              { label: `Guard check (!${guardVar})`, value: "false" },
+              { label: "Response", value: "Follow-up JSON response path" },
             ],
           },
         },
@@ -475,8 +506,10 @@ export function buildExecutionExercise(
 
   if (observation.title === "Give the caller a tracking number") {
     const expr =
-      firstMatchingLine(source, /return \w+\([^\n]*\bjob_id\s*=/) ??
-      "status_code=202 / return ...(job_id=...)";
+      matchedLines(source, [
+        /status_code\s*=\s*202\b/,
+        /return \w+\([^\n]*\bjob_id\s*=/,
+      ]) ?? "status_code=202 / return ...(job_id=...)";
     return {
       kind: "choice-scenario",
       variant: "job-202",
@@ -524,8 +557,10 @@ export function buildExecutionExercise(
 
   if (observation.title === "Claim work to process") {
     const expr =
-      firstMatchingLine(source, /\.status\s*=\s*["']running["']/) ??
-      'job.status = "running"';
+      matchedLines(source, [
+        /\.with_for_update\(/,
+        /\.status\s*=\s*["']running["']/,
+      ]) ?? 'with_for_update()\njob.status = "running"';
     return {
       kind: "choice-scenario",
       variant: "claim-work",
@@ -535,14 +570,14 @@ export function buildExecutionExercise(
       startLine: item.start_line,
       expression: expr,
       prompt:
-        "After locking a waiting row with with_for_update(), what status is written?",
-      hint: "Look at the status assignment immediately paired with the row lock.",
-      note: `${BASE_NOTE} This source cannot confirm any particular job ran.`,
+        "In this row-locking snippet, what status value is assigned?",
+      hint: "Look at the status assignment paired with the with_for_update() lock in the cited lines.",
+      note: `${BASE_NOTE} This source cannot confirm row state, ordering, or that any particular job ran.`,
       sampleLabel: "Row state",
       scenarios: [
         {
           id: "claim-row",
-          label: "Waiting job selected",
+          label: "Row-locking snippet",
           resolution: {
             options: [
               { id: "running", label: '"running"' },
@@ -550,13 +585,13 @@ export function buildExecutionExercise(
             ],
             correctId: "running",
             explanation:
-              'The worker locks the selected row and sets its status to "running". This source does not confirm that any particular job finished running.',
+              'The snippet assigns .status = "running" alongside with_for_update(). This pattern check does not confirm the prior row state, ordering on the same object, or that any particular job finished running.',
             trace: [
-              { label: "Lock row", value: "with_for_update()" },
-              { label: "Update field", value: '.status = "running"' },
+              { label: "Lock pattern", value: "with_for_update()" },
+              { label: "Status assignment", value: '.status = "running"' },
               {
                 label: "Evidence boundary",
-                value: "Cannot confirm a specific job ran",
+                value: "Cannot confirm prior state or that a specific job ran",
               },
             ],
           },

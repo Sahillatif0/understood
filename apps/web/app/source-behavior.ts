@@ -193,7 +193,7 @@ export function teachingObservation(source: string) {
         "An early return sends HTTP 404 for a falsy lookup value. The following response sends JSON for the other path.",
     };
   }
-  if (/^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)\s*;?$/m.test(source)) {
+  if (/^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)[ \t]*;?[ \t]*\r?$/m.test(source)) {
     return {
       title: "Clean up the label",
       experiment: "string-normalization" as const,
