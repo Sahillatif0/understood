@@ -10,3 +10,10 @@
  color-scheme:light;color:var(--ink);font:15px/1.5 var(--fg-sans);
 }
 
+
+
+.studio.fg-workspace[data-theme=dark]{
+ color-scheme:dark;--ink:#f6f5fd;--quiet:#c5c1d5;--violet:#cab5ff;--wash:#42365c;--solid:#302e40;--edge:#ffffff21;--fg-rule:#b9b1d33b;
+ --glass:linear-gradient(145deg,#3f3a54db,#292739ba);--shadow:0 12px 28px #0a061f26;--fg-paper:#242332;--color-warn:#ffc690
+}
+
