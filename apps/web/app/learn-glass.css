@@ -686,3 +686,37 @@
   line-height: 1.6;
   color: var(--quiet);
 }
+
+.studio details.fg-teacher {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  padding: 16px var(--learn-pad);
+  box-shadow: var(--shadow);
+}
+.studio .fg-teacher > summary {
+  padding-block: 3px;
+  letter-spacing: -0.02em;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.studio .fg-teacher summary::marker {
+  color: var(--violet);
+}
+.studio .fg-teacher > div {
+  padding-top: 14px;
+  border-top: 1px solid var(--learn-divider);
+}
+.studio .fg-teacher > div > p {
+  max-width: 73ch;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+.studio .fg-teacher .fg-teaching-check {
+  padding-block: 12px;
+  margin-top: 14px;
+  border-top: 1px solid var(--learn-divider);
+}
+.studio .fg-teacher .fg-teaching-check[open] > summary {
+  margin-bottom: 12px;
+}
