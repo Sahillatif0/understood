@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 import {
-  type Activity,
   LearningHistory,
   LearningReviews,
   type LessonFocus,
