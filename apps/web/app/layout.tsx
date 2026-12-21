@@ -6,6 +6,7 @@ import "./field-guide.css";
 import "./workspace-refresh.css";
 import "./workbench-layout.css";
 import "./beta-workbench.css";
+import "./studio.css";
 
 export const metadata: Metadata = {
   title: "Understood",

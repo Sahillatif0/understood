@@ -22,6 +22,8 @@ import {
   revisionLabel,
   type Version,
 } from "./api";
+import {StudioIcon} from "./studio-icon";
+import {useAppearance} from "./appearance";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { CodeGuide } from "./code-guide";
@@ -87,6 +89,7 @@ export function Workspace() {
 }
 
 function Explorer() {
+ const {mode,toggle}=useAppearance();
   const client = useQueryClient();
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
   const [selectedId, selectRepository] = useState<string>();
@@ -301,15 +304,15 @@ function Explorer() {
 
   return (
     <div
-      className="field-guide fg-workspace"
+      className="field-guide fg-workspace studio"
       data-tab={tab.toLowerCase()}
-      data-theme="light"
+      data-theme={mode}
     >
       <a className="fg-skip" href="#guide-main">
         Skip to content
       </a>
-      <header className="fg-header">
-        <div className="fg-brand">
+      <header className="studio-bar">
+        <div className="studio-brand">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <path
               fill="currentColor"
@@ -317,14 +320,13 @@ function Explorer() {
             />
             <path fill="currentColor" opacity=".48" d="M12 5h8v7h-8z" />
           </svg>
-          Understood<span aria-hidden="true">.</span>
+          Understood
         </div>
-        <p className="fg-header-tagline">Read the code. Review what changed.</p>
         {version && !importOpen && (
           <>
             <button
               type="button"
-              className="guide-menu action"
+              className="studio-menu action"
               aria-expanded={menuOpen}
               aria-controls="guide-nav"
               onClick={() => setMenuOpen(!menuOpen)}
@@ -334,64 +336,25 @@ function Explorer() {
             <nav
               id="guide-nav"
               aria-label="Project navigation"
-              className="fg-navigation"
+              className="studio-nav"
               data-expanded={menuOpen}
             >
-              {repository && (
-                <span className="fg-project-rail-title">
-                  {projectDisplayName(repository)}
-                </span>
-              )}
               {pageLinks.map((item) => (
                 <button
                   key={item}
                   type="button"
                   aria-current={activePage === item ? "page" : undefined}
                   onClick={() => openPage(item)}
-                  className="fg-nav-item"
+                  className="studio-link"
                 >
-                  {item === "Ask" ? (
-                    <svg
-                      aria-hidden="true"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="1.55"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 8h8m-8 5h5" />
-                    </svg>
-                  ) : (
-                    <GuideIcon name={item} />
-                  )}
                   {pageLabels[item]}
                 </button>
               ))}
             </nav>
           </>
         )}
-        <div className="fg-header-tools">
-          {repository && (
-            <label className="fg-project-picker">
-              <GuideIcon name="Understand" />
-              <select
-                aria-label="Project"
-                className="action"
-                value={repository.id}
-                onChange={(event) => openRepository(event.target.value)}
-              >
-                {repositories.data?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.source_kind !== "github"
-                      ? item.name
-                      : item.source_key.replace("github:", "")}
-                  </option>
-                ))}
-              </select>
-              <span>Current project</span>
-            </label>
-          )}
+        <div className="studio-tools">
+          <button type="button" onClick={toggle} title={mode==="dark"?"Use light mode":"Use dark mode"}>{mode==="dark"?<StudioIcon name="sun"/>:<GuideIcon name="Moon"/>}</button>
           <GuideCommands
             commands={[
               ...(version
@@ -418,15 +381,15 @@ function Explorer() {
           {repository && (
             <button
               type="button"
-              className="action"
-              onClick={() => setImportOpen(!importOpen)}
+              aria-label={importOpen?"Close import":"Import project"} title={importOpen?"Close import":"Import project"}
+ onClick={() => setImportOpen(!importOpen)}
             >
-              {importOpen ? "Close import" : "Import project"}
+              <StudioIcon name={importOpen?"close":"plus"}/>
             </button>
           )}
           {repository && (
-            <details className="fg-workspace-settings relative">
-              <summary className="action cursor-pointer">Settings</summary>
+            <details className="studio-settings relative">
+              <summary title="Settings"><StudioIcon name="settings"/><span className="sr-only">Settings</span></summary>
               <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <p className="text-muted">
                   Configure the provider in the project’s .env file and restart
@@ -516,6 +479,27 @@ function Explorer() {
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
+{repository && !importOpen && <div className="studio-context"><strong>{projectDisplayName(repository)}</strong>          {repository && (
+            <label className="studio-project">
+              <GuideIcon name="Understand" />
+              <select
+                aria-label="Project"
+                
+                value={repository.id}
+                onChange={(event) => openRepository(event.target.value)}
+              >
+                {repositories.data?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.source_kind !== "github"
+                      ? item.name
+                      : item.source_key.replace("github:", "")}
+                  </option>
+                ))}
+              </select>
+              
+            </label>
+          )}
+</div>}
         {cleanupError && <p role="alert">{cleanupError}</p>}
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
