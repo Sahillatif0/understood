@@ -1,0 +1,130 @@
+.fg-exec-exercise {
+  display: grid;
+  gap: 0.7rem;
+  border-top: 1px solid var(--fg-rule);
+  margin-top: 0.75rem;
+  padding-top: 0.85rem;
+}
+
+.fg-exec-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.fg-exec-header h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.fg-exec-code {
+  display: block;
+  overflow-x: auto;
+  padding: 0.55rem 0.75rem;
+  border-radius: 5px;
+  border: 1px solid var(--fg-rule);
+  background: color-mix(in srgb, var(--fg-light) 72%, transparent);
+  font: 0.85rem / 1.45 var(--fg-mono);
+  color: var(--fg-ink);
+}
+
+.fg-exec-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.fg-exec-group legend {
+  font-weight: 600;
+  font-size: 0.92rem;
+  margin-bottom: 0.25rem;
+}
+
+.fg-exec-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.fg-exec-choices button {
+  min-block-size: 44px;
+  text-align: left;
+}
+
+.fg-exec-choices button[aria-pressed="true"] {
+  border-color: var(--fg-rust);
+  background: color-mix(in srgb, var(--fg-light) 88%, var(--fg-rust) 12%);
+}
+
+.fg-exec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--fg-rule);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg-light) 65%, transparent);
+  cursor: pointer;
+}
+
+.fg-exec-toggle input {
+  accent-color: var(--fg-rust);
+}
+
+.fg-exec-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+
+.fg-exec-controls button {
+  min-block-size: 44px;
+}
+
+.fg-exec-hint {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-left: 2px solid var(--fg-rule);
+  background: color-mix(in srgb, var(--fg-light) 60%, transparent);
+  color: var(--fg-ink);
+  font-size: 0.9rem;
+}
+
+.fg-exec-feedback {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.65rem 0.85rem;
+  border-left: 3px solid var(--fg-rust);
+  background: var(--fg-light);
+}
+
+.fg-exec-feedback[data-correct="true"] {
+  border-left-color: #355e3b;
+}
+
+.fg-exec-trace {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+.fg-exec-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--fg-muted);
+}
+
+.fg-exec-exercise :is(button, input):focus-visible {
+  outline: 2px solid var(--fg-rust);
+  outline-offset: 2px;
+}
