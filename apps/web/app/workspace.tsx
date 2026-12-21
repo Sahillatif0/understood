@@ -1521,7 +1521,8 @@ function ProjectExperience({
             </section>
           )}
         {tab === "Knowledge" && !lesson && suggestedLesson && (
-          <section className="fg-editorial-entry">
+          <details className="fg-editorial-entry">
+            <summary>Explore a suggested code change</summary>
             <p className="fg-kicker">Learn from your code</p>
             <h2>How a filter decides what to keep</h2>
             <DepthSelect
@@ -1560,7 +1561,7 @@ function ProjectExperience({
                 </button>
               )}
             </div>
-          </section>
+          </details>
         )}
         {tab === "Knowledge" && (
           <Knowledge
