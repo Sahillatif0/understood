@@ -48,3 +48,15 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio-nav button:is([aria-current],:hover){background:var(--solid);color:var(--ink);box-shadow:0 4px 12px #47386b0e}
 .studio-menu{display:none}
 
+
+
+.studio-tools>button,.studio-tools>details>summary{display:grid;place-items:center;width:44px;height:44px;color:var(--ink);list-style:none}
+.studio-tools>button svg,.studio-tools summary svg,.studio-project svg{width:20px;height:20px}
+.studio-tools .fg-command-trigger span,.studio-tools .fg-command-trigger kbd,.studio-tools summary::-webkit-details-marker{display:none}
+.studio .studio-tools .fg-command-trigger{width:44px;height:44px;padding:0;min-width:0;display:grid;place-items:center;color:var(--ink);background:var(--glass);border-radius:50%}
+.studio-tools details>div{background:var(--solid);border:1px solid var(--fg-rule);color:var(--ink);border-radius:20px;box-shadow:0 15px 55px #27223c29;width:min(340px,85vw);max-height:75dvh;overflow:auto;padding:20px}
+.studio-project{padding:7px 12px;max-width:100%;font-size:14px}
+.studio-project select{max-width:min(50vw,280px);background:transparent;text-overflow:ellipsis}
+.studio-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 16px;flex-wrap:wrap}
+.studio-context strong{font-size:20px;letter-spacing:-.6px;font-weight:600}
+
