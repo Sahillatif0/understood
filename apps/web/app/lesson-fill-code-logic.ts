@@ -28,6 +28,8 @@ export type SelectFillCodeOptions = {
   conceptId?: string;
 };
 
+export type SupportedLanguage = "python" | "typescript" | "javascript";
+
 export type FillCodeInputMode = "choice" | "text";
 
 export type FillCodeNormalizeMode =
@@ -61,7 +63,7 @@ export type FillCodeExercise = {
   path: string;
   startLine: number;
   excerptStartLine: number;
-  language: "python" | "typescript" | "javascript";
+  language: SupportedLanguage;
   beforeBlank: string;
   afterBlank: string;
   expectedDisplay: string;
@@ -104,23 +106,36 @@ const TYPE_GUARD_RE =
   /^[ \t]*(if \(typeof [\w$]+ !== ['"]string['"]\) return \w+\.sendStatus\()(400)(\)[ \t]*;?[ \t]*)$/;
 
 const NOT_FOUND_GUARD_RE =
-  /^[ \t]*(if\s*\(!(\w+)\)\s*return \w+\.status\()(404)(\)\.json\([\s\S]*)$/;
+  /^[ \t]*(if\s*\(!([A-Za-z_]\w*)\)\s*return ([A-Za-z_]\w*)\.status\()(404)(\)\.json\([^)\n]*\)[ \t]*;?[ \t]*)$/;
 
-const NOT_FOUND_FOLLOWUP_RE = /\breturn\s+\w+\.json\(/;
+const NOT_FOUND_RETURN_RE = /^[ \t]*return ([A-Za-z_]\w*)\.json\(/;
 
-const JOB_202_DECORATOR_RE = /^([\s\S]*?\bstatus_code\s*=\s*)(202)(\b[\s\S]*)$/;
+const JOB_202_DECORATOR_RE =
+  /^([ \t]*@[A-Za-z_]\w*\.(?:get|post|put|patch|delete)\([^\n]*\bstatus_code\s*=\s*)(202)(\b[^\n]*)$/;
 
-const JOB_202_RETURN_RE = /\breturn\s+\w+\([^\n]*\bjob_id\s*=/;
+const JOB_ANY_STATUS_RE = /\bstatus_code\s*=\s*\d+/;
 
-const CLAIM_LOCK_RE = /\.with_for_update\(/;
+const JOB_202_RETURN_RE = /\breturn\s+[A-Za-z_]\w*\([^\n]*\bjob_id\s*=/;
+
+const PY_DEF_RE = /^([ \t]*)(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(/;
+
+const PY_CLASS_RE = /^([ \t]*)class\s+[A-Za-z_]\w*/;
+
+const PY_DECORATOR_RE = /^[ \t]*@[A-Za-z_]/;
+
+const CLAIM_LOCK_ASSIGN_RE =
+  /^([ \t]*)([A-Za-z_]\w*)\s*=\s*[^\n]*\.with_for_update\(/;
 
 const CLAIM_STATUS_RE =
-  /^[ \t]*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.status\s*=\s*)(['"])(running)\2([ \t]*)$/;
+  /^([ \t]*)(([A-Za-z_]\w*)\.status\s*=\s*)(['"])(running)\4([ \t]*)$/;
 
 const ANY_STATUS_ASSIGN_RE =
   /^[ \t]*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.status\s*=\s*(['"])([^'"]+)\1[ \t]*$/;
 
-const SUM_LINE_RE = /^[ \t]*return (sum)\(([\w]+)\)[ \t]*$/;
+const SUM_LINE_RE = /^[ \t]*return (sum)\(([A-Za-z_]\w*)\)[ \t]*$/;
+
+const JS_FUNC_BOUNDARY_RE =
+  /\b(?:async\s+)?function\b|=>\s*\{|\bclass\s+[A-Za-z_$]/;
 
 export function fillCodeExerciseKey(exercise: FillCodeExercise): string {
   return `${exercise.evidenceId}:fill:${exercise.variant}:${exercise.startLine}`;
@@ -151,91 +166,339 @@ export function normalizeFillAnswer(
   return trimmed.replace(/\s+/g, " ");
 }
 
-function inferLanguage(path: string): "python" | "typescript" | "javascript" {
-  const lower = path.toLowerCase();
+/**
+ * Returns the supported language for a file path, or undefined if the
+ * extension is not supported for deterministic fill-in-code parsing.
+ */
+export function inferLanguage(path: string): SupportedLanguage | undefined {
+  const lower = path.trim().toLowerCase();
   if (lower.endsWith(".py")) return "python";
-  if (lower.endsWith(".js") || lower.endsWith(".jsx") || lower.endsWith(".mjs"))
+  if (
+    lower.endsWith(".ts") ||
+    lower.endsWith(".tsx") ||
+    lower.endsWith(".mts") ||
+    lower.endsWith(".cts")
+  ) {
+    return "typescript";
+  }
+  if (
+    lower.endsWith(".js") ||
+    lower.endsWith(".jsx") ||
+    lower.endsWith(".mjs") ||
+    lower.endsWith(".cjs")
+  ) {
     return "javascript";
-  return "typescript";
+  }
+  return undefined;
 }
 
 function formatCitation(path: string, line: number): string {
   return `${path}:${line}`;
 }
 
+type MaskedSource = {
+  lines: string[];
+  hasComment: boolean[];
+  ambiguous: boolean;
+};
+
 /**
- * Splits source into lines while blanking out lines that lie inside
- * C-style block comments, Python triple-quoted strings, or single-line comments.
- * Preserves array length so index === offset from item.start_line.
+ * Character-level state-machine lexer that masks comments, multiline
+ * template literals (JS/TS), and triple-quoted strings (Python) while
+ * preserving exact line indices (1 newline in -> 1 newline out).
+ *
+ * Sets `ambiguous: true` when it encounters unterminated strings/comments
+ * or nested JS template interpolations (`${...}`) so callers conservatively
+ * decline to generate an exercise.
  */
-function maskNonCodeLines(
+export function maskNonCodeLines(
   source: string,
-  language: "python" | "typescript" | "javascript",
-): string[] {
-  const rawLines = source.replace(/\r\n/g, "\n").split("\n");
-  const out: string[] = [];
-  let inBlockComment = false;
-  let tripleQuote: '"""' | "'''" | null = null;
+  language: SupportedLanguage,
+): MaskedSource {
+  const normalized = source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const chars: string[] = [];
+  const hasComment: boolean[] = [false];
+  let lineIndex = 0;
+  let ambiguous = false;
 
-  for (const line of rawLines) {
-    const trimmed = line.trim();
+  const markComment = () => {
+    hasComment[lineIndex] = true;
+  };
+  const pushNewline = () => {
+    chars.push("\n");
+    lineIndex++;
+    hasComment[lineIndex] = false;
+  };
 
-    if (inBlockComment) {
-      out.push("");
-      if (trimmed.includes("*/")) {
-        inBlockComment = false;
-      }
-      continue;
-    }
+  if (language === "python") {
+    type PyState =
+      | "code"
+      | "lineComment"
+      | "singleQuote"
+      | "doubleQuote"
+      | "tripleSingle"
+      | "tripleDouble";
+    let state: PyState = "code";
 
-    if (tripleQuote) {
-      out.push("");
-      const count = line.split(tripleQuote).length - 1;
-      if (count % 2 === 1) {
-        tripleQuote = null;
-      }
-      continue;
-    }
+    for (let i = 0; i < normalized.length; i++) {
+      const ch = normalized[i];
+      const next3 = normalized.slice(i, i + 3);
 
-    if (language === "python") {
-      if (trimmed.startsWith("#")) {
-        out.push("");
-        continue;
-      }
-      const dqCount = line.split('"""').length - 1;
-      const sqCount = line.split("'''").length - 1;
-      if (dqCount > 0) {
-        out.push("");
-        if (dqCount % 2 === 1) tripleQuote = '"""';
-        continue;
-      }
-      if (sqCount > 0) {
-        out.push("");
-        if (sqCount % 2 === 1) tripleQuote = "'''";
-        continue;
-      }
-    } else {
-      if (trimmed.startsWith("//") || trimmed.startsWith("*")) {
-        out.push("");
-        continue;
-      }
-      if (trimmed.startsWith("/*")) {
-        out.push("");
-        if (!trimmed.includes("*/")) {
-          inBlockComment = true;
+      if (state === "lineComment") {
+        if (ch === "\n") {
+          state = "code";
+          pushNewline();
+        } else {
+          chars.push(" ");
         }
         continue;
       }
-      if (trimmed.startsWith("*/")) {
-        out.push("");
+
+      if (state === "tripleDouble" || state === "tripleSingle") {
+        const delim = state === "tripleDouble" ? '"""' : "'''";
+        if (ch === "\\" && i + 1 < normalized.length) {
+          const escaped = normalized[i + 1];
+          chars.push(" ");
+          if (escaped === "\n") {
+            pushNewline();
+          } else {
+            chars.push(" ");
+          }
+          i++;
+          continue;
+        }
+        if (next3 === delim) {
+          chars.push(" ", " ", " ");
+          i += 2;
+          state = "code";
+          continue;
+        }
+        if (ch === "\n") {
+          pushNewline();
+        } else {
+          chars.push(" ");
+        }
         continue;
+      }
+
+      if (state === "singleQuote" || state === "doubleQuote") {
+        const quote = state === "singleQuote" ? "'" : '"';
+        if (ch === "\\" && i + 1 < normalized.length) {
+          const escaped = normalized[i + 1];
+          chars.push(ch);
+          if (escaped === "\n") {
+            // Line continuation inside Python string is ambiguous for single-line patterns.
+            ambiguous = true;
+            pushNewline();
+          } else {
+            chars.push(escaped);
+          }
+          i++;
+          continue;
+        }
+        if (ch === "\n") {
+          ambiguous = true;
+          state = "code";
+          pushNewline();
+          continue;
+        }
+        chars.push(ch);
+        if (ch === quote) {
+          state = "code";
+        }
+        continue;
+      }
+
+      // state === "code"
+      if (ch === "#") {
+        markComment();
+        state = "lineComment";
+        chars.push(" ");
+        continue;
+      }
+      if (next3 === '"""') {
+        markComment();
+        state = "tripleDouble";
+        chars.push(" ", " ", " ");
+        i += 2;
+        continue;
+      }
+      if (next3 === "'''") {
+        markComment();
+        state = "tripleSingle";
+        chars.push(" ", " ", " ");
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        state = "doubleQuote";
+        chars.push(ch);
+        continue;
+      }
+      if (ch === "'") {
+        state = "singleQuote";
+        chars.push(ch);
+        continue;
+      }
+      if (ch === "\n") {
+        pushNewline();
+      } else {
+        chars.push(ch);
       }
     }
 
-    out.push(line);
+    if (state !== "code" && state !== "lineComment") {
+      ambiguous = true;
+    }
+  } else {
+    // JavaScript / TypeScript
+    type JsState =
+      | "code"
+      | "lineComment"
+      | "blockComment"
+      | "singleQuote"
+      | "doubleQuote"
+      | "template";
+    let state: JsState = "code";
+
+    for (let i = 0; i < normalized.length; i++) {
+      const ch = normalized[i];
+      const next = normalized[i + 1];
+
+      if (state === "lineComment") {
+        if (ch === "\n") {
+          state = "code";
+          pushNewline();
+        } else {
+          chars.push(" ");
+        }
+        continue;
+      }
+
+      if (state === "blockComment") {
+        if (ch === "*" && next === "/") {
+          markComment();
+          chars.push(" ", " ");
+          i++;
+          state = "code";
+          continue;
+        }
+        if (ch === "\n") {
+          pushNewline();
+        } else {
+          markComment();
+          chars.push(" ");
+        }
+        continue;
+      }
+
+      if (state === "template") {
+        if (ch === "\\" && i + 1 < normalized.length) {
+          const escaped = normalized[i + 1];
+          chars.push(" ");
+          if (escaped === "\n") {
+            pushNewline();
+          } else {
+            chars.push(" ");
+          }
+          i++;
+          continue;
+        }
+        if (ch === "$" && next === "{") {
+          // Template interpolations can nest quotes/braces/templates arbitrarily.
+          ambiguous = true;
+          chars.push(" ", " ");
+          i++;
+          continue;
+        }
+        if (ch === "`") {
+          chars.push(" ");
+          state = "code";
+          continue;
+        }
+        if (ch === "\n") {
+          pushNewline();
+        } else {
+          chars.push(" ");
+        }
+        continue;
+      }
+
+      if (state === "singleQuote" || state === "doubleQuote") {
+        const quote = state === "singleQuote" ? "'" : '"';
+        if (ch === "\\" && i + 1 < normalized.length) {
+          const escaped = normalized[i + 1];
+          chars.push(ch);
+          if (escaped === "\n") {
+            ambiguous = true;
+            pushNewline();
+          } else {
+            chars.push(escaped);
+          }
+          i++;
+          continue;
+        }
+        if (ch === "\n") {
+          ambiguous = true;
+          state = "code";
+          pushNewline();
+          continue;
+        }
+        chars.push(ch);
+        if (ch === quote) {
+          state = "code";
+        }
+        continue;
+      }
+
+      // state === "code"
+      if (ch === "/" && next === "/") {
+        markComment();
+        state = "lineComment";
+        chars.push(" ", " ");
+        i++;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        markComment();
+        state = "blockComment";
+        chars.push(" ", " ");
+        i++;
+        continue;
+      }
+      if (ch === "`") {
+        markComment();
+        state = "template";
+        chars.push(" ");
+        continue;
+      }
+      if (ch === '"') {
+        state = "doubleQuote";
+        chars.push(ch);
+        continue;
+      }
+      if (ch === "'") {
+        state = "singleQuote";
+        chars.push(ch);
+        continue;
+      }
+      if (ch === "\n") {
+        pushNewline();
+      } else {
+        chars.push(ch);
+      }
+    }
+
+    if (state !== "code" && state !== "lineComment") {
+      ambiguous = true;
+    }
   }
 
-  return out;
+  return {
+    lines: chars.join("").split("\n"),
+    hasComment,
+    ambiguous,
+  };
 }
 
 function findMatchingLines(
@@ -245,7 +508,7 @@ function findMatchingLines(
   const matches: { index: number; line: string; match: RegExpExecArray }[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (!line) continue;
+    if (!line.trim()) continue;
     const match = pattern.exec(line);
     if (match) {
       matches.push({ index, line, match });
@@ -254,47 +517,26 @@ function findMatchingLines(
   return matches;
 }
 
-function hasUnsafeTrailingComment(
-  line: string,
-  language: "python" | "typescript" | "javascript",
-): boolean {
-  // Reject lines with trailing comments outside string literals so we never
-  // ignore contradicting inline comments in adversarial excerpts.
-  let quote: string | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quote) {
-      if (ch === "\\" && i + 1 < line.length) {
-        i++;
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (language === "python" && ch === "#") return true;
-    if (
-      language !== "python" &&
-      ch === "/" &&
-      (line[i + 1] === "/" || line[i + 1] === "*")
-    ) {
-      return true;
-    }
+function lineIndent(line: string): number {
+  let count = 0;
+  for (const ch of line) {
+    if (ch === " ") count++;
+    else if (ch === "\t") count += 4;
+    else break;
   }
-  return false;
+  return count;
 }
 
 function buildCollectionFilterFill(
   item: LessonEvidenceInput,
-  lines: string[],
+  masked: MaskedSource,
   parsers: FillCodeParsers,
 ): FillCodeExercise | undefined {
-  const matches = findMatchingLines(lines, FILTER_LINE_RE);
+  const matches = findMatchingLines(masked.lines, FILTER_LINE_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
+  if (masked.hasComment[hit.index]) return undefined;
+
   const [, loopVar, collection, negatedRaw, quote, field] = hit.match;
   const negated = Boolean(negatedRaw);
   const target = `${negated ? "not " : ""}${loopVar}[${quote}${field}${quote}]`;
@@ -338,11 +580,11 @@ function buildCollectionFilterFill(
     acceptedAnswers: [target],
     options,
     correctOptionId: "correct",
-    prompt: `Choose the condition that matches the filter in ${formatCitation(item.path, startLine)}.`,
+    prompt: `Choose the condition that keeps each ${loopVar} in ${collection} when "${field}" is ${negated ? "falsy" : "truthy"}.`,
     inputLabel: "Filter condition",
     hint: negated
-      ? `The cited comprehension checks that "${field}" on each ${loopVar} is falsy using "not".`
-      : `The cited comprehension keeps each ${loopVar} when "${field}" is truthy.`,
+      ? `Apply Python's negation keyword before testing "${field}" on the loop variable ${loopVar}.`
+      : `Test "${field}" directly on the loop variable ${loopVar}, not on the collection ${collection}.`,
     explanation: `${summary} Indexing ${collection} instead of ${loopVar} would not test each item in the loop.`,
     note: BASE_NOTE,
     boundaryNote: DEFAULT_BOUNDARY,
@@ -352,9 +594,10 @@ function buildCollectionFilterFill(
 
 function buildSettingsGateFill(
   item: LessonEvidenceInput,
+  masked: MaskedSource,
   maskedSource: string,
-  lines: string[],
   parsers: FillCodeParsers,
+  language: SupportedLanguage,
 ): FillCodeExercise | undefined {
   const settings = parsers.settingsGate(maskedSource);
   if (!settings || settings.length < 2) return undefined;
@@ -362,16 +605,64 @@ function buildSettingsGateFill(
   const guardRe = new RegExp(
     `^[ \\t]*if\\s*\\((!${settings.join("\\s*\\|\\|\\s*!")})\\)`,
   );
-  const matches = findMatchingLines(lines, guardRe);
+  const matches = findMatchingLines(masked.lines, guardRe);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
-  const lineText = hit.line.trim();
-  const firstOpIndex = lineText.indexOf("||");
-  if (firstOpIndex === -1) return undefined;
+  if (masked.hasComment[hit.index]) return undefined;
 
-  const beforeBlank = lineText.slice(0, firstOpIndex);
-  const afterBlank = lineText.slice(firstOpIndex + 2);
+  const lineText = hit.line.trim();
   const startLine = item.start_line + hit.index;
+
+  // For 2 settings, blank the single operator between them (no leaked || anywhere).
+  if (settings.length === 2) {
+    const firstOpIndex = lineText.indexOf("||");
+    if (firstOpIndex === -1) return undefined;
+    const beforeBlank = lineText.slice(0, firstOpIndex);
+    const afterBlank = lineText.slice(firstOpIndex + 2);
+    if (afterBlank.includes("||") || beforeBlank.includes("||")) {
+      return undefined;
+    }
+
+    return {
+      variant: "settings-gate",
+      inputMode: "choice",
+      title: "Complete the settings guard",
+      evidenceId: item.id,
+      path: item.path,
+      startLine,
+      excerptStartLine: item.start_line,
+      language,
+      beforeBlank,
+      afterBlank,
+      expectedDisplay: "||",
+      expectedValue: "||",
+      acceptedAnswers: ["||"],
+      options: [
+        { id: "and", label: "&& (all must be missing)", value: "&&" },
+        { id: "or", label: "|| (any missing triggers error)", value: "||" },
+        { id: "eq", label: "=== (equality check)", value: "===" },
+      ],
+      correctOptionId: "or",
+      prompt:
+        "Which operator stops execution as soon as any checked setting is missing?",
+      inputLabel: "Guard operator",
+      hint: "Choose the short-circuiting operator that evaluates to true when even one setting is absent.",
+      explanation: `The guard uses || so that if any of ${settings.join(", ")} is missing, it returns an error before the try { ... await fetch(...) } block.`,
+      note: BASE_NOTE,
+      boundaryNote:
+        "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
+      citationLabel: formatCitation(item.path, startLine),
+    };
+  }
+
+  // For 3+ settings, blank the entire condition expression so no sibling || leaks the answer.
+  const openParen = lineText.indexOf("(");
+  const closeParen = lineText.indexOf(")", openParen);
+  if (openParen === -1 || closeParen === -1) return undefined;
+
+  const fullOr = settings.map((s) => `!${s}`).join(" || ");
+  const fullAnd = settings.map((s) => `!${s}`).join(" && ");
+  const fullPresent = settings.join(" || ");
 
   return {
     variant: "settings-gate",
@@ -381,23 +672,22 @@ function buildSettingsGateFill(
     path: item.path,
     startLine,
     excerptStartLine: item.start_line,
-    language: inferLanguage(item.path),
-    beforeBlank,
-    afterBlank,
-    expectedDisplay: "||",
-    expectedValue: "||",
-    acceptedAnswers: ["||"],
+    language,
+    beforeBlank: lineText.slice(0, openParen + 1),
+    afterBlank: lineText.slice(closeParen),
+    expectedDisplay: fullOr,
+    expectedValue: fullOr,
+    acceptedAnswers: [fullOr],
     options: [
-      { id: "and", label: "&& (all must be missing)", value: "&&" },
-      { id: "or", label: "|| (any missing triggers error)", value: "||" },
-      { id: "eq", label: "=== (equality check)", value: "===" },
+      { id: "and", label: fullAnd, value: fullAnd },
+      { id: "or", label: fullOr, value: fullOr },
+      { id: "present", label: fullPresent, value: fullPresent },
     ],
     correctOptionId: "or",
-    prompt:
-      "Which operator stops execution as soon as any checked setting is missing?",
-    inputLabel: "Guard operator",
-    hint: "An early-return guard should trigger when the first setting OR the next setting is missing.",
-    explanation: `The guard uses || so that if any of ${settings.join(", ")} is missing, it returns an error before the try { ... await fetch(...) } block.`,
+    prompt: `Choose the guard condition that stops execution if any of ${settings.join(", ")} is missing.`,
+    inputLabel: "Guard condition",
+    hint: "Each setting must be negated, and the condition should trigger when even one is absent.",
+    explanation: `The guard uses ${fullOr} so that any missing setting returns an error before the try { ... await fetch(...) } block.`,
     note: BASE_NOTE,
     boundaryNote:
       "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
@@ -407,11 +697,14 @@ function buildSettingsGateFill(
 
 function buildStringNormFill(
   item: LessonEvidenceInput,
-  lines: string[],
+  masked: MaskedSource,
+  language: SupportedLanguage,
 ): FillCodeExercise | undefined {
-  const matches = findMatchingLines(lines, STRING_NORM_RE);
+  const matches = findMatchingLines(masked.lines, STRING_NORM_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
+  if (masked.hasComment[hit.index]) return undefined;
+
   const [, variableName, trailing] = hit.match;
   const startLine = item.start_line + hit.index;
   const semicolon = trailing.includes(";") ? ";" : "";
@@ -425,17 +718,17 @@ function buildStringNormFill(
     path: item.path,
     startLine,
     excerptStartLine: item.start_line,
-    language: inferLanguage(item.path),
+    language,
     beforeBlank: `return ${variableName}.trim().`,
     afterBlank: semicolon,
     expectedDisplay: "toLowerCase()",
     expectedValue: "toLowerCase()",
     acceptedAnswers: ["toLowerCase"],
     prompt:
-      "Type the JavaScript/TypeScript string method called after .trim() to normalize letter casing.",
+      "Type the string method called after .trim() to convert letters to lowercase (exact casing required).",
     inputLabel: "String method name",
     placeholder: "e.g. methodName()",
-    hint: "Outer whitespace is removed with .trim(); the next method converts letters to lowercase (camelCase).",
+    hint: "Use standard JavaScript camelCase for the method that turns uppercase letters into lowercase.",
     explanation:
       "The cited line chains .trim().toLowerCase() so leading and trailing spaces are removed first and uppercase letters become lowercase. Interior whitespace is kept.",
     note: BASE_NOTE,
@@ -446,13 +739,14 @@ function buildStringNormFill(
 
 function buildTypeGuardFill(
   item: LessonEvidenceInput,
-  lines: string[],
-  language: "python" | "typescript" | "javascript",
+  masked: MaskedSource,
+  language: SupportedLanguage,
 ): FillCodeExercise | undefined {
-  const matches = findMatchingLines(lines, TYPE_GUARD_RE);
+  const matches = findMatchingLines(masked.lines, TYPE_GUARD_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
-  if (hasUnsafeTrailingComment(hit.line, language)) return undefined;
+  if (masked.hasComment[hit.index]) return undefined;
+
   const [, before, statusCode, after] = hit.match;
   const startLine = item.start_line + hit.index;
 
@@ -471,10 +765,11 @@ function buildTypeGuardFill(
     expectedDisplay: statusCode,
     expectedValue: statusCode,
     acceptedAnswers: [statusCode],
-    prompt: 'Enter the HTTP status code returned when typeof is not "string".',
+    prompt:
+      'Enter the HTTP status code returned for a Bad Request when typeof is not "string".',
     inputLabel: "HTTP status code",
     placeholder: "3-digit code",
-    hint: "This guard rejects an invalid input type with the standard Bad Request status code.",
+    hint: "Use the standard 4xx client-error status code for a malformed or invalid request.",
     explanation:
       'When typeof does not equal "string", the early return sends HTTP 400 and skips the remaining handler code.',
     note: BASE_NOTE,
@@ -486,16 +781,35 @@ function buildTypeGuardFill(
 
 function buildNotFoundFill(
   item: LessonEvidenceInput,
-  maskedSource: string,
-  lines: string[],
-  language: "python" | "typescript" | "javascript",
+  masked: MaskedSource,
+  language: SupportedLanguage,
 ): FillCodeExercise | undefined {
-  if (!NOT_FOUND_FOLLOWUP_RE.test(maskedSource)) return undefined;
-  const matches = findMatchingLines(lines, NOT_FOUND_GUARD_RE);
+  const matches = findMatchingLines(masked.lines, NOT_FOUND_GUARD_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
-  if (hasUnsafeTrailingComment(hit.line, language)) return undefined;
-  const [, before, guardVar, statusCode, after] = hit.match;
+  if (masked.hasComment[hit.index]) return undefined;
+
+  const [, before, guardVar, resVar, statusCode, after] = hit.match;
+
+  // Verify a follow-up `return <resVar>.json(` exists AFTER the guard in the same block scope.
+  let braceDepth = 0;
+  let hasSameScopeFollowup = false;
+  for (let i = hit.index + 1; i < masked.lines.length; i++) {
+    const line = masked.lines[i];
+    if (!line.trim()) continue;
+    if (JS_FUNC_BOUNDARY_RE.test(line)) break;
+    const opens = (line.match(/\{/g) ?? []).length;
+    const closes = (line.match(/\}/g) ?? []).length;
+    if (braceDepth - closes < 0) break;
+    const retMatch = NOT_FOUND_RETURN_RE.exec(line);
+    if (retMatch && retMatch[1] === resVar && braceDepth === 0) {
+      hasSameScopeFollowup = true;
+      break;
+    }
+    braceDepth += opens - closes;
+  }
+  if (!hasSameScopeFollowup) return undefined;
+
   const startLine = item.start_line + hit.index;
 
   return {
@@ -513,11 +827,11 @@ function buildNotFoundFill(
     expectedDisplay: statusCode,
     expectedValue: statusCode,
     acceptedAnswers: [statusCode],
-    prompt: `Enter the HTTP status code returned when !${guardVar} is true.`,
+    prompt: `Enter the HTTP status code returned for a missing resource when !${guardVar} is true.`,
     inputLabel: "HTTP status code",
     placeholder: "3-digit code",
-    hint: "Use the standard HTTP status code for a resource that was not found.",
-    explanation: `When ${guardVar} is falsy, !${guardVar} triggers an early return with HTTP 404. The follow-up JSON response path runs otherwise.`,
+    hint: "Use the standard 4xx HTTP status code meaning the requested resource was not found.",
+    explanation: `When ${guardVar} is falsy, !${guardVar} triggers an early return with HTTP 404. A follow-up ${resVar}.json(...) return appears later in the same scope.`,
     note: BASE_NOTE,
     boundaryNote:
       "The exact JSON payload for the non-404 path depends on surrounding code not assumed here.",
@@ -527,15 +841,48 @@ function buildNotFoundFill(
 
 function buildJob202Fill(
   item: LessonEvidenceInput,
-  maskedSource: string,
-  lines: string[],
+  masked: MaskedSource,
 ): FillCodeExercise | undefined {
-  if (!JOB_202_RETURN_RE.test(maskedSource)) return undefined;
-  const anyStatusMatches = findMatchingLines(lines, /\bstatus_code\s*=\s*\d+/);
-  const matches = findMatchingLines(lines, JOB_202_DECORATOR_RE);
-  if (matches.length !== 1 || anyStatusMatches.length !== 1) return undefined;
-  const hit = matches[0];
-  if (hasUnsafeTrailingComment(hit.line, "python")) return undefined;
+  const anyStatusMatches = findMatchingLines(masked.lines, JOB_ANY_STATUS_RE);
+  const decoratorMatches = findMatchingLines(
+    masked.lines,
+    JOB_202_DECORATOR_RE,
+  );
+  if (decoratorMatches.length !== 1 || anyStatusMatches.length !== 1) {
+    return undefined;
+  }
+  const hit = decoratorMatches[0];
+  if (masked.hasComment[hit.index]) return undefined;
+
+  // Verify decorator directly attaches to a `def` line at the same indent level,
+  // and `return ...(job_id=...)` lives inside THAT function's body.
+  const decIndent = lineIndent(hit.line);
+  let defIndex = -1;
+  for (let i = hit.index + 1; i < masked.lines.length; i++) {
+    const line = masked.lines[i];
+    if (!line.trim()) continue;
+    if (lineIndent(line) !== decIndent) return undefined;
+    if (PY_DECORATOR_RE.test(line)) continue;
+    if (PY_DEF_RE.test(line)) {
+      defIndex = i;
+      break;
+    }
+    return undefined;
+  }
+  if (defIndex === -1) return undefined;
+
+  let hasScopedReturn = false;
+  for (let i = defIndex + 1; i < masked.lines.length; i++) {
+    const line = masked.lines[i];
+    if (!line.trim()) continue;
+    if (lineIndent(line) <= decIndent) break;
+    if (JOB_202_RETURN_RE.test(line) && !masked.hasComment[i]) {
+      hasScopedReturn = true;
+      break;
+    }
+  }
+  if (!hasScopedReturn) return undefined;
+
   const [, before, statusCode, after] = hit.match;
   const startLine = item.start_line + hit.index;
 
@@ -562,9 +909,9 @@ function buildJob202Fill(
     prompt:
       "Which HTTP status code matches an endpoint returning a job_id for later processing?",
     inputLabel: "HTTP status code",
-    hint: "HTTP 202 signals that work has been accepted, not that it has already finished.",
+    hint: "Choose the 2xx code defined for requests accepted for asynchronous processing rather than immediately completed.",
     explanation:
-      "The cited decorator sets status_code=202 alongside a return value containing job_id=. This establishes acceptance with a tracking reference.",
+      "The cited route decorator sets status_code=202 directly above a function returning job_id=. This establishes acceptance with a tracking reference.",
     note: BASE_NOTE,
     boundaryNote:
       "HTTP 202 does not prove the job finished; completion depends on subsequent processing.",
@@ -574,23 +921,51 @@ function buildJob202Fill(
 
 function buildClaimWorkFill(
   item: LessonEvidenceInput,
-  maskedSource: string,
-  lines: string[],
+  masked: MaskedSource,
 ): FillCodeExercise | undefined {
-  if (!CLAIM_LOCK_RE.test(maskedSource)) return undefined;
-  const allStatusAssigns = findMatchingLines(lines, ANY_STATUS_ASSIGN_RE);
-  const matches = findMatchingLines(lines, CLAIM_STATUS_RE);
-  if (matches.length !== 1 || allStatusAssigns.length !== 1) return undefined;
-  const hit = matches[0];
-  if (hasUnsafeTrailingComment(hit.line, "python")) return undefined;
-  const [, before, quote, value, after] = hit.match;
-  const startLine = item.start_line + hit.index;
+  const lockMatches = findMatchingLines(masked.lines, CLAIM_LOCK_ASSIGN_RE);
+  const allStatusAssigns = findMatchingLines(
+    masked.lines,
+    ANY_STATUS_ASSIGN_RE,
+  );
+  const statusMatches = findMatchingLines(masked.lines, CLAIM_STATUS_RE);
+  if (
+    lockMatches.length !== 1 ||
+    statusMatches.length !== 1 ||
+    allStatusAssigns.length !== 1
+  ) {
+    return undefined;
+  }
+
+  const lockHit = lockMatches[0];
+  const statusHit = statusMatches[0];
+  if (masked.hasComment[lockHit.index] || masked.hasComment[statusHit.index]) {
+    return undefined;
+  }
+
+  const [, , lockedVar] = lockHit.match;
+  const [, , before, statusVar, quote, value, after] = statusHit.match;
+
+  // Enforce exact same object, ordering (status after lock), and no intervening def/class.
+  if (lockedVar !== statusVar || statusHit.index <= lockHit.index) {
+    return undefined;
+  }
+  const lockIndent = lineIndent(lockHit.line);
+  for (let i = lockHit.index + 1; i < statusHit.index; i++) {
+    const line = masked.lines[i];
+    if (!line.trim()) continue;
+    if (lineIndent(line) < lockIndent) return undefined;
+    if (PY_DEF_RE.test(line) || PY_CLASS_RE.test(line)) return undefined;
+  }
+
+  const startLine = item.start_line + statusHit.index;
   const display = `${quote}${value}${quote}`;
+  const pending = `${quote}pending${quote}`;
+  const completed = `${quote}completed${quote}`;
 
   return {
     variant: "claim-work",
-    inputMode: "text",
-    normalizeMode: "string-literal",
+    inputMode: "choice",
     title: "Complete the claimed job status",
     evidenceId: item.id,
     path: item.path,
@@ -601,27 +976,33 @@ function buildClaimWorkFill(
     afterBlank: after.trimEnd(),
     expectedDisplay: display,
     expectedValue: display,
-    acceptedAnswers: [value],
-    prompt:
-      "Enter the status string assigned in this row-locking snippet (quotes optional).",
-    inputLabel: "Assigned status value",
-    placeholder: 'e.g. "status"',
-    hint: "Look at the word assigned to .status alongside with_for_update() in the cited snippet.",
-    explanation: `The cited line assigns .status = ${display} in a snippet containing with_for_update().`,
+    acceptedAnswers: [display],
+    options: [
+      { id: "pending", label: `${pending} (waiting)`, value: pending },
+      { id: "running", label: `${display} (in progress)`, value: display },
+      { id: "completed", label: `${completed} (finished)`, value: completed },
+    ],
+    correctOptionId: "running",
+    prompt: `Which status literal marks the locked row "${lockedVar}" as in progress?`,
+    inputLabel: "Assigned status literal",
+    hint: "Claiming a row transitions it to active execution rather than waiting or finished.",
+    explanation: `The cited snippet assigns ${statusVar}.status = ${display} after locking ${lockedVar} with with_for_update().`,
     note: BASE_NOTE,
     boundaryNote:
-      "This pattern check cannot confirm prior row state, ordering on the same object, or that any particular job ran.",
+      "This pattern check cannot confirm prior row state, concurrency guarantees, or that any particular job finished running.",
     citationLabel: formatCitation(item.path, startLine),
   };
 }
 
 function buildNumberTotalFill(
   item: LessonEvidenceInput,
-  lines: string[],
+  masked: MaskedSource,
 ): FillCodeExercise | undefined {
-  const matches = findMatchingLines(lines, SUM_LINE_RE);
+  const matches = findMatchingLines(masked.lines, SUM_LINE_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
+  if (masked.hasComment[hit.index]) return undefined;
+
   const [, fnName, collection] = hit.match;
   const startLine = item.start_line + hit.index;
 
@@ -656,76 +1037,113 @@ function buildNumberTotalFill(
   };
 }
 
-function buildFromObservation(
-  item: LessonEvidenceInput,
-  maskedSource: string,
-  lines: string[],
-  observation: TeachingObservation,
-  language: "python" | "typescript" | "javascript",
-): FillCodeExercise | undefined {
-  if (observation.kind === "string-normalization") {
-    return buildStringNormFill(item, lines);
-  }
-  if (observation.kind === "type-guard-400") {
-    return buildTypeGuardFill(item, lines, language);
-  }
-  if (observation.kind === "not-found-404") {
-    return buildNotFoundFill(item, maskedSource, lines, language);
-  }
-  if (observation.kind === "job-202") {
-    return buildJob202Fill(item, maskedSource, lines);
-  }
-  if (observation.kind === "claim-work") {
-    return buildClaimWorkFill(item, maskedSource, lines);
-  }
-  if (observation.kind === "number-total") {
-    return buildNumberTotalFill(item, lines);
-  }
-  return undefined;
-}
-
-export function buildFillCodeExercise(
+function collectCandidateExercises(
   item: LessonEvidenceInput,
   parsers: FillCodeParsers,
-): FillCodeExercise | undefined {
+): FillCodeExercise[] {
   const source = item.content ?? "";
-  if (!source.trim()) return undefined;
+  if (!source.trim()) return [];
 
   const language = inferLanguage(item.path);
-  const lines = maskNonCodeLines(source, language);
-  const maskedSource = lines.join("\n");
-  if (!maskedSource.trim()) return undefined;
+  if (!language) return [];
+
+  const masked = maskNonCodeLines(source, language);
+  if (masked.ambiguous) return [];
+
+  const maskedSource = masked.lines.join("\n");
+  if (!maskedSource.trim()) return [];
+
+  const candidates: FillCodeExercise[] = [];
+  const seenVariants = new Set<FillCodeVariant>();
+  const pushUnique = (exercise: FillCodeExercise | undefined) => {
+    if (!exercise || seenVariants.has(exercise.variant)) return;
+    seenVariants.add(exercise.variant);
+    candidates.push(exercise);
+  };
 
   if (language === "python") {
-    const filter = parsers.collectionFilter(maskedSource);
-    if (filter) {
-      const exercise = buildCollectionFilterFill(item, lines, parsers);
-      if (exercise) return exercise;
+    if (parsers.collectionFilter(maskedSource)) {
+      pushUnique(buildCollectionFilterFill(item, masked, parsers));
     }
+    const observations: TeachingObservation[] = parsers.teachingObservations
+      ? parsers.teachingObservations(maskedSource)
+      : (() => {
+          const single = parsers.teachingObservation(maskedSource);
+          return single ? [single] : [];
+        })();
+    for (const observation of observations) {
+      if (observation.kind === "job-202") {
+        pushUnique(buildJob202Fill(item, masked));
+      } else if (observation.kind === "claim-work") {
+        pushUnique(buildClaimWorkFill(item, masked));
+      } else if (observation.kind === "number-total") {
+        pushUnique(buildNumberTotalFill(item, masked));
+      }
+    }
+    return candidates;
   }
 
-  const gate = buildSettingsGateFill(item, maskedSource, lines, parsers);
-  if (gate) return gate;
-
+  // JS / TS only
+  pushUnique(
+    buildSettingsGateFill(item, masked, maskedSource, parsers, language),
+  );
   const observations: TeachingObservation[] = parsers.teachingObservations
     ? parsers.teachingObservations(maskedSource)
     : (() => {
         const single = parsers.teachingObservation(maskedSource);
         return single ? [single] : [];
       })();
-
   for (const observation of observations) {
-    const exercise = buildFromObservation(
-      item,
-      maskedSource,
-      lines,
-      observation,
-      language,
+    if (observation.kind === "string-normalization") {
+      pushUnique(buildStringNormFill(item, masked, language));
+    } else if (observation.kind === "type-guard-400") {
+      pushUnique(buildTypeGuardFill(item, masked, language));
+    } else if (observation.kind === "not-found-404") {
+      pushUnique(buildNotFoundFill(item, masked, language));
+    }
+  }
+  return candidates;
+}
+
+function pickCandidate(
+  candidates: FillCodeExercise[],
+  options?: SelectFillCodeOptions,
+): FillCodeExercise | undefined {
+  const filtered =
+    options?.conceptId === "comprehensions"
+      ? candidates.filter((c) => c.variant === "collection-filter")
+      : candidates;
+
+  if (filtered.length === 0) return undefined;
+  if (filtered.length === 1) return filtered[0];
+
+  const focusLine = options?.focusLine;
+  if (focusLine !== undefined) {
+    const exact = filtered.filter((c) => c.startLine === focusLine);
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) return undefined;
+
+    const sorted = [...filtered].sort(
+      (a, b) =>
+        Math.abs(a.startLine - focusLine) - Math.abs(b.startLine - focusLine),
     );
-    if (exercise) return exercise;
+    const bestDist = Math.abs(sorted[0].startLine - focusLine);
+    const tied = sorted.filter(
+      (c) => Math.abs(c.startLine - focusLine) === bestDist,
+    );
+    return tied.length === 1 ? tied[0] : undefined;
   }
 
+  // Multiple distinct patterns in the same evidence item with no focusLine: decline conservatively.
   return undefined;
+}
+
+export function buildFillCodeExercise(
+  item: LessonEvidenceInput,
+  parsers: FillCodeParsers,
+  options?: SelectFillCodeOptions,
+): FillCodeExercise | undefined {
+  return pickCandidate(collectCandidateExercises(item, parsers), options);
 }
 
 export function evaluateFillCodeChoice(
@@ -800,7 +1218,6 @@ export function selectFillCodeExercise(
   options?: SelectFillCodeOptions,
 ): FillCodeExercise | undefined {
   const focusLine = options?.focusLine;
-  const conceptId = options?.conceptId;
   const candidates = focusPath
     ? evidence.filter((item) => item.path === focusPath)
     : evidence;
@@ -818,15 +1235,8 @@ export function selectFillCodeExercise(
       : candidates;
 
   for (const item of ordered) {
-    const exercise = buildFillCodeExercise(item, parsers);
-    if (!exercise) continue;
-    if (
-      conceptId === "comprehensions" &&
-      exercise.variant !== "collection-filter"
-    ) {
-      continue;
-    }
-    return exercise;
+    const exercise = buildFillCodeExercise(item, parsers, options);
+    if (exercise) return exercise;
   }
 
   return undefined;

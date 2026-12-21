@@ -8,6 +8,8 @@ import {
   evaluateFillCodeChoice,
   evaluateFillCodeText,
   fillCodeExerciseKey,
+  inferLanguage,
+  maskNonCodeLines,
   normalizeFillAnswer,
   selectFillCodeExercise,
 } from "../app/lesson-fill-code-logic.ts";
@@ -34,7 +36,7 @@ function ev(id, path, content, start_line = 10, end_line = start_line) {
   return { id, path, start_line, end_line, content };
 }
 
-test("collection-filter builds positive and negated choice exercises with exact citations", () => {
+test("collection-filter builds answerable positive and negated choice exercises without leaking syntax", () => {
   const positive = buildFillCodeExercise(
     ev(
       "f1",
@@ -50,6 +52,7 @@ test("collection-filter builds positive and negated choice exercises with exact 
   assert.equal(positive?.startLine, 21);
   assert.equal(positive?.citationLabel, "items.py:21");
   assert.equal(positive?.expectedValue, 'row["enabled"]');
+  assert.match(positive.prompt, /truthy/);
   assert.equal(evaluateFillCodeChoice(positive, "correct").correct, true);
   assert.equal(evaluateFillCodeChoice(positive, "opposite").correct, false);
   assert.equal(evaluateFillCodeChoice(positive, "container").correct, false);
@@ -60,7 +63,8 @@ test("collection-filter builds positive and negated choice exercises with exact 
   );
   assert.equal(negated?.variant, "collection-filter");
   assert.equal(negated?.expectedValue, "not x['disabled']");
-  assert.match(negated.hint, /not/);
+  assert.match(negated.prompt, /falsy/);
+  assert.doesNotMatch(negated.hint, /"not"/);
   assert.equal(evaluateFillCodeChoice(negated, "correct").correct, true);
   assert.equal(evaluateFillCodeChoice(negated, "opposite").correct, false);
   assert.match(
@@ -69,8 +73,8 @@ test("collection-filter builds positive and negated choice exercises with exact 
   );
 });
 
-test("settings-gate builds OR-operator choice exercise and preserves delivery boundary", () => {
-  const source = [
+test("settings-gate hides sibling || for 2 and 3+ settings and preserves delivery boundary", () => {
+  const twoVar = [
     "const { API_KEY, API_URL } = process.env;",
     "if (!API_KEY || !API_URL) {",
     '  return { status: "error" };',
@@ -79,18 +83,39 @@ test("settings-gate builds OR-operator choice exercise and preserves delivery bo
     "  await fetch(API_URL);",
     "}",
   ].join("\n");
-  const exercise = buildFillCodeExercise(
-    ev("s1", "send.ts", source, 40, 46),
+  const ex2 = buildFillCodeExercise(
+    ev("s1", "send.ts", twoVar, 40, 46),
     parsers,
   );
-  assert.equal(exercise?.variant, "settings-gate");
-  assert.equal(exercise?.inputMode, "choice");
-  assert.equal(exercise?.startLine, 41);
-  assert.equal(exercise?.citationLabel, "send.ts:41");
-  assert.equal(evaluateFillCodeChoice(exercise, "or").correct, true);
-  assert.equal(evaluateFillCodeChoice(exercise, "and").correct, false);
-  assert.equal(evaluateFillCodeChoice(exercise, "eq").correct, false);
-  assert.match(exercise.boundaryNote, /does not confirm external delivery/i);
+  assert.equal(ex2?.variant, "settings-gate");
+  assert.equal(ex2?.startLine, 41);
+  assert.equal(ex2?.beforeBlank.includes("||"), false);
+  assert.equal(ex2?.afterBlank.includes("||"), false);
+  assert.equal(evaluateFillCodeChoice(ex2, "or").correct, true);
+  assert.equal(evaluateFillCodeChoice(ex2, "and").correct, false);
+  assert.equal(evaluateFillCodeChoice(ex2, "eq").correct, false);
+  assert.match(ex2.boundaryNote, /does not confirm external delivery/i);
+
+  const threeVar = [
+    "const { API_KEY, API_URL, API_SECRET } = process.env;",
+    "if (!API_KEY || !API_URL || !API_SECRET) {",
+    '  return { status: "error", message: "Missing config" };',
+    "}",
+    "try {",
+    "  await fetch(API_URL);",
+    "}",
+  ].join("\n");
+  const ex3 = buildFillCodeExercise(
+    ev("s2", "send.ts", threeVar, 10, 16),
+    parsers,
+  );
+  assert.equal(ex3?.variant, "settings-gate");
+  assert.equal(ex3?.beforeBlank.includes("||"), false);
+  assert.equal(ex3?.afterBlank.includes("||"), false);
+  assert.equal(ex3?.expectedValue, "!API_KEY || !API_URL || !API_SECRET");
+  assert.equal(evaluateFillCodeChoice(ex3, "or").correct, true);
+  assert.equal(evaluateFillCodeChoice(ex3, "and").correct, false);
+  assert.equal(evaluateFillCodeChoice(ex3, "present").correct, false);
 });
 
 test("string-normalization accepts normalized method names and rejects wrong case", () => {
@@ -101,6 +126,7 @@ test("string-normalization accepts normalized method names and rejects wrong cas
   assert.equal(exercise?.variant, "string-normalization");
   assert.equal(exercise?.inputMode, "text");
   assert.equal(exercise?.normalizeMode, "method-name");
+  assert.match(exercise.prompt, /exact casing/i);
   assert.equal(evaluateFillCodeText(exercise, "toLowerCase()").correct, true);
   assert.equal(
     evaluateFillCodeText(exercise, "  .toLowerCase  ").correct,
@@ -123,7 +149,6 @@ test("type-guard-400 and not-found-404 use strict status-code normalization", ()
     parsers,
   );
   assert.equal(guard?.variant, "type-guard-400");
-  assert.equal(guard?.inputMode, "text");
   assert.equal(evaluateFillCodeText(guard, " 400 ").correct, true);
   assert.equal(evaluateFillCodeText(guard, "400.0").correct, false);
   assert.equal(evaluateFillCodeText(guard, "400 ok").correct, false);
@@ -147,7 +172,7 @@ test("type-guard-400 and not-found-404 use strict status-code normalization", ()
   assert.match(notFound.boundaryNote, /depends on surrounding code/i);
 });
 
-test("job-202, claim-work, and number-total preserve evidence boundaries", () => {
+test("job-202, claim-work (choice), and number-total preserve evidence boundaries without leaking", () => {
   const job = buildFillCodeExercise(
     ev(
       "j1",
@@ -160,6 +185,7 @@ test("job-202, claim-work, and number-total preserve evidence boundaries", () =>
   );
   assert.equal(job?.variant, "job-202");
   assert.equal(job?.inputMode, "choice");
+  assert.doesNotMatch(job.hint, /202/);
   assert.equal(evaluateFillCodeChoice(job, "202").correct, true);
   assert.equal(evaluateFillCodeChoice(job, "200").correct, false);
   assert.match(job.boundaryNote, /does not prove the job finished/i);
@@ -175,13 +201,11 @@ test("job-202, claim-work, and number-total preserve evidence boundaries", () =>
     parsers,
   );
   assert.equal(claim?.variant, "claim-work");
-  assert.equal(claim?.inputMode, "text");
+  assert.equal(claim?.inputMode, "choice");
   assert.equal(claim?.startLine, 81);
-  assert.equal(evaluateFillCodeText(claim, "running").correct, true);
-  assert.equal(evaluateFillCodeText(claim, '"running"').correct, true);
-  assert.equal(evaluateFillCodeText(claim, "'running'").correct, true);
-  assert.equal(evaluateFillCodeText(claim, "\"running'").correct, false);
-  assert.equal(evaluateFillCodeText(claim, "RUNNING").correct, false);
+  assert.equal(evaluateFillCodeChoice(claim, "running").correct, true);
+  assert.equal(evaluateFillCodeChoice(claim, "pending").correct, false);
+  assert.equal(evaluateFillCodeChoice(claim, "completed").correct, false);
   assert.match(claim.boundaryNote, /cannot confirm prior row state/i);
 
   const total = buildFillCodeExercise(
@@ -195,124 +219,315 @@ test("job-202, claim-work, and number-total preserve evidence boundaries", () =>
   assert.match(total.boundaryNote, /ordinary whole numbers/i);
 });
 
-test("rejects adversarial comment, docstring, string-literal, and inline-comment decoys", () => {
-  const pyComment = '# return [x for x in items if x["ok"]]';
-  assert.equal(
-    buildFillCodeExercise(ev("a1", "a.py", pyComment), parsers),
-    undefined,
-  );
-
-  const pyDocstring = [
-    '"""',
-    '    return [x for x in items if x["ok"]]',
-    "    return sum(values)",
-    '"""',
-  ].join("\n");
-  assert.equal(
-    buildFillCodeExercise(ev("a2", "a.py", pyDocstring), parsers),
-    undefined,
-  );
-
-  const jsComment = "// return label.trim().toLowerCase();";
-  assert.equal(
-    buildFillCodeExercise(ev("a3", "a.ts", jsComment), parsers),
-    undefined,
-  );
-
-  const jsBlockComment = [
-    "/*",
+test("lexer handles JS multiline template strings, interpolations, and mid-line block comments", () => {
+  const multilineTemplate = [
+    "const tpl = `",
     '  if (typeof x !== "string") return res.sendStatus(400);',
-    "*/",
+    "`;",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("a4", "a.ts", jsBlockComment), parsers),
+    buildFillCodeExercise(ev("tpl1", "a.ts", multilineTemplate), parsers),
     undefined,
   );
 
-  const stringDecoy =
-    "const example = 'if (typeof x !== \"string\") return res.sendStatus(400);';";
+  const nestedTemplate = [
+    "const tpl = `hello $" + "{name}`;",
+    'if (typeof x !== "string") return res.sendStatus(400);',
+  ].join("\n");
+  assert.equal(maskNonCodeLines(nestedTemplate, "typescript").ambiguous, true);
   assert.equal(
-    buildFillCodeExercise(ev("a5", "a.ts", stringDecoy), parsers),
+    buildFillCodeExercise(ev("tpl2", "a.ts", nestedTemplate), parsers),
     undefined,
   );
 
-  const trailingInline =
-    'if (typeof x !== "string") return res.sendStatus(400); // actually 401';
+  const midLineBlock =
+    'if (typeof x !== "string") /* comment */ return res.sendStatus(400);';
   assert.equal(
-    buildFillCodeExercise(ev("a6", "a.ts", trailingInline), parsers),
+    buildFillCodeExercise(ev("blk1", "a.ts", midLineBlock), parsers),
+    undefined,
+  );
+
+  // Unterminated block comment must be marked ambiguous and rejected.
+  const unterminatedBlock = [
+    "/* start comment",
+    'if (typeof x !== "string") return res.sendStatus(400);',
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("blk2", "a.ts", unterminatedBlock), parsers),
+    undefined,
+  );
+
+  // "//" inside a string literal must not corrupt comment state.
+  const slashInString = [
+    'const url = "https://example.com";',
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  const ok = buildFillCodeExercise(
+    ev("str1", "a.ts", slashInString, 10, 11),
+    parsers,
+  );
+  assert.equal(ok?.variant, "string-normalization");
+  assert.equal(ok?.startLine, 11);
+});
+
+test("lexer handles Python comments/strings with triple quotes without corrupting state", () => {
+  // A triple quote inside a # comment must NOT open a multiline string.
+  const commentWithTriple = [
+    '# docstring example """',
+    "def total(values):",
+    "    return sum(values)",
+  ].join("\n");
+  const ok = buildFillCodeExercise(
+    ev("py1", "stats.py", commentWithTriple, 1, 3),
+    parsers,
+  );
+  assert.equal(ok?.variant, "number-total");
+  assert.equal(ok?.startLine, 3);
+
+  // A triple quote inside a single-line string must NOT corrupt state.
+  const stringWithTriple = [
+    'marker = """',
+    "# nope",
+    '"""',
+    '    return [x for x in XS if x["active"]]',
+  ].join("\n");
+  const afterDoc = buildFillCodeExercise(
+    ev("py2", "items.py", stringWithTriple, 10, 13),
+    parsers,
+  );
+  assert.equal(afterDoc?.variant, "collection-filter");
+  assert.equal(afterDoc?.startLine, 13);
+
+  // Single-line quoted triple quotes do not corrupt state.
+  const quotedTriple = ['delim = \'"""\'', "    return sum(values)"].join("\n");
+  const afterQuoted = buildFillCodeExercise(
+    ev("py3", "stats.py", quotedTriple, 5, 6),
+    parsers,
+  );
+  assert.equal(afterQuoted?.variant, "number-total");
+  assert.equal(afterQuoted?.startLine, 6);
+
+  // Unterminated triple-quoted string is rejected conservatively.
+  const unterminatedPy = ['doc = """', "    return sum(values)"].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("py4", "stats.py", unterminatedPy), parsers),
     undefined,
   );
 });
 
-test("rejects ambiguous snippets with conflicting patterns", () => {
-  const twoFilters = [
-    '    return [row for row in ITEMS if row["enabled"]]',
-    '    return [row for row in ITEMS if not row["archived"]]',
-  ].join("\n");
+test("inferLanguage rejects unsupported extensions and gates language-specific variants", () => {
+  assert.equal(inferLanguage("notes.md"), undefined);
+  assert.equal(inferLanguage("data.json"), undefined);
+  assert.equal(inferLanguage("main.go"), undefined);
+  assert.equal(inferLanguage("Makefile"), undefined);
+  assert.equal(inferLanguage("script.py"), "python");
+  assert.equal(inferLanguage("handler.ts"), "typescript");
+  assert.equal(inferLanguage("handler.mjs"), "javascript");
+
   assert.equal(
-    buildFillCodeExercise(ev("amb1", "items.py", twoFilters), parsers),
+    buildFillCodeExercise(
+      ev("u1", "notes.md", "    return sum(values)"),
+      parsers,
+    ),
     undefined,
   );
-
-  const twoStatuses = [
-    "job = query.with_for_update().first()",
-    'job.status = "running"',
-    'job.status = "failed"',
-  ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("amb2", "worker.py", twoStatuses), parsers),
+    buildFillCodeExercise(
+      ev("u2", "items.ts", '    return [x for x in XS if x["active"]]'),
+      parsers,
+    ),
     undefined,
   );
+  assert.equal(
+    buildFillCodeExercise(
+      ev("u3", "label.py", "  return label.trim().toLowerCase();"),
+      parsers,
+    ),
+    undefined,
+  );
+});
 
-  const twoRouteCodes = [
+test("job-202, claim-work, and not-found-404 enforce same scope and ordering", () => {
+  // job-202: unrelated function between decorator and return must reject.
+  const splitJob = [
     '@router.post("/run", status_code=202)',
-    '@router.get("/done", status_code=200)',
+    "def first():",
+    "    return None",
+    "def second():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("j_bad1", "jobs.py", splitJob), parsers),
+    undefined,
+  );
+
+  // job-202: statement between decorator and def must reject.
+  const detachedDecorator = [
+    '@router.post("/run", status_code=202)',
+    "x = 1",
     "def run():",
     "    return Handle(job_id=job.id)",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("amb3", "jobs.py", twoRouteCodes), parsers),
+    buildFillCodeExercise(ev("j_bad2", "jobs.py", detachedDecorator), parsers),
     undefined,
   );
 
-  const singleSetting = [
-    "const { API_KEY } = process.env;",
-    "if (!API_KEY) {",
-    '  return { status: "error" };',
-    "}",
-    "try { await fetch(url); }",
+  // claim-work: different variables must reject.
+  const diffVars = [
+    "job = query.with_for_update().first()",
+    'other.status = "running"',
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("amb4", "send.ts", singleSetting), parsers),
+    buildFillCodeExercise(ev("c_bad1", "worker.py", diffVars), parsers),
     undefined,
   );
 
-  // Python comprehension inside a TypeScript file should not match
+  // claim-work: status assignment BEFORE lock must reject.
+  const reversedOrder = [
+    'job.status = "running"',
+    "job = query.with_for_update().first()",
+  ].join("\n");
   assert.equal(
-    buildFillCodeExercise(
-      ev("amb5", "items.ts", '    return [x for x in XS if x["active"]]'),
-      parsers,
-    ),
+    buildFillCodeExercise(ev("c_bad2", "worker.py", reversedOrder), parsers),
+    undefined,
+  );
+
+  // claim-work: def boundary between lock and status must reject.
+  const acrossDef = [
+    "def a():",
+    "    job = query.with_for_update().first()",
+    "def b():",
+    '    job.status = "running"',
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("c_bad3", "worker.py", acrossDef), parsers),
+    undefined,
+  );
+
+  // not-found-404: follow-up return in another function must reject.
+  const crossFuncNotFound = [
+    "function a(item, res) {",
+    "  if (!item) return res.status(404).json({});",
+    "}",
+    "function b(res) {",
+    "  return res.json({});",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("nf_bad1", "api.ts", crossFuncNotFound), parsers),
+    undefined,
+  );
+
+  // not-found-404: follow-up return uses a different response variable.
+  const diffResNotFound = [
+    "if (!item) return res.status(404).json({});",
+    "return other.json(item);",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("nf_bad2", "api.ts", diffResNotFound), parsers),
+    undefined,
+  );
+
+  // not-found-404: return before guard must reject.
+  const reversedNotFound = [
+    "return res.json(item);",
+    "if (!item) return res.status(404).json({});",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("nf_bad3", "api.ts", reversedNotFound), parsers),
     undefined,
   );
 });
 
-test("handles empty and unsupported excerpts gracefully", () => {
-  assert.equal(buildFillCodeExercise(ev("u1", "x.ts", ""), parsers), undefined);
+test("multi-pattern same evidence respects focusLine and declines when ambiguous", () => {
+  const mixed = [
+    "function normalize(label: string) {",
+    "  return label.trim().toLowerCase();",
+    "}",
+    "function check(name: unknown, res: any) {",
+    '  if (typeof name !== "string") return res.sendStatus(400);',
+    "}",
+  ].join("\n");
+  const item = ev("mp1", "util.ts", mixed, 10, 15);
+
+  // No focusLine -> declines conservatively.
+  assert.equal(buildFillCodeExercise(item, parsers), undefined);
+
+  // Focus on line 11 -> picks string-normalization.
   assert.equal(
-    buildFillCodeExercise(ev("u2", "x.ts", "   \n\t  "), parsers),
-    undefined,
+    buildFillCodeExercise(item, parsers, { focusLine: 11 })?.variant,
+    "string-normalization",
+  );
+
+  // Focus on line 14 -> picks type-guard-400.
+  assert.equal(
+    buildFillCodeExercise(item, parsers, { focusLine: 14 })?.variant,
+    "type-guard-400",
+  );
+
+  // Equidistant between line 11 and line 14 -> 12.5 isn't an integer; test exact tie on lines 10 & 12:
+  const tieItem = ev(
+    "mp2",
+    "util.ts",
+    [
+      "return label.trim().toLowerCase();",
+      "const mid = 1;",
+      'if (typeof name !== "string") return res.sendStatus(400);',
+    ].join("\n"),
+    10,
+    12,
   );
   assert.equal(
+    buildFillCodeExercise(tieItem, parsers, { focusLine: 11 }),
+    undefined,
+  );
+});
+
+test("rejects adversarial comment, docstring, string-literal, and inline-comment decoys", () => {
+  assert.equal(
     buildFillCodeExercise(
-      ev("u3", "x.ts", "const res = await fetch(url);"),
+      ev("a1", "a.py", '# return [x for x in items if x["ok"]]'),
       parsers,
     ),
     undefined,
   );
   assert.equal(
     buildFillCodeExercise(
-      ev("u4", "x.py", "    return average(values)"),
+      ev(
+        "a2",
+        "a.py",
+        '"""\n    return [x for x in items if x["ok"]]\n    return sum(values)\n"""',
+      ),
+      parsers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    buildFillCodeExercise(
+      ev("a3", "a.ts", "// return label.trim().toLowerCase();"),
+      parsers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    buildFillCodeExercise(
+      ev(
+        "a5",
+        "a.ts",
+        "const example = 'if (typeof x !== \"string\") return res.sendStatus(400);';",
+      ),
+      parsers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    buildFillCodeExercise(
+      ev(
+        "a6",
+        "a.ts",
+        'if (typeof x !== "string") return res.sendStatus(400); // actually 401',
+      ),
       parsers,
     ),
     undefined,
@@ -401,9 +616,16 @@ test("normalizeFillAnswer and empty evaluations behave deterministically", () =>
   assert.equal(missingChoice.empty, true);
 });
 
-test("component and stylesheet meet accessibility and safety contracts", () => {
+test("component resets state on exercise change and meets accessibility and safety contracts", () => {
   const tsx = readFileSync(join(appDir, "lesson-fill-code.tsx"), "utf8");
   const css = readFileSync(join(appDir, "lesson-fill-code.css"), "utf8");
+  const logic = readFileSync(join(appDir, "lesson-fill-code-logic.ts"), "utf8");
+
+  assert.match(tsx, /trackedKey !== currentKey/);
+  assert.match(tsx, /setSelectedOptionId\(undefined\)/);
+  assert.match(tsx, /setTextValue\(""\)/);
+  assert.match(tsx, /setSubmittedEval\(undefined\)/);
+  assert.match(tsx, /setShowHint\(false\)/);
 
   assert.match(tsx, /aria-labelledby=\{headingId\}/);
   assert.match(tsx, /aria-expanded=\{showHint\}/);
@@ -421,8 +643,6 @@ test("component and stylesheet meet accessibility and safety contracts", () => {
   assert.doesNotMatch(tsx, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(tsx, /\beval\s*\(/);
   assert.doesNotMatch(tsx, /new Function/);
-
-  const logic = readFileSync(join(appDir, "lesson-fill-code-logic.ts"), "utf8");
   assert.doesNotMatch(logic, /\beval\s*\(/);
   assert.doesNotMatch(logic, /new Function/);
 

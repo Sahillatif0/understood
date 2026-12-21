@@ -71,6 +71,20 @@ export function LessonFillCodeExercise({
   const [submittedEval, setSubmittedEval] = useState<FillCodeEvaluation>();
   const [showHint, setShowHint] = useState(false);
 
+  // Reset local interaction state whenever the active exercise changes,
+  // even if the parent does not pass a React `key` prop.
+  const currentKey = exercise
+    ? fillCodeExerciseKey(exercise)
+    : "__unsupported__";
+  const [trackedKey, setTrackedKey] = useState(currentKey);
+  if (trackedKey !== currentKey) {
+    setTrackedKey(currentKey);
+    setSelectedOptionId(undefined);
+    setTextValue("");
+    setSubmittedEval(undefined);
+    setShowHint(false);
+  }
+
   if (!exercise) {
     return (
       <section
