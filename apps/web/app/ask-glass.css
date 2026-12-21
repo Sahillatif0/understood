@@ -122,3 +122,25 @@
   font-weight: 550;
   color: var(--ink);
 }
+.studio [data-workbench-ask] .ask-starters button.action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--shadow);
+  padding: 17px 19px;
+  border-radius: 18px;
+}
+.studio .ask-starters button.action svg {
+  flex-shrink: 0;
+  color: var(--ask-accent);
+}
+.studio [data-workbench-ask] .ask-starters button.action:hover {
+  background: var(--solid);
+  border-color: var(--violet);
+}

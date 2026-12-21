@@ -67,7 +67,7 @@ export function AskStarters({
   }
 
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="ask-starters min-w-0">
       <legend className="mb-2 text-sm text-muted">
         Try a question from this revision. Edit it before you send.
       </legend>
@@ -79,7 +79,20 @@ export function AskStarters({
             className="action min-w-0 justify-start py-2 text-left whitespace-normal [overflow-wrap:anywhere]"
             onClick={() => choose(question)}
           >
-            {question}
+            <span>{question}</span>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M6 18 18 6M6 6h12v12" />
+            </svg>
           </button>
         ))}
       </div>
