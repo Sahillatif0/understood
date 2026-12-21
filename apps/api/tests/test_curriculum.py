@@ -84,3 +84,33 @@ def test_frontend_routes_are_not_misclassified_as_backend():
 
     assert track_for("frontend/src/routes/profile.tsx", "functions") == "frontend"
     assert track_for("src/routes/profile.tsx", "functions") == "architecture"
+
+
+def test_project_curriculum_exposes_grounded_journey_and_limits(monkeypatch):
+    from app.intelligence import project_knowledge as module
+    from app.learning import routes
+
+    monkeypatch.setattr(routes, "get_version", lambda *_: object())
+    monkeypatch.setattr(
+        module,
+        "project_knowledge",
+        lambda *_: {
+            "data": {
+                "project": {
+                    "documented_journey": {
+                        "steps": ["First", "Second"],
+                        "evidence": {"path": "README.md", "start": 2},
+                    }
+                },
+                "features": [{"id": "feature-1", "evidence_ids": ["source-1"]}],
+                "architecture": {"components": []},
+            },
+            "evidence": [{"id": "source-1", "path": "src/app.py", "start_line": 1}],
+            "limitations": ["Execution is not verified"],
+            "status": "partial",
+        },
+    )
+    result = routes.curriculum_project("repo", "version", object())
+    assert result["project"]["documented_journey"]["evidence"]["path"] == "README.md"
+    assert result["features"][0]["evidence_ids"] == ["source-1"]
+    assert result["limitations"] == ["Execution is not verified"]

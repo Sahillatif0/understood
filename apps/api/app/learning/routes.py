@@ -358,6 +358,23 @@ def curriculum(repository_id: UUID, version_id: UUID, db: Database) -> dict:
     return result
 
 
+@router.get(VERSION_PATH + "/curriculum/project")
+def curriculum_project(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    from app.intelligence.project_knowledge import project_knowledge
+
+    get_version(db, repository_id, version_id)
+    result = project_knowledge(db, repository_id, version_id)
+    data = result.get("data") or {}
+    return {
+        "project": data.get("project"),
+        "features": data.get("features", []),
+        "architecture": data.get("architecture"),
+        "evidence": result.get("evidence", []),
+        "limitations": result.get("limitations", []),
+        "status": result.get("status"),
+    }
+
+
 @router.get(VERSION_PATH + "/knowledge-map")
 def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> KnowledgeMap:
     get_version(db, repository_id, version_id)
