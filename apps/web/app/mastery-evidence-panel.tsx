@@ -84,6 +84,136 @@ export function useMasteryEvidence(base: string) {
   });
 }
 
+/**
+ * Query keys that must be invalidated whenever graded assessments, reflections,
+ * lesson opens, or review actions mutate learning state for a snapshot.
+ */
+export function progressQueryKeysToInvalidate(base: string): string[][] {
+  return [
+    ["practice"],
+    ["mastery-evidence", base],
+    [base, "learning-activity"],
+    [base, "curriculum"],
+  ];
+}
+
+const STATE_RANK: Record<ProgressState, number> = {
+  encountered: 0,
+  explored: 1,
+  practiced: 2,
+  demonstrated: 3,
+  mastered: 4,
+};
+
+function isProgressState(value: string | undefined): value is ProgressState {
+  return (
+    value === "encountered" ||
+    value === "explored" ||
+    value === "practiced" ||
+    value === "demonstrated" ||
+    value === "mastered"
+  );
+}
+
+export function isPracticedState(state: ProgressState): boolean {
+  return (
+    state === "practiced" || state === "demonstrated" || state === "mastered"
+  );
+}
+
+export function isDemonstratedState(state: ProgressState): boolean {
+  return state === "demonstrated" || state === "mastered";
+}
+
+export function buildEvidenceByConcept(
+  reports?: ConceptProgressReport[],
+): Map<string, ConceptProgressReport> {
+  const map = new Map<string, ConceptProgressReport>();
+  for (const report of reports ?? []) {
+    map.set(report.concept_id, report);
+  }
+  return map;
+}
+
+export function resolveConceptState(
+  activityState?: string,
+  evidenceReport?: ConceptProgressReport,
+): { state: ProgressState; masterySupported: boolean; label: string } {
+  const masterySupported = Boolean(
+    evidenceReport?.state === "mastered" && evidenceReport.mastery_supported,
+  );
+  let state: ProgressState = "encountered";
+
+  if (evidenceReport) {
+    state =
+      evidenceReport.state === "mastered" && !evidenceReport.mastery_supported
+        ? "demonstrated"
+        : evidenceReport.state;
+  }
+
+  // Activity can reflect a just-recorded lesson open/reflection before
+  // mastery-evidence refetches; never allow it to claim "mastered".
+  if (isProgressState(activityState)) {
+    const cappedActivity: ProgressState =
+      activityState === "mastered" ? "demonstrated" : activityState;
+    if (STATE_RANK[cappedActivity] > STATE_RANK[state]) {
+      state = cappedActivity;
+    }
+  }
+
+  return {
+    state,
+    masterySupported,
+    label: progressStateLabel(state, masterySupported),
+  };
+}
+
+export function summarizeSnapshotProgress(
+  topicIds: string[],
+  activityStates?: Record<string, string>,
+  activityReviewConceptIds?: string[],
+  evidenceReports?: ConceptProgressReport[],
+) {
+  const evidenceByConcept = buildEvidenceByConcept(evidenceReports);
+  const indexed = new Set(topicIds);
+  const counts: Record<ProgressState, number> = {
+    encountered: 0,
+    explored: 0,
+    practiced: 0,
+    demonstrated: 0,
+    mastered: 0,
+  };
+  let started = 0;
+
+  for (const id of topicIds) {
+    const { state } = resolveConceptState(
+      activityStates?.[id],
+      evidenceByConcept.get(id),
+    );
+    counts[state] += 1;
+    if (state !== "encountered") started += 1;
+  }
+
+  const dueConceptIds = new Set<string>();
+  for (const id of activityReviewConceptIds ?? []) {
+    if (indexed.has(id)) dueConceptIds.add(id);
+  }
+  for (const report of evidenceReports ?? []) {
+    if (indexed.has(report.concept_id) && report.review.status === "due") {
+      dueConceptIds.add(report.concept_id);
+    }
+  }
+
+  return {
+    total: topicIds.length,
+    started,
+    counts,
+    practicedOrHigher: counts.practiced + counts.demonstrated + counts.mastered,
+    dueConceptIds,
+    reviewsDue: dueConceptIds.size,
+  };
+}
+
 const STATE_LABELS: Record<ProgressState, string> = {
   encountered: "Encountered",
   explored: "Explored",
