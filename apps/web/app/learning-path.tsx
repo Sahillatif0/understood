@@ -11,21 +11,25 @@ type Topic = {
   prerequisites: string[];
   state: string;
   source: { path: string; line: number };
+  examples?: { path: string; line: number }[];
 };
 type Track = { id: string; name: string; topics: Topic[] };
+type ProjectSection = { id: string; name: string; entries: { id: string; name: string; description: string; source: {path: string; line: number}; surface: string }[] };
 
 export function LearningPath({
   base,
   activity,
   choose,
+  open,
 }: {
   base: string;
   activity?: Activity;
   choose: (focus: LessonFocus) => void;
+  open: (path: string, line: number) => void;
 }) {
   const curriculum = useQuery({
     queryKey: [base, "curriculum"],
-    queryFn: () => api<{ tracks: Track[] }>(`${base}/curriculum`),
+    queryFn: () => api<{ tracks: Track[]; project_sections?: ProjectSection[] }>(`${base}/curriculum`),
   });
   if (curriculum.isPending)
     return <p role="status">Building your learning path…</p>;
@@ -35,7 +39,7 @@ export function LearningPath({
         Could not load the learning path. {curriculum.error.message}
       </p>
     );
-  if (!curriculum.data.tracks.length)
+  if (!curriculum.data.tracks.length && !curriculum.data.project_sections?.length)
     return <p>No learning path is available for this snapshot yet.</p>;
   return (
     <div className="learning-path">
@@ -45,6 +49,19 @@ export function LearningPath({
           Explore concepts found in this snapshot, grouped by where they appear.
         </p>
       </div>
+      {curriculum.data.project_sections?.map((section) => (
+        <section key={section.id} className="learning-track">
+          <div className="learning-track-heading"><h4>{section.name}</h4></div>
+          <ul>{section.entries.map((entry) => (
+            <li key={entry.id}>
+              <button type="button" onClick={() => open(entry.source.path, entry.source.line)}>
+                <span><strong>{entry.name}</strong><small>{entry.description}</small><small>{entry.source.path}:{entry.source.line}</small></span>
+                <span aria-hidden="true">↗</span>
+              </button>
+            </li>
+          ))}</ul>
+        </section>
+      ))}
       {curriculum.data.tracks.map((track, index) => {
         const completed = track.topics.filter((topic) =>
           ["practiced", "demonstrated"].includes(
@@ -81,6 +98,19 @@ export function LearningPath({
                     </span>
                     <span aria-hidden="true">↗</span>
                   </button>
+                  {topic.prerequisites.length > 0 && (
+                    <p className="text-sm text-muted">Prerequisites: {topic.prerequisites.join(", ")}</p>
+                  )}
+                  {(topic.examples?.length ?? 0) > 1 && (
+                    <details>
+                      <summary>Choose another example</summary>
+                      {topic.examples?.map((example) => (
+                        <button key={`${example.path}:${example.line}`} type="button" className="lesson-citation" onClick={() => choose({ id: topic.id, path: example.path, line: example.line })}>
+                          {example.path}:{example.line}
+                        </button>
+                      ))}
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
