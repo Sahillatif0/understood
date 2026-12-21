@@ -103,10 +103,25 @@ def build_curriculum(concepts, states):
             ordered.append(selected)
             del pending[selected["id"]]
         grouped[key] = ordered
-    return {
-        "tracks": [
-            {"id": key, "name": title, "topics": grouped[key]}
-            for key, title in TRACKS
-            if grouped[key]
+    # Order tracks by cross-track prerequisites where possible. Cycles can
+    # arise from grouping independent concepts, so retain every track if the
+    # grouped graph cannot be ordered completely.
+    owners = {topic["id"]: key for key, topics in grouped.items() for topic in topics}
+    rank = {key: index for index, (key, _) in enumerate(TRACKS)}
+    labels = dict(TRACKS)
+    remaining = set(grouped)
+    tracks = []
+    while remaining:
+        ready = [
+            key
+            for key in remaining
+            if not any(
+                owners.get(parent) in remaining - {key}
+                for topic in grouped[key]
+                for parent in topic["prerequisites"]
+            )
         ]
-    }
+        key = min(ready or list(remaining), key=rank.__getitem__)
+        tracks.append({"id": key, "name": labels[key], "topics": grouped[key]})
+        remaining.remove(key)
+    return {"tracks": tracks}
