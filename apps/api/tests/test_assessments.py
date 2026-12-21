@@ -1,6 +1,9 @@
 import asyncio
 import os
+from contextlib import nullcontext
 from datetime import timedelta
+from random import Random
+from textwrap import dedent
 from uuid import uuid4
 
 import pytest
@@ -9,8 +12,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from app.architecture.models import GraphNode
-from app.assessments.generation import python_drafts, source_drafts
+from app.architecture.models import GraphEdge, GraphNode
+from app.assessments.generation import (
+    CONCEPT_CATEGORIES,
+    Draft,
+    graph_comprehension_drafts,
+    python_drafts,
+    source_drafts,
+)
 from app.assessments.models import (
     Assessment,
     AssessmentAttempt,
@@ -20,6 +29,7 @@ from app.assessments.models import (
 from app.assessments.routes import router
 from app.core.database import Base, get_engine
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
+from app.learning.taxonomy import TAXONOMY
 from app.mastery.models import ConceptMastery
 from app.mastery.scheduling import remove_repository_history, review_interval
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
@@ -204,3 +214,495 @@ async def _exercise(client, version_id) -> None:
     review = (await client.get("/api/v1/reviews")).json()["items"][0]
     assert review["concept_id"] == "functions"
     assert review["attempts"] == review["successes"] == 1
+
+
+def _assert_valid_draft(draft: Draft, text: str) -> None:
+    line_count = max(1, len(text.splitlines()))
+    assert 1 <= draft.start_line <= draft.end_line <= line_count
+    choices, answer = draft.numbered_choices(Random(0))
+    assert len(choices) == 4
+    assert len({choice["label"] for choice in choices}) == 4
+    assert any(choice["id"] == answer and choice["label"] == draft.expected for choice in choices)
+    assert draft.explanation.strip()
+    assert draft.hints
+
+
+def test_taxonomy_concepts_are_all_registered_for_assessments() -> None:
+    taxonomy_ids = {topic.id for topic in TAXONOMY}
+    assert set(CONCEPT_CATEGORIES) == taxonomy_ids
+    assert CONCEPT_CATEGORIES["functions"] == {"explain", "defend", "predict", "debug"}
+    for concept_id in taxonomy_ids - {"functions"}:
+        assert CONCEPT_CATEGORIES[concept_id] == {"explain", "defend"}
+
+
+def test_python_generates_grounded_explain_and_defend_across_indexed_concepts() -> None:
+    text = dedent(
+        """
+        from pathlib import Path
+        from fastapi import Depends, FastAPI
+
+        app = FastAPI()
+        count: int = 0
+
+
+        class BaseWorker:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+
+        class Worker(BaseWorker):
+            def run(self):
+                return self.name
+
+
+        def logged(fn):
+            return fn
+
+
+        @logged
+        def stream(items: list[int]):
+            filtered = [item for item in items if item > 0]
+            with open("out.txt") as handle:
+                try:
+                    for item in filtered:
+                        yield item
+                except ValueError:
+                    return
+
+
+        def make_adder(offset: int):
+            def add(value: int) -> int:
+                return value + offset
+
+            return add
+
+
+        async def fetch_data(client):
+            return await client.get()
+
+
+        def get_db():
+            return object()
+
+
+        @app.get("/items")
+        async def list_items(db=Depends(get_db)):
+            return db
+        """
+    ).lstrip()
+    source = SourceFile(path="service.py", language="python", text=text)
+    expected_concepts = {
+        "functions",
+        "modules",
+        "classes",
+        "async",
+        "closures",
+        "exceptions",
+        "type-annotations",
+        "inheritance",
+        "comprehensions",
+        "context-managers",
+        "generators",
+        "decorators",
+        "http-routing",
+        "dependency-injection",
+    }
+    for category in ("explain", "defend"):
+        drafts = source_drafts(source, category, "medium")
+        found = {draft.concept_id for draft in drafts}
+        assert expected_concepts.issubset(found), (category, expected_concepts - found)
+        for draft in drafts:
+            _assert_valid_draft(draft, text)
+
+
+def test_js_ts_tsx_generate_grounded_explain_and_defend_across_indexed_concepts() -> None:
+    ts_text = dedent(
+        """
+        import { fetchUser } from "./api";
+
+        export interface User {
+          id: string;
+        }
+
+        class BaseService {
+          constructor(public name: string) {}
+        }
+
+        export class UserService extends BaseService {
+          async load(id: string): Promise<User> {
+            try {
+              return await fetchUser(id);
+            } catch (err) {
+              throw err;
+            }
+          }
+        }
+
+        function* ids() {
+          yield 1;
+        }
+
+        function makeCounter(step: number) {
+          return (value: number) => value + step;
+        }
+
+        app.post("/users", (req, res) => res.json({ ok: true }));
+        """
+    ).lstrip()
+    tsx_text = dedent(
+        """
+        import React, { useEffect, useState } from "react";
+
+        export function Panel() {
+          const [open, setOpen] = useState(false);
+          useEffect(() => {
+            document.title = open ? "Open" : "Closed";
+          }, [open]);
+          return (
+            <section>
+              <button onClick={() => setOpen(!open)}>Toggle</button>
+            </section>
+          );
+        }
+        """
+    ).lstrip()
+    ts_source = SourceFile(path="users.ts", language="typescript", text=ts_text)
+    tsx_source = SourceFile(path="Panel.tsx", language="tsx", text=tsx_text)
+    expected_ts = {
+        "functions",
+        "modules",
+        "classes",
+        "async",
+        "closures",
+        "exceptions",
+        "type-annotations",
+        "inheritance",
+        "generators",
+        "http-routing",
+    }
+    expected_tsx = {"component-composition", "state-management", "react-effects"}
+    for category in ("explain", "defend"):
+        ts_drafts = source_drafts(ts_source, category, "medium")
+        assert expected_ts.issubset({draft.concept_id for draft in ts_drafts})
+        for draft in ts_drafts:
+            _assert_valid_draft(draft, ts_text)
+
+        tsx_drafts = source_drafts(tsx_source, category, "medium")
+        assert expected_tsx.issubset({draft.concept_id for draft in tsx_drafts})
+        for draft in tsx_drafts:
+            _assert_valid_draft(draft, tsx_text)
+
+
+def test_manifest_files_generate_dependency_management_questions() -> None:
+    pkg_text = '{\n  "name": "web",\n  "dependencies": {\n    "react": "^19.0.0"\n  }\n}\n'
+    pyproject_text = '[project]\nname = "api"\ndependencies = ["fastapi>=0.115"]\n'
+    for path, language, text, expected_pkg in (
+        ("package.json", "json", pkg_text, "react"),
+        ("pyproject.toml", "toml", pyproject_text, "fastapi"),
+    ):
+        source = SourceFile(path=path, language=language, text=text)
+        explained = source_drafts(source, "explain", "easy")
+        assert len(explained) == 1
+        assert explained[0].concept_id == "dependency-management"
+        assert explained[0].expected == expected_pkg
+        _assert_valid_draft(explained[0], text)
+
+        defended = source_drafts(source, "defend", "medium")
+        assert len(defended) == 1
+        assert defended[0].concept_id == "dependency-management"
+        _assert_valid_draft(defended[0], text)
+
+        assert source_drafts(source, "predict", "easy") == []
+        assert source_drafts(source, "debug", "easy") == []
+
+
+def test_js_ts_predict_and_debug_handle_safe_arithmetic_and_decline_unsafe() -> None:
+    ts_safe = SourceFile(
+        path="calc.ts",
+        language="typescript",
+        text="export function calculate(n: number): number {\n  return 2 * n - 1;\n}\n",
+    )
+    assert source_drafts(ts_safe, "predict", "easy")[0].expected == "5"
+    assert source_drafts(ts_safe, "predict", "medium")[0].expected == "-15"
+    assert source_drafts(ts_safe, "predict", "hard")[0].expected == "33"
+    debug_draft = source_drafts(ts_safe, "debug", "easy")[0]
+    assert debug_draft.expected == "-"
+    assert debug_draft.difficulty == "easy"
+    _assert_valid_draft(debug_draft, ts_safe.text)
+
+    js_unsafe = SourceFile(
+        path="api.js",
+        language="javascript",
+        text="const load = (id) => fetch(id) + 1;\nconst asyncAdd = async (a, b) => a + b;\n",
+    )
+    assert source_drafts(js_unsafe, "predict", "easy") == []
+    assert source_drafts(js_unsafe, "debug", "easy") == []
+
+
+def test_graph_comprehension_respects_category_and_never_handles_predict_or_debug() -> None:
+    edges = [("src/index.ts", "src/runner.ts", "imports", 1)]
+    paths = [
+        "src/index.ts",
+        "src/runner.ts",
+        "src/types.ts",
+        "src/errors.ts",
+        "src/utils.ts",
+    ]
+
+    explain_drafts = graph_comprehension_drafts(edges, paths, "explain", "easy")
+    assert len(explain_drafts) == 1
+    assert explain_drafts[0][1].difficulty == "easy"
+    assert explain_drafts[0][1].concept_id == "modules"
+
+    defend_drafts = graph_comprehension_drafts(edges, paths, "defend", "hard")
+    assert len(defend_drafts) == 1
+    assert defend_drafts[0][1].difficulty == "hard"
+    assert defend_drafts[0][1].concept_id == "modules"
+
+    assert graph_comprehension_drafts(edges, paths, "predict", "easy") == []
+    assert graph_comprehension_drafts(edges, paths, "debug", "easy") == []
+
+
+def test_difficulty_ordering_prioritizes_requested_difficulty() -> None:
+    text = dedent(
+        """
+        def noop():
+            pass
+
+
+        def greet(name, *, excited=False):
+            return name
+        """
+    ).lstrip()
+    source = SourceFile(path="diff.py", language="python", text=text)
+    easy_first = source_drafts(source, "explain", "easy")[0]
+    medium_first = source_drafts(source, "explain", "medium")[0]
+    assert easy_first.difficulty == "easy"
+    assert medium_first.difficulty == "medium"
+
+
+class _FakeResult:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def one_or_none(self):
+        return self._rows[0] if self._rows else None
+
+    def all(self):
+        return list(self._rows)
+
+
+class _FakeSession:
+    def __init__(self, version_id, sources, evidence=(), graph_nodes=(), graph_edges=()):
+        self.version_id = version_id
+        self.workspace_id = uuid4()
+        self.sources = list(sources)
+        self.evidence = list(evidence)
+        self.graph_nodes = list(graph_nodes)
+        self.graph_edges = list(graph_edges)
+        self.added = []
+        self.concepts = {
+            topic.id: Concept(
+                id=topic.id,
+                name=topic.name,
+                category=topic.category,
+                description=topic.description,
+            )
+            for topic in TAXONOMY
+        }
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def begin(self):
+        return nullcontext()
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    def flush(self):
+        return None
+
+    def get(self, model, key):
+        if model is Concept:
+            return self.concepts.get(key)
+        return None
+
+    def execute(self, stmt):
+        entities = [col.get("entity") for col in stmt.column_descriptions]
+        if RepositoryVersion in entities:
+            return _FakeResult([(object(), self.workspace_id)])
+        if GraphNode in entities:
+            return _FakeResult(self.graph_nodes)
+        if GraphEdge in entities:
+            return _FakeResult(self.graph_edges)
+        return _FakeResult([])
+
+    def scalars(self, stmt):
+        entity = stmt.column_descriptions[0].get("entity")
+        if entity is SourceFile:
+            matched = list(self.sources)
+            params = stmt.compile().params
+            manifest_values = {
+                "package.json",
+                "/package.json",
+                "pyproject.toml",
+                "/pyproject.toml",
+            }
+            path_param = next(
+                (
+                    v
+                    for k, v in params.items()
+                    if k.startswith("path") and isinstance(v, str) and v not in manifest_values
+                ),
+                None,
+            )
+            if path_param is not None:
+                matched = [s for s in matched if s.path == path_param]
+            concept_param = next(
+                (v for k, v in params.items() if k.startswith("concept_id")),
+                None,
+            )
+            if concept_param is not None:
+                ev_paths = {p for cid, p in self.evidence if cid == concept_param}
+                matched = [s for s in matched if s.path in ev_paths]
+            matched = [
+                s
+                for s in matched
+                if s.language in {"python", "javascript", "typescript", "jsx", "tsx"}
+                or s.path.endswith("package.json")
+                or s.path.endswith("pyproject.toml")
+            ]
+            return _FakeResult(matched)
+        if entity is ConceptMastery:
+            return _FakeResult([])
+        return _FakeResult([])
+
+    def scalar(self, stmt):
+        entity = stmt.column_descriptions[0].get("entity")
+        params = stmt.compile().params
+        if entity is SourceFile:
+            path_param = next(
+                (v for k, v in params.items() if k.startswith("path") and isinstance(v, str)),
+                None,
+            )
+            return next((s for s in self.sources if s.path == path_param), None)
+        if "concept_evidence" in str(stmt):
+            cid = next((v for k, v in params.items() if k.startswith("concept_id")), None)
+            path_param = next(
+                (v for k, v in params.items() if k.startswith("path") and isinstance(v, str)),
+                None,
+            )
+            for ev_cid, ev_path in self.evidence:
+                if ev_cid == cid and (path_param is None or ev_path == path_param):
+                    return uuid4()
+            return None
+        return None
+
+
+def test_routes_no_predict_debug_fallback_and_report_unsupported(monkeypatch) -> None:
+    version_id = uuid4()
+    sources = [
+        SourceFile(
+            path="src/index.ts",
+            language="typescript",
+            text="import { run } from './runner';\nexport const go = () => run();\n",
+        ),
+        SourceFile(path="README.md", language="markdown", text="# Demo\n"),
+        SourceFile(
+            path="package.json",
+            language="json",
+            text='{\n  "dependencies": {\n    "react": "^19.0.0"\n  }\n}\n',
+        ),
+    ]
+    evidence = [
+        ("modules", "src/index.ts"),
+        ("dependency-management", "package.json"),
+    ]
+    graph_nodes = [
+        ("n1", "src/index.ts"),
+        ("n2", "src/runner.ts"),
+        ("n3", "src/types.ts"),
+        ("n4", "src/errors.ts"),
+    ]
+    graph_edges = [("n1", "n2", "imports", 1)]
+
+    monkeypatch.setattr(
+        "app.assessments.routes.get_session_factory",
+        lambda: lambda: _FakeSession(version_id, sources, evidence, graph_nodes, graph_edges),
+    )
+    app = FastAPI()
+    app.include_router(router)
+
+    async def scenario() -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            # 1. Unsupported predict/debug must NOT silently fall back to modules.
+            for category in ("predict", "debug"):
+                res = await client.post(
+                    "/api/v1/assessments",
+                    json={"version_id": str(version_id), "category": category},
+                )
+                assert res.status_code == 422, res.text
+                detail = res.json()["detail"]
+                assert category in detail
+                assert "pure integer arithmetic" in detail
+
+            # 2. Unsupported (category, concept_id) reports supported categories clearly.
+            res = await client.post(
+                "/api/v1/assessments",
+                json={
+                    "version_id": str(version_id),
+                    "category": "predict",
+                    "concept_id": "exceptions",
+                },
+            )
+            assert res.status_code == 422
+            assert "not supported for concept 'exceptions'" in res.json()["detail"]
+            assert "defend, explain" in res.json()["detail"]
+
+            # 3. Unsupported language path reports language accurately.
+            res = await client.post(
+                "/api/v1/assessments",
+                json={
+                    "version_id": str(version_id),
+                    "category": "explain",
+                    "path": "README.md",
+                },
+            )
+            assert res.status_code == 422
+            assert "Language 'markdown' in 'README.md' is not supported" in res.json()["detail"]
+
+            # 4. Missing path reports path not found.
+            res = await client.post(
+                "/api/v1/assessments",
+                json={
+                    "version_id": str(version_id),
+                    "category": "explain",
+                    "path": "missing.py",
+                },
+            )
+            assert res.status_code == 422
+            assert "Path 'missing.py' was not found" in res.json()["detail"]
+
+            # 5. Manifest file supports dependency-management assessments.
+            res = await client.post(
+                "/api/v1/assessments",
+                json={
+                    "version_id": str(version_id),
+                    "category": "explain",
+                    "concept_id": "dependency-management",
+                },
+            )
+            assert res.status_code == 201, res.text
+            assert res.json()["concept_ids"] == ["dependency-management"]
+            assert res.json()["evidence"][0]["path"] == "package.json"
+
+    asyncio.run(scenario())

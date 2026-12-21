@@ -1711,6 +1711,45 @@ def _function_question(
                 "type-annotations",
                 "hard",
             )
+    if category == "defend" and isinstance(node, ast.FunctionDef) and not _contains_yield(node):
+        if node.args.defaults:
+            default_param = node.args.args[-len(node.args.defaults)].arg
+            return Draft(
+                f"What must callers and authors keep in mind about the default parameter "
+                f"`{default_param}` in {subject}?",
+                "Default values are evaluated once at function definition time, "
+                "so defaults should stay immutable.",
+                (
+                    "Default values are re-evaluated fresh from scratch on every call.",
+                    "Parameters with defaults can only be passed positionally.",
+                    "Python freezes any mutable default object into a tuple automatically.",
+                ),
+                f"Python evaluates default expressions like `{default_param}`'s default when "
+                "`def` runs, not on each invocation.",
+                ("Recall when Python evaluates default parameter expressions.",),
+                node.lineno,
+                node.lineno,
+                "functions",
+                "hard",
+            )
+        return Draft(
+            f"Why encapsulate this behavior in the named function {subject} instead of "
+            "repeating it inline?",
+            "It gives the operation a reusable name and clear parameter boundary, "
+            "at the cost of an extra call indirection.",
+            (
+                "Named functions cannot access parameters passed by callers.",
+                "Python inlines all function bodies at import time with no stack frame.",
+                "Defining a function prevents its body from raising exceptions.",
+            ),
+            f"Extracting `{node.name}` creates a named, testable unit of behavior behind "
+            "an explicit signature.",
+            ("Consider reuse, readability, and call-boundary clarity.",),
+            node.lineno,
+            node.lineno,
+            "functions",
+            "easy",
+        )
     return None
 
 
