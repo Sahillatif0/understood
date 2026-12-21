@@ -4,6 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 import { LearningProgress } from "./learning-progress";
+import {
+  buildEvidenceByConcept,
+  progressQueryKeysToInvalidate,
+  useMasteryEvidence,
+} from "./mastery-evidence-panel";
 import { SourcePractice } from "./source-practice";
 
 type Evidence = {
@@ -76,6 +81,8 @@ export function LearningPanel({
         `${base}/concepts?limit=${CONCEPT_LIMIT}`,
       ),
   });
+  const evidence = useMasteryEvidence(base);
+  const evidenceByConcept = buildEvidenceByConcept(evidence.data?.items);
   const knowledge = useQuery({
     queryKey: ["practice", base, "map"],
     queryFn: () => api<Knowledge>(`${base}/knowledge-map`),
@@ -120,7 +127,11 @@ export function LearningPanel({
         method: "POST",
         body: JSON.stringify({ answer: choice, idempotency_key: attemptKey }),
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["practice"] }),
+    onSuccess: () => {
+      for (const queryKey of progressQueryKeysToInvalidate(base)) {
+        void client.invalidateQueries({ queryKey });
+      }
+    },
   });
   const error = concepts.error ?? create.error ?? hint.error ?? evaluate.error;
   const busy = create.isPending || evaluate.isPending || hint.isPending;
@@ -208,8 +219,11 @@ export function LearningPanel({
               }}
             >
               {item.name}
-              {knowledge.data?.nodes.find((entry) => entry.id === item.id)
-                ?.mastery === "retention_review_due" && " · Due"}
+              {(evidenceByConcept.get(item.id)?.review.status === "due" ||
+                (!evidence.data &&
+                  knowledge.data?.nodes.find((entry) => entry.id === item.id)
+                    ?.mastery === "retention_review_due")) &&
+                " · Due"}
             </button>
           ))}
         </div>
@@ -259,8 +273,9 @@ export function LearningPanel({
       <section className="space-y-3 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Practice</h2>
         <p className="text-sm text-muted">
-          Recent workspace activity · {attempts.length} evaluated attempts ·{" "}
-          {correctAttempts} correct · {dueReviews} reviews due in this list
+          All-workspace graded assessments (across all projects) ·{" "}
+          {attempts.length} attempts · {correctAttempts} correct · {dueReviews}{" "}
+          workspace reviews due
         </p>
         <p className="text-sm text-muted">
           Pick a concept and exercise type, then use the linked source to check
@@ -401,80 +416,101 @@ export function LearningPanel({
         <SourcePractice concepts={concepts.data.concepts} open={open} />
       )}
       <section className="space-y-2 border-t border-line pt-5">
-        <h2 className="text-lg font-semibold">Review schedule</h2>
-        <p className="text-sm text-muted">
-          Reviews reflect evaluated attempts across your workspace. Select a
-          concept available in this snapshot to practice it again.
-        </p>
-        {nextReview && (
-          <p className="text-sm">
-            Suggested next review · {nextReview.concept_name}
-          </p>
-        )}
-        {reviews.error && (
-          <p role="alert" className="text-sm text-warn">
-            {reviews.error.message}
-          </p>
-        )}
-        {reviews.data?.items.length === 0 && (
-          <p className="text-sm text-muted">
-            Concept reviews appear after an evaluated attempt.
-          </p>
-        )}
-        {reviews.data?.items.map((item) => (
-          <div
-            key={item.concept_id}
-            className="practice-date text-sm"
-            data-due={item.due}
-          >
-            <button
-              type="button"
-              className="fg-source-link"
-              disabled={
-                busy ||
-                !concepts.data?.concepts.some(
-                  (entry) => entry.id === item.concept_id,
-                )
-              }
-              onClick={() => {
-                resetExercise();
-                setSourcePath("");
-                setConcept(
-                  concepts.data?.concepts.find(
-                    (entry) => entry.id === item.concept_id,
-                  ),
-                );
-              }}
-            >
-              {item.concept_name}
-            </button>
-            <span className="text-muted">
-              {item.due
-                ? "Due now"
-                : new Date(item.due_at).toLocaleDateString()}
-            </span>
+        <details>
+          <summary className="cursor-pointer text-lg font-semibold">
+            Workspace review schedule (all projects)
+          </summary>
+          <div className="space-y-2 pt-2">
+            <p className="text-sm text-muted">
+              Includes graded assessment reviews across all projects in your
+              workspace — not scoped to this snapshot. For snapshot-scoped
+              progress and due reviews, see Learning progress above.
+            </p>
+            {nextReview && (
+              <p className="text-sm">
+                Suggested next review in this snapshot ·{" "}
+                {nextReview.concept_name}
+              </p>
+            )}
+            {reviews.error && (
+              <p role="alert" className="text-sm text-warn">
+                {reviews.error.message}
+              </p>
+            )}
+            {reviews.data?.items.length === 0 && (
+              <p className="text-sm text-muted">
+                Concept reviews appear after an evaluated attempt.
+              </p>
+            )}
+            {reviews.data?.items.map((item) => (
+              <div
+                key={item.concept_id}
+                className="practice-date text-sm"
+                data-due={item.due}
+              >
+                <button
+                  type="button"
+                  className="fg-source-link"
+                  disabled={
+                    busy ||
+                    !concepts.data?.concepts.some(
+                      (entry) => entry.id === item.concept_id,
+                    )
+                  }
+                  onClick={() => {
+                    resetExercise();
+                    setSourcePath("");
+                    setConcept(
+                      concepts.data?.concepts.find(
+                        (entry) => entry.id === item.concept_id,
+                      ),
+                    );
+                  }}
+                >
+                  {item.concept_name}
+                </button>
+                <span className="text-muted">
+                  {item.due
+                    ? "Due now"
+                    : new Date(item.due_at).toLocaleDateString()}
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
+        </details>
       </section>
       <section className="space-y-2 border-t border-line pt-5">
-        <h2 className="text-lg font-semibold">Recent attempts</h2>
-        {progress.error && (
-          <p role="alert" className="text-sm text-warn">
-            {progress.error.message}
-          </p>
-        )}
-        {progress.data?.items.length === 0 && (
-          <p className="text-sm text-muted">No evaluated attempts yet.</p>
-        )}
-        {progress.data?.items.map((item) => (
-          <article className="practice-attempt text-sm" key={item.attempt_id}>
-            <p>{item.prompt}</p>
-            <p className="mt-1 text-xs capitalize text-muted">
-              {item.category} · {item.correct ? "Correct" : "Needs review"} ·{" "}
-              {new Date(item.created_at).toLocaleDateString()}
+        <details>
+          <summary className="cursor-pointer text-lg font-semibold">
+            Workspace assessment history (all projects)
+          </summary>
+          <div className="space-y-2 pt-2">
+            <p className="text-sm text-muted">
+              Recent graded assessment attempts across all projects in your
+              workspace — not scoped to this snapshot.
             </p>
-          </article>
-        ))}
+            {progress.error && (
+              <p role="alert" className="text-sm text-warn">
+                {progress.error.message}
+              </p>
+            )}
+            {progress.data?.items.length === 0 && (
+              <p className="text-sm text-muted">No evaluated attempts yet.</p>
+            )}
+            {progress.data?.items.map((item) => (
+              <article
+                className="practice-attempt text-sm"
+                key={item.attempt_id}
+              >
+                <p>{item.prompt}</p>
+                <p className="mt-1 text-xs capitalize text-muted">
+                  {item.category} · {item.correct ? "Correct" : "Needs review"}{" "}
+                  · {new Date(item.created_at).toLocaleDateString()}
+                </p>
+              </article>
+            ))}
+          </div>
+        </details>
       </section>
     </div>
   );
