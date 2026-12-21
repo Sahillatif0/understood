@@ -235,7 +235,7 @@ export function ScreenWalkthrough({
           <path
             d="M80 96 C150 30 220 160 300 96 S450 30 520 96"
             fill="none"
-            stroke="#cb941d"
+            stroke="var(--violet, #cb941d)"
             strokeWidth="3"
             strokeDasharray="5 4"
           />
@@ -275,8 +275,8 @@ export function ScreenWalkthrough({
                 width="60"
                 height="50"
                 rx="5"
-                fill="#f8f2e6"
-                stroke="#31543b"
+                fill="var(--solid, #f8f2e6)"
+                stroke="var(--explore-active, #31543b)"
                 strokeWidth="2"
               />
               {node.icon === "document" ? (

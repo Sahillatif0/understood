@@ -499,3 +499,14 @@
   padding-block: 8px;
   color: var(--explore-active);
 }
+
+.studio .screen-walkthrough .journey-map{
+ background:radial-gradient(var(--explore-rule) .7px,transparent .9px) 0 0/11px 11px;
+ border:1px solid var(--explore-rule);border-radius:16px;padding:clamp(8px,1.5vw,18px)
+}
+.studio .screen-walkthrough .journey-node{
+ border-radius:16px;border:1px solid var(--edge);background:var(--solid);color:var(--quiet);box-shadow:var(--shadow);
+}
+.studio .screen-walkthrough .journey-node[aria-current=step]{border-color:var(--violet);box-shadow:inset 0 0 0 2px var(--explore-tint)}
+.studio .screen-walkthrough .journey-node svg path{stroke:var(--explore-active)}
+.studio .screen-walkthrough .journey-node strong{color:var(--ink);font:600 .92rem/1.4 var(--explore-font)}
