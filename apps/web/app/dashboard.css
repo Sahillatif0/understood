@@ -59,3 +59,16 @@
 .studio .dash-counts{justify-content:space-around;color:var(--quiet);text-align:center;font-size:13px}
 .studio .dash-counts strong{font-size:22px;display:block;color:var(--ink)}
 
+
+
+.studio .dash-entries{padding:5px 18px;flex:1}
+.studio .dash-entries button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 0;font-size:14px}
+.studio .dash-entries button+button{border-top:1px solid var(--fg-rule)}
+.studio .dash-entries svg{color:var(--violet);flex:none}
+.studio .dash-entries span,.studio .dash-entries small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio .dash-entries span{flex:1}
+.studio .dash-entries small{max-width:32%;color:var(--quiet)}
+@media(max-width:1100px){.studio .dash-stat{padding:14px}.studio .dash-metrics{gap:9px}}
+@media(max-width:940px){.studio .dash-board{grid-template-columns:1fr}.studio .dash-side{display:grid;grid-template-columns:1fr 1fr;align-items:start}}
+@media(max-width:640px){.studio .dash-metrics{grid-template-columns:1fr 1fr}.studio .dash-side{display:flex;align-items:stretch}.studio .dash-stat{min-height:112px}.studio .dash-stat strong{font-size:24px}.studio .dash-stat svg{width:24px;height:24px}.studio .activity{padding:15px}.studio .activity .dash-between{flex-wrap:wrap}.studio .dash-bars{gap:4px}.studio .dash-bars b{font-size:10px;padding:4px}.studio .dash-bars button:last-child b{right:0}.studio .dash-bars button:first-child b{left:0}.studio .dash-numbers{gap:15px}.studio .dash-entries small{display:none}}
+
