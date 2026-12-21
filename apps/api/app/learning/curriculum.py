@@ -1,6 +1,5 @@
 from collections import defaultdict
 
-
 TRACKS = (
     ("fundamentals", "Project fundamentals"),
     ("frontend", "Frontend development"),

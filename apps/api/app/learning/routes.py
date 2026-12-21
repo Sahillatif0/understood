@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.http import Database, fail
 from app.learning.contextual import knowledge_activity, lesson_view, submit_reflection
+from app.learning.curriculum import build_curriculum
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
@@ -337,6 +338,13 @@ def concepts(
         ),
         len(detected) > limit,
     )
+
+
+@router.get(VERSION_PATH + "/curriculum")
+def curriculum(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    version = get_version(db, repository_id, version_id)
+    indexed = concepts(repository_id, version_id, db, limit=100)
+    return build_curriculum(indexed.concepts, knowledge_activity(db, version)["states"])
 
 
 @router.get(VERSION_PATH + "/knowledge-map")
