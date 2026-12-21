@@ -25,6 +25,7 @@ type Evidence = {
   end_line: number;
   observation: string;
   content?: string;
+  partial?: boolean;
 };
 type Generation<T> = {
   status: string;
@@ -146,6 +147,7 @@ export function ReflectionFeedback({
     <section
       className="reflection-feedback space-y-2"
       aria-label="Reflection feedback"
+      role="status"
     >
       <h3 className="font-semibold">{labels[feedback.outcome]}</h3>
       <p>{feedback.feedback}</p>
@@ -183,7 +185,7 @@ export function LessonPanel({
   choose: (focus: LessonFocus) => void;
   openCapability: (id: string) => void;
   openChanges: () => void;
-  askLesson: (question: string) => void;
+  askLesson: (question: string, depth: Depth) => void;
 }) {
   const client = useQueryClient();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
@@ -200,10 +202,14 @@ export function LessonPanel({
     queryFn: () => api<Lesson>(`${root}?${params}`),
     staleTime: Infinity,
   });
-  const [answer, setAnswer] = useState("");
+  const [answers, setAnswers] = useState<Partial<Record<Depth, string>>>({});
+  const answer = answers[depth] ?? "";
+  const setAnswer = (value: string) =>
+    setAnswers((current) => ({ ...current, [depth]: value }));
   const [share, setShare] = useState(false);
   const [hint, setHint] = useState(false);
-  const [attempt, setAttempt] = useState<Attempt>();
+  const [attempts, setAttempts] = useState<Partial<Record<Depth, Attempt>>>({});
+  const attempt = attempts[depth];
   const marked = useRef(false);
   const activity = useRef((path: string) =>
     api<Activity>(`${path}/activity`, {
@@ -236,6 +242,7 @@ export function LessonPanel({
       exercise_id: string;
       answer: string;
       evaluate: boolean;
+      depth: Depth;
     }) =>
       api<Attempt>(`${root}/reflections`, {
         method: "POST",
@@ -243,12 +250,11 @@ export function LessonPanel({
           ...body,
           path: focus.path,
           line: focus.line,
-          depth,
         }),
       }),
-    onSuccess: (data) => {
-      setAttempt(data);
-      setAnswer("");
+    onSuccess: (data, variables) => {
+      setAttempts((current) => ({ ...current, [variables.depth]: data }));
+      setAnswers((current) => ({ ...current, [variables.depth]: "" }));
       setShare(false);
       void client.invalidateQueries({ queryKey: [base, "learning-activity"] });
     },
@@ -299,12 +305,14 @@ export function LessonPanel({
                 const source = lesson.evidence[0];
                 askLesson(
                   `Explain ${lesson.concept.name} in ${source.path}:${source.start_line} at ${depth} depth. How does it work in this project?`,
+                  depth,
                 );
               }}
             >
               Ask about this lesson
             </button>
             <fieldset disabled={generate.isPending || submit.isPending}>
+              <legend className="sr-only">Learning preference</legend>
               <DepthSelect
                 label="Lesson depth"
                 value={depth}
@@ -367,6 +375,12 @@ export function LessonPanel({
                     <code>{lesson.evidence[0].content}</code>
                   </pre>
                 </section>
+              )}
+              {lesson.evidence[0]?.partial && (
+                <p className="text-sm text-muted">
+                  The excerpt is shortened. Open the source for its full
+                  context.
+                </p>
               )}
               <ol>
                 {lesson.outline.walkthrough.map((step) => (
@@ -433,6 +447,7 @@ export function LessonPanel({
               </div>
             )}
             {!detail &&
+              !lesson.outline &&
               lesson.evidence[0] &&
               lesson.evidence[0].id !== indexedFilter?.item.id && (
                 <div>
@@ -536,6 +551,7 @@ export function LessonPanel({
                   exercise_id: lesson.exercise.id,
                   answer: answer.trim(),
                   evaluate: share,
+                  depth,
                 });
               }}
             >
