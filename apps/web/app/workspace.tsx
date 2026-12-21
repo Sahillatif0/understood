@@ -1071,7 +1071,10 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
-  const [lessonQuestion, setLessonQuestion] = useState<string>();
+  const [lessonQuestion, setLessonQuestion] = useState<{
+    question: string;
+    depth: Depth;
+  }>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -1568,8 +1571,8 @@ function ProjectExperience({
         )}
         {tab === "Knowledge" && (
           <Knowledge
-            askLesson={(question) => {
-              setLessonQuestion(question);
+            askLesson={(question, depth) => {
+              setLessonQuestion({ question, depth });
               setAtlasView("ask");
               setTab("Today");
             }}

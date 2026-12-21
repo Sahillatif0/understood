@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import styles from "./answer-evidence.module.css";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
@@ -247,6 +247,8 @@ function CitationButton({
   );
 }
 
+export type LessonQuestion = { question: string; depth: Depth };
+
 export function CodebaseQA({
   repoId,
   version,
@@ -260,7 +262,7 @@ export function CodebaseQA({
   clearLessonQuestion,
 }: {
   initialView?: "ask" | "saved";
-  lessonQuestion?: string;
+  lessonQuestion?: LessonQuestion;
   clearLessonQuestion?: () => void;
   repoId: string;
   version: Version;
@@ -273,9 +275,6 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
-  useEffect(() => {
-    if (lessonQuestion) setActiveView("ask");
-  }, [lessonQuestion]);
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -289,8 +288,29 @@ export function CodebaseQA({
   const depth = session.depth ?? defaultDepth;
   // Cache notifications are batched; controlled inputs need synchronous feedback.
   const [draft, setDraft] = useState<string>();
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const consumedLesson = useRef<LessonQuestion | undefined>(undefined);
+  useEffect(() => {
+    if (!lessonQuestion) return;
+    setActiveView("ask");
+    if (consumedLesson.current === lessonQuestion) return;
+    consumedLesson.current = lessonQuestion;
+    const key = [base, "qa-session"];
+    const existingInput =
+      draftRef.current ?? client.getQueryData<Session>(key)?.input ?? "";
+    if (!existingInput.trim()) {
+      setDraft(lessonQuestion.question);
+      client.setQueryData<Session>(key, (prev = emptySession) => ({
+        ...prev,
+        input: lessonQuestion.question,
+        depth: lessonQuestion.depth,
+      }));
+      clearLessonQuestion?.();
+    }
+  }, [lessonQuestion, base, client, clearLessonQuestion]);
   const currentInput = draft ?? session.input;
-  const input = currentInput || lessonQuestion || "";
+  const input = currentInput;
   const recent = thread[0];
   const recentCitation =
     session.inspected?.turnId === recent?.id
@@ -522,10 +542,6 @@ export function CodebaseQA({
     event.preventDefault();
     const q = input.trim();
     if (!q || pending) return;
-    if (lessonQuestion && !currentInput) {
-      edit(input);
-      clearLessonQuestion?.();
-    }
     ask.mutate({
       question: q,
       depth,
@@ -613,27 +629,42 @@ export function CodebaseQA({
         hidden={view !== "ask"}
         className="space-y-4 [overflow-wrap:anywhere]"
       >
-        {lessonQuestion && currentInput && (
+        {lessonQuestion && (
           <div role="status" className="space-y-2">
-            <p>Your existing draft is preserved. Suggested lesson question:</p>
-            <p>{lessonQuestion}</p>
-            <button
-              type="button"
-              className="action"
-              onClick={() => {
-                edit(lessonQuestion);
-                clearLessonQuestion?.();
-              }}
-            >
-              Replace draft with lesson question
-            </button>
-            <button
-              type="button"
-              className="action"
-              onClick={clearLessonQuestion}
-            >
-              Dismiss suggestion
-            </button>
+            <p>
+              {currentInput.trim()
+                ? "Your existing draft is preserved. Suggested lesson question:"
+                : "Suggested lesson question:"}
+            </p>
+            <p>{lessonQuestion.question}</p>
+            <p className="text-xs text-muted">Depth: {lessonQuestion.depth}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="action"
+                onClick={() => {
+                  setDraft(lessonQuestion.question);
+                  client.setQueryData<Session>(
+                    sessionKey,
+                    (prev = emptySession) => ({
+                      ...prev,
+                      input: lessonQuestion.question,
+                      depth: lessonQuestion.depth,
+                    }),
+                  );
+                  clearLessonQuestion?.();
+                }}
+              >
+                Replace draft with lesson question
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={clearLessonQuestion}
+              >
+                Dismiss suggestion
+              </button>
+            </div>
           </div>
         )}
         <form onSubmit={submit} className="ask-composer flex flex-wrap gap-2">
@@ -642,10 +673,7 @@ export function CodebaseQA({
             type="text"
             maxLength={800}
             value={input}
-            onChange={(event) => {
-              edit(event.target.value);
-              if (!currentInput) clearLessonQuestion?.();
-            }}
+            onChange={(event) => edit(event.target.value)}
             placeholder="Ask a question…"
             aria-label="Ask a question about this repository"
             className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
