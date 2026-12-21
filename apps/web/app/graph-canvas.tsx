@@ -109,12 +109,12 @@ export function GraphCanvas({
       source: edge.source,
       target: edge.target,
       label: showLabels ? edge.kind : undefined,
-      labelStyle: { fontSize: 10, fill: "#6d675f" },
-      markerEnd: { type: MarkerType.ArrowClosed, color: "#838d86" },
+      labelStyle: { fontSize: 10, fill: "var(--ink)" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: "#9979dc" },
       style: {
         stroke: ["unresolved", "unmatched"].includes(edge.provenance)
-          ? "#b8935a"
-          : "#315b39",
+          ? "#d3934c"
+          : "var(--violet)",
         strokeDasharray:
           edge.provenance === "inferred"
             ? "5 4"
@@ -137,7 +137,7 @@ export function GraphCanvas({
       fitView
       minZoom={0.15}
       fitViewOptions={{ maxZoom: 1, padding: 0.15 }}
-      className="dark fg-graph"
+      className="fg-graph"
       nodesDraggable={true}
       nodesConnectable={false}
     >
