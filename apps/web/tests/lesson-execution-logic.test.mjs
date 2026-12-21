@@ -294,16 +294,25 @@ test("buildExecutionExercise avoids short-circuiting on unsupported observations
   assert.equal(exercise?.kind, "choice-scenario");
   assert.equal(exercise.variant, "string-normalization");
 
-  const formAndTotal = [
+  const formAndNorm = [
+    "onSubmit={(e) => { const data = new FormData(e.currentTarget); await send(data); }}",
+    "  return label.trim().toLowerCase();",
+  ].join("\n");
+  const normExercise = buildExecutionExercise(
+    ev("m2", "form.tsx", formAndNorm),
+    parsers,
+  );
+  assert.equal(normExercise?.kind, "choice-scenario");
+  assert.equal(normExercise.variant, "string-normalization");
+
+  const mismatchedLang = [
     "onSubmit={(e) => { const data = new FormData(e.currentTarget); await send(data); }}",
     "    return sum(values)",
   ].join("\n");
-  const totalExercise = buildExecutionExercise(
-    ev("m2", "form.tsx", formAndTotal),
-    parsers,
+  assert.equal(
+    buildExecutionExercise(ev("m3", "form.tsx", mismatchedLang), parsers),
+    undefined,
   );
-  assert.equal(totalExercise?.kind, "choice-scenario");
-  assert.equal(totalExercise.variant, "number-total");
 });
 
 test("executionExerciseKey includes choice-scenario variant", () => {
@@ -318,4 +327,152 @@ test("executionExerciseKey includes choice-scenario variant", () => {
   assert.notEqual(executionExerciseKey(norm), executionExerciseKey(total));
   assert.match(executionExerciseKey(norm), /string-normalization$/);
   assert.match(executionExerciseKey(total), /number-total$/);
+});
+
+test("rejects all 16 comment, string, template-literal, docstring, and cross-function false positives", () => {
+  const adversarial = [
+    [
+      "py-docstring-filter",
+      "items.py",
+      'def explain():\n    """Example:\n    return [row for row in ITEMS if row["enabled"]]\n    """\n    return []',
+    ],
+    [
+      "py-docstring-sum",
+      "stats.py",
+      'def explain():\n    """\n    return sum(scores)\n    """\n    return 0',
+    ],
+    [
+      "js-template-settings-gate",
+      "mail.ts",
+      'const docs = `\nconst { API_KEY, API_URL } = process.env;\nif (!API_KEY || !API_URL) {\n  return { status: "error" };\n}\ntry {\n  await fetch(API_URL);\n}\n`;',
+    ],
+    [
+      "js-block-comment-norm",
+      "label.ts",
+      "/*\n  return label.trim().toLowerCase();\n*/\nexport const keep = (v: string) => v;",
+    ],
+    [
+      "js-template-type-guard",
+      "handler.ts",
+      'const hint = `\n  if (typeof name !== "string") return res.sendStatus(400);\n`;',
+    ],
+    [
+      "js-block-comment-404",
+      "lookup.ts",
+      '/*\n  if (!item) return res.status(404).json({ error: "missing" });\n  return res.json(item);\n*/',
+    ],
+    [
+      "py-cross-func-job-202",
+      "jobs.py",
+      '@router.post("/a", status_code=202)\ndef a():\n    return {"ok": True}\n\n@router.post("/b", status_code=200)\ndef b():\n    return Handle(job_id=job.id)',
+    ],
+    [
+      "py-cross-func-claim-work",
+      "worker.py",
+      'def inspect_row(query):\n    return query.with_for_update().first()\n\ndef start_fake():\n    job.status = "running"',
+    ],
+    [
+      "js-cross-func-404",
+      "routes.ts",
+      'function getA(req, res) {\n  if (!item) return res.status(404).json({});\n  return res.send("ok");\n}\nfunction getB(req, res) {\n  return res.json({ health: true });\n}',
+    ],
+    [
+      "js-settings-gate-comment-fetch",
+      "send.ts",
+      'const { A, B } = process.env;\nif (!A || !B) {\n  return { status: "error" };\n}\ntry {\n  // await fetch(url);\n  return { status: "skipped" };\n}',
+    ],
+    [
+      "js-settings-gate-cross-func-fetch",
+      "send.ts",
+      'function check() {\n  const { A, B } = process.env;\n  if (!A || !B) {\n    return { status: "error" };\n  }\n  try {\n    return { status: "ok" };\n  } catch {}\n}\nasync function other() {\n  await fetch(url);\n}',
+    ],
+    [
+      "js-settings-gate-string-fetch",
+      "send.ts",
+      'const { A, B } = process.env;\nif (!A || !B) {\n  return { status: "error" };\n}\ntry {\n  const msg = "await fetch(";\n  return msg;\n}',
+    ],
+    [
+      "py-single-line-comment-202",
+      "jobs.py",
+      '# status_code=202\n@router.post("/run", status_code=200)\ndef run():\n    return Handle(job_id=job.id)',
+    ],
+    [
+      "py-comment-claim-work",
+      "worker.py",
+      '# query.with_for_update()\njob.status = "running"',
+    ],
+    [
+      "js-norm-template-literal",
+      "label.ts",
+      "const example = `\n  return label.trim().toLowerCase();\n`;",
+    ],
+    [
+      "js-404-reverse-order",
+      "lookup.ts",
+      "function health(req, res) {\n  return res.json({ ok: true });\n}\nfunction getOne(req, res) {\n  if (!item) return res.status(404).json({});\n  return res.sendStatus(204);\n}",
+    ],
+  ];
+
+  for (const [id, path, content] of adversarial) {
+    assert.equal(
+      buildExecutionExercise(ev(id, path, content), parsers),
+      undefined,
+      `expected ${id} to be rejected`,
+    );
+  }
+});
+
+test("fails closed for partial snippets, unclosed delimiters, and unknown extensions", () => {
+  assert.equal(
+    buildExecutionExercise(
+      {
+        id: "partial",
+        path: "items.py",
+        start_line: 10,
+        partial: true,
+        content: '    return [row for row in ITEMS if row["enabled"]]',
+      },
+      parsers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    buildExecutionExercise(
+      ev(
+        "unclosed-comment",
+        "label.ts",
+        "/* unclosed\n  return label.trim().toLowerCase();",
+      ),
+      parsers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    buildExecutionExercise(
+      ev("unknown-ext", "notes.md", "    return sum(scores)"),
+      parsers,
+    ),
+    undefined,
+  );
+});
+
+test("displayed excerpts come from verified code lines, skipping commented decoy lines", () => {
+  const claim = buildExecutionExercise(
+    ev(
+      "real-claim",
+      "worker.py",
+      [
+        "# decoy.with_for_update()",
+        "def claim(query):",
+        "    job = query.with_for_update().first()",
+        '    job.status = "running"',
+      ].join("\n"),
+    ),
+    parsers,
+  );
+  assert.equal(claim?.kind, "choice-scenario");
+  assert.equal(claim.variant, "claim-work");
+  assert.doesNotMatch(claim.expression, /decoy/);
+  assert.match(claim.expression, /query\.with_for_update\(\)\.first\(\)/);
+  assert.match(claim.expression, /job\.status = "running"/);
 });
