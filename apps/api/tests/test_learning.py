@@ -630,3 +630,129 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
             "exceptions",
             "classes",
         ]
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_contextual_activity_updates_explored_timestamp_and_focus_without_duplicating():
+    from app.learning.models import ConceptEvidence, LearningEvent
+    from app.learning.routes import ActivityAction, contextual_activity
+
+    with get_session_factory()() as db:
+        workspace = db.scalar(select(Workspace).where(Workspace.slug == "local"))
+        if workspace is None:
+            workspace = Workspace(slug="local")
+            db.add(workspace)
+            db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Explored upsert",
+        )
+        db.add(repo)
+        db.flush()
+        version = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=datetime.now(UTC),
+        )
+        db.add(version)
+        db.flush()
+        db.add_all(
+            [
+                ConceptEvidence(
+                    version_id=version.id,
+                    concept_id="classes",
+                    path="models.py",
+                    start_line=10,
+                    end_line=15,
+                    explanation="Class definition.",
+                    detection_method="ast",
+                    confidence="direct",
+                ),
+                ConceptEvidence(
+                    version_id=version.id,
+                    concept_id="functions",
+                    path="app.py",
+                    start_line=5,
+                    end_line=8,
+                    explanation="Function definition.",
+                    detection_method="ast",
+                    confidence="direct",
+                ),
+            ]
+        )
+        db.flush()
+
+        # 1. Record classes with initial focus/depth.
+        first = contextual_activity(
+            repo.id,
+            version.id,
+            "classes",
+            ActivityAction(action="explored", path="models.py", line=10, depth="simple"),
+            db,
+        )
+        assert [item["id"] for item in first["recently_explored"]] == ["classes"]
+        first_at = first["recently_explored"][0]["explored_at"]
+        assert first["recently_explored"][0]["focus"] == {
+            "path": "models.py",
+            "line": 10,
+            "depth": "simple",
+        }
+
+        # 2. Explore functions next so it leads recently_explored.
+        second = contextual_activity(
+            repo.id,
+            version.id,
+            "functions",
+            ActivityAction(action="explored"),
+            db,
+        )
+        assert [item["id"] for item in second["recently_explored"]] == ["functions", "classes"]
+        assert "focus" not in second["recently_explored"][0]
+
+        # 3. Reopen classes with updated line/depth: moves to front, refreshes timestamp,
+        #    and stays bounded to one explored row per (version_id, concept_id).
+        reopened = contextual_activity(
+            repo.id,
+            version.id,
+            "classes",
+            ActivityAction(action="explored", path="models.py", line=12, depth="detailed"),
+            db,
+        )
+        assert [item["id"] for item in reopened["recently_explored"]] == ["classes", "functions"]
+        reopened_at = reopened["recently_explored"][0]["explored_at"]
+        assert reopened_at > first_at
+        assert reopened["recently_explored"][0]["focus"] == {
+            "path": "models.py",
+            "line": 12,
+            "depth": "detailed",
+        }
+
+        # 4. Backward-compatible client sends only {"action": "explored"}:
+        #    advances timestamp while preserving previously recorded focus.
+        legacy = contextual_activity(
+            repo.id,
+            version.id,
+            "classes",
+            ActivityAction(action="explored"),
+            db,
+        )
+        assert legacy["recently_explored"][0]["explored_at"] > reopened_at
+        assert legacy["recently_explored"][0]["focus"] == {
+            "path": "models.py",
+            "line": 12,
+            "depth": "detailed",
+        }
+
+        explored_rows = list(
+            db.scalars(
+                select(LearningEvent).where(
+                    LearningEvent.version_id == version.id,
+                    LearningEvent.kind == "explored",
+                )
+            )
+        )
+        assert len(explored_rows) == 2

@@ -10,6 +10,7 @@ import {
 } from "./field-experiments";
 import {
   deriveLessonExecutionExercise,
+  executionExerciseKey,
   LessonExecutionExercise,
 } from "./lesson-execution-exercise";
 import { collectionFilter, filterBehavior } from "./source-behavior";
@@ -68,6 +69,12 @@ export type Activity = {
   states: Record<string, string>;
   reviews: Review[];
   attempts: Attempt[];
+  recently_explored?: {
+    id: string;
+    name: string;
+    explored_at: string;
+    focus?: { path?: string; line?: number; depth?: Depth } | null;
+  }[];
   recent: { id: string; name: string; first_seen: string }[];
 };
 type Lesson = {
@@ -213,24 +220,36 @@ export function LessonPanel({
   const [hint, setHint] = useState(false);
   const [attempts, setAttempts] = useState<Partial<Record<Depth, Attempt>>>({});
   const attempt = attempts[depth];
-  const marked = useRef(false);
-  const activity = useRef((path: string) =>
-    api<Activity>(`${path}/activity`, {
-      method: "POST",
-      body: '{"action":"explored"}',
-    }),
+  const lastMarked = useRef<string | undefined>(undefined);
+  const recordExplored = useRef(
+    (
+      rootPath: string,
+      payload: { path?: string; line?: number; depth: Depth },
+    ) =>
+      api<Activity>(`${rootPath}/activity`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "explored",
+          ...(payload.path ? { path: payload.path } : {}),
+          ...(payload.line && payload.line >= 1 ? { line: payload.line } : {}),
+          depth: payload.depth,
+        }),
+      }),
   );
   const opened = !!query.data;
+  const markKey = `${root}|${focus.path ?? ""}|${focus.line ?? ""}|${depth}`;
   useEffect(() => {
-    if (!opened || marked.current) return;
-    marked.current = true;
-    void activity.current(root).then(
-      (data) => client.setQueryData([base, "learning-activity"], data),
-      () => {
-        marked.current = false;
-      },
-    );
-  }, [base, client, opened, root]);
+    if (!opened || lastMarked.current === markKey) return;
+    lastMarked.current = markKey;
+    void recordExplored
+      .current(root, { path: focus.path, line: focus.line, depth })
+      .then(
+        (data) => client.setQueryData([base, "learning-activity"], data),
+        () => {
+          if (lastMarked.current === markKey) lastMarked.current = undefined;
+        },
+      );
+  }, [base, client, depth, focus.line, focus.path, markKey, opened, root]);
   const generate = useMutation({
     mutationFn: () =>
       api<Lesson>(`${root}/generate`, {
@@ -273,7 +292,10 @@ export function LessonPanel({
         })[0]
       : undefined;
   const executionExercise = lesson
-    ? deriveLessonExecutionExercise(lesson.evidence, focus.path)
+    ? deriveLessonExecutionExercise(lesson.evidence, focus.path, {
+        focusLine: focus.line,
+        conceptId: lesson.concept.id,
+      })
     : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
@@ -527,7 +549,7 @@ export function LessonPanel({
           )}
           {executionExercise ? (
             <LessonExecutionExercise
-              key={`${executionExercise.evidenceId}:${executionExercise.kind}`}
+              key={executionExerciseKey(executionExercise)}
               exercise={executionExercise}
               onOpen={open}
             />
