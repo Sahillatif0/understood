@@ -88,7 +88,9 @@ function nextLesson(concepts: Concept[], activity: Activity) {
   );
   const topic =
     candidates.find((candidate) =>
-      candidate.prerequisites.every((id) => Boolean(activity.states[id])),
+      candidate.prerequisites.every((id) =>
+        ["practiced", "demonstrated"].includes(activity.states[id] ?? ""),
+      ),
     ) ?? candidates[0];
   return (
     topic && {
