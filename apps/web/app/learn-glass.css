@@ -102,3 +102,16 @@
 .studio .learn-progress progress::-moz-progress-bar {
   background: var(--violet);
 }
+
+.studio .learn-mode .action {
+  background: var(--solid);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  padding: 10px 17px;
+}
+.studio .learn-mode .action:is(:hover, [aria-expanded="true"]) {
+  background: var(--wash);
+  border-color: var(--violet);
+}

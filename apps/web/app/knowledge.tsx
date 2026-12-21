@@ -217,11 +217,12 @@ export function Knowledge({
               </button>
             </div>
           )}
-          <div className="flex flex-wrap gap-2 pt-2">
+          <div className="learn-mode flex flex-wrap gap-2 pt-2">
             {versionId ? (
               <button
                 type="button"
-                className="action fg-primary"
+                className="action"
+                aria-expanded={knowledgeTab === "quiz"}
                 onClick={() =>
                   setKnowledgeTab(knowledgeTab === "quiz" ? "concepts" : "quiz")
                 }
@@ -237,7 +238,7 @@ export function Knowledge({
             )}
           </div>
           {versionId && knowledgeTab === "quiz" && (
-            <div className="mt-4 rounded-lg border border-line bg-panel/40 p-4">
+            <div className="mt-4">
               <LearningPanel base={base} versionId={versionId} open={open} />
             </div>
           )}
