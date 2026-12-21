@@ -16,6 +16,7 @@ def verify(browser, url, width):
         "id": "functions",
         "name": "Functions",
         "description": "Call a function.",
+        "category": "Programming",
         "aliases": [],
         "prerequisites": [],
         "evidence": [CITATION],
@@ -39,6 +40,8 @@ def verify(browser, url, width):
             "recent": [{"id": "functions", "name": "Functions"}],
         },
         BASE + "/concepts": {"concepts": [topic]},
+        BASE + "/curriculum": {"tracks": [], "project_sections": []},
+        BASE + "/curriculum/project": {"project": None, "features": [], "architecture": None, "limitations": []},
         BASE + "/knowledge-map": {"nodes": []},
         BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
         BASE + "/intelligence/capability-map": {
@@ -134,7 +137,7 @@ def verify(browser, url, width):
 
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
     expect(page.get_by_text("Up next · Functions")).to_be_visible()
-    page.get_by_role("button", name="Open practice quiz & reviews").click()
+    page.get_by_role("button", name="Practice", exact=True).click()
     page.get_by_role("button", name="Functions", exact=True).and_(
         page.locator("[aria-pressed]")
     ).click()
