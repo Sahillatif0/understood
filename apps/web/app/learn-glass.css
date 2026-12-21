@@ -469,3 +469,32 @@
   background: var(--wash);
   text-decoration: underline;
 }
+
+.studio .learn-library .fg-lesson-section textarea {
+  width: 100%;
+  min-height: 8rem;
+  padding: 14px 16px;
+  line-height: 1.55;
+  border: 1px solid var(--learn-divider);
+  background: var(--solid);
+  color: var(--ink);
+  border-radius: 16px;
+  resize: vertical;
+}
+.studio .learn-library .fg-lesson-section textarea:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.studio .fg-lesson-section form input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--violet);
+}
+.studio .fg-lesson-section form label:has(input[type="checkbox"]) {
+  max-width: 70ch;
+  align-items: flex-start;
+  cursor: pointer;
+  line-height: 1.55;
+}
