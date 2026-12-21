@@ -165,16 +165,21 @@ def test_concept_evidence_tracks_constructs_and_framework_inference() -> None:
 @pytest.mark.skipif(
     not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
 )
-def test_learning_reads_repository_evidence_and_unassessed_prerequisites() -> None:
+def test_learning_reads_repository_evidence_and_unassessed_prerequisites(monkeypatch) -> None:
     snapshot = fixture()
     graph = prepare_snapshot(snapshot)
     evidence = extract_concepts(snapshot, graph)
     with get_session_factory()() as session:
-        workspace = session.scalar(select(Workspace).where(Workspace.slug == "local"))
-        if workspace is None:
-            workspace = Workspace(slug="local")
-            session.add(workspace)
-            session.flush()
+        workspace = Workspace(slug=f"learning-test-{uuid4().hex}")
+        session.add(workspace)
+        session.flush()
+        from app.repositories import routes as repository_routes
+
+        monkeypatch.setattr(
+            repository_routes,
+            "_repositories",
+            lambda: select(Repository).where(Repository.workspace_id == workspace.id),
+        )
         repository = Repository(
             workspace_id=workspace.id,
             source_kind="local",
