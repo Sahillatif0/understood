@@ -29,12 +29,15 @@ def test_lesson_must_cite_the_selected_occurrence():
     lesson = {
         "meaning": "A predicate selects items.",
         "why": "It preserves only matching items.",
-        "tradeoffs": [],
-        "misconceptions": [],
+        "tradeoffs": ["Complex predicates can be harder to read."],
+        "misconceptions": ["A filter mutates the original list in place."],
         "example": "Imagine filtering a list of prices.",
         "observations": [{"text": "The predicate checks a bound.", "evidence_ids": ["neighbor"]}],
+        "walkthrough": [{"text": "Trace the condition check.", "evidence_ids": ["selected"]}],
+        "alternatives": ["Use an explicit loop when multiple side effects are needed."],
+        "what_if": "What might change if the comparison boundary were strict?",
         "exercise": "Predict which items pass the selected predicate.",
-        "hint": "",
+        "hint": "Check the comparison operator against a boundary value.",
         "criteria": ["Identify the predicate", "Explain the boundary case"],
         "limitations": [],
     }
@@ -348,6 +351,7 @@ def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
             )
         )
         db.flush()
+
         def validate(raw):
             if raw.get("invalid"):
                 raise ValueError("invalid")

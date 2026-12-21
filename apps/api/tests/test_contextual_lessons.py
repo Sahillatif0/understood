@@ -1,0 +1,209 @@
+"""Focused unit tests for contextual lesson validation, offline outlines, and evidence selection."""
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, insert
+from sqlalchemy.orm import Session
+
+from app.learning import contextual
+from app.learning.contextual import (
+    CONCEPT_GUIDANCE,
+    _evidence,
+    _outline_extras,
+    validate_lesson,
+)
+from app.learning.models import ConceptEvidence
+from app.repositories.models import SourceFile
+
+
+def _valid_lesson() -> dict:
+    return {
+        "meaning": "A comprehension builds a collection from an iterable.",
+        "why": "It expresses simple filtering and mapping concisely.",
+        "tradeoffs": ["Nested comprehensions can be harder to read than loops."],
+        "misconceptions": ["A list comprehension is not lazy like a generator expression."],
+        "example": "Imagine selecting even numbers from [1, 2, 3, 4].",
+        "observations": [
+            {"text": "The snippet filters items using a condition.", "evidence_ids": ["E1"]}
+        ],
+        "walkthrough": [
+            {"text": "Each item is tested against the condition.", "evidence_ids": ["E1"]}
+        ],
+        "alternatives": ["An explicit for loop makes multi-step logic clearer."],
+        "what_if": "What might change if the condition were inverted?",
+        "exercise": "Which items remain if the condition changes?",
+        "hint": "Check how the condition evaluates for a boundary value.",
+        "criteria": ["Identify the filter condition.", "Explain the boundary case."],
+        "limitations": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("meaning", "   "),
+        ("why", "  "),
+        ("example", "\n\t"),
+        ("exercise", " "),
+        ("hint", ""),
+        ("hint", "   "),
+        ("what_if", ""),
+        ("what_if", "   "),
+        ("tradeoffs", []),
+        ("tradeoffs", ["   "]),
+        ("misconceptions", []),
+        ("misconceptions", ["valid", "  "]),
+        ("alternatives", []),
+        ("alternatives", [" "]),
+        ("walkthrough", []),
+        ("walkthrough", [{"text": "   ", "evidence_ids": ["E1"]}]),
+        ("observations", [{"text": "   ", "evidence_ids": ["E1"]}]),
+        ("limitations", ["  "]),
+        ("criteria", ["Same", "same "]),
+        ("criteria", ["Valid", "   "]),
+    ],
+)
+def test_validate_lesson_rejects_empty_key_sections(field, value):
+    lesson = _valid_lesson()
+    lesson[field] = value
+    with pytest.raises(ValueError):
+        validate_lesson(lesson, [{"id": "E1"}])
+
+
+def test_validate_lesson_accepts_complete_grounded_lesson_and_flags_limitations():
+    lesson = _valid_lesson()
+    data, partial = validate_lesson(lesson, [{"id": "E1"}])
+    assert data["what_if"] == lesson["what_if"]
+    assert partial is False
+
+    lesson["limitations"] = ["Runtime caller behavior is not visible in this excerpt."]
+    _, partial_with_limit = validate_lesson(lesson, [{"id": "E1"}])
+    assert partial_with_limit is True
+
+
+def test_outline_extras_cover_all_guided_concepts_and_fallback():
+    for concept_id in CONCEPT_GUIDANCE:
+        why, alternatives, what_if = _outline_extras(concept_id, "src/app.py", 12)
+        assert why.strip()
+        assert len(alternatives) >= 2 and all(item.strip() for item in alternatives)
+        assert "src/app.py:12" in what_if
+        assert "Hypothetically" in what_if
+
+    why, alternatives, what_if = _outline_extras("unknown-concept", "src/other.py", 7)
+    assert why.strip()
+    assert len(alternatives) >= 2
+    assert "src/other.py:7" in what_if
+
+
+def _make_sqlite_evidence_db():
+    """Minimal SQLite database with the real ConceptEvidence and SourceFile schemas."""
+    engine = create_engine("sqlite:///:memory:")
+    ConceptEvidence.__table__.create(engine)
+    SourceFile.__table__.create(engine)
+    return engine, ConceptEvidence.__table__, SourceFile.__table__
+
+
+def _seed_file(db: Session, source_files, version_id, path: str, lines: int = 12):
+    text = "\n".join(f"line_{i} = {i}" for i in range(1, lines + 1))
+    db.execute(
+        insert(source_files).values(
+            version_id=version_id,
+            path=path,
+            language="python",
+            content_hash="a" * 64,
+            text=text,
+        ),
+    )
+
+
+def _seed_evidence(
+    db: Session,
+    table,
+    version_id,
+    concept_id: str,
+    path: str,
+    start_line: int,
+    end_line: int,
+    explanation: str | None = None,
+):
+    db.execute(
+        insert(table).values(
+            id=uuid4(),
+            version_id=version_id,
+            concept_id=concept_id,
+            path=path,
+            start_line=start_line,
+            end_line=end_line,
+            explanation=explanation or f"Found in {path}:{start_line}",
+            symbol_id=None,
+            detection_method="syntax",
+            confidence="direct",
+        )
+    )
+
+
+def test_evidence_filters_root_level_boilerplate_and_diversifies_extra_files():
+    engine, ev_table, sf_table = _make_sqlite_evidence_db()
+    version_id = uuid4()
+    version = SimpleNamespace(id=version_id, repository_id=uuid4(), published_at=datetime.now(UTC))
+    paths = [
+        "alembic/versions/0001_init.py",
+        "generated/client.py",
+        "migrations/0002_next.py",
+        "test/helper.py",
+        "tests/test_app.py",
+        r"app\tests\test_win.py",
+        "src/alpha.py",
+        "src/beta.py",
+        "src/gamma.py",
+    ]
+    with Session(engine) as db:
+        for path in paths:
+            _seed_file(db, sf_table, version_id, path, lines=30)
+        for path in paths:
+            _seed_evidence(db, ev_table, version_id, "functions", path, 5, 6)
+        # Add extra occurrences inside src/alpha.py to verify extras diversify across files.
+        _seed_evidence(db, ev_table, version_id, "functions", "src/alpha.py", 15, 16)
+        _seed_evidence(db, ev_table, version_id, "functions", "src/alpha.py", 25, 26)
+        db.commit()
+
+        evidence, rows = _evidence(db, version, "functions", None, None)
+        assert [row.path for row in rows] == ["src/alpha.py", "src/beta.py", "src/gamma.py"]
+        assert [item["path"] for item in evidence] == [
+            "src/alpha.py",
+            "src/beta.py",
+            "src/gamma.py",
+        ]
+
+        # Explicit source link still takes precedence over boilerplate ordering.
+        explicit_evidence, explicit_rows = _evidence(
+            db, version, "functions", "tests/test_app.py", 5
+        )
+        assert explicit_rows[0].path == "tests/test_app.py"
+        assert explicit_evidence[0]["path"] == "tests/test_app.py"
+        # Additional examples still prefer distinct non-boilerplate files.
+        assert [row.path for row in explicit_rows[1:]] == ["src/alpha.py", "src/beta.py"]
+
+
+def test_evidence_falls_back_to_same_file_when_no_other_files_exist():
+    engine, ev_table, sf_table = _make_sqlite_evidence_db()
+    version_id = uuid4()
+    version = SimpleNamespace(id=version_id, repository_id=uuid4(), published_at=datetime.now(UTC))
+    with Session(engine) as db:
+        _seed_file(db, sf_table, version_id, "src/only.py", lines=60)
+        _seed_evidence(db, ev_table, version_id, "functions", "src/only.py", 4, 5)
+        _seed_evidence(db, ev_table, version_id, "functions", "src/only.py", 35, 36)
+        db.commit()
+
+        evidence, rows = _evidence(db, version, "functions", None, None)
+        assert len(rows) == 2
+        assert all(row.path == "src/only.py" for row in rows)
+        assert len(evidence) == 2
+
+
+def test_lesson_prompt_includes_required_sections():
+    for section in ("walkthrough", "alternatives", "what_if", "misconceptions", "tradeoffs"):
+        assert section in contextual.LESSON_PROMPT
