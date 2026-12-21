@@ -616,7 +616,23 @@ export function CodebaseQA({
             type="submit"
             className="action fg-primary"
             disabled={pending || !input.trim()}
+            aria-busy={pending}
           >
+            <svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            >
+              <path
+                d={pending ? "M21 12a9 9 0 1 1-9-9" : "M12 20V4m-7 7 7-7 7 7"}
+              />
+            </svg>
             {pending ? "Searching source…" : "Ask"}
           </button>
           <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
