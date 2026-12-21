@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildExecutionExercise,
+  executionExerciseKey,
   resolveCollectionFilter,
   resolveSettingsGate,
   selectExecutionExercise,
@@ -11,6 +12,7 @@ import {
   filterBehavior,
   settingsGate,
   teachingObservation,
+  teachingObservations,
 } from "../app/source-behavior.ts";
 
 const parsers = {
@@ -18,6 +20,7 @@ const parsers = {
   filterBehavior,
   settingsGate,
   teachingObservation,
+  teachingObservations,
 };
 
 function ev(id, path, content, start_line = 10) {
@@ -98,7 +101,10 @@ test("settings gate exercise tracks individual env vars and avoids claiming deli
 
   const missingAll = resolveSettingsGate(extraExercise, {});
   assert.equal(missingAll.correctId, "error");
-  assert.match(missingAll.explanation, /API_KEY, API_URL, API_SECRET are missing/);
+  assert.match(
+    missingAll.explanation,
+    /API_KEY, API_URL, API_SECRET are missing/,
+  );
 });
 
 test("string normalization handles CRLF endings and both scenarios", () => {
@@ -156,7 +162,10 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   assert.match(missingScenario.trace[0].value, /null or undefined/);
   assert.equal(foundScenario.correctId, "json");
   assert.match(foundScenario.trace[1].label, /!item/);
-  assert.doesNotMatch(foundScenario.options[1].label, /Returns the found JSON result/);
+  assert.doesNotMatch(
+    foundScenario.options[1].label,
+    /Returns the found JSON result/,
+  );
   assert.match(foundScenario.explanation, /exact response payload depends/);
 
   const accepted = buildExecutionExercise(
@@ -223,4 +232,90 @@ test("selectExecutionExercise prioritizes focusPath when multiple snippets match
   const selected = selectExecutionExercise(items, parsers, "b.py");
   assert.equal(selected?.evidenceId, "second");
   assert.equal(selected?.kind, "collection-filter");
+});
+
+test("selectExecutionExercise does not fall back cross-file for explicit focusPath", () => {
+  const items = [
+    ev("other", "a.py", "    return sum(xs)"),
+    ev("focused", "b.py", "const x = 1;"),
+  ];
+  assert.equal(selectExecutionExercise(items, parsers, "b.py"), undefined);
+});
+
+test("selectExecutionExercise uses focusLine to pick the matching snippet in the focused file", () => {
+  const items = [
+    {
+      id: "top",
+      path: "b.py",
+      start_line: 10,
+      end_line: 15,
+      content: "    return sum(xs)",
+    },
+    {
+      id: "bottom",
+      path: "b.py",
+      start_line: 40,
+      end_line: 45,
+      content: '    return [x for x in XS if x["active"]]',
+    },
+  ];
+  const selected = selectExecutionExercise(items, parsers, "b.py", {
+    focusLine: 42,
+  });
+  assert.equal(selected?.evidenceId, "bottom");
+  assert.equal(selected?.kind, "collection-filter");
+});
+
+test("selectExecutionExercise rejects non-filter exercises for comprehensions concept", () => {
+  const items = [ev("sum-only", "stats.py", "    return sum(xs)")];
+  assert.equal(
+    selectExecutionExercise(items, parsers, undefined, {
+      conceptId: "comprehensions",
+    }),
+    undefined,
+  );
+  const withFilter = [
+    ...items,
+    ev("filter", "items.py", '    return [x for x in XS if x["active"]]'),
+  ];
+  const selected = selectExecutionExercise(withFilter, parsers, undefined, {
+    conceptId: "comprehensions",
+  });
+  assert.equal(selected?.evidenceId, "filter");
+  assert.equal(selected?.kind, "collection-filter");
+});
+
+test("buildExecutionExercise avoids short-circuiting on unsupported observations", () => {
+  const mixed = [
+    "const res = await fetch(url);",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  const exercise = buildExecutionExercise(ev("m1", "api.ts", mixed), parsers);
+  assert.equal(exercise?.kind, "choice-scenario");
+  assert.equal(exercise.variant, "string-normalization");
+
+  const formAndTotal = [
+    "onSubmit={(e) => { const data = new FormData(e.currentTarget); await send(data); }}",
+    "    return sum(values)",
+  ].join("\n");
+  const totalExercise = buildExecutionExercise(
+    ev("m2", "form.tsx", formAndTotal),
+    parsers,
+  );
+  assert.equal(totalExercise?.kind, "choice-scenario");
+  assert.equal(totalExercise.variant, "number-total");
+});
+
+test("executionExerciseKey includes choice-scenario variant", () => {
+  const norm = buildExecutionExercise(
+    ev("same", "x.ts", "  return label.trim().toLowerCase();"),
+    parsers,
+  );
+  const total = buildExecutionExercise(
+    ev("same", "x.py", "    return sum(xs)"),
+    parsers,
+  );
+  assert.notEqual(executionExerciseKey(norm), executionExerciseKey(total));
+  assert.match(executionExerciseKey(norm), /string-normalization$/);
+  assert.match(executionExerciseKey(total), /number-total$/);
 });

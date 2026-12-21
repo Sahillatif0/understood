@@ -2,7 +2,9 @@ import type {
   collectionFilter,
   filterBehavior,
   settingsGate,
+  TeachingObservation,
   teachingObservation,
+  teachingObservations,
 } from "./source-behavior";
 
 export type SourceBehaviorParsers = {
@@ -10,7 +12,19 @@ export type SourceBehaviorParsers = {
   filterBehavior: typeof filterBehavior;
   settingsGate: typeof settingsGate;
   teachingObservation: typeof teachingObservation;
+  teachingObservations?: typeof teachingObservations;
 };
+
+export type SelectExecutionOptions = {
+  focusLine?: number;
+  conceptId?: string;
+};
+
+export function executionExerciseKey(exercise: ExecutionExercise): string {
+  return exercise.kind === "choice-scenario"
+    ? `${exercise.evidenceId}:${exercise.kind}:${exercise.variant}`
+    : `${exercise.evidenceId}:${exercise.kind}`;
+}
 
 export type LessonEvidenceInput = {
   id: string;
@@ -137,7 +151,10 @@ export function resolveSettingsGate(
   return {
     options: [
       { id: "error", label: 'Returns { status: "error", ... } early' },
-      { id: "fetch", label: "Passes guard into the try { ... await fetch(...) } block" },
+      {
+        id: "fetch",
+        label: "Passes guard into the try { ... await fetch(...) } block",
+      },
     ],
     correctId: stops ? "error" : "fetch",
     explanation: stops
@@ -177,10 +194,7 @@ function firstMatchingLine(
   }
 }
 
-function matchedLines(
-  source: string,
-  patterns: RegExp[],
-): string | undefined {
+function matchedLines(source: string, patterns: RegExp[]): string | undefined {
   const lines = normalizeLines(source);
   const picked: string[] = [];
   for (const pattern of patterns) {
@@ -190,10 +204,7 @@ function matchedLines(
   return picked.length > 0 ? picked.join("\n") : undefined;
 }
 
-function settingsGateExpression(
-  source: string,
-  settings: string[],
-): string {
+function settingsGateExpression(source: string, settings: string[]): string {
   const match =
     /if\s*\((!\w+(?:\s*\|\|\s*!\w+)+)\)\s*\{\s*return \{\s*status:\s*["']error["'][^}]*}\s*;\s*}/m.exec(
       source.replace(/\r\n/g, "\n"),
@@ -259,10 +270,27 @@ export function buildExecutionExercise(
     };
   }
 
-  const observation = parsers.teachingObservation(source);
-  if (!observation) return undefined;
+  const observations: TeachingObservation[] = parsers.teachingObservations
+    ? parsers.teachingObservations(source)
+    : (() => {
+        const single = parsers.teachingObservation(source);
+        return single ? [single] : [];
+      })();
+  if (observations.length === 0) return undefined;
 
-  if (observation.experiment === "string-normalization") {
+  for (const observation of observations) {
+    const exercise = buildObservationExercise(item, source, observation);
+    if (exercise) return exercise;
+  }
+  return undefined;
+}
+
+function buildObservationExercise(
+  item: LessonEvidenceInput,
+  source: string,
+  observation: TeachingObservation,
+): ExecutionExercise | undefined {
+  if (observation.kind === "string-normalization") {
     const expr =
       firstMatchingLine(
         source,
@@ -323,7 +351,7 @@ export function buildExecutionExercise(
     };
   }
 
-  if (observation.experiment === "number-total") {
+  if (observation.kind === "number-total") {
     const expr =
       firstMatchingLine(source, /^[ \t]*return sum\([\w]+\)\s*$/) ??
       "return sum(values)";
@@ -383,7 +411,7 @@ export function buildExecutionExercise(
     };
   }
 
-  if (observation.title === "Check the incoming value") {
+  if (observation.kind === "type-guard-400") {
     const expr =
       firstMatchingLine(
         source,
@@ -445,9 +473,8 @@ export function buildExecutionExercise(
     };
   }
 
-  if (observation.title === "Return a result or say it was not found") {
-    const guardPattern =
-      /if\s*\(!(\w+)\)\s*return \w+\.status\(404\)\.json\(/;
+  if (observation.kind === "not-found-404") {
+    const guardPattern = /if\s*\(!(\w+)\)\s*return \w+\.status\(404\)\.json\(/;
     const expr =
       firstMatchingLine(source, guardPattern) ??
       "if (!item) return res.status(404).json(...)";
@@ -504,7 +531,7 @@ export function buildExecutionExercise(
     };
   }
 
-  if (observation.title === "Give the caller a tracking number") {
+  if (observation.kind === "job-202") {
     const expr =
       matchedLines(source, [
         /status_code\s*=\s*202\b/,
@@ -555,7 +582,7 @@ export function buildExecutionExercise(
     };
   }
 
-  if (observation.title === "Claim work to process") {
+  if (observation.kind === "claim-work") {
     const expr =
       matchedLines(source, [
         /\.with_for_update\(/,
@@ -569,8 +596,7 @@ export function buildExecutionExercise(
       path: item.path,
       startLine: item.start_line,
       expression: expr,
-      prompt:
-        "In this row-locking snippet, what status value is assigned?",
+      prompt: "In this row-locking snippet, what status value is assigned?",
       hint: "Look at the status assignment paired with the with_for_update() lock in the cited lines.",
       note: `${BASE_NOTE} This source cannot confirm row state, ordering, or that any particular job ran.`,
       sampleLabel: "Row state",
@@ -603,20 +629,44 @@ export function buildExecutionExercise(
   return undefined;
 }
 
+function containsLine(item: LessonEvidenceInput, line: number): boolean {
+  const end = item.end_line ?? item.start_line;
+  return item.start_line <= line && line <= end;
+}
+
 export function selectExecutionExercise(
   evidence: LessonEvidenceInput[],
   parsers: SourceBehaviorParsers,
   focusPath?: string,
+  options?: SelectExecutionOptions,
 ): ExecutionExercise | undefined {
-  const ordered = focusPath
-    ? [
-        ...evidence.filter((item) => item.path === focusPath),
-        ...evidence.filter((item) => item.path !== focusPath),
-      ]
+  const focusLine = options?.focusLine;
+  const conceptId = options?.conceptId;
+  const candidates = focusPath
+    ? evidence.filter((item) => item.path === focusPath)
     : evidence;
+  const ordered =
+    focusLine !== undefined
+      ? [...candidates].sort((a, b) => {
+          const aHit = containsLine(a, focusLine) ? 0 : 1;
+          const bHit = containsLine(b, focusLine) ? 0 : 1;
+          if (aHit !== bHit) return aHit - bHit;
+          return (
+            Math.abs(a.start_line - focusLine) -
+            Math.abs(b.start_line - focusLine)
+          );
+        })
+      : candidates;
   for (const item of ordered) {
     const exercise = buildExecutionExercise(item, parsers);
-    if (exercise) return exercise;
+    if (!exercise) continue;
+    if (
+      conceptId === "comprehensions" &&
+      exercise.kind !== "collection-filter"
+    ) {
+      continue;
+    }
+    return exercise;
   }
   return undefined;
 }

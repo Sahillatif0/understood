@@ -133,106 +133,147 @@ export function connectedJourney<
     : steps;
 }
 
-export function teachingObservation(source: string) {
+export type TeachingObservationKind =
+  | "settings-gate"
+  | "form-submit"
+  | "job-202"
+  | "claim-work"
+  | "not-found-404"
+  | "string-normalization"
+  | "external-fetch"
+  | "type-guard-400"
+  | "number-total";
+
+export type TeachingObservation = {
+  kind: TeachingObservationKind;
+  title: string;
+  simple: string;
+  detailed: string;
+  settings?: string[];
+  experiment?: "string-normalization" | "number-total";
+};
+
+export function teachingObservations(source: string): TeachingObservation[] {
+  const results: TeachingObservation[] = [];
   const settings = settingsGate(source);
   if (settings) {
-    return {
+    results.push({
+      kind: "settings-gate",
       title: "Check the delivery setup",
       settings,
       simple:
         "If any required setting is missing, this step stops before contacting the outside service.",
       detailed:
         "The code reads configuration, returns an error for a missing value, then attempts an external request if it gets past that check. An attempted request does not establish delivery.",
-    };
+    });
   }
   if (
     /onSubmit=\{\s*\(/.test(source) &&
     /new FormData\(/.test(source) &&
     /await \w+\(data\)/.test(source)
   ) {
-    return {
+    results.push({
+      kind: "form-submit",
       title: "Collect what the visitor entered",
       simple:
         "Pressing submit gathers the fields and hands them to the function that processes the submission.",
       detailed:
         "The submit callback builds FormData and awaits a result. Field checks and delivery need separate source evidence.",
-    };
+    });
   }
   if (
     /status_code\s*=\s*202\b/.test(source) &&
     /return \w+\([^\n]*\bjob_id\s*=/.test(source)
   ) {
-    return {
+    results.push({
+      kind: "job-202",
       title: "Give the caller a tracking number",
       simple:
         "The caller gets a reference to the work so it can check on it later.",
       detailed:
         "The endpoint returns HTTP 202 with a job identifier. This response establishes acceptance, while completion depends on subsequent processing.",
-    };
+    });
   }
   if (
     /\.with_for_update\(/.test(source) &&
     /\.status\s*=\s*["']running["']/.test(source)
   ) {
-    return {
+    results.push({
+      kind: "claim-work",
       title: "Claim work to process",
       simple: "A worker can take a waiting job and mark it as in progress.",
       detailed:
         "The lookup locks a selected row and updates its status to running. This source cannot confirm any particular job ran.",
-    };
+    });
   }
   if (
     /if\s*\(!\w+\)\s*return \w+\.status\(404\)\.json\(/.test(source) &&
     /return \w+\.json\(/.test(source)
   ) {
-    return {
+    results.push({
+      kind: "not-found-404",
       title: "Return a result or say it was not found",
       simple:
         "When the lookup finds something, the caller gets the result. When it finds nothing, the caller gets a not-found message.",
       detailed:
         "An early return sends HTTP 404 for a falsy lookup value. The following response sends JSON for the other path.",
-    };
+    });
   }
-  if (/^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)[ \t]*;?[ \t]*\r?$/m.test(source)) {
-    return {
+  if (
+    /^[ \t]*return [\w$]+\.trim\(\)\.toLowerCase\(\)[ \t]*;?[ \t]*\r?$/m.test(
+      source,
+    )
+  ) {
+    results.push({
+      kind: "string-normalization",
       title: "Clean up the label",
-      experiment: "string-normalization" as const,
+      experiment: "string-normalization",
       simple:
         "For a string, the code removes extra space at the ends, then makes the letters lowercase.",
       detailed:
         "This transformation applies two string methods in order. It retains interior whitespace.",
-    };
+    });
   }
   if (/^[ \t]*(?:const|let) [\w$]+\s*=\s*await fetch\(/m.test(source)) {
-    return {
+    results.push({
+      kind: "external-fetch",
       title: "Ask another service",
       simple:
         "The code attempts a request to another service. The indexed source does not establish what that service returns.",
       detailed:
         "This boundary awaits a fetch response. Deployment settings and that service's implementation are outside this evidence.",
-    };
+    });
   }
   if (
     /^[ \t]*if \(typeof [\w$]+ !== ['"]string['"]\) return \w+\.sendStatus\(400\)/m.test(
       source,
     )
   ) {
-    return {
+    results.push({
+      kind: "type-guard-400",
       title: "Check the incoming value",
       simple:
         "If the supplied value is not text, the handler stops and returns a bad-request response.",
       detailed:
         "The early return sends HTTP 400 when the type check fails. The remaining code is only reached when that check passes.",
-    };
+    });
   }
   if (/^[ \t]*return sum\([\w]+\)\s*$/m.test(source)) {
-    return {
+    results.push({
+      kind: "number-total",
       title: "Find the total",
-      experiment: "number-total" as const,
+      experiment: "number-total",
       simple:
         "Think of two piles. Put 3 items and 4 items together and you have 7. With ordinary whole numbers and standard addition, the result is one total.",
       detailed:
         "A call to sum performs the reduction. What happens for unexpected inputs depends on the inputs and the resolved implementation.",
-    };
+    });
   }
+  return results;
+}
+
+export function teachingObservation(
+  source: string,
+): TeachingObservation | undefined {
+  return teachingObservations(source)[0];
 }
