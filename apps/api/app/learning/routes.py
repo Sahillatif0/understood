@@ -193,6 +193,7 @@ def contextual_activity(
             concept_id=concept_id,
             kind="explored",
             details=details,
+            created_at=func.clock_timestamp(),
         )
         set_values = {"created_at": func.clock_timestamp()}
         if focus:
