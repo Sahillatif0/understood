@@ -71,7 +71,12 @@ Open `http://127.0.0.1:3000` and import a public GitHub repository. After indexi
 - **Ask** explains code at your chosen depth. Inspect a citation, ask a follow-up or save a lesson.
 - **Explore** brings together features, Code Guide, files, dependencies and source search.
 - **Changes** compares revisions. Open **Tracked Rules** to check saved source excerpts and changes in direct dependencies. See the [rule walkthrough](docs/WATCHED_BEHAVIORS.md).
-- **Learn** suggests lessons and practice based on previous attempts and upcoming reviews.
+- **Learn** combines a project learning path, indexed programming concepts and practice. The path links documented journeys and detected entry points to their sources. Choose a concept to read a source-backed lesson, change its depth, try an exercise or ask a question about the selected code. Progress and review suggestions use recorded project activity. Generated explanations are optional and depend on the configured model and source-sharing settings.
+
+Learning examples are selected when a snapshot is indexed. Refresh a repository to
+apply newer source-selection improvements to a new snapshot. Documentation,
+inferred relationships and generated explanations are identified separately from
+verified source excerpts, and a partial index may omit relevant examples.
 
 Deleting a project removes its indexed revisions and clears its rules and saved lessons in the current browser. Other browser profiles retain their local copies.
 
