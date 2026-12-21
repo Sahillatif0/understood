@@ -14,6 +14,7 @@ import {
 import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
 import { LearnHomeProgress } from "./learn-home-progress";
+import { LearningConceptMap } from "./learning-concept-map";
 import { LearningPanel } from "./learning-panel";
 import { LearningPath } from "./learning-path";
 import { LearningProject } from "./learning-project";
@@ -247,6 +248,10 @@ export function Knowledge({
           )}
           {mode === "concepts" && (
             <>
+              <details className="fg-lesson-reading">
+                <summary>Explore concept relationships</summary>
+                <LearningConceptMap base={base} choose={choose} />
+              </details>
               {concepts.data?.truncated && (
                 <p role="status">
                   Only the first 10,000 indexed concepts are shown.
