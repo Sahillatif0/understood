@@ -44,7 +44,7 @@ export function useConcepts(base: string) {
     queryKey: [base, "concepts"],
     queryFn: () =>
       api<{ concepts: Concept[]; truncated?: boolean }>(
-        `${base}/concepts?limit=100`,
+        `${base}/concepts?limit=10000`,
       ),
   });
 }
@@ -232,7 +232,7 @@ export function Knowledge({
             <>
               {concepts.data?.truncated && (
                 <p role="status">
-                  Only the first 100 indexed concepts are shown.
+                  Only the first 10,000 indexed concepts are shown.
                 </p>
               )}
               {concepts.isPending && (
