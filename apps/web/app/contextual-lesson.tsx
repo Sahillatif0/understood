@@ -8,12 +8,6 @@ import {
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
-import {
-  deriveLessonExecutionExercise,
-  executionExerciseKey,
-  LessonExecutionExercise,
-} from "./lesson-execution-exercise";
-import { collectionFilter, filterBehavior } from "./source-behavior";
 import { type Depth, DepthSelect } from "./teaching";
 
 export type LessonFocus = {
@@ -310,20 +304,6 @@ export function LessonPanel({
   }, [focusKey, resetGenerate, resetSubmit]);
   const lesson = query.data;
   const detail = lesson?.generation.data;
-  const indexedFilter =
-    lesson?.concept.id === "comprehensions"
-      ? lesson.evidence.flatMap((item) => {
-          if (focus.path && item.path !== focus.path) return [];
-          const predicate = collectionFilter(item.content ?? "");
-          return predicate ? [{ item, predicate }] : [];
-        })[0]
-      : undefined;
-  const executionExercise = lesson
-    ? deriveLessonExecutionExercise(lesson.evidence, focus.path, {
-        focusLine: focus.line,
-        conceptId: lesson.concept.id,
-      })
-    : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
     return (
@@ -479,9 +459,7 @@ export function LessonPanel({
               )}
             </section>
           )}
-          {lesson.concept.id === "comprehensions" && !indexedFilter && (
-            <MembershipExperiment />
-          )}
+          {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
           {detail && (
             <details className="fg-lesson-reading">
               <summary>The concept in depth</summary>
@@ -510,12 +488,6 @@ export function LessonPanel({
           )}
           <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">In this implementation</h3>
-            {indexedFilter && (
-              <div>
-                <p>{filterBehavior(indexedFilter.predicate)}</p>
-                {cite(indexedFilter.item.id)}
-              </div>
-            )}
             {detail?.observations.map((item) => (
               <div key={item.text}>
                 <p>{item.text}</p>
@@ -535,15 +507,12 @@ export function LessonPanel({
                 {cite(lesson.saved_walkthrough.evidence_id)}
               </div>
             )}
-            {!detail &&
-              !lesson.outline &&
-              lesson.evidence[0] &&
-              lesson.evidence[0].id !== indexedFilter?.item.id && (
-                <div>
-                  <p>{lesson.evidence[0].observation}</p>
-                  {cite(lesson.evidence[0].id)}
-                </div>
-              )}
+            {!detail && !lesson.outline && lesson.evidence[0] && (
+              <div>
+                <p>{lesson.evidence[0].observation}</p>
+                {cite(lesson.evidence[0].id)}
+              </div>
+            )}
             {lesson.evidence.length > (detail ? 0 : 1) && (
               <details>
                 <summary className="cursor-pointer">
@@ -620,15 +589,7 @@ export function LessonPanel({
               {lesson.evidence[0] && cite(lesson.evidence[0].id)}
             </section>
           )}
-          {executionExercise ? (
-            <LessonExecutionExercise
-              key={executionExerciseKey(executionExercise)}
-              exercise={executionExercise}
-              onOpen={open}
-            />
-          ) : (
-            lesson.concept.id === "comprehensions" && <MembershipPrediction />
-          )}
+          {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
           <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
             <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>
