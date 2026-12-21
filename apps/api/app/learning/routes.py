@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -40,8 +40,11 @@ class ReflectionAttempt(LessonFocus):
 
 
 class ActivityAction(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     action: Literal["explored", "reviewed", "postponed", "dismissed"]
+    path: str | None = Field(default=None, max_length=1024)
+    line: int | None = Field(default=None, ge=1)
+    depth: Literal["simple", "detailed", "technical"] | None = None
 
 
 Experience = Literal[
@@ -179,15 +182,27 @@ def contextual_activity(
             404, "concept_not_indexed", "This concept has no evidence in the selected snapshot."
         )
     if body.action == "explored":
+        focus = {
+            key: value
+            for key, value in (("path", body.path), ("line", body.line), ("depth", body.depth))
+            if value is not None and value != ""
+        }
+        details = {"focus": focus} if focus else {}
+        stmt = insert(LearningEvent).values(
+            version_id=version_id,
+            concept_id=concept_id,
+            kind="explored",
+            details=details,
+        )
+        set_values = {"created_at": func.clock_timestamp()}
+        if focus:
+            set_values["details"] = stmt.excluded.details
         db.execute(
-            insert(LearningEvent)
-            .values(
-                version_id=version_id,
-                concept_id=concept_id,
-                kind="explored",
-                details={},
+            stmt.on_conflict_do_update(
+                index_elements=[LearningEvent.version_id, LearningEvent.concept_id],
+                index_where=text("kind = 'explored'"),
+                set_=set_values,
             )
-            .on_conflict_do_nothing()
         )
     else:
         due = next(
@@ -365,10 +380,48 @@ def curriculum_project(repository_id: UUID, version_id: UUID, db: Database) -> d
     get_version(db, repository_id, version_id)
     result = project_knowledge(db, repository_id, version_id)
     data = result.get("data") or {}
+    fact_layer = result.get("fact_layer") or {}
+    facts = [
+        {
+            "id": item["id"],
+            "path": item["path"],
+            "kind": item.get("kind"),
+            "label": item.get("label"),
+        }
+        for item in (fact_layer.get("facts") or [])
+        if isinstance(item, dict) and item.get("id") and item.get("path")
+    ]
+    architecture = data.get("architecture")
+    if isinstance(architecture, dict):
+        components = architecture.get("components") or []
+        relationships = architecture.get("relationships") or []
+        path_by_fact = {item["id"]: item["path"] for item in facts}
+
+        def _unique_component(fact_id: str | None) -> str | None:
+            if not fact_id:
+                return None
+            path = path_by_fact.get(fact_id)
+            if not path:
+                return None
+            owners = [c["id"] for c in components if path in (c.get("member_files") or ())]
+            return owners[0] if len(owners) == 1 else None
+
+        architecture = {
+            **architecture,
+            "relationships": [
+                {
+                    **rel,
+                    "source_component_id": _unique_component(rel.get("source_id")),
+                    "target_component_id": _unique_component(rel.get("target_id")),
+                }
+                for rel in relationships
+            ],
+        }
     return {
         "project": data.get("project"),
         "features": data.get("features", []),
-        "architecture": data.get("architecture"),
+        "architecture": architecture,
+        "facts": facts,
         "evidence": result.get("evidence", []),
         "limitations": result.get("limitations", []),
         "status": result.get("status"),

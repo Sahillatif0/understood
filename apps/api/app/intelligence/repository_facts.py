@@ -581,6 +581,18 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
                     "A selected test references the implementation.",
                     src.evidence_ids + dst.evidence_ids,
                 )
+    for client, server, proof in forms:
+        if client.id not in node_fact or server.id not in node_fact:
+            continue
+        relation(
+            "form_action",
+            node_fact[client.id].id,
+            node_fact[server.id].id,
+            "resolved",
+            "source_declaration",
+            "An inline form submit handler contains a call to a named local server-action import.",
+            proof,
+        )
     groups = defaultdict(set)
     for e in evidence:
         if e.evidence_type != "source":
@@ -689,15 +701,6 @@ def build_repository_facts(db: Session, package: EvidencePackage) -> RepositoryU
     for client, server, proof in forms:
         if client.id not in node_fact or server.id not in node_fact:
             continue
-        relation(
-            "form_action",
-            node_fact[client.id].id,
-            node_fact[server.id].id,
-            "resolved",
-            "source_declaration",
-            "An inline form submit handler contains a call to a named local server-action import.",
-            proof,
-        )
         candidate_id = _id("CAP", package.version_id, "form", client.id, server.id)
         if any(item.id == candidate_id for item in out.capabilities):
             continue

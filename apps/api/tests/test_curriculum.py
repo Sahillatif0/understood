@@ -114,3 +114,111 @@ def test_project_curriculum_exposes_grounded_journey_and_limits(monkeypatch):
     assert result["project"]["documented_journey"]["evidence"]["path"] == "README.md"
     assert result["features"][0]["evidence_ids"] == ["source-1"]
     assert result["limitations"] == ["Execution is not verified"]
+    assert result["facts"] == []
+
+
+def test_project_curriculum_resolves_unique_component_endpoints_only(monkeypatch):
+    from app.intelligence import project_knowledge as module
+    from app.learning import routes
+
+    monkeypatch.setattr(routes, "get_version", lambda *_: object())
+    monkeypatch.setattr(
+        module,
+        "project_knowledge",
+        lambda *_: {
+            "data": {
+                "project": None,
+                "features": [],
+                "architecture": {
+                    "components": [
+                        {
+                            "id": "C_web",
+                            "responsibility": "Web interface",
+                            "member_files": ["web/page.tsx"],
+                            "relationship_ids": ["R_ok", "R_unresolved"],
+                        },
+                        {
+                            "id": "C_api",
+                            "responsibility": "HTTP interface",
+                            "member_files": ["api/routes.py", "shared/service.py"],
+                            "relationship_ids": ["R_ok", "R_ambig"],
+                        },
+                        {
+                            "id": "C_data",
+                            "responsibility": "Data access",
+                            "member_files": ["shared/service.py"],
+                            "relationship_ids": ["R_ambig"],
+                        },
+                    ],
+                    "relationships": [
+                        {
+                            "id": "R_ok",
+                            "kind": "http_match",
+                            "source_id": "F_req",
+                            "target_id": "F_route",
+                            "status": "inferred",
+                            "evidence_ids": ["E_web", "E_api"],
+                            "detail": "GET /items matches GET /items",
+                        },
+                        {
+                            "id": "R_unresolved",
+                            "kind": "http_match",
+                            "source_id": "F_req",
+                            "target_id": None,
+                            "status": "unresolved",
+                            "evidence_ids": ["E_web"],
+                            "detail": "Dynamic path",
+                        },
+                        {
+                            "id": "R_ambig",
+                            "kind": "calls",
+                            "source_id": "F_route",
+                            "target_id": "F_shared",
+                            "status": "resolved",
+                            "evidence_ids": ["E_api", "E_shared"],
+                            "detail": "Calls shared service",
+                        },
+                    ],
+                    "limitations": ["Dynamic path"],
+                },
+            },
+            "fact_layer": {
+                "facts": [
+                    {
+                        "id": "F_req",
+                        "path": "web/page.tsx",
+                        "kind": "client_request",
+                        "label": None,
+                    },
+                    {
+                        "id": "F_route",
+                        "path": "api/routes.py",
+                        "kind": "route",
+                        "label": "list_items",
+                    },
+                    {
+                        "id": "F_shared",
+                        "path": "shared/service.py",
+                        "kind": "symbol",
+                        "label": "save_item",
+                    },
+                ]
+            },
+            "evidence": [{"id": "E_web", "path": "web/page.tsx", "start_line": 4}],
+            "limitations": [],
+            "status": "deterministic",
+        },
+    )
+    result = routes.curriculum_project("repo", "version", object())
+    rels = {r["id"]: r for r in result["architecture"]["relationships"]}
+    assert rels["R_ok"]["source_component_id"] == "C_web"
+    assert rels["R_ok"]["target_component_id"] == "C_api"
+    assert rels["R_unresolved"]["source_component_id"] == "C_web"
+    assert rels["R_unresolved"]["target_component_id"] is None
+    assert rels["R_ambig"]["source_component_id"] == "C_api"
+    assert rels["R_ambig"]["target_component_id"] is None
+    assert {f["id"]: f["path"] for f in result["facts"]} == {
+        "F_req": "web/page.tsx",
+        "F_route": "api/routes.py",
+        "F_shared": "shared/service.py",
+    }

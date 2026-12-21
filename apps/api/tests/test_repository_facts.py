@@ -532,3 +532,65 @@ def test_structural_entry_selection_shares_screen_budget_across_directories():
     assert len(selected) == 30
     assert {item[1].path.split("/")[0] for item in selected} == {"citizen", "officer", "shared"}
     assert sum(item[1].path.startswith("officer/") for item in selected) == 10
+
+
+def test_form_action_relationships_are_attached_to_components():
+    engine = create_engine("sqlite://")
+    for model in (RepositoryVersion, SourceFile, GraphNode, GraphEdge):
+        model.__table__.create(engine)
+    repo, version = uuid4(), uuid4()
+    sources = {
+        "app/actions.ts": (
+            "'use server'\n"
+            "export async function createNote(title: string) {\n"
+            "  return { title }\n"
+            "}\n"
+        ),
+        "app/page.tsx": (
+            "'use client'\n"
+            "import { createNote } from './actions'\n"
+            "export function NoteForm() {\n"
+            "  return (\n"
+            "    <form onSubmit={async () => { await createNote('hello') }}>\n"
+            "      <button type='submit'>Save</button>\n"
+            "    </form>\n"
+            "  )\n"
+            "}\n"
+        ),
+    }
+    files = tuple(
+        SnapshotFile(
+            path,
+            Language.TSX if path.endswith(".tsx") else Language.TYPESCRIPT,
+            source,
+            sha256(source.encode()).hexdigest(),
+        )
+        for path, source in sources.items()
+    )
+    projection = prepare_snapshot(Snapshot("local:test", "test", None, "a" * 40, files))
+    with Session(engine) as db:
+        db.add(
+            RepositoryVersion(
+                id=version, repository_id=repo, commit_sha="a" * 40, published_at=datetime.now(UTC)
+            )
+        )
+        for item in files:
+            db.add(
+                SourceFile(
+                    version_id=version,
+                    path=item.path,
+                    language=item.language.value,
+                    content_hash=item.content_hash,
+                    text=item.text,
+                )
+            )
+        db.add_all(GraphNode(version_id=version, **asdict(n)) for n in projection.nodes)
+        db.add_all(GraphEdge(version_id=version, **asdict(e)) for e in projection.edges)
+        db.flush()
+        facts = build_repository_facts(db, compile_project_context(db, repo, version))
+        form_rels = [r for r in facts.relationships if r.kind == "form_action"]
+        assert len(form_rels) == 1
+        form_rel_id = form_rels[0].id
+        owners = [c for c in facts.components if form_rel_id in c.relationship_ids]
+        assert len(owners) >= 1
+        assert any("app/page.tsx" in c.member_files for c in owners)
