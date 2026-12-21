@@ -1,5 +1,8 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+
 export type ProgressState =
   | "encountered"
   | "explored"
@@ -49,18 +52,44 @@ export type ConceptProgressReport = {
   concept_name: string;
   state: ProgressState;
   mastery_supported: boolean;
+  is_historical_snapshot?: boolean;
   evidence: EvidenceBreakdown;
   review: SpacedReviewStatus;
   unmet_mastery_criteria: string[];
   limitations: string[];
 };
 
+export type MasteryCriteriaPolicy = {
+  min_distinct_exercises: number;
+  min_independent_passes: number;
+  min_spacing_hours: number;
+  require_latest_correct: boolean;
+  require_not_overdue: boolean;
+  note: string;
+};
+
+export type MasteryEvidenceResponse = {
+  repository_id: string;
+  version_id: string;
+  is_historical_snapshot: boolean;
+  criteria_policy: MasteryCriteriaPolicy;
+  items: ConceptProgressReport[];
+};
+
+export function useMasteryEvidence(base: string) {
+  return useQuery({
+    queryKey: ["mastery-evidence", base],
+    queryFn: ({ signal }) =>
+      api<MasteryEvidenceResponse>(`${base}/mastery-evidence`, { signal }),
+  });
+}
+
 const STATE_LABELS: Record<ProgressState, string> = {
   encountered: "Encountered",
   explored: "Explored",
   practiced: "Practiced",
   demonstrated: "Demonstrated",
-  mastered: "Mastered (verified)",
+  mastered: "Meets criteria",
 };
 
 const STATE_DESCRIPTIONS: Record<ProgressState, string> = {
@@ -68,16 +97,16 @@ const STATE_DESCRIPTIONS: Record<ProgressState, string> = {
   explored: "Lesson viewed, without any practice attempts recorded yet.",
   practiced: "Exercise attempted, without a verified correct result yet.",
   demonstrated:
-    "Verified correct in at least one exercise, but repeated independent spaced mastery is not yet proven.",
+    "Correct in at least one exercise, but product criteria for repeated unassisted spaced practice are not all met.",
   mastered:
-    "Supported by repeated, unassisted, distinct exercises spaced across review intervals with no overdue reset.",
+    "Meets configured product criteria for repeated, unassisted, spaced practice (not a guarantee of true understanding).",
 };
 
 export function progressStateLabel(
   state: ProgressState,
   masterySupported: boolean,
 ): string {
-  // Guardrail: never display a mastered label if backend evidence does not support it.
+  // Guardrail: never display the meets-criteria label unless backend evidence supports it.
   if (state === "mastered" && !masterySupported) {
     return STATE_LABELS.demonstrated;
   }
@@ -135,18 +164,25 @@ function formatSpacing(hours: number | null): string {
 }
 
 /**
- * Standalone, read-only panel displaying truthful mastery states and the
- * concrete exercise/review evidence behind each concept.
+ * Standalone, read-only panel displaying concept progress against product
+ * mastery criteria and the underlying exercise/review evidence.
  */
 export function MasteryEvidencePanel({
   reports,
-  title = "Mastery & spaced review evidence",
+  title = "Mastery criteria evidence",
+  isHistoricalSnapshot = false,
+  policyNote,
 }: {
   reports: ConceptProgressReport[];
   title?: string;
+  isHistoricalSnapshot?: boolean;
+  policyNote?: string;
 }) {
   if (reports.length === 0) return null;
   const summary = summarizeProgressReports(reports);
+  const effectivePolicyNote =
+    policyNote ??
+    "Product criteria require at least 2 distinct exercises passed without hints, spaced at least 24 hours apart, with the latest attempt correct and no overdue review — not proof or a guarantee of true understanding.";
 
   return (
     <section className="space-y-3" aria-label={title}>
@@ -156,13 +192,15 @@ export function MasteryEvidencePanel({
           {summary.counts.encountered} encountered · {summary.counts.explored}{" "}
           explored · {summary.counts.practiced} practiced ·{" "}
           {summary.counts.demonstrated} demonstrated · {summary.counts.mastered}{" "}
-          mastered · {summary.reviewsDue} reviews due
+          meeting criteria · {summary.reviewsDue} reviews due
         </p>
-        <p className="text-xs text-muted">
-          Mastery requires at least 2 distinct exercises passed without hints,
-          spaced at least 24 hours apart, with the latest attempt correct and no
-          overdue review.
-        </p>
+        <p className="text-xs text-muted">{effectivePolicyNote}</p>
+        {isHistoricalSnapshot && (
+          <p className="text-xs text-muted">
+            Historical snapshot: future attempts and current workspace-wide
+            summary state are excluded.
+          </p>
+        )}
       </header>
 
       <ul className="space-y-2">
@@ -235,13 +273,11 @@ export function MasteryEvidencePanel({
               {report.unmet_mastery_criteria.length > 0 && (
                 <div className="text-xs space-y-1">
                   <p className="font-medium text-muted">
-                    Remaining evidence for mastery
+                    Remaining product criteria
                   </p>
                   <ul className="list-disc pl-4 space-y-0.5 text-muted">
                     {report.unmet_mastery_criteria.map((criterion) => (
-                      <li key={criterion}>
-                        {formatUnmetCriterion(criterion)}
-                      </li>
+                      <li key={criterion}>{formatUnmetCriterion(criterion)}</li>
                     ))}
                   </ul>
                 </div>

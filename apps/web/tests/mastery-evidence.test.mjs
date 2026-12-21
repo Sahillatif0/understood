@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { readFileSync } from "node:fs";
+import test from "node:test";
 import ts from "typescript";
 
 // Transpile the pure helper exports from mastery-evidence-panel.tsx for Node testing.
@@ -15,16 +15,19 @@ const { outputText } = ts.transpileModule(source, {
     jsx: ts.JsxEmit.ReactJSX,
   },
 });
-const testSafeOutput = outputText.replace(
-  'import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";',
-  "const _jsx = (t, p) => ({ t, p }); const _jsxs = _jsx;",
-);
+const testSafeOutput = outputText
+  .replace(
+    'import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";',
+    "const _jsx = (t, p) => ({ t, p }); const _jsxs = _jsx;",
+  )
+  .replace(
+    'import { useQuery } from "@tanstack/react-query";',
+    "const useQuery = (opts) => opts;",
+  )
+  .replace('import { api } from "./api";', "const api = async () => null;");
 const dataUrl = `data:text/javascript;base64,${Buffer.from(testSafeOutput).toString("base64")}`;
-const {
-  formatUnmetCriterion,
-  progressStateLabel,
-  summarizeProgressReports,
-} = await import(dataUrl);
+const { formatUnmetCriterion, progressStateLabel, summarizeProgressReports } =
+  await import(dataUrl);
 
 const baseEvidence = {
   explored_events: 0,
@@ -53,9 +56,9 @@ const baseEvidence = {
   mastery_summary_streak: null,
 };
 
-test("progressStateLabel refuses mastered label when mastery_supported is false", () => {
+test("progressStateLabel uses criteria wording and downgrades unsupported mastery", () => {
   assert.equal(progressStateLabel("mastered", false), "Demonstrated");
-  assert.equal(progressStateLabel("mastered", true), "Mastered (verified)");
+  assert.equal(progressStateLabel("mastered", true), "Meets criteria");
   assert.equal(progressStateLabel("encountered", false), "Encountered");
 });
 

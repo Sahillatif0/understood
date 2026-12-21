@@ -1,6 +1,10 @@
 "use client";
 
 import { useLearningActivity } from "./contextual-lesson";
+import {
+  MasteryEvidencePanel,
+  useMasteryEvidence,
+} from "./mastery-evidence-panel";
 
 type Topic = { id: string; name: string };
 
@@ -12,6 +16,7 @@ export function LearningProgress({
   topics: Topic[];
 }) {
   const activity = useLearningActivity(base);
+  const evidence = useMasteryEvidence(base);
   if (activity.isPending)
     return <p role="status">Loading learning progress…</p>;
   if (activity.error)
@@ -25,6 +30,10 @@ export function LearningProgress({
     topics.some((topic) => topic.id === review.concept_id),
   );
   const started = topics.filter((topic) => !!states[topic.id]).length;
+  const topicIds = new Set(topics.map((topic) => topic.id));
+  const scopedReports = (evidence.data?.items ?? []).filter((item) =>
+    topicIds.has(item.concept_id),
+  );
   return (
     <section
       className="practice-question space-y-2"
@@ -53,6 +62,26 @@ export function LearningProgress({
         Demonstrated means the recorded exercise criteria were met. Reviews can
         be due because time passed or source changed.
       </p>
+      {evidence.error ? (
+        <p className="text-xs text-muted" role="status">
+          Detailed mastery criteria evidence is unavailable.
+        </p>
+      ) : (
+        scopedReports.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">
+              View exercise &amp; spaced review evidence
+            </summary>
+            <div className="pt-2">
+              <MasteryEvidencePanel
+                reports={scopedReports}
+                isHistoricalSnapshot={evidence.data?.is_historical_snapshot}
+                policyNote={evidence.data?.criteria_policy.note}
+              />
+            </div>
+          </details>
+        )
+      )}
     </section>
   );
 }
