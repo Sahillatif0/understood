@@ -129,8 +129,7 @@ const CLAIM_LOCK_ASSIGN_RE =
 const CLAIM_STATUS_RE =
   /^([ \t]*)(([A-Za-z_]\w*)\.status\s*=\s*)(['"])(running)\4([ \t]*)$/;
 
-const ANY_STATUS_ASSIGN_RE =
-  /^[ \t]*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.status\s*=\s*(['"])([^'"]+)\1[ \t]*$/;
+const ANY_STATUS_ASSIGN_RE = /[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.status\s*=(?!=)/;
 
 const SUM_LINE_RE = /^[ \t]*return (sum)\(([A-Za-z_]\w*)\)[ \t]*$/;
 
@@ -198,6 +197,7 @@ function formatCitation(path: string, line: number): string {
 
 type MaskedSource = {
   lines: string[];
+  codeOnlyLines: string[];
   hasComment: boolean[];
   ambiguous: boolean;
 };
@@ -206,6 +206,11 @@ type MaskedSource = {
  * Character-level state-machine lexer that masks comments, multiline
  * template literals (JS/TS), and triple-quoted strings (Python) while
  * preserving exact line indices (1 newline in -> 1 newline out).
+ *
+ * Also emits `codeOnlyLines` where the contents inside single-line quoted
+ * strings are blanked with spaces so structural regexes (e.g. `with_for_update(`,
+ * `status_code=`, `await fetch(`, `return Handle(job_id=`) cannot match decoys
+ * inside string literals.
  *
  * Sets `ambiguous: true` when it encounters unterminated strings/comments
  * or nested JS template interpolations (`${...}`) so callers conservatively
@@ -217,6 +222,7 @@ export function maskNonCodeLines(
 ): MaskedSource {
   const normalized = source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const chars: string[] = [];
+  const codeOnlyChars: string[] = [];
   const hasComment: boolean[] = [false];
   let lineIndex = 0;
   let ambiguous = false;
@@ -224,8 +230,13 @@ export function maskNonCodeLines(
   const markComment = () => {
     hasComment[lineIndex] = true;
   };
+  const pushChar = (ch: string, codeCh = ch) => {
+    chars.push(ch);
+    codeOnlyChars.push(codeCh);
+  };
   const pushNewline = () => {
     chars.push("\n");
+    codeOnlyChars.push("\n");
     lineIndex++;
     hasComment[lineIndex] = false;
   };
@@ -249,7 +260,7 @@ export function maskNonCodeLines(
           state = "code";
           pushNewline();
         } else {
-          chars.push(" ");
+          pushChar(" ");
         }
         continue;
       }
@@ -258,17 +269,19 @@ export function maskNonCodeLines(
         const delim = state === "tripleDouble" ? '"""' : "'''";
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
-          chars.push(" ");
+          pushChar(" ");
           if (escaped === "\n") {
             pushNewline();
           } else {
-            chars.push(" ");
+            pushChar(" ");
           }
           i++;
           continue;
         }
         if (next3 === delim) {
-          chars.push(" ", " ", " ");
+          pushChar(" ");
+          pushChar(" ");
+          pushChar(" ");
           i += 2;
           state = "code";
           continue;
@@ -276,7 +289,7 @@ export function maskNonCodeLines(
         if (ch === "\n") {
           pushNewline();
         } else {
-          chars.push(" ");
+          pushChar(" ");
         }
         continue;
       }
@@ -285,13 +298,13 @@ export function maskNonCodeLines(
         const quote = state === "singleQuote" ? "'" : '"';
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
-          chars.push(ch);
+          pushChar(ch, " ");
           if (escaped === "\n") {
             // Line continuation inside Python string is ambiguous for single-line patterns.
             ambiguous = true;
             pushNewline();
           } else {
-            chars.push(escaped);
+            pushChar(escaped, " ");
           }
           i++;
           continue;
@@ -302,9 +315,11 @@ export function maskNonCodeLines(
           pushNewline();
           continue;
         }
-        chars.push(ch);
         if (ch === quote) {
+          pushChar(ch, ch);
           state = "code";
+        } else {
+          pushChar(ch, " ");
         }
         continue;
       }
@@ -313,37 +328,41 @@ export function maskNonCodeLines(
       if (ch === "#") {
         markComment();
         state = "lineComment";
-        chars.push(" ");
+        pushChar(" ");
         continue;
       }
       if (next3 === '"""') {
         markComment();
         state = "tripleDouble";
-        chars.push(" ", " ", " ");
+        pushChar(" ");
+        pushChar(" ");
+        pushChar(" ");
         i += 2;
         continue;
       }
       if (next3 === "'''") {
         markComment();
         state = "tripleSingle";
-        chars.push(" ", " ", " ");
+        pushChar(" ");
+        pushChar(" ");
+        pushChar(" ");
         i += 2;
         continue;
       }
       if (ch === '"') {
         state = "doubleQuote";
-        chars.push(ch);
+        pushChar(ch, ch);
         continue;
       }
       if (ch === "'") {
         state = "singleQuote";
-        chars.push(ch);
+        pushChar(ch, ch);
         continue;
       }
       if (ch === "\n") {
         pushNewline();
       } else {
-        chars.push(ch);
+        pushChar(ch);
       }
     }
 
@@ -370,7 +389,7 @@ export function maskNonCodeLines(
           state = "code";
           pushNewline();
         } else {
-          chars.push(" ");
+          pushChar(" ");
         }
         continue;
       }
@@ -378,7 +397,8 @@ export function maskNonCodeLines(
       if (state === "blockComment") {
         if (ch === "*" && next === "/") {
           markComment();
-          chars.push(" ", " ");
+          pushChar(" ");
+          pushChar(" ");
           i++;
           state = "code";
           continue;
@@ -387,7 +407,7 @@ export function maskNonCodeLines(
           pushNewline();
         } else {
           markComment();
-          chars.push(" ");
+          pushChar(" ");
         }
         continue;
       }
@@ -395,11 +415,11 @@ export function maskNonCodeLines(
       if (state === "template") {
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
-          chars.push(" ");
+          pushChar(" ");
           if (escaped === "\n") {
             pushNewline();
           } else {
-            chars.push(" ");
+            pushChar(" ");
           }
           i++;
           continue;
@@ -407,19 +427,20 @@ export function maskNonCodeLines(
         if (ch === "$" && next === "{") {
           // Template interpolations can nest quotes/braces/templates arbitrarily.
           ambiguous = true;
-          chars.push(" ", " ");
+          pushChar(" ");
+          pushChar(" ");
           i++;
           continue;
         }
         if (ch === "`") {
-          chars.push(" ");
+          pushChar(" ");
           state = "code";
           continue;
         }
         if (ch === "\n") {
           pushNewline();
         } else {
-          chars.push(" ");
+          pushChar(" ");
         }
         continue;
       }
@@ -428,12 +449,12 @@ export function maskNonCodeLines(
         const quote = state === "singleQuote" ? "'" : '"';
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
-          chars.push(ch);
+          pushChar(ch, " ");
           if (escaped === "\n") {
             ambiguous = true;
             pushNewline();
           } else {
-            chars.push(escaped);
+            pushChar(escaped, " ");
           }
           i++;
           continue;
@@ -444,9 +465,11 @@ export function maskNonCodeLines(
           pushNewline();
           continue;
         }
-        chars.push(ch);
         if (ch === quote) {
+          pushChar(ch, ch);
           state = "code";
+        } else {
+          pushChar(ch, " ");
         }
         continue;
       }
@@ -455,37 +478,39 @@ export function maskNonCodeLines(
       if (ch === "/" && next === "/") {
         markComment();
         state = "lineComment";
-        chars.push(" ", " ");
+        pushChar(" ");
+        pushChar(" ");
         i++;
         continue;
       }
       if (ch === "/" && next === "*") {
         markComment();
         state = "blockComment";
-        chars.push(" ", " ");
+        pushChar(" ");
+        pushChar(" ");
         i++;
         continue;
       }
       if (ch === "`") {
         markComment();
         state = "template";
-        chars.push(" ");
+        pushChar(" ");
         continue;
       }
       if (ch === '"') {
         state = "doubleQuote";
-        chars.push(ch);
+        pushChar(ch, ch);
         continue;
       }
       if (ch === "'") {
         state = "singleQuote";
-        chars.push(ch);
+        pushChar(ch, ch);
         continue;
       }
       if (ch === "\n") {
         pushNewline();
       } else {
-        chars.push(ch);
+        pushChar(ch);
       }
     }
 
@@ -496,6 +521,7 @@ export function maskNonCodeLines(
 
   return {
     lines: chars.join("").split("\n"),
+    codeOnlyLines: codeOnlyChars.join("").split("\n"),
     hasComment,
     ambiguous,
   };
@@ -601,6 +627,10 @@ function buildSettingsGateFill(
 ): FillCodeExercise | undefined {
   const settings = parsers.settingsGate(maskedSource);
   if (!settings || settings.length < 2) return undefined;
+
+  // Verify `await fetch(` occurs in actual code, not inside a string literal decoy.
+  const codeOnlySource = masked.codeOnlyLines.join("\n");
+  if (!/\bawait\s+fetch\s*\(/.test(codeOnlySource)) return undefined;
 
   const guardRe = new RegExp(
     `^[ \\t]*if\\s*\\((!${settings.join("\\s*\\|\\|\\s*!")})\\)`,
@@ -794,8 +824,8 @@ function buildNotFoundFill(
   // Verify a follow-up `return <resVar>.json(` exists AFTER the guard in the same block scope.
   let braceDepth = 0;
   let hasSameScopeFollowup = false;
-  for (let i = hit.index + 1; i < masked.lines.length; i++) {
-    const line = masked.lines[i];
+  for (let i = hit.index + 1; i < masked.codeOnlyLines.length; i++) {
+    const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
     if (JS_FUNC_BOUNDARY_RE.test(line)) break;
     const opens = (line.match(/\{/g) ?? []).length;
@@ -843,23 +873,30 @@ function buildJob202Fill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
 ): FillCodeExercise | undefined {
-  const anyStatusMatches = findMatchingLines(masked.lines, JOB_ANY_STATUS_RE);
-  const decoratorMatches = findMatchingLines(
-    masked.lines,
+  // Match status_code= against codeOnlyLines so path strings like '/status_code=202' never trigger.
+  const anyStatusMatches = findMatchingLines(
+    masked.codeOnlyLines,
+    JOB_ANY_STATUS_RE,
+  );
+  const decoratorCodeMatches = findMatchingLines(
+    masked.codeOnlyLines,
     JOB_202_DECORATOR_RE,
   );
-  if (decoratorMatches.length !== 1 || anyStatusMatches.length !== 1) {
+  if (decoratorCodeMatches.length !== 1 || anyStatusMatches.length !== 1) {
     return undefined;
   }
-  const hit = decoratorMatches[0];
-  if (masked.hasComment[hit.index]) return undefined;
+  const hitIndex = decoratorCodeMatches[0].index;
+  if (masked.hasComment[hitIndex]) return undefined;
+  const origMatch = JOB_202_DECORATOR_RE.exec(masked.lines[hitIndex]);
+  if (!origMatch) return undefined;
 
   // Verify decorator directly attaches to a `def` line at the same indent level,
-  // and `return ...(job_id=...)` lives inside THAT function's body.
-  const decIndent = lineIndent(hit.line);
+  // and `return ...(job_id=...)` lives directly inside THAT function's body
+  // (ignoring any nested `def` / `class` scopes).
+  const decIndent = lineIndent(masked.codeOnlyLines[hitIndex]);
   let defIndex = -1;
-  for (let i = hit.index + 1; i < masked.lines.length; i++) {
-    const line = masked.lines[i];
+  for (let i = hitIndex + 1; i < masked.codeOnlyLines.length; i++) {
+    const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
     if (lineIndent(line) !== decIndent) return undefined;
     if (PY_DECORATOR_RE.test(line)) continue;
@@ -872,10 +909,23 @@ function buildJob202Fill(
   if (defIndex === -1) return undefined;
 
   let hasScopedReturn = false;
-  for (let i = defIndex + 1; i < masked.lines.length; i++) {
-    const line = masked.lines[i];
+  let nestedDefIndent: number | undefined;
+  for (let i = defIndex + 1; i < masked.codeOnlyLines.length; i++) {
+    const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
-    if (lineIndent(line) <= decIndent) break;
+    const indent = lineIndent(line);
+    if (indent <= decIndent) break;
+
+    if (nestedDefIndent !== undefined) {
+      if (indent > nestedDefIndent) continue;
+      nestedDefIndent = undefined;
+    }
+
+    if (PY_DEF_RE.test(line) || PY_CLASS_RE.test(line)) {
+      nestedDefIndent = indent;
+      continue;
+    }
+
     if (JOB_202_RETURN_RE.test(line) && !masked.hasComment[i]) {
       hasScopedReturn = true;
       break;
@@ -883,8 +933,8 @@ function buildJob202Fill(
   }
   if (!hasScopedReturn) return undefined;
 
-  const [, before, statusCode, after] = hit.match;
-  const startLine = item.start_line + hit.index;
+  const [, before, statusCode, after] = origMatch;
+  const startLine = item.start_line + hitIndex;
 
   return {
     variant: "job-202",
@@ -923,9 +973,15 @@ function buildClaimWorkFill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
 ): FillCodeExercise | undefined {
-  const lockMatches = findMatchingLines(masked.lines, CLAIM_LOCK_ASSIGN_RE);
+  // Match lock and additional `.status =` assignments against codeOnlyLines so
+  // string literals like `job = "call query.with_for_update() first"` and
+  // non-string RHS assignments like `job.status = next_status` are handled safely.
+  const lockMatches = findMatchingLines(
+    masked.codeOnlyLines,
+    CLAIM_LOCK_ASSIGN_RE,
+  );
   const allStatusAssigns = findMatchingLines(
-    masked.lines,
+    masked.codeOnlyLines,
     ANY_STATUS_ASSIGN_RE,
   );
   const statusMatches = findMatchingLines(masked.lines, CLAIM_STATUS_RE);
@@ -946,13 +1002,18 @@ function buildClaimWorkFill(
   const [, , lockedVar] = lockHit.match;
   const [, , before, statusVar, quote, value, after] = statusHit.match;
 
-  // Enforce exact same object, ordering (status after lock), and no intervening def/class.
+  // Enforce exact same object, ordering (status after lock), same block indent,
+  // and no intervening def/class or dedent.
   if (lockedVar !== statusVar || statusHit.index <= lockHit.index) {
     return undefined;
   }
   const lockIndent = lineIndent(lockHit.line);
+  const statusIndent = lineIndent(statusHit.line);
+  if (statusIndent !== lockIndent) {
+    return undefined;
+  }
   for (let i = lockHit.index + 1; i < statusHit.index; i++) {
-    const line = masked.lines[i];
+    const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
     if (lineIndent(line) < lockIndent) return undefined;
     if (PY_DEF_RE.test(line) || PY_CLASS_RE.test(line)) return undefined;
@@ -1207,7 +1268,12 @@ export function evaluateFillCodeText(
 }
 
 function containsLine(item: LessonEvidenceInput, line: number): boolean {
-  const end = item.end_line ?? item.start_line;
+  const lineCount = item.content
+    ? item.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")
+        .length
+    : 1;
+  const inferredEnd = item.start_line + Math.max(0, lineCount - 1);
+  const end = item.end_line ?? inferredEnd;
   return item.start_line <= line && line <= end;
 }
 

@@ -440,6 +440,119 @@ test("job-202, claim-work, and not-found-404 enforce same scope and ordering", (
   );
 });
 
+test("rejects single-line string decoys, dedented claim status, non-string RHS status, and nested def returns", () => {
+  // Single-line string decoy for with_for_update().
+  const lockInString = [
+    'job = "call query.with_for_update() first"',
+    'job.status = "running"',
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sd1", "worker.py", lockInString), parsers),
+    undefined,
+  );
+
+  // Route decorator path string containing status_code=202.
+  const statusInPath = [
+    "@router.post('/status_code=202')",
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sd2", "jobs.py", statusInPath), parsers),
+    undefined,
+  );
+
+  // String literal containing return Handle(job_id=1).
+  const returnInString = [
+    '@router.post("/run", status_code=202)',
+    "def run():",
+    '    return "return Handle(job_id=1)"',
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sd3", "jobs.py", returnInString), parsers),
+    undefined,
+  );
+
+  // String literal containing await fetch(url).
+  const fetchInString = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    '  const note = "await fetch(url)";',
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sd4", "send.ts", fetchInString), parsers),
+    undefined,
+  );
+
+  // claim-work: status line immediately dedented from lock.
+  const dedentedStatus = [
+    "if True:",
+    "    job = query.with_for_update().first()",
+    'job.status = "running"',
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("cw_d", "worker.py", dedentedStatus), parsers),
+    undefined,
+  );
+
+  // claim-work: additional non-string RHS status assignment.
+  const nonStringStatus = [
+    "job = query.with_for_update().first()",
+    'job.status = "running"',
+    "job.status = next_status",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("cw_ns", "worker.py", nonStringStatus), parsers),
+    undefined,
+  );
+
+  // job-202: return Handle(job_id=...) inside a nested def must NOT be attributed to outer route.
+  const nestedDefReturn = [
+    '@router.post("/run", status_code=202)',
+    "def run():",
+    "    def inner():",
+    "        return Handle(job_id=job.id)",
+    "    return inner",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("j_nest", "jobs.py", nestedDefReturn), parsers),
+    undefined,
+  );
+});
+
+test("selectFillCodeExercise infers end_line from content when omitted", () => {
+  const withoutEndLine = [
+    {
+      id: "first",
+      path: "a.py",
+      start_line: 10,
+      // 4 lines -> inferred end_line is 13, so focusLine 13 is inside this excerpt
+      content: [
+        "def total(xs):",
+        "    # line 11",
+        "    # line 12",
+        "    return sum(xs)",
+      ].join("\n"),
+    },
+    {
+      id: "second",
+      path: "a.py",
+      start_line: 14,
+      end_line: 14,
+      content: '    return [x for x in XS if x["active"]]',
+    },
+  ];
+  assert.equal(
+    selectFillCodeExercise(withoutEndLine, parsers, "a.py", { focusLine: 13 })
+      ?.evidenceId,
+    "first",
+  );
+});
+
 test("multi-pattern same evidence respects focusLine and declines when ambiguous", () => {
   const mixed = [
     "function normalize(label: string) {",
