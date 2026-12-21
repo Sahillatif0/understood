@@ -3,13 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { useDepth } from "./depth-context";
 import {
   IndexedFilterExercise,
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
 import { collectionFilter, filterBehavior } from "./source-behavior";
-import { useDepth } from "./depth-context";
 import { DepthSelect } from "./teaching";
 
 export type LessonFocus = { id: string; path?: string; line?: number };
@@ -79,6 +79,9 @@ type Lesson = {
     example: string;
     limitations: string[];
     observations: { text: string; evidence_ids: string[] }[];
+    walkthrough?: { text: string; evidence_ids: string[] }[];
+    alternatives?: string[];
+    what_if?: string;
   }>;
   exercise: { id: string; prompt: string; hint: string };
   capabilities: { id: string; name: string }[];
@@ -421,6 +424,39 @@ export function LessonPanel({
               </button>
             )}
           </section>
+          {!!detail?.walkthrough?.length && (
+            <section className="fg-lesson-section space-y-3">
+              <h3>Follow the code</h3>
+              <ol>
+                {detail.walkthrough.map((step) => (
+                  <li key={step.text}>
+                    <p>{step.text}</p>
+                    {step.evidence_ids.map(cite)}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+          {!!detail?.alternatives?.length && (
+            <section className="fg-lesson-section space-y-3">
+              <h3>Other approaches</h3>
+              <p className="text-sm text-muted">
+                These are general alternatives, not claims about the choices
+                made in this project.
+              </p>
+              <ul>
+                {detail.alternatives.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {detail?.what_if && (
+            <section className="fg-lesson-section">
+              <h3>Consider a change</h3>
+              <p>{detail.what_if}</p>
+            </section>
+          )}
           {indexedFilter ? (
             <IndexedFilterExercise
               key={indexedFilter.item.id}
