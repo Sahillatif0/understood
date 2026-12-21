@@ -3,6 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type { Activity, LessonFocus } from "./contextual-lesson";
+import {
+  buildEvidenceByConcept,
+  type ConceptProgressReport,
+  isPracticedState,
+  resolveConceptState,
+} from "./mastery-evidence-panel";
 
 type Topic = {
   id: string;
@@ -29,11 +35,13 @@ type ProjectSection = {
 export function LearningPath({
   base,
   activity,
+  evidenceReports,
   choose,
   open,
 }: {
   base: string;
   activity?: Activity;
+  evidenceReports?: ConceptProgressReport[];
   choose: (focus: LessonFocus) => void;
   open: (path: string, line: number) => void;
 }) {
@@ -59,6 +67,7 @@ export function LearningPath({
     !curriculum.data.project_sections?.length
   )
     return <p>No learning path is available for this snapshot yet.</p>;
+  const evidenceByConcept = buildEvidenceByConcept(evidenceReports);
   const names = new Map(
     curriculum.data.tracks.flatMap((track) =>
       track.topics.map((topic) => [topic.id, topic.name] as const),
@@ -105,8 +114,11 @@ export function LearningPath({
       ))}
       {curriculum.data.tracks.map((track, index) => {
         const completed = track.topics.filter((topic) =>
-          ["practiced", "demonstrated"].includes(
-            activity?.states[topic.id] ?? topic.state,
+          isPracticedState(
+            resolveConceptState(
+              activity?.states[topic.id] ?? topic.state,
+              evidenceByConcept.get(topic.id),
+            ).state,
           ),
         ).length;
         return (
@@ -121,59 +133,68 @@ export function LearningPath({
               </span>
             </div>
             <ul>
-              {track.topics.map((topic) => (
-                <li key={topic.id}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      choose({
-                        id: topic.id,
-                        path: topic.source.path,
-                        line: topic.source.line,
-                      })
-                    }
-                  >
-                    <span>
-                      <strong>{topic.name}</strong>
-                      <small>{topic.description}</small>
-                    </span>
-                    <span aria-hidden="true">↗</span>
-                  </button>
-                  {topic.prerequisites.length > 0 && (
-                    <p className="text-sm text-muted">
-                      Prerequisites:{" "}
-                      {topic.prerequisites
-                        .map((id) => names.get(id) ?? id.replaceAll("-", " "))
-                        .join(", ")}
-                    </p>
-                  )}
-                  {(topic.examples?.length ?? 0) > 1 && (
-                    <details>
-                      <summary>Choose another example</summary>
-                      <ul>
-                        {topic.examples?.map((example) => (
-                          <li key={`${example.path}:${example.line}`}>
-                            <button
-                              type="button"
-                              className="lesson-citation"
-                              aria-label={`Open ${topic.name} example at ${example.path}:${example.line}`}
-                              onClick={() =>
-                                choose({
-                                  id: topic.id,
-                                  path: example.path,
-                                  line: example.line,
-                                })
-                              }
-                            >
-                              {example.path}:{example.line}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </li>
-              ))}
+              {track.topics.map((topic) => {
+                const resolved = resolveConceptState(
+                  activity?.states[topic.id] ?? topic.state,
+                  evidenceByConcept.get(topic.id),
+                );
+                return (
+                  <li key={topic.id}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        choose({
+                          id: topic.id,
+                          path: topic.source.path,
+                          line: topic.source.line,
+                        })
+                      }
+                    >
+                      <span>
+                        <strong>{topic.name}</strong>
+                        <small>{topic.description}</small>
+                        {resolved.state !== "encountered" && (
+                          <small>{resolved.label}</small>
+                        )}
+                      </span>
+                      <span aria-hidden="true">↗</span>
+                    </button>
+                    {topic.prerequisites.length > 0 && (
+                      <p className="text-sm text-muted">
+                        Prerequisites:{" "}
+                        {topic.prerequisites
+                          .map((id) => names.get(id) ?? id.replaceAll("-", " "))
+                          .join(", ")}
+                      </p>
+                    )}
+                    {(topic.examples?.length ?? 0) > 1 && (
+                      <details>
+                        <summary>Choose another example</summary>
+                        <ul>
+                          {topic.examples?.map((example) => (
+                            <li key={`${example.path}:${example.line}`}>
+                              <button
+                                type="button"
+                                className="lesson-citation"
+                                aria-label={`Open ${topic.name} example at ${example.path}:${example.line}`}
+                                onClick={() =>
+                                  choose({
+                                    id: topic.id,
+                                    path: example.path,
+                                    line: example.line,
+                                  })
+                                }
+                              >
+                                {example.path}:{example.line}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );

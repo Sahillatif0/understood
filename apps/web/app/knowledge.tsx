@@ -17,6 +17,11 @@ import { LearnHomeProgress } from "./learn-home-progress";
 import { LearningPanel } from "./learning-panel";
 import { LearningPath } from "./learning-path";
 import { LearningProject } from "./learning-project";
+import {
+  buildEvidenceByConcept,
+  resolveConceptState,
+  useMasteryEvidence,
+} from "./mastery-evidence-panel";
 import type { Depth } from "./teaching";
 
 type Concept = {
@@ -57,14 +62,6 @@ export function useReviews() {
   });
 }
 
-const statusLabels: Record<string, string> = {
-  not_started: "Not started",
-  encountered: "Encountered",
-  explored: "Explored",
-  practiced: "Practiced",
-  demonstrated: "Demonstrated in an exercise",
-};
-
 export function Knowledge({
   base,
   versionId,
@@ -95,6 +92,8 @@ export function Knowledge({
   >("path");
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
+  const evidence = useMasteryEvidence(base);
+  const evidenceByConcept = buildEvidenceByConcept(evidence.data?.items);
   const [search, setSearch] = useState("");
   const filtered = concepts.data?.concepts.filter((concept) =>
     [concept.name, ...(concept.aliases ?? [])].some((name) =>
@@ -102,11 +101,17 @@ export function Knowledge({
     ),
   );
   const topics = [...(filtered ?? [])].sort((a, b) => {
-    const states = activity.data?.states;
-    return (
-      Number(Boolean(states?.[b.id])) - Number(Boolean(states?.[a.id])) ||
-      a.name.localeCompare(b.name)
-    );
+    const aStarted =
+      resolveConceptState(
+        activity.data?.states[a.id],
+        evidenceByConcept.get(a.id),
+      ).state !== "encountered";
+    const bStarted =
+      resolveConceptState(
+        activity.data?.states[b.id],
+        evidenceByConcept.get(b.id),
+      ).state !== "encountered";
+    return Number(bStarted) - Number(aStarted) || a.name.localeCompare(b.name);
   });
   const categories = [...new Set(topics.map((topic) => topic.category))].sort();
   const error = concepts.error ?? activity.error;
@@ -201,6 +206,7 @@ export function Knowledge({
             <LearningPath
               base={base}
               activity={activity.data}
+              evidenceReports={evidence.data?.items}
               choose={choose}
               open={open}
             />
@@ -282,10 +288,10 @@ export function Knowledge({
                           </button>
                           <span>
                             {
-                              statusLabels[
-                                activity.data?.states[concept.id] ??
-                                  "not_started"
-                              ]
+                              resolveConceptState(
+                                activity.data?.states[concept.id],
+                                evidenceByConcept.get(concept.id),
+                              ).label
                             }
                           </span>
                           <p className="text-sm text-muted">
@@ -305,11 +311,19 @@ export function Knowledge({
           </details>
         </section>
       )}
-      <LearningReviews base={base} activity={activity.data} choose={choose} />
-      <LearningHistory
-        activity={activity.data}
-        openAttempt={openHistoricalLesson}
-      />
+      {mode !== "practice" && (
+        <>
+          <LearningReviews
+            base={base}
+            activity={activity.data}
+            choose={choose}
+          />
+          <LearningHistory
+            activity={activity.data}
+            openAttempt={openHistoricalLesson}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,13 @@
 "use client";
 
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
+import {
+  buildEvidenceByConcept,
+  isPracticedState,
+  resolveConceptState,
+  summarizeSnapshotProgress,
+  useMasteryEvidence,
+} from "./mastery-evidence-panel";
 import type { Depth } from "./teaching";
 
 type Topic = { id: string; name: string; prerequisites: string[] };
@@ -12,7 +19,7 @@ type RecentlyExplored = {
   focus?: ExploredFocus | null;
 };
 
-/** Suggestions use the current index and recorded project learning activity. */
+/** Suggestions use the current index, mastery evidence, and project learning activity. */
 export function LearnHomeProgress({
   base,
   topics,
@@ -23,62 +30,79 @@ export function LearnHomeProgress({
   choose: (focus: LessonFocus) => void;
 }) {
   const activity = useLearningActivity(base);
-  if (activity.isPending)
+  const evidence = useMasteryEvidence(base);
+  if (activity.isPending && evidence.isPending)
     return <p role="status">Loading learning activity…</p>;
-  if (activity.error)
+  if (activity.error && evidence.error)
     return <p role="alert">Could not load learning activity.</p>;
-  if (!activity.data || !topics.length) return null;
+  if ((!activity.data && !evidence.data) || !topics.length) return null;
 
   const data = activity.data;
-  const indexed = new Set(topics.map((topic) => topic.id));
-  const due = data.reviews.filter((review) => indexed.has(review.concept_id));
-  const review = due[0];
+  const topicIds = topics.map((topic) => topic.id);
+  const indexed = new Set(topicIds);
+  const evidenceByConcept = buildEvidenceByConcept(evidence.data?.items);
+  const stateFor = (id: string) =>
+    resolveConceptState(data?.states[id], evidenceByConcept.get(id)).state;
+  const summary = summarizeSnapshotProgress(
+    topicIds,
+    data?.states,
+    data?.reviews.map((review) => review.concept_id),
+    evidence.data?.items,
+  );
+  const activityReview = data?.reviews.find((review) =>
+    indexed.has(review.concept_id),
+  );
+  const evidenceReview = evidence.data?.items.find(
+    (item) => indexed.has(item.concept_id) && item.review.status === "due",
+  );
+  const hasReview = Boolean(activityReview || evidenceReview);
   const recentlyExplored = (
-    data as typeof data & { recently_explored?: RecentlyExplored[] }
-  ).recently_explored;
+    data as
+      | (typeof data & { recently_explored?: RecentlyExplored[] })
+      | undefined
+  )?.recently_explored;
   const recent =
     recentlyExplored !== undefined
       ? recentlyExplored.find(
-          (topic) =>
-            indexed.has(topic.id) && data.states[topic.id] === "explored",
+          (topic) => indexed.has(topic.id) && stateFor(topic.id) === "explored",
         )
-      : data.recent.find(
-          (topic) =>
-            indexed.has(topic.id) && data.states[topic.id] === "explored",
+      : data?.recent.find(
+          (topic) => indexed.has(topic.id) && stateFor(topic.id) === "explored",
         );
   const recentFocus =
     recent && "focus" in recent && recent.focus ? recent.focus : undefined;
-  const unstarted = topics.filter((topic) => !data.states[topic.id]);
+  const unstarted = topics.filter(
+    (topic) => stateFor(topic.id) === "encountered",
+  );
   const next =
     unstarted.find((topic) =>
       topic.prerequisites.every(
-        (id) =>
-          !indexed.has(id) ||
-          ["practiced", "demonstrated"].includes(data.states[id] ?? ""),
+        (id) => !indexed.has(id) || isPracticedState(stateFor(id)),
       ),
     ) ?? unstarted[0];
-  const focus: LessonFocus | undefined = review
-    ? { id: review.concept_id, ...review.focus }
-    : recent
-      ? { id: recent.id, ...recentFocus }
-      : next
-        ? { id: next.id }
-        : undefined;
-  const title = review?.name ?? recent?.name ?? next?.name;
-  const reason = review
-    ? review.reason === "source_changed"
+  const focus: LessonFocus | undefined = activityReview
+    ? { id: activityReview.concept_id, ...activityReview.focus }
+    : evidenceReview
+      ? { id: evidenceReview.concept_id }
+      : recent
+        ? { id: recent.id, ...recentFocus }
+        : next
+          ? { id: next.id }
+          : undefined;
+  const title =
+    activityReview?.name ??
+    evidenceReview?.concept_name ??
+    recent?.name ??
+    next?.name;
+  const reason = activityReview
+    ? activityReview.reason === "source_changed"
       ? "The source changed since your last practice."
       : "This topic is due for review."
-    : recent
-      ? "Continue a topic you explored."
-      : "Start a concept found in this snapshot.";
-  const started = topics.filter((topic) => !!data.states[topic.id]).length;
-  const practiced = topics.filter((topic) =>
-    ["practiced", "demonstrated"].includes(data.states[topic.id] ?? ""),
-  ).length;
-  const demonstrated = topics.filter(
-    (topic) => data.states[topic.id] === "demonstrated",
-  ).length;
+    : evidenceReview
+      ? "A spaced review from your graded practice is due."
+      : recent
+        ? "Continue a topic you explored."
+        : "Start a concept found in this snapshot.";
 
   return (
     <section
@@ -87,16 +111,24 @@ export function LearnHomeProgress({
     >
       <h3 className="font-semibold">Your learning progress</h3>
       <p className="text-sm text-muted">
-        Recent project activity for concepts in this snapshot
+        Snapshot-scoped progress from graded assessments and lesson activity
       </p>
+      {evidence.data?.is_historical_snapshot && (
+        <p className="text-xs text-muted">
+          Historical snapshot: future attempts and current workspace-wide review
+          state are excluded.
+        </p>
+      )}
       <progress
         aria-label="Concepts started"
-        value={started}
+        value={summary.started}
         max={topics.length}
       />
       <p>
-        {started} of {topics.length} started · {practiced} practiced ·{" "}
-        {demonstrated} demonstrated · {due.length} reviews due
+        {summary.started} of {topics.length} started · {summary.counts.explored}{" "}
+        explored · {summary.counts.practiced} practiced ·{" "}
+        {summary.counts.demonstrated} demonstrated · {summary.counts.mastered}{" "}
+        meeting criteria · {summary.reviewsDue} reviews due
       </p>
       {focus && (
         <div className="learn-next">
@@ -107,7 +139,7 @@ export function LearnHomeProgress({
             className="action fg-primary"
             onClick={() => choose(focus)}
           >
-            {review
+            {hasReview
               ? "Review topic"
               : recent
                 ? "Continue lesson"
@@ -116,9 +148,16 @@ export function LearnHomeProgress({
         </div>
       )}
       <p className="text-sm text-muted">
-        Demonstrated means the recorded exercise criteria were met. Progress
-        uses recent project history through this version.
+        Demonstrated means at least one verified correct exercise. Meeting
+        criteria reflects configured product criteria for repeated, unassisted,
+        spaced practice.
       </p>
+      {evidence.error && (
+        <p className="text-xs text-muted" role="status">
+          Detailed mastery criteria evidence is unavailable; showing lesson
+          activity only.
+        </p>
+      )}
     </section>
   );
 }

@@ -3,6 +3,7 @@
 import { useLearningActivity } from "./contextual-lesson";
 import {
   MasteryEvidencePanel,
+  summarizeSnapshotProgress,
   useMasteryEvidence,
 } from "./mastery-evidence-panel";
 
@@ -17,22 +18,22 @@ export function LearningProgress({
 }) {
   const activity = useLearningActivity(base);
   const evidence = useMasteryEvidence(base);
-  if (activity.isPending)
+  if (activity.isPending && evidence.isPending)
     return <p role="status">Loading learning progress…</p>;
-  if (activity.error)
+  if (activity.error && evidence.error)
     return <p role="alert">Learning progress is unavailable.</p>;
-  if (!activity.data || topics.length === 0) return null;
+  if ((!activity.data && !evidence.data) || topics.length === 0) return null;
 
-  const states = activity.data.states;
-  const count = (state: string) =>
-    topics.filter((topic) => states[topic.id] === state).length;
-  const due = activity.data.reviews.filter((review) =>
-    topics.some((topic) => topic.id === review.concept_id),
-  );
-  const started = topics.filter((topic) => !!states[topic.id]).length;
-  const topicIds = new Set(topics.map((topic) => topic.id));
+  const topicIds = topics.map((topic) => topic.id);
+  const topicIdSet = new Set(topicIds);
   const scopedReports = (evidence.data?.items ?? []).filter((item) =>
-    topicIds.has(item.concept_id),
+    topicIdSet.has(item.concept_id),
+  );
+  const summary = summarizeSnapshotProgress(
+    topicIds,
+    activity.data?.states,
+    activity.data?.reviews.map((review) => review.concept_id),
+    scopedReports,
   );
   return (
     <section
@@ -41,27 +42,40 @@ export function LearningProgress({
     >
       <h3 className="font-semibold">Learning progress</h3>
       <p className="text-sm text-muted">
-        Concepts indexed in this snapshot, based on recent learning activity
-        from this project up to this version.
+        Snapshot-scoped progress for concepts indexed in this version, combining
+        graded assessments and recorded lesson activity.
       </p>
+      {evidence.data?.is_historical_snapshot && (
+        <p className="text-xs text-muted">
+          Historical snapshot: future attempts and current workspace-wide review
+          state are excluded.
+        </p>
+      )}
       <progress
         aria-label="Concepts started"
-        value={started}
+        value={summary.started}
         max={topics.length}
       />
       <p>
-        {started} of {topics.length} concepts started
+        {summary.started} of {topics.length} concepts started
       </p>
       <ul className="text-sm text-muted">
-        <li>{count("explored")} explored</li>
-        <li>{count("practiced")} practiced</li>
-        <li>{count("demonstrated")} demonstrated in an exercise</li>
-        <li>{due.length} reviews due</li>
+        <li>{summary.counts.explored} explored</li>
+        <li>{summary.counts.practiced} practiced</li>
+        <li>{summary.counts.demonstrated} demonstrated</li>
+        <li>{summary.counts.mastered} meeting criteria</li>
+        <li>{summary.reviewsDue} reviews due</li>
       </ul>
       <p className="text-sm text-muted">
-        Demonstrated means the recorded exercise criteria were met. Reviews can
-        be due because time passed or source changed.
+        Demonstrated means at least one verified correct exercise. Meeting
+        criteria means configured product criteria for repeated, unassisted,
+        spaced practice are met — not a guarantee of true understanding.
       </p>
+      {activity.error && (
+        <p className="text-xs text-muted" role="status">
+          Lesson activity history is unavailable; showing mastery evidence only.
+        </p>
+      )}
       {evidence.error ? (
         <p className="text-xs text-muted" role="status">
           Detailed mastery criteria evidence is unavailable.
