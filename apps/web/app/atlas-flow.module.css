@@ -31,8 +31,8 @@
   height: 1.8rem;
   place-items: center;
   border-radius: 50%;
-  color: #553965;
-  background: #efe7f3;
+  color: var(--explore-active, #553965);
+  background: var(--explore-tint, #efe7f3);
   font: 650 0.76rem var(--fg-mono);
 }
 
@@ -40,11 +40,11 @@
   content: "";
   position: absolute;
   inset: 2rem auto -0.62rem 0.9rem;
-  border-left: 1px solid #c5b7c9;
+  border-left: 1px solid var(--explore-rule, #c5b7c9);
 }
 
 .rail strong {
-  font: 650 1.05rem / 1.45 var(--fg-serif);
+  font: 650 1rem / 1.45 var(--explore-font, var(--fg-serif));
 }
 
 .rail code {
@@ -68,7 +68,7 @@
 
 .rail .source code {
   text-decoration: underline;
-  text-decoration-color: #b39abd;
+  text-decoration-color: var(--violet, #b39abd);
   text-underline-offset: 0.18em;
 }
 
