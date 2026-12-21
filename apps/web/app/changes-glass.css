@@ -30,3 +30,11 @@
 .studio .fg-code-note[data-side=after] .fg-excerpt span[data-changed=true]{background:#39bf862e;box-shadow:inset 3px 0 #39b37b}
 .studio .fg-excerpt>span>span{color:var(--quiet)}
 
+
+
+.studio .fg-change-layout .fg-evidence,.studio .fg-impact,.studio .fg-related{background:var(--glass);color:var(--ink);border:1px solid var(--edge);border-radius:20px;padding:18px;box-shadow:var(--shadow)}
+.studio .fg-change-layout .fg-evidence{top:20px}
+.studio .fg-change-layout .fg-rail-file{background:transparent;border-color:var(--fg-rule)}
+.studio .fg-change-layout .fg-rail-link,.studio .fg-full-diff summary{color:var(--violet);overflow-wrap:anywhere}
+.studio .fg-full-diff pre{background:var(--solid);color:var(--ink);border-radius:14px}
+
