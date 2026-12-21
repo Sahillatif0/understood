@@ -6,15 +6,21 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.assessments.generation import (
+    CONCEPT_CATEGORIES,
+    EXPLAIN_AND_DEFEND,
+    SUPPORTED_SOURCE_LANGUAGES,
     Category,
     Difficulty,
+    difficulty_distance,
     graph_comprehension_drafts,
+    is_manifest_source,
     source_drafts,
+    supported_categories,
 )
 from app.assessments.models import (
     Assessment,
@@ -168,6 +174,68 @@ def _practice_priority(state: ConceptMastery | None, now: datetime) -> tuple[int
     return (0 if state.due_at <= now else 2), accuracy
 
 
+def _unsupported_assessment_detail(session: Session, body: AssessmentRequest) -> str:
+    if body.path is not None:
+        source_file = session.scalar(
+            select(SourceFile).where(
+                SourceFile.version_id == body.version_id,
+                SourceFile.path == body.path,
+            )
+        )
+        if source_file is None:
+            return f"Path '{body.path}' was not found in this repository version."
+        if (
+            source_file.language not in SUPPORTED_SOURCE_LANGUAGES
+            and not is_manifest_source(source_file.path, source_file.language)
+        ):
+            return (
+                f"Language '{source_file.language}' in '{body.path}' is not supported for "
+                "assessment generation. Supported languages: Python, JavaScript, TypeScript, "
+                "and package manifests."
+            )
+
+    if body.concept_id is not None:
+        if (
+            body.concept_id not in CONCEPT_CATEGORIES
+            and session.get(Concept, body.concept_id) is None
+        ):
+            return f"Concept '{body.concept_id}' is not a supported assessment concept."
+        supported = supported_categories(body.concept_id)
+        if body.category not in supported:
+            if supported:
+                supported_list = ", ".join(sorted(supported))
+                return (
+                    f"Category '{body.category}' is not supported for concept "
+                    f"'{body.concept_id}'. Supported categories: {supported_list}."
+                )
+            return f"Concept '{body.concept_id}' is not supported for assessment generation."
+        evidence_query = select(ConceptEvidence.id).where(
+            ConceptEvidence.version_id == body.version_id,
+            ConceptEvidence.concept_id == body.concept_id,
+        )
+        if body.path is not None:
+            evidence_query = evidence_query.where(ConceptEvidence.path == body.path)
+        if session.scalar(evidence_query.limit(1)) is None:
+            if body.path is not None:
+                return f"Concept '{body.concept_id}' has no indexed evidence in '{body.path}'."
+            return (
+                f"Concept '{body.concept_id}' has no indexed evidence in this repository version."
+            )
+
+    if body.category in {"predict", "debug"}:
+        scope = f"in '{body.path}'" if body.path is not None else "in this repository version"
+        return (
+            f"No deterministic '{body.category}' exercise pattern was found {scope}. "
+            f"Deterministic '{body.category}' exercises require a pure integer arithmetic "
+            "function; try 'explain' or 'defend'."
+        )
+
+    return (
+        f"No grounded '{body.category}' exercise pattern matched this selection. "
+        "Try another concept, path, or category."
+    )
+
+
 @router.post("/assessments", status_code=status.HTTP_201_CREATED)
 def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAssessment:
     with session.begin():
@@ -178,9 +246,28 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, "Published repository version not found."
             )
+        if body.concept_id is not None and body.concept_id in CONCEPT_CATEGORIES:
+            supported = supported_categories(body.concept_id)
+            if body.category not in supported:
+                supported_list = ", ".join(sorted(supported))
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"Category '{body.category}' is not supported for concept "
+                    f"'{body.concept_id}'. Supported categories: {supported_list}.",
+                )
+
+        manifest_filter = (
+            (SourceFile.path == "package.json")
+            | SourceFile.path.endswith("/package.json")
+            | (SourceFile.path == "pyproject.toml")
+            | SourceFile.path.endswith("/pyproject.toml")
+        )
         source_query = select(SourceFile).where(
             SourceFile.version_id == body.version_id,
-            SourceFile.language.in_(("python", *GRAMMARS)),
+            or_(
+                SourceFile.language.in_(("python", *GRAMMARS)),
+                manifest_filter,
+            ),
         )
         if body.path is not None:
             source_query = source_query.where(SourceFile.path == body.path)
@@ -203,7 +290,11 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             for draft in source_drafts(source, body.category, body.difficulty)
             if body.concept_id is None or draft.concept_id == body.concept_id
         ]
-        if not generated and body.concept_id in {None, "modules"}:
+        if (
+            not generated
+            and body.concept_id in {None, "modules"}
+            and body.category in EXPLAIN_AND_DEFEND
+        ):
             node_paths = dict(
                 session.execute(
                     select(GraphNode.id, GraphNode.path).where(
@@ -229,11 +320,13 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
                 and (body.path is None or node_paths[s] == body.path)
             ]
             all_paths = [p for p in node_paths.values() if p]
-            generated = graph_comprehension_drafts(resolved_pairs, all_paths)
+            generated = graph_comprehension_drafts(
+                resolved_pairs, all_paths, body.category, body.difficulty
+            )
         if not generated:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "This selection has no source pattern for that exercise. Try another path or kind.",
+                _unsupported_assessment_detail(session, body),
             )
         _, workspace_id = version
         concepts = {draft.concept_id for _, draft in generated}
@@ -248,7 +341,14 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
         }
         now = datetime.now(UTC)
         ranked = [
-            (_practice_priority(mastery.get(draft.concept_id), now), path, draft)
+            (
+                (
+                    difficulty_distance(draft.difficulty, body.difficulty),
+                    _practice_priority(mastery.get(draft.concept_id), now),
+                ),
+                path,
+                draft,
+            )
             for path, draft in generated
         ]
         best = min(entry[0] for entry in ranked)
