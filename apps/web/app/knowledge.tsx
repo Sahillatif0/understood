@@ -281,30 +281,34 @@ export function Knowledge({
             <p>No concept matches this search.</p>
           )}
           {categories.map((category) => (
-          <section key={category} aria-label={`${category} concepts`}>
-          <h3 className="font-semibold">{category}</h3>
-          <ul className="learn-topics">
-            {topics.filter((concept) => concept.category === category).map((concept) => (
-              <li key={concept.id}>
-                <button
-                  className="text-left font-semibold text-accent"
-                  type="button"
-                  onClick={() => choose({ id: concept.id })}
-                >
-                  {concept.name}
-                </button>
-                <span>
-                  {
-                    statusLabels[
-                      activity.data?.states[concept.id] ?? "not_started"
-                    ]
-                  }
-                </span>
-                <p className="text-sm text-muted">{concept.description}</p>
-              </li>
-            ))}
-          </ul>
-          </section>
+            <section key={category} aria-label={`${category} concepts`}>
+              <h3 className="font-semibold">{category}</h3>
+              <ul className="learn-topics">
+                {topics
+                  .filter((concept) => concept.category === category)
+                  .map((concept) => (
+                    <li key={concept.id}>
+                      <button
+                        className="text-left font-semibold text-accent"
+                        type="button"
+                        onClick={() => choose({ id: concept.id })}
+                      >
+                        {concept.name}
+                      </button>
+                      <span>
+                        {
+                          statusLabels[
+                            activity.data?.states[concept.id] ?? "not_started"
+                          ]
+                        }
+                      </span>
+                      <p className="text-sm text-muted">
+                        {concept.description}
+                      </p>
+                    </li>
+                  ))}
+              </ul>
+            </section>
           ))}
           <details className="fg-lesson-reading">
             <summary>Illustrative practice examples</summary>
