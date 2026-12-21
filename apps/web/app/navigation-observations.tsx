@@ -121,7 +121,7 @@ export function CapabilityMap({
   const active = surface ?? available[0]?.[0];
   return (
     <section
-      className="fg-project-notes space-y-3"
+      className="fg-project-notes capability-map space-y-3"
       aria-label="Project capability map"
     >
       <h2 className="sr-only">What can you do with this project?</h2>
