@@ -705,7 +705,6 @@ def knowledge_activity(db, version):
                 RepositoryVersion.published_at <= version.published_at,
             )
             .order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
-            .limit(300)
         )
     )
     concepts = {item.concept_id for item in events}
