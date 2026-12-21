@@ -921,6 +921,9 @@ def _reflection_hints_used(event) -> int | None:
     return None
 
 
+UNVERIFIED_REVIEW_INTERVALS_DAYS = (1, 3, 7)
+
+
 def _reflection_schedule(attempt, streak: int) -> tuple[int, timedelta]:
     correct = _demonstrated(attempt)
     if not correct:
@@ -931,6 +934,14 @@ def _reflection_schedule(attempt, streak: int) -> tuple[int, timedelta]:
         # or advancing an unassisted streak.
         return streak, timedelta(days=1)
     return review_interval(correct, hints_used, streak)
+
+
+def _unverified_review_interval(review_count: int, base_interval: timedelta) -> timedelta:
+    """Conservative adaptive backoff for self-reported 'reviewed' events without verification."""
+    index = min(max(review_count, 1) - 1, len(UNVERIFIED_REVIEW_INTERVALS_DAYS) - 1)
+    step = timedelta(days=UNVERIFIED_REVIEW_INTERVALS_DAYS[index])
+    cap = timedelta(days=UNVERIFIED_REVIEW_INTERVALS_DAYS[-1])
+    return max(step, min(base_interval, cap))
 
 
 def _event_focus(event):
@@ -1025,22 +1036,29 @@ def knowledge_activity(db, version):
                     changed = True
                     due = min(due, version.published_at)
         fingerprint = digest([str(latest.id), current_hashes if changed else []])
-        action = next(
-            (
-                e
-                for e in history
-                if e.kind in {"reviewed", "postponed", "dismissed"}
-                and e.created_at > latest.created_at
-                and e.details.get("review_key") == fingerprint
-            ),
-            None,
-        )
+        matching_actions = [
+            e
+            for e in history
+            if e.kind in {"reviewed", "postponed", "dismissed"}
+            and e.created_at > latest.created_at
+            and e.details.get("review_key") == fingerprint
+        ]
+        action = matching_actions[0] if matching_actions else None
+        reviewed_events = [e for e in matching_actions if e.kind == "reviewed"]
+        applied_interval = interval
+        verification_status = "practice_due"
         if action:
             if action.kind == "dismissed":
                 continue
-            due = max(
-                due, action.created_at + timedelta(days=3 if action.kind == "postponed" else 1)
-            )
+            if action.kind == "postponed":
+                applied_interval = timedelta(days=3)
+                verification_status = "postponed"
+            else:
+                # 'reviewed' has no verified assessment performance; use conservative
+                # capped backoff without advancing streak or claiming mastery.
+                applied_interval = _unverified_review_interval(len(reviewed_events), interval)
+                verification_status = "unverified_self_review"
+            due = max(due, action.created_at + applied_interval)
         if due <= now:
             reviews.append(
                 {
@@ -1050,6 +1068,10 @@ def knowledge_activity(db, version):
                     "reason": "source_changed" if changed else "practice_interval",
                     "focus": latest.details.get("focus") if not changed else None,
                     "review_key": fingerprint,
+                    "verification_status": verification_status,
+                    "self_reviewed_count": len(reviewed_events),
+                    "interval_days": applied_interval.days,
+                    "last_action": action.kind if action else None,
                 }
             )
     seen = list(

@@ -387,3 +387,140 @@ def test_knowledge_activity_truthful_state_and_review_interval_with_db():
         db.flush()
         after_failure = contextual.knowledge_activity(db, version)
         assert after_failure["states"]["functions"] == "practiced"
+
+
+def test_unverified_review_interval_scales_conservatively_and_caps_at_seven_days():
+    from datetime import timedelta
+
+    assert contextual._unverified_review_interval(1, timedelta(days=1)) == timedelta(days=1)
+    assert contextual._unverified_review_interval(2, timedelta(days=1)) == timedelta(days=3)
+    assert contextual._unverified_review_interval(3, timedelta(days=1)) == timedelta(days=7)
+    assert contextual._unverified_review_interval(10, timedelta(days=1)) == timedelta(days=7)
+    # Respects an existing verified schedule up to the conservative 7-day cap.
+    assert contextual._unverified_review_interval(1, timedelta(days=3)) == timedelta(days=3)
+    assert contextual._unverified_review_interval(1, timedelta(days=30)) == timedelta(days=7)
+
+
+def test_knowledge_activity_reviewed_action_uses_adaptive_unverified_backoff_with_db():
+    import os
+
+    if not os.getenv("UNDERSTOOD_TEST_DATABASE"):
+        pytest.skip("requires migrated PostgreSQL")
+
+    from datetime import timedelta
+
+    from app.core.database import get_session_factory
+    from app.learning.models import ConceptEvidence, LearningEvent
+    from app.repositories.models import Repository, RepositoryVersion, Workspace
+
+    now = datetime.now(UTC)
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"review-backoff-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Review backoff fixture",
+        )
+        db.add(repo)
+        db.flush()
+        version = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=now - timedelta(days=20),
+        )
+        db.add(version)
+        db.flush()
+        db.add(
+            ConceptEvidence(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                path="src/app.py",
+                start_line=1,
+                end_line=2,
+                explanation="Defines a function.",
+                detection_method="syntax",
+                confidence="direct",
+            )
+        )
+        # Single failed reflection: base interval is 1 day, state is 'practiced'.
+        practice_event = LearningEvent(
+            id=uuid4(),
+            version_id=version.id,
+            concept_id="functions",
+            kind="practiced",
+            created_at=now - timedelta(days=15),
+            details={
+                "exercise": {"id": "ex1", "prompt": "p"},
+                "criteria": {},
+                "evidence": [],
+                "answer": "a1",
+                "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+            },
+        )
+        db.add(practice_event)
+        db.flush()
+
+        initial = contextual.knowledge_activity(db, version)
+        review_key = initial["reviews"][0]["review_key"]
+        assert initial["reviews"][0]["verification_status"] == "practice_due"
+        assert initial["reviews"][0]["self_reviewed_count"] == 0
+        assert initial["states"]["functions"] == "practiced"
+
+        # 1st 'reviewed' acknowledgment (12 days ago -> 1-day interval -> due 11 days ago).
+        db.add(
+            LearningEvent(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                kind="reviewed",
+                created_at=now - timedelta(days=12),
+                details={"review_key": review_key},
+            )
+        )
+        db.flush()
+        after_first = contextual.knowledge_activity(db, version)
+        assert after_first["states"]["functions"] == "practiced"
+        item = after_first["reviews"][0]
+        assert item["verification_status"] == "unverified_self_review"
+        assert item["last_action"] == "reviewed"
+        assert item["self_reviewed_count"] == 1
+        assert item["interval_days"] == 1
+
+        # 2nd 'reviewed' acknowledgment (10 days ago -> 3-day interval -> due 7 days ago).
+        db.add(
+            LearningEvent(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                kind="reviewed",
+                created_at=now - timedelta(days=10),
+                details={"review_key": review_key},
+            )
+        )
+        db.flush()
+        after_second = contextual.knowledge_activity(db, version)
+        assert after_second["states"]["functions"] == "practiced"
+        assert after_second["reviews"][0]["self_reviewed_count"] == 2
+        assert after_second["reviews"][0]["interval_days"] == 3
+
+        # 3rd 'reviewed' acknowledgment (8 days ago -> capped 7-day interval -> due 1 day ago).
+        db.add(
+            LearningEvent(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                kind="reviewed",
+                created_at=now - timedelta(days=8),
+                details={"review_key": review_key},
+            )
+        )
+        db.flush()
+        after_third = contextual.knowledge_activity(db, version)
+        assert after_third["states"]["functions"] == "practiced"
+        assert after_third["reviews"][0]["self_reviewed_count"] == 3
+        assert after_third["reviews"][0]["interval_days"] == 7
+        assert after_third["reviews"][0]["verification_status"] == "unverified_self_review"
