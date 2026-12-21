@@ -129,7 +129,7 @@ export function Knowledge({
             <h2>Concept atlas</h2>
             <p>Explore concepts from this project.</p>
             <ul>
-              {topics.map((concept) => (
+              {(concepts.data?.concepts ?? []).map((concept) => (
                 <li key={concept.id}>
                   <button
                     type="button"
