@@ -21,3 +21,12 @@
 .studio .fg-change-date{font:500 13px/1.5 var(--fg-sans);color:var(--quiet)}
 .studio .fg-change-group .fg-kicker{color:var(--violet)}
 
+
+
+.studio.fg-workspace .fg-code-note[data-side]{border:1px solid var(--edge);background:var(--glass);border-radius:18px;color:var(--ink);box-shadow:var(--shadow);overflow:hidden}
+.studio .fg-code-note[data-side] h4{font:600 14px/1.5 var(--fg-sans);color:var(--ink);background:transparent}
+.studio .fg-code-note[data-side] pre.fg-excerpt{color:var(--ink);background:var(--solid);border-color:var(--fg-rule);font:13px/1.75 var(--fg-mono)}
+.studio .fg-code-note[data-side] .fg-excerpt span[data-changed=true]{background:#ed68682b;color:var(--ink);box-shadow:inset 3px 0 #df7378}
+.studio .fg-code-note[data-side=after] .fg-excerpt span[data-changed=true]{background:#39bf862e;box-shadow:inset 3px 0 #39b37b}
+.studio .fg-excerpt>span>span{color:var(--quiet)}
+
