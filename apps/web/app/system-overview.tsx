@@ -405,7 +405,7 @@ export function SystemOverview({
               {data_models.models.slice(0, 16).map((model) => (
                 <div
                   key={`${model.path}:${model.line}:${model.name}`}
-                  className="rounded-lg border border-line bg-bg/70 p-3 text-xs space-y-2"
+                  className="system-model p-4 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -440,7 +440,7 @@ export function SystemOverview({
                   {model.fields.length > 0 && (
                     <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5 border-t border-line/60 pt-1.5 font-mono text-[11px]">
                       {model.fields.slice(0, 10).map((f) => (
-                        <li key={f.name} className="truncate">
+                        <li key={f.name}>
                           <span>{f.name}</span>
                           <span className="text-muted">: {f.type}</span>
                         </li>

@@ -309,3 +309,22 @@
 .studio .fg-system-overview .text-muted {
   color: var(--quiet);
 }
+
+.studio .system-model {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  font-size: 0.86rem;
+}
+.studio .system-model > div:first-child {
+  flex-wrap: wrap;
+}
+.studio .system-model button {
+  max-inline-size: 100%;
+}
+.studio .system-model ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  font-size: 0.8rem;
+  gap: 6px 10px;
+  border-color: var(--explore-rule);
+}
