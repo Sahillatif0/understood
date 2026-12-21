@@ -75,3 +75,13 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio .studio-brand svg{display:block;height:40px}
 .studio .studio-context strong{overflow-wrap:anywhere}
 
+
+
+.studio.fg-workspace #guide-main>.welcome-workbench{margin:clamp(24px,6vh,76px) auto;max-width:1060px}
+.studio .welcome-intro h1{font:660 clamp(26px,3vw,42px)/1.15 var(--fg-sans);letter-spacing:-.045em}
+.studio :is(.welcome-demo,.welcome-import){padding:clamp(20px,2vw,32px);background:var(--glass);border:1px solid var(--edge);box-shadow:var(--shadow);border-radius:26px;color:var(--ink)}
+.studio .welcome-grid h2{font:620 23px/1.25 var(--fg-sans);letter-spacing:-.035em}
+.studio .welcome-demo :is(.workbench-eyebrow,p:not([role])){color:var(--quiet)}
+.studio .welcome-example,.studio .welcome-example-row+.welcome-example-row{border-color:var(--fg-rule)}
+.studio .welcome-example-row strong{color:var(--violet)}
+
