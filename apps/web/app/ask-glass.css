@@ -338,3 +338,22 @@
   padding-right: 10px;
   min-inline-size: 5ch;
 }
+.studio dialog.fg-source-dialog {
+  border-radius: 22px;
+  padding: 18px;
+  box-shadow: 0 16px 55px #21163933;
+}
+.studio .fg-source-dialog pre {
+  background: var(--fg-paper);
+  color: var(--ink);
+  padding: 14px;
+  border: 1px solid var(--fg-rule);
+  border-radius: 14px;
+  line-height: 1.7;
+  overscroll-behavior: contain;
+}
+.studio .fg-source-dialog h3 span {
+  font-weight: 400;
+  line-height: 1.5;
+  margin-top: 4px;
+}
