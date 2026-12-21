@@ -401,3 +401,11 @@
   flex: none;
   color: var(--violet);
 }
+
+
+.studio .source-browser .fg-graph{background:var(--fg-paper);--xy-background-color:var(--fg-paper);--xy-edge-label-background-color:var(--solid);--xy-controls-button-background-color:var(--solid);--xy-controls-button-color:var(--ink);--xy-controls-button-background-color-hover:var(--wash)}
+.studio .fg-graph .react-flow__controls{overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--edge);border-radius:12px}
+.studio .fg-graph .react-flow__edge-textbg{fill:var(--solid)}
+.studio .fg-graph .react-flow__node-default{background:var(--solid);color:var(--ink);border:1px solid var(--fg-rule);border-radius:13px;box-shadow:var(--shadow)}
+.studio .fg-graph .react-flow__node-default.selected{border-color:var(--violet);background:var(--wash)}
+
