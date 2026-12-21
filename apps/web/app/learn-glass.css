@@ -612,3 +612,41 @@
   border-color: var(--learn-divider);
   line-height: 1.6;
 }
+
+.studio .fg-teaching-story fieldset.fg-teaching-options {
+  border-radius: 18px;
+  padding: 4px;
+  background: var(--learn-inset);
+  border: 1px solid var(--edge);
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.studio .fg-teaching-story fieldset.fg-teaching-options button.action {
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--quiet);
+  font-weight: 550;
+  border-radius: 14px;
+}
+.studio
+  .fg-teaching-story
+  fieldset.fg-teaching-options
+  button[aria-pressed="true"] {
+  background: var(--solid);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.studio .fg-teaching-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--quiet);
+  font-weight: 550;
+}
+.studio .fg-teaching-stage progress {
+  inline-size: 5.5rem;
+  block-size: 9px;
+  accent-color: var(--violet);
+}

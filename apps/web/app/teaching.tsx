@@ -253,7 +253,10 @@ export function FilterStory({
             </button>
           ))}
         </fieldset>
-        <span className="fg-teaching-stage">Step {step + 1} of 3</span>
+        <span className="fg-teaching-stage">
+          <progress aria-hidden="true" max={3} value={step + 1} />
+          Step {step + 1} of 3
+        </span>
       </div>
       <div className="fg-teaching-spread">
         <div className="fg-teaching-reading">
