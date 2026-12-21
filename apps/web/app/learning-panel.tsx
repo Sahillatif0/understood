@@ -51,6 +51,8 @@ type Attempt = {
 };
 type Knowledge = { nodes: { id: string; name: string; mastery: string }[] };
 
+const CONCEPT_LIMIT = 10000;
+
 export function LearningPanel({
   base,
   versionId,
@@ -68,8 +70,11 @@ export function LearningPanel({
   const [sourcePath, setSourcePath] = useState("");
   const [attemptKey, setAttemptKey] = useState("");
   const concepts = useQuery({
-    queryKey: [base, "concepts"],
-    queryFn: () => api<{ concepts: Concept[] }>(`${base}/concepts`),
+    queryKey: [base, "practice-concepts"],
+    queryFn: () =>
+      api<{ concepts: Concept[]; truncated: boolean }>(
+        `${base}/concepts?limit=${CONCEPT_LIMIT}`,
+      ),
   });
   const knowledge = useQuery({
     queryKey: ["practice", base, "map"],
@@ -163,6 +168,12 @@ export function LearningPanel({
         <h2 className="mb-3 text-lg font-semibold">Concepts</h2>
         {concepts.isPending && (
           <p className="text-sm text-muted">Loading concepts…</p>
+        )}
+        {concepts.data?.truncated && (
+          <p role="status" className="text-sm text-muted">
+            Showing the first {CONCEPT_LIMIT} indexed concepts. Other concepts
+            are not included in this practice list.
+          </p>
         )}
         {concepts.data?.concepts.length === 0 && (
           <p className="text-sm text-muted">
