@@ -259,3 +259,83 @@ def test_learning_reads_repository_evidence_and_unassessed_prerequisites(monkeyp
         session.flush()
         nodes = {node.id: node for node in knowledge_map(repository.id, version.id, session).nodes}
         assert nodes["async"].mastery == "retention_review_due"
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_lesson_cache_reuse_requires_same_repository_and_evidence(monkeypatch):
+    from app.learning import grounded
+
+    monkeypatch.setattr(grounded, "v3_provider_identity", lambda _: ("test", "model", "endpoint"))
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"reuse-test-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repositories = [
+            Repository(
+                workspace_id=workspace.id,
+                source_kind="local",
+                source_key=f"test:{uuid4()}",
+                name="Reuse",
+            )
+            for _ in range(2)
+        ]
+        db.add_all(repositories)
+        db.flush()
+        versions = [
+            RepositoryVersion(
+                repository_id=repo.id, commit_sha=uuid4().hex, published_at=datetime.now(UTC)
+            )
+            for repo in (repositories[0], repositories[0], repositories[1])
+        ]
+        db.add_all(versions)
+        db.flush()
+        payload = {
+            "evidence": [{"id": "E1", "hash": "hash", "version_id": str(versions[0].id)}],
+            "depth": "simple",
+        }
+        reusable = {"evidence": [{"id": "E1", "hash": "hash"}], "depth": "simple"}
+        schema = {}
+        reuse_key = "v3-learning-reuse:lesson:" + grounded.digest(
+            [
+                "lesson",
+                "prompt",
+                reusable,
+                schema,
+                "test",
+                "model",
+                grounded.digest("endpoint"),
+                "low",
+                1300,
+            ]
+        )
+        db.add(
+            Briefing(
+                version_id=versions[0].id,
+                key=reuse_key,
+                document={
+                    "data": {"answer": "cited"},
+                    "usage": {"requests": 1},
+                    "status": "generated",
+                },
+            )
+        )
+        db.flush()
+        def validate(raw):
+            return raw, False
+
+        def read(version, evidence_hash="hash", validator=validate):
+            payload["evidence"][0].update(version_id=str(version.id), hash=evidence_hash)
+            return grounded.structured_learning(
+                db, version.id, "lesson", "prompt", payload, schema, validator
+            )
+
+        assert read(versions[1])["cached"] is True
+        assert read(versions[1], "changed")["cached"] is False
+        assert read(versions[2])["cached"] is False
+
+        def reject(_):
+            raise ValueError("stale citation")
+
+        assert read(versions[1], validator=reject)["cached"] is False

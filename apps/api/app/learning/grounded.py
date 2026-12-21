@@ -18,6 +18,7 @@ from app.intelligence.providers import (
     provider_settings,
     v3_provider_identity,
 )
+from app.repositories.models import RepositoryVersion
 
 
 def digest(value) -> str:
@@ -32,6 +33,19 @@ def structured_learning(
         [task, prompt, payload, schema, provider, model, digest(endpoint), "low", 1300]
     )
     key = f"v3-learning:{task}:{identity}"
+    reuse_key = None
+    if task == "lesson" and isinstance(payload.get("evidence"), list):
+        # Evidence identifiers include the source location and complete excerpt hash.
+        # Only the snapshot identifier changes when the exact same evidence recurs.
+        reusable = {
+            **payload,
+            "evidence": [
+                {k: v for k, v in item.items() if k != "version_id"} for item in payload["evidence"]
+            ],
+        }
+        reuse_key = "v3-learning-reuse:lesson:" + digest(
+            [task, prompt, reusable, schema, provider, model, digest(endpoint), "low", 1300]
+        )
     if generator is None:
         generator = configured_v3_generator()
     result = {
@@ -47,7 +61,34 @@ def structured_learning(
         if saved:
             value = saved.document
             result.update(value, cached=True, usage={**value["usage"], "requests": 0})
-        return bool(saved)
+        if saved:
+            return True
+        if reuse_key:
+            version = db.get(RepositoryVersion, version_id)
+            if version and version.published_at is not None:
+                previous = db.scalar(
+                    select(Briefing)
+                    .join(RepositoryVersion, Briefing.version_id == RepositoryVersion.id)
+                    .where(
+                        Briefing.key == reuse_key,
+                        RepositoryVersion.repository_id == version.repository_id,
+                        RepositoryVersion.published_at.is_not(None),
+                        RepositoryVersion.id != version_id,
+                    )
+                    .order_by(RepositoryVersion.published_at.desc(), RepositoryVersion.id)
+                    .limit(1)
+                )
+                if previous:
+                    value = previous.document
+                    try:
+                        data, _ = validate(value["data"])
+                    except (KeyError, ValueError, ValidationError):
+                        return False
+                    result.update(
+                        value, data=data, cached=True, usage={**value["usage"], "requests": 0}
+                    )
+                    return True
+        return False
 
     if load() or not request or generator is None:
         return result
@@ -121,6 +162,8 @@ def structured_learning(
             )
         if result["data"] is not None:
             db.add(Briefing(version_id=version_id, key=key, document=result))
+            if reuse_key:
+                db.add(Briefing(version_id=version_id, key=reuse_key, document=result))
             db.flush()
         return result
     finally:
