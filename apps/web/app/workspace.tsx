@@ -393,8 +393,8 @@ const [selectedId, selectRepository] = useState<string>();
             </button>
           )}
           {repository && (
-            <details className="studio-settings relative">
-              <summary title="Settings"><StudioIcon name="settings"/><span className="sr-only">Settings</span></summary>
+            <details className="studio-settings relative" onKeyDown={event=>{if(event.key==="Escape"){event.currentTarget.open=false;event.currentTarget.querySelector("summary")?.focus()}}}>
+              <summary title="Settings"><StudioIcon name="settings"/><span className="studio-settings-label">Settings</span></summary>
               <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <p className="text-muted">
                   Configure the provider in the project’s .env file and restart
