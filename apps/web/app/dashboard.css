@@ -40,3 +40,12 @@
 .studio .dash-bars small{position:absolute;bottom:-25px;color:var(--quiet);font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .studio .dash-bars b{position:absolute;white-space:nowrap;padding:6px 10px;font-size:12px;border-radius:10px;background:var(--solid);box-shadow:var(--shadow);z-index:1}
 
+
+
+.studio .dash-side .dashboard-tile{display:flex;flex-direction:column}
+.studio .dash-jump,.studio .dash-wide{background:var(--solid);display:grid;place-items:center;border-radius:50%;width:40px;height:40px;flex:none;color:var(--quiet)}
+.studio .dash-wide{width:100%;border-radius:16px;color:var(--ink);font-size:14px;font-weight:600;margin-top:22px;height:44px}
+.studio .dash-progress{display:flex;gap:4px;margin:24px 0 17px}
+.studio .dash-progress i{background:var(--solid);height:22px;border-radius:5px;flex:1}
+.studio .dash-progress i[data-current=true]{background:repeating-linear-gradient(-30deg,#fff2 0 3px,transparent 3px 7px),#9d84e7}
+
