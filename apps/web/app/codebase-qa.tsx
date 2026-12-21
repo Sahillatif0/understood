@@ -741,9 +741,22 @@ export function CodebaseQA({
                   <h3 className="text-sm font-semibold">{turn.question}</h3>
                   <button
                     type="button"
-                    className="action text-xs"
+                    className="action ask-bookmark text-xs"
+                    aria-pressed={isSaved}
                     onClick={() => toggleSave(turn)}
                   >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                      fill={isSaved ? "currentColor" : "none"}
+                    >
+                      <path d="M5 4q0-1 1-1h12q1 0 1 1v17l-7-5-7 5z" />
+                    </svg>
                     {isSaved ? "Saved ✓" : "Save lesson"}
                   </button>
                 </div>

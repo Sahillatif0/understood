@@ -165,3 +165,17 @@
   max-inline-size: 78ch;
   color: var(--ink);
 }
+.studio .ask-sheet .action.ask-bookmark {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--ask-accent);
+  font-size: 0.815rem;
+  border-radius: 20px;
+  background: var(--ask-tint);
+  border: 1px solid var(--edge);
+}
+.studio .ask-sheet .action.ask-bookmark[aria-pressed="true"] {
+  background: var(--wash);
+  border-color: var(--ask-stroke);
+}
