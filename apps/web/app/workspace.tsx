@@ -22,14 +22,13 @@ import {
   revisionLabel,
   type Version,
 } from "./api";
-import {StudioIcon} from "./studio-icon";
-import {useAppearance} from "./appearance";
+import { useAppearance } from "./appearance";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { CodeGuide } from "./code-guide";
 import { CodebaseQA } from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
-import {Dashboard} from "./dashboard";
+import { Dashboard } from "./dashboard";
 import { DepthProvider, useDepth } from "./depth-context";
 import { DevelopmentBrief, useDevelopment } from "./development";
 import { GuideCommands, GuideIcon } from "./field-guide";
@@ -41,6 +40,7 @@ import { ProjectIntro } from "./project-intro";
 import { SearchPanel } from "./search-panel";
 import { SourceExplorer } from "./source-explorer";
 import { SourcePreview } from "./source-preview";
+import { StudioIcon } from "./studio-icon";
 import { SystemOverview } from "./system-overview";
 import {
   type Depth,
@@ -90,11 +90,11 @@ export function Workspace() {
 }
 
 function Explorer() {
- const {mode,toggle}=useAppearance();
+  const { mode, toggle } = useAppearance();
   const client = useQueryClient();
   const [tab, setTab] = useState<(typeof navigation)[number]>("Today");
-  const [savedView,setSavedView]=useState(false);
-const [selectedId, selectRepository] = useState<string>();
+  const [savedView, setSavedView] = useState(false);
+  const [selectedId, selectRepository] = useState<string>();
   const [selectedSnapshot, selectSnapshot] = useState<{
     repositoryId: string;
     versionId: string;
@@ -116,7 +116,13 @@ const [selectedId, selectRepository] = useState<string>();
     const tabParam = params.get("tab") as (typeof navigation)[number] | null;
     if (repoParam) selectRepository(repoParam);
     if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
-    else if(!tabParam && !params.has("atlas") && !params.has("repo") && !params.has("depth")) setTab("Dashboard");
+    else if (
+      !tabParam &&
+      !params.has("atlas") &&
+      !params.has("repo") &&
+      !params.has("depth")
+    )
+      setTab("Dashboard");
     const view = params.get("atlas");
     // A legacy ?tab=Today link (without atlas) opens Features & Flows.
     if (!tabParam || tabParam === "Today") {
@@ -359,7 +365,17 @@ const [selectedId, selectRepository] = useState<string>();
           </>
         )}
         <div className="studio-tools">
-          <button type="button" onClick={toggle} title={mode==="dark"?"Use light mode":"Use dark mode"}>{mode==="dark"?<StudioIcon name="sun"/>:<GuideIcon name="Moon"/>}</button>
+          <button
+            type="button"
+            onClick={toggle}
+            title={mode === "dark" ? "Use light mode" : "Use dark mode"}
+          >
+            {mode === "dark" ? (
+              <StudioIcon name="sun" />
+            ) : (
+              <GuideIcon name="Moon" />
+            )}
+          </button>
           <GuideCommands
             commands={[
               ...(version
@@ -375,8 +391,11 @@ const [selectedId, selectRepository] = useState<string>();
                       action: () => {
                         setImportOpen(false);
                         setMenuOpen(false);
-                        if(tab==="Dashboard"){setTab("Today");setAtlasView("features")}
- setDestination("search");
+                        if (tab === "Dashboard") {
+                          setTab("Today");
+                          setAtlasView("features");
+                        }
+                        setDestination("search");
                       },
                     },
                   ]
@@ -387,15 +406,27 @@ const [selectedId, selectRepository] = useState<string>();
           {repository && (
             <button
               type="button"
-              aria-label={importOpen?"Close import":"Import project"} title={importOpen?"Close import":"Import project"}
- onClick={() => setImportOpen(!importOpen)}
+              aria-label={importOpen ? "Close import" : "Import project"}
+              title={importOpen ? "Close import" : "Import project"}
+              onClick={() => setImportOpen(!importOpen)}
             >
-              <StudioIcon name={importOpen?"close":"plus"}/>
+              <StudioIcon name={importOpen ? "close" : "plus"} />
             </button>
           )}
           {repository && (
-            <details className="studio-settings relative" onKeyDown={event=>{if(event.key==="Escape"){event.currentTarget.open=false;event.currentTarget.querySelector("summary")?.focus()}}}>
-              <summary title="Settings"><StudioIcon name="settings"/><span className="studio-settings-label">Settings</span></summary>
+            <details
+              className="studio-settings relative"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}
+            >
+              <summary title="Settings">
+                <StudioIcon name="settings" />
+                <span className="studio-settings-label">Settings</span>
+              </summary>
               <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <p className="text-muted">
                   Configure the provider in the project’s .env file and restart
@@ -485,27 +516,33 @@ const [selectedId, selectRepository] = useState<string>();
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
-{repository && !importOpen && <div className="studio-context">{tab==="Dashboard"?<h1 tabIndex={-1}>Welcome back</h1>:<strong>{projectDisplayName(repository)}</strong>}          {repository && (
-            <label className="studio-project">
-              <GuideIcon name="Understand" />
-              <select
-                aria-label="Project"
-                
-                value={repository.id}
-                onChange={(event) => openRepository(event.target.value)}
-              >
-                {repositories.data?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.source_kind !== "github"
-                      ? item.name
-                      : item.source_key.replace("github:", "")}
-                  </option>
-                ))}
-              </select>
-              
-            </label>
-          )}
-</div>}
+        {repository && !importOpen && (
+          <div className="studio-context">
+            {tab === "Dashboard" ? (
+              <h1 tabIndex={-1}>Welcome back</h1>
+            ) : (
+              <strong>{projectDisplayName(repository)}</strong>
+            )}{" "}
+            {repository && (
+              <label className="studio-project">
+                <GuideIcon name="Understand" />
+                <select
+                  aria-label="Project"
+                  value={repository.id}
+                  onChange={(event) => openRepository(event.target.value)}
+                >
+                  {repositories.data?.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.source_kind !== "github"
+                        ? item.name
+                        : item.source_key.replace("github:", "")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         {cleanupError && <p role="alert">{cleanupError}</p>}
         {repositories.isPending && (
           <p className="px-6 py-10 text-muted" role="status">
@@ -856,12 +893,39 @@ const [selectedId, selectRepository] = useState<string>();
                 )}
               </div>
             )}
-            {version && tab==="Dashboard"?<Dashboard key={version.id} version={version} repository={repository} versions={snapshots.data??[version]} open={(page,index)=>{
- if(page==="saved"){setSavedView(true);setTab("Today");setAtlasView("ask");setDestination("heading");return}
- openPage(page)
- if(index!==undefined){setDestination(undefined);requestAnimationFrame(()=>{const heading=document.querySelectorAll<HTMLElement>("#atlas-panel-ask .ask-sheet h3")[index];if(heading){heading.tabIndex=-1;heading.focus();heading.scrollIntoView({block:"center"})}})}
-}}/>:version ? (
-              <ProjectExperience initialSaved={savedView}
+            {version && tab === "Dashboard" ? (
+              <Dashboard
+                key={version.id}
+                version={version}
+                repository={repository}
+                versions={snapshots.data ?? [version]}
+                open={(page, index) => {
+                  if (page === "saved") {
+                    setSavedView(true);
+                    setTab("Today");
+                    setAtlasView("ask");
+                    setDestination("heading");
+                    return;
+                  }
+                  openPage(page);
+                  if (index !== undefined) {
+                    setDestination(undefined);
+                    requestAnimationFrame(() => {
+                      const heading = document.querySelectorAll<HTMLElement>(
+                        "#atlas-panel-ask .ask-sheet h3",
+                      )[index];
+                      if (heading) {
+                        heading.tabIndex = -1;
+                        heading.focus();
+                        heading.scrollIntoView({ block: "center" });
+                      }
+                    });
+                  }
+                }}
+              />
+            ) : version ? (
+              <ProjectExperience
+                initialSaved={savedView}
                 key={version.id}
                 repository={repository}
                 version={version}
@@ -959,7 +1023,7 @@ const [selectedId, selectRepository] = useState<string>();
 }
 
 function ProjectExperience({
- initialSaved,
+  initialSaved,
   repository,
   version,
   snapshots,
@@ -989,7 +1053,7 @@ function ProjectExperience({
   watchSeed?: WatchSeed;
   onWatch: (seed: WatchSeed) => void;
   clearWatchSeed: () => void;
-  initialSaved:boolean;
+  initialSaved: boolean;
   demoStep?: ReactNode;
   showBriefing: () => void;
   tab: (typeof navigation)[number];
@@ -1393,7 +1457,8 @@ function ProjectExperience({
                   </button>
                 </div>
               )}
-              <CodebaseQA initialView={initialSaved?"saved":"ask"}
+              <CodebaseQA
+                initialView={initialSaved ? "saved" : "ask"}
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
                 base={base}

@@ -1,15 +1,21 @@
 import type { ReactNode } from "react";
 export const navigation = [
- "Dashboard",
+  "Dashboard",
   "Today",
   "Understand",
   "Watch",
   "Changes",
   "Knowledge",
 ] as const;
-export const pageLinks = ["Dashboard","Ask", "Today", "Changes", "Knowledge"] as const;
+export const pageLinks = [
+  "Dashboard",
+  "Ask",
+  "Today",
+  "Changes",
+  "Knowledge",
+] as const;
 export const pageLabels = {
- Dashboard:"Dashboard",
+  Dashboard: "Dashboard",
   Today: "Explore",
   Understand: "Code Guide",
   Changes: "Changes",
@@ -49,7 +55,7 @@ export function AtlasPanel({
 }
 
 export const guideSections = {
- Dashboard:{label:"Dashboard"},
+  Dashboard: { label: "Dashboard" },
   Today: { label: "Project briefing" },
   Understand: { label: "Learn from your code" },
   Changes: { label: "Project history" },
