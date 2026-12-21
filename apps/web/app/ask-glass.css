@@ -416,3 +416,10 @@
 .studio .source-browser [aria-label^="Source code"] mark{background:var(--wash);color:var(--violet)}
 .studio .source-browser .field input{border-color:var(--fg-rule);color:var(--ink);background:var(--solid)}
 
+
+
+.studio :is(.source-browser,.fg-project-notes) form .field input{color:var(--ink);background:var(--solid);border-radius:13px;border-color:var(--fg-rule);min-height:44px}
+.studio .retrieved-excerpt summary{font-size:13px;color:var(--violet);padding:10px 14px;background:var(--glass)}
+.studio .retrieved-excerpt pre{background:var(--solid);color:var(--ink);font:13px/1.7 var(--fg-mono)}
+.studio .source-browser :is(.text-muted,.field){color:var(--quiet)}
+
