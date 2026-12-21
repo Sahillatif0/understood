@@ -82,10 +82,13 @@ type Lesson = {
   outline?: {
     definition: string;
     explanation?: string;
+    why?: string;
     example?: string;
     observation: string;
     evidence_id: string;
     walkthrough: string[];
+    alternatives?: string[];
+    what_if?: string;
     limitation: string;
   };
   evidence: Evidence[];
@@ -217,7 +220,10 @@ export function LessonPanel({
   const setAnswer = (value: string) =>
     setAnswers((current) => ({ ...current, [depth]: value }));
   const [share, setShare] = useState(false);
-  const [hint, setHint] = useState(false);
+  const [hints, setHints] = useState<Partial<Record<Depth, boolean>>>({});
+  const hint = hints[depth] ?? false;
+  const setHint = (value: boolean) =>
+    setHints((current) => ({ ...current, [depth]: value }));
   const [attempts, setAttempts] = useState<Partial<Record<Depth, Attempt>>>({});
   const attempt = attempts[depth];
   const lastMarked = useRef<string | undefined>(undefined);
@@ -279,8 +285,22 @@ export function LessonPanel({
       setAnswers((current) => ({ ...current, [variables.depth]: "" }));
       setShare(false);
       void client.invalidateQueries({ queryKey: [base, "learning-activity"] });
+      void client.invalidateQueries({ queryKey: ["mastery-evidence", base] });
     },
   });
+  const { reset: resetGenerate } = generate;
+  const { reset: resetSubmit } = submit;
+  const focusKey = `${root}|${focus.path ?? ""}|${focus.line ?? ""}`;
+  const lastFocusKey = useRef(focusKey);
+  useEffect(() => {
+    if (lastFocusKey.current === focusKey) return;
+    lastFocusKey.current = focusKey;
+    setDepth(undefined);
+    setHints({});
+    setShare(false);
+    resetGenerate();
+    resetSubmit();
+  }, [focusKey, resetGenerate, resetSubmit]);
   const lesson = query.data;
   const detail = lesson?.generation.data;
   const indexedFilter =
@@ -347,6 +367,9 @@ export function LessonPanel({
                 change={(next) => {
                   setDepth(next);
                   setDefaultDepth(next);
+                  setShare(false);
+                  generate.reset();
+                  submit.reset();
                 }}
               />
             </fieldset>
@@ -390,6 +413,11 @@ export function LessonPanel({
               {lesson.outline.explanation && (
                 <p>{lesson.outline.explanation}</p>
               )}
+              {lesson.outline.why && (
+                <p>
+                  <strong>Why developers use it</strong> · {lesson.outline.why}
+                </p>
+              )}
               {lesson.outline.example && (
                 <p>
                   <strong>General example</strong> · {lesson.outline.example}
@@ -397,25 +425,51 @@ export function LessonPanel({
               )}
               <p>{lesson.outline.observation}</p>
               {cite(lesson.outline.evidence_id)}
-              {lesson.evidence[0]?.content && (
-                <section aria-label="Selected source excerpt">
-                  <pre>
-                    <code>{lesson.evidence[0].content}</code>
-                  </pre>
-                </section>
-              )}
-              {lesson.evidence[0]?.partial && (
-                <p className="text-sm text-muted">
-                  The excerpt is shortened. Open the source for its full
-                  context.
-                </p>
-              )}
               <ol>
                 {lesson.outline.walkthrough.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
               </ol>
+              {!!lesson.outline.alternatives?.length && (
+                <div className="space-y-2">
+                  <h4>Other approaches</h4>
+                  <p className="text-sm text-muted">
+                    These are general alternatives, not claims about the choices
+                    made in this project.
+                  </p>
+                  <ul>
+                    {lesson.outline.alternatives.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {lesson.outline.what_if && (
+                <div className="space-y-1">
+                  <h4>Consider a change</h4>
+                  <p>{lesson.outline.what_if}</p>
+                  {cite(lesson.outline.evidence_id)}
+                </div>
+              )}
               <p className="text-sm text-muted">{lesson.outline.limitation}</p>
+            </section>
+          )}
+          {lesson.evidence[0]?.content && (
+            <section
+              className="fg-lesson-section space-y-2"
+              aria-label="Selected source excerpt"
+            >
+              <h3>Selected source</h3>
+              {cite(lesson.evidence[0].id)}
+              <pre>
+                <code>{lesson.evidence[0].content}</code>
+              </pre>
+              {lesson.evidence[0].partial && (
+                <p className="text-sm text-muted">
+                  The excerpt is shortened. Open the source for its full
+                  context.
+                </p>
+              )}
             </section>
           )}
           {lesson.concept.id === "comprehensions" && !indexedFilter && (
@@ -490,9 +544,20 @@ export function LessonPanel({
                 </summary>
                 {(detail ? lesson.evidence : lesson.evidence.slice(1)).map(
                   (item) => (
-                    <div key={item.id} className="mt-2">
+                    <div key={item.id} className="mt-2 space-y-1">
                       <p className="text-sm text-muted">{item.observation}</p>
                       {cite(item.id)}
+                      {item.content && (
+                        <pre>
+                          <code>{item.content}</code>
+                        </pre>
+                      )}
+                      {item.partial && (
+                        <p className="text-sm text-muted">
+                          The excerpt is shortened. Open the source for its full
+                          context.
+                        </p>
+                      )}
                     </div>
                   ),
                 )}
@@ -542,9 +607,10 @@ export function LessonPanel({
             </section>
           )}
           {detail?.what_if && (
-            <section className="fg-lesson-section">
+            <section className="fg-lesson-section space-y-1">
               <h3>Consider a change</h3>
               <p>{detail.what_if}</p>
+              {lesson.evidence[0] && cite(lesson.evidence[0].id)}
             </section>
           )}
           {executionExercise ? (

@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const source = readFileSync(
+  new URL("../app/contextual-lesson.tsx", import.meta.url),
+  "utf8",
+);
+
+test("selected source excerpt renders for both offline and generated lessons", () => {
+  const sectionIdx = source.indexOf('aria-label="Selected source excerpt"');
+  assert.ok(sectionIdx > 0, "Selected source excerpt section must exist");
+
+  const offlineBlockStart = source.indexOf("{!detail && lesson.outline && (");
+  const offlineBlockEnd = source.indexOf(
+    '<p className="text-sm text-muted">{lesson.outline.limitation}</p>',
+  );
+  assert.ok(offlineBlockStart > 0 && offlineBlockEnd > offlineBlockStart);
+  assert.ok(
+    sectionIdx > offlineBlockEnd,
+    "Selected source excerpt must be rendered outside the !detail offline block",
+  );
+  assert.match(
+    source.slice(sectionIdx, sectionIdx + 500),
+    /cite\(lesson\.evidence\[0\]\.id\)/,
+    "Selected source excerpt should show a citation button",
+  );
+  assert.match(
+    source,
+    /item\.content && \(\s*<pre>\s*<code>\{item\.content\}<\/code>\s*<\/pre>\s*\)/,
+    "Additional/all source excerpts should display excerpt content",
+  );
+});
+
+test("offline outline renders why, alternatives, and cited what-if", () => {
+  const offlineStart = source.indexOf("{!detail && lesson.outline && (");
+  const offlineEnd = source.indexOf(
+    '<p className="text-sm text-muted">{lesson.outline.limitation}</p>',
+  );
+  const offlineBlock = source.slice(offlineStart, offlineEnd);
+
+  assert.match(offlineBlock, /lesson\.outline\.why/);
+  assert.match(offlineBlock, /lesson\.outline\.alternatives/);
+  assert.match(offlineBlock, /lesson\.outline\.what_if/);
+  assert.match(
+    offlineBlock,
+    /lesson\.outline\.what_if[\s\S]*?cite\(lesson\.outline\.evidence_id\)/,
+  );
+});
+
+test("depth and focus changes isolate hint and reset mutation errors", () => {
+  assert.match(
+    source,
+    /useState<Partial<Record<Depth, boolean>>>\(\{\}\)/,
+    "hint state must be keyed by depth",
+  );
+  assert.match(
+    source,
+    /change=\{\(next\) => \{\s*setDepth\(next\);\s*setDefaultDepth\(next\);\s*setShare\(false\);\s*generate\.reset\(\);\s*submit\.reset\(\);\s*\}\}/,
+    "depth switch must reset share, generate, and submit state",
+  );
+  assert.match(
+    source,
+    /setDepth\(undefined\);\s*setHints\(\{\}\);\s*setShare\(false\);\s*resetGenerate\(\);\s*resetSubmit\(\);/,
+    "focus change must reset depth, hints, share, and mutation errors",
+  );
+});
+
+test("reflection success invalidates mastery-evidence query", () => {
+  assert.match(
+    source,
+    /onSuccess: \(data, variables\) => \{[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "learning-activity"\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \["mastery-evidence", base\] \}\);/,
+  );
+});
