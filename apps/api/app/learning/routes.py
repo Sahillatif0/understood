@@ -29,6 +29,7 @@ class LessonFocus(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     path: str | None = Field(default=None, max_length=1024)
     line: int | None = Field(default=None, ge=1)
+    depth: Literal["simple", "detailed", "technical"] = "simple"
 
 
 class ReflectionAttempt(LessonFocus):
@@ -119,8 +120,11 @@ def contextual_lesson(
     db: Database,
     path: Annotated[str | None, Query(max_length=1024)] = None,
     line: Annotated[int | None, Query(ge=1)] = None,
+    depth: Literal["simple", "detailed", "technical"] = "simple",
 ) -> dict:
-    return lesson_view(db, get_version(db, repository_id, version_id), concept_id, path, line)
+    return lesson_view(
+        db, get_version(db, repository_id, version_id), concept_id, path, line, depth=depth
+    )
 
 
 @router.post(LESSON_PATH + "/generate")
@@ -138,6 +142,7 @@ def generate_contextual_lesson(
         body.path,
         body.line,
         generate=True,
+        depth=body.depth,
     )
 
 
