@@ -264,9 +264,10 @@ export function Knowledge({
             <p>No concepts have been indexed in this snapshot.</p>
           )}
           {Boolean(concepts.data?.concepts.length) && (
-            <label className="field">
+            <label className="field learn-search">
               Find a concept
               <input
+                placeholder="Name or alias"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />

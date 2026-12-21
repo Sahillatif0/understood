@@ -115,3 +115,31 @@
   background: var(--wash);
   border-color: var(--violet);
 }
+
+.studio .learn-home .learn-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 22px 12px;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.studio .learn-search input {
+  width: min(100%, 22rem);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 10px 16px;
+  background: var(--solid);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  font-size: 0.9rem;
+}
+.studio .learn-search input:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
