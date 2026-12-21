@@ -467,3 +467,35 @@
   background: var(--explore-tint);
   border-color: var(--violet);
 }
+
+.studio .screen-walkthrough {
+  border: 1px solid var(--edge);
+  background: var(--glass);
+  border-radius: 20px;
+  padding: clamp(12px, 2vw, 20px);
+}
+.studio
+  .screen-walkthrough
+  :is(
+    .screen-walkthrough__intro,
+    .screen-walkthrough__overview,
+    .screen-walkthrough__details,
+    .waypoint-reading
+  ) {
+  color: var(--ink);
+  border-color: var(--explore-rule);
+  background: transparent;
+}
+.studio .screen-walkthrough :is(h3, h4) {
+  font: 620 1.07rem / 1.4 var(--explore-font);
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.studio .screen-walkthrough .screen-walkthrough__body p {
+  line-height: 1.6;
+  color: var(--quiet);
+}
+.studio .screen-walkthrough .screen-walkthrough__overview summary {
+  padding-block: 8px;
+  color: var(--explore-active);
+}
