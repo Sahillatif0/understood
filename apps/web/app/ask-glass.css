@@ -402,24 +402,74 @@
   color: var(--violet);
 }
 
+.studio .source-browser .fg-graph {
+  background: var(--fg-paper);
+  --xy-background-color: var(--fg-paper);
+  --xy-edge-label-background-color: var(--solid);
+  --xy-controls-button-background-color: var(--solid);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-background-color-hover: var(--wash);
+}
+.studio .fg-graph .react-flow__controls {
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.studio .fg-graph .react-flow__edge-textbg {
+  fill: var(--solid);
+}
+.studio .fg-graph .react-flow__node-default {
+  background: var(--solid);
+  color: var(--ink);
+  border: 1px solid var(--fg-rule);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+}
+.studio .fg-graph .react-flow__node-default.selected {
+  border-color: var(--violet);
+  background: var(--wash);
+}
 
-.studio .source-browser .fg-graph{background:var(--fg-paper);--xy-background-color:var(--fg-paper);--xy-edge-label-background-color:var(--solid);--xy-controls-button-background-color:var(--solid);--xy-controls-button-color:var(--ink);--xy-controls-button-background-color-hover:var(--wash)}
-.studio .fg-graph .react-flow__controls{overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--edge);border-radius:12px}
-.studio .fg-graph .react-flow__edge-textbg{fill:var(--solid)}
-.studio .fg-graph .react-flow__node-default{background:var(--solid);color:var(--ink);border:1px solid var(--fg-rule);border-radius:13px;box-shadow:var(--shadow)}
-.studio .fg-graph .react-flow__node-default.selected{border-color:var(--violet);background:var(--wash)}
+.studio .source-browser > section > div:first-child {
+  background: var(--glass);
+  border-color: var(--edge);
+}
+.studio .source-browser [aria-label^="Source code"] pre {
+  font: 13px / 1.75 var(--fg-mono);
+  background: var(--solid);
+  color: var(--ink);
+  border-radius: 16px;
+  margin: 10px;
+}
+.studio .source-browser [aria-label^="Source code"] mark {
+  background: var(--wash);
+  color: var(--violet);
+}
+.studio .source-browser .field input {
+  border-color: var(--fg-rule);
+  color: var(--ink);
+  background: var(--solid);
+}
 
-
-
-.studio .source-browser>section>div:first-child{background:var(--glass);border-color:var(--edge)}
-.studio .source-browser [aria-label^="Source code"] pre{font:13px/1.75 var(--fg-mono);background:var(--solid);color:var(--ink);border-radius:16px;margin:10px}
-.studio .source-browser [aria-label^="Source code"] mark{background:var(--wash);color:var(--violet)}
-.studio .source-browser .field input{border-color:var(--fg-rule);color:var(--ink);background:var(--solid)}
-
-
-
-.studio :is(.source-browser,.fg-project-notes) form .field input{color:var(--ink);background:var(--solid);border-radius:13px;border-color:var(--fg-rule);min-height:44px}
-.studio .retrieved-excerpt summary{font-size:13px;color:var(--violet);padding:10px 14px;background:var(--glass)}
-.studio .retrieved-excerpt pre{background:var(--solid);color:var(--ink);font:13px/1.7 var(--fg-mono)}
-.studio .source-browser :is(.text-muted,.field){color:var(--quiet)}
-
+.studio :is(.source-browser, .fg-project-notes) form .field input {
+  color: var(--ink);
+  background: var(--solid);
+  border-radius: 13px;
+  border-color: var(--fg-rule);
+  min-height: 44px;
+}
+.studio .retrieved-excerpt summary {
+  font-size: 13px;
+  color: var(--violet);
+  padding: 10px 14px;
+  background: var(--glass);
+}
+.studio .retrieved-excerpt pre {
+  background: var(--solid);
+  color: var(--ink);
+  font: 13px / 1.7 var(--fg-mono);
+}
+.studio .source-browser :is(.text-muted, .field) {
+  color: var(--quiet);
+}
