@@ -181,7 +181,7 @@ def verify(url, executable, output):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url, wait_until="domcontentloaded")
+        page.goto(url + "/?atlas=briefing", wait_until="domcontentloaded")
         page.add_style_tag(content="nextjs-portal { display: none !important; }")
         expect(page.get_by_role("heading", name="Your engineering briefing")).to_be_visible()
 
@@ -219,7 +219,7 @@ def verify(url, executable, output):
         page.set_viewport_size({"width": 320, "height": 640})
         page.get_by_text("Settings", exact=True).press("Enter")
         expect(page.get_by_label("Default explanation depth")).to_be_visible()
-        settings = page.locator(".fg-workspace-settings > div").bounding_box()
+        settings = page.locator(".studio-settings > div").bounding_box()
         assert settings and 0 <= settings["x"] and settings["x"] + settings["width"] <= 320
         page.get_by_text("Settings", exact=True).press("Enter")
         page.get_by_role("button", name="Import project", exact=True).tap()

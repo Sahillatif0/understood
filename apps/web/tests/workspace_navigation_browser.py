@@ -88,7 +88,7 @@ def verify(url, chromium, width):
             expect(heading).to_be_in_viewport()
             assert page.evaluate("scrollY") == 0
 
-        page.goto(url + "/?extra=keep#unrelated", wait_until="domcontentloaded", timeout=90000)
+        page.goto(url + "/?atlas=ask&extra=keep#unrelated", wait_until="domcontentloaded", timeout=90000)
         atlas = page.get_by_role("tablist", name="Repository atlas views")
         expect(atlas).to_be_visible(timeout=30000)
         route_is("Today", "simple")

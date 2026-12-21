@@ -246,7 +246,7 @@ def verify(browser, url, width, captures=None):
     masthead = page.locator(".workbench-masthead")
     expect(masthead).to_contain_text("Indexed revision")
     expect(masthead.locator("code")).to_have_text(VERS["commit_sha"][:10])
-    header = page.locator(".fg-header")
+    header = page.locator(".studio-bar")
     controls = header.locator("button:visible, select:visible, summary:visible")
     assert all(
         min(bound["x"], width - (bound["x"] + bound["width"])) >= -1
