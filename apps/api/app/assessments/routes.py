@@ -287,7 +287,9 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
         generated = [
             (source.path, draft)
             for source in sources
-            for draft in source_drafts(source, body.category, body.difficulty)
+            for draft in source_drafts(
+                source, body.category, body.difficulty, concept_id=body.concept_id
+            )
             if body.concept_id is None or draft.concept_id == body.concept_id
         ]
         if (
@@ -359,7 +361,7 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             id=assessment_id,
             version_id=body.version_id,
             category=body.category,
-            difficulty=body.difficulty,
+            difficulty=draft.difficulty,
             prompt=draft.prompt,
             choices=choices,
             answer=answer,
