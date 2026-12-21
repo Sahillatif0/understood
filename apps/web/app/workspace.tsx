@@ -332,13 +332,13 @@ const [selectedId, selectRepository] = useState<string>();
               type="button"
               className="studio-menu action"
               aria-expanded={menuOpen}
-              aria-controls="guide-nav"
+              aria-controls="studio-navigation"
               onClick={() => setMenuOpen(!menuOpen)}
             >
               Menu
             </button>
             <nav
-              id="guide-nav"
+              id="studio-navigation"
               aria-label="Project navigation"
               className="studio-nav"
               data-expanded={menuOpen}
