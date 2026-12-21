@@ -204,7 +204,7 @@ export function LearningPanel({
       </section>
       <section className="space-y-3 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Practice</h2>
-        <div className="flex flex-wrap gap-2">
+        <div className="practice-controls">
           <label className="flex items-center gap-2 text-xs text-muted">
             Category
             <select

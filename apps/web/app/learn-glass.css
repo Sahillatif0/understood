@@ -291,3 +291,38 @@
 .studio .practice-board .file-row:hover {
   background: var(--wash);
 }
+
+.studio .practice-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.studio .practice-controls label {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: min(100%, 9rem);
+  font-weight: 550;
+  color: var(--quiet);
+}
+.studio .practice-controls select.action {
+  display: block;
+  min-height: 42px;
+  width: 100%;
+  padding: 8px 14px;
+  font-size: 0.92rem;
+  text-align: start;
+  color: var(--ink);
+  background: var(--solid);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.studio .practice-controls button {
+  min-height: 42px;
+}
+@media (max-width: 520px) {
+  .studio .practice-controls button {
+    width: 100%;
+  }
+}
