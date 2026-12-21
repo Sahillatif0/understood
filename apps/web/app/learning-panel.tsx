@@ -257,7 +257,7 @@ export function LearningPanel({
           </p>
         )}
         {create.data && (
-          <article className="max-w-prose space-y-3">
+          <article className="practice-question space-y-3">
             <fieldset className="grid gap-2">
               <legend className="mb-3 text-sm font-medium">
                 {create.data.prompt}

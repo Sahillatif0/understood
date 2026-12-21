@@ -326,3 +326,43 @@
     width: 100%;
   }
 }
+
+.studio .practice-board .practice-question {
+  max-width: 72ch;
+  margin-top: 22px;
+}
+.studio .practice-question fieldset {
+  min-width: 0;
+}
+.studio .practice-question legend {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.studio .practice-question fieldset label {
+  padding: 13px 15px;
+  border-radius: 15px;
+  color: var(--ink);
+  background: var(--learn-inset);
+  border: 1px solid var(--edge);
+  cursor: pointer;
+}
+.studio .practice-question label:has(input:checked) {
+  border-color: var(--violet);
+  background: var(--wash);
+}
+.studio .practice-question label:has(input:focus-visible) {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.studio .practice-question label:has(input:disabled) {
+  cursor: default;
+}
+.studio .practice-question input {
+  accent-color: var(--violet);
+  margin-top: 0.17rem;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
