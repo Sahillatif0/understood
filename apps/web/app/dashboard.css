@@ -1,0 +1,15 @@
+
+
+.studio .dash-board{display:grid;grid-template-columns:minmax(0,2.93fr) minmax(265px,1.07fr);gap:16px}
+.studio .dash-main,.studio .dash-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.studio .dash-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.studio .dashboard-tile{background:var(--glass);border:1px solid var(--edge);border-radius:25px;box-shadow:var(--shadow);padding:21px;min-width:0}
+.studio .dash-stat{display:flex;flex-direction:column;align-items:start;text-align:left;gap:5px;justify-content:space-between;padding:18px;min-height:148px}
+.studio .dash-stat svg{width:32px;height:32px}
+.studio .dash-stat strong{margin-top:9px;font-size:30px;letter-spacing:-.045em;line-height:1.2}
+.studio .dash-stat span,.studio .dash-board p{color:var(--quiet);font-size:14px}
+.studio .dash-board h2,.studio .studio-context h1{font:620 19px/1.25 var(--fg-sans);letter-spacing:-.03em;color:var(--ink);margin:0}
+.studio .studio-context h1{font-size:24px}
+.studio .dash-board p{margin:5px 0 0}
+.studio .dash-between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+
