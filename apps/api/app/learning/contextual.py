@@ -26,6 +26,8 @@ use, trade-offs and misconceptions from repository-specific observations. Each
 observation needs supporting citation IDs. Distinguish observed behavior from inference,
 and never infer original developer intent. Use a clearly hypothetical practical example.
 Teach the selected occurrence first. Cite its evidence in a repository observation.
+Match the requested depth: simple uses accessible language and explains prerequisites;
+detailed traces the code; technical discusses implementation boundaries and trade-offs.
 Neighboring excerpts can add context. Anchor the exercise in the selected occurrence's
 inputs, operation or result. Ask one short free-text prediction, trace, comparison or
 explanation question with two or three objectively assessable criteria. Supply a hint that doesn't
@@ -271,7 +273,7 @@ def _evidence(db, version, concept_id, path, line):
 
 
 def lesson_context(
-    db, version, concept_id, path=None, line=None, *, generate=False, generator=None
+    db, version, concept_id, path=None, line=None, *, generate=False, generator=None, depth="simple"
 ):
     concept = db.get(Concept, concept_id)
     if not concept:
@@ -279,6 +281,7 @@ def lesson_context(
     evidence, rows = _evidence(db, version, concept_id, path, line)
     payload = {
         "concept": {"name": concept.name, "description": concept.description},
+        "depth": depth,
         "evidence": evidence,
         "selected_occurrence": {
             "evidence_id": evidence[0]["id"],
@@ -331,9 +334,9 @@ def lesson_context(
     return concept, evidence, rows, result, reflection, criteria, reference
 
 
-def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False):
+def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False, depth="simple"):
     concept, evidence, rows, outcome, exercise, _, _ = lesson_context(
-        db, version, concept_id, path, line, generate=generate
+        db, version, concept_id, path, line, generate=generate, depth=depth
     )
     detail = outcome["data"]
     if detail:
