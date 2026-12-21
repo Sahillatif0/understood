@@ -73,6 +73,13 @@ ROUTE_METHODS: frozenset[str] = frozenset(
 JS_ROUTE_METHODS: frozenset[str] = frozenset(
     {"get", "post", "put", "patch", "delete", "options", "head"}
 )
+PYTHON_ROUTER_NAMES: frozenset[str] = frozenset(
+    {"app", "router", "api", "bp", "blueprint", "routes"}
+)
+JS_ROUTER_NAMES: frozenset[str] = frozenset({"app", "router", "server"})
+HTTP_CLIENT_NAMES: frozenset[str] = frozenset(
+    {"axios", "client", "http", "https", "fetch", "request", "got", "ky", "superagent", "mock"}
+)
 MANIFEST_DISTRACTORS: tuple[str, ...] = (
     "left-pad",
     "lodash",
@@ -136,19 +143,30 @@ def _order_by_difficulty(drafts: list[Draft], requested: Difficulty) -> list[Dra
     ]
 
 
+def _short_snippet(text: str, max_len: int = 48) -> str | None:
+    cleaned = " ".join(text.split())
+    if not cleaned or "\n" in text or len(cleaned) > max_len:
+        return None
+    return cleaned
+
+
 class _DraftCollector:
     def __init__(
         self,
         per_concept: int = MAX_DRAFTS_PER_CONCEPT,
         total: int = MAX_DRAFTS_PER_FILE,
+        concept_id: str | None = None,
     ) -> None:
         self._per_concept = per_concept
         self._total = total
+        self._concept_id = concept_id
         self._counts: dict[str, int] = defaultdict(int)
         self.items: list[Draft] = []
 
     def add(self, draft: Draft | None) -> None:
         if draft is None or len(self.items) >= self._total:
+            return
+        if self._concept_id is not None and draft.concept_id != self._concept_id:
             return
         if self._counts[draft.concept_id] >= self._per_concept:
             return
@@ -160,14 +178,21 @@ class _DraftCollector:
         return len(self.items) >= self._total
 
 
-def python_drafts(source: SourceFile, category: Category, difficulty: Difficulty) -> list[Draft]:
+def python_drafts(
+    source: SourceFile,
+    category: Category,
+    difficulty: Difficulty,
+    concept_id: str | None = None,
+) -> list[Draft]:
     try:
         tree = ast.parse(source.text)
     except (SyntaxError, RecursionError):
         return []
 
-    collector = _DraftCollector()
+    collector = _DraftCollector(concept_id=concept_id)
     if category in {"predict", "debug"}:
+        if concept_id not in {None, "functions"}:
+            return []
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef):
                 collector.add(_arithmetic(source.path, node, category, difficulty))
@@ -180,6 +205,7 @@ def python_drafts(source: SourceFile, category: Category, difficulty: Difficulty
             break
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             collector.add(_function_question(source.path, node, category))
+            collector.add(_python_return_annotation_question(source.path, node, category))
             collector.add(_python_generator_question(source.path, node, category))
             collector.add(_python_decorator_question(source.path, node, category))
             collector.add(_python_http_route_question(source.path, node, category))
@@ -202,8 +228,9 @@ def python_drafts(source: SourceFile, category: Category, difficulty: Difficulty
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             collector.add(_python_module_question(source.path, node, category))
 
-    for closure_draft in _python_closure_questions(source.path, source.text, category):
-        collector.add(closure_draft)
+    if concept_id in {None, "closures"}:
+        for closure_draft in _python_closure_questions(source.path, source.text, category):
+            collector.add(closure_draft)
 
     return _order_by_difficulty(collector.items, difficulty)
 
@@ -287,26 +314,36 @@ def graph_comprehension_drafts(
     return drafts
 
 
-def source_drafts(source: SourceFile, category: Category, difficulty: Difficulty) -> list[Draft]:
+def source_drafts(
+    source: SourceFile,
+    category: Category,
+    difficulty: Difficulty,
+    concept_id: str | None = None,
+) -> list[Draft]:
     if source.language == Language.PYTHON:
-        return python_drafts(source, category, difficulty)
+        return python_drafts(source, category, difficulty, concept_id=concept_id)
     if is_manifest_source(source.path, source.language):
-        return _manifest_drafts(source, category, difficulty)
+        return _manifest_drafts(source, category, difficulty, concept_id=concept_id)
     if source.language not in GRAMMARS:
         return []
-    return _javascript_drafts(source, category, difficulty)
+    return _javascript_drafts(source, category, difficulty, concept_id=concept_id)
 
 
 def _javascript_drafts(
-    source: SourceFile, category: Category, difficulty: Difficulty
+    source: SourceFile,
+    category: Category,
+    difficulty: Difficulty,
+    concept_id: str | None = None,
 ) -> list[Draft]:
     data = source.text.encode("utf-8")
     tree = Parser(GRAMMARS[Language(source.language)]).parse(data)
     if tree.root_node.has_error:
         return []
 
-    collector = _DraftCollector()
+    collector = _DraftCollector(concept_id=concept_id)
     if category in {"predict", "debug"}:
+        if concept_id not in {None, "functions"}:
+            return []
         stack = [tree.root_node]
         while stack and not collector.full:
             node = stack.pop()
@@ -475,8 +512,15 @@ def _js_await_question(path: str, node: Node, category: Category) -> Draft | Non
 
 
 def _js_class_question(path: str, node: Node, data: bytes, category: Category) -> Draft | None:
+    is_abstract = node.type == "abstract_class_declaration"
     name_node = node.child_by_field_name("name")
-    name = _node_text(name_node, data) or "this class"
+    raw_name = _node_text(name_node, data)
+    if not raw_name and node.parent is not None and node.parent.type == "variable_declarator":
+        binding = node.parent.child_by_field_name("name")
+        if binding is not None and binding.type == "identifier":
+            raw_name = _node_text(binding, data)
+    name = _short_snippet(raw_name, 40) if raw_name else None
+    label = f"`{name}`" if name else "this class expression"
     start, end = _node_lines(node)
     body = node.child_by_field_name("body")
     has_ctor = False
@@ -488,7 +532,25 @@ def _js_class_question(path: str, node: Node, data: bytes, category: Category) -
                     has_ctor = True
                     break
     if category == "explain":
-        if has_ctor:
+        if is_abstract:
+            return Draft(
+                f"What does declaring `abstract class` {label} in `{path}` enforce?",
+                "It serves as a base blueprint for subclasses and cannot be instantiated "
+                "directly with `new`.",
+                (
+                    "It instantiates a singleton object automatically when the module loads.",
+                    "It prevents any subclass from extending the class.",
+                    "It strips all concrete method bodies from the emitted JavaScript.",
+                ),
+                f"TypeScript `abstract` classes like {label} share implementation and "
+                "contracts with subclasses while disallowing direct instantiation.",
+                ("Inspect the `abstract` modifier before `class`.",),
+                start,
+                start,
+                "classes",
+                "medium",
+            )
+        if has_ctor and name is not None:
             return Draft(
                 f"When `new {name}(...)` is called in `{path}`, what role does `constructor` play?",
                 f"It initializes the newly created `{name}` instance's state.",
@@ -507,22 +569,23 @@ def _js_class_question(path: str, node: Node, data: bytes, category: Category) -
                 "easy",
             )
         return Draft(
-            f"What does the class declaration `{name}` in `{path}` define?",
+            f"What does the class definition {label} in `{path}` declare?",
             "A blueprint bundling methods and instance behavior under one type.",
             (
                 "A singleton value that cannot be instantiated more than once.",
                 "A compile-time interface that disappears completely at runtime.",
                 "An event-loop task scheduled immediately on file load.",
             ),
-            f"`class {name}` declares a constructor and prototype methods for creating instances.",
-            ("Contrast a runtime class declaration with a standalone function or interface.",),
+            f"A class definition like {label} declares constructor and prototype methods "
+            "for creating instances.",
+            ("Contrast a runtime class definition with a standalone function or interface.",),
             start,
             start,
             "classes",
             "easy",
         )
     return Draft(
-        f"What tradeoff follows from grouping state and methods inside `{name}` in `{path}`?",
+        f"What tradeoff follows from grouping state and methods inside {label} in `{path}`?",
         "Related state and behavior stay encapsulated behind one type, at the cost of extra "
         "indirection.",
         (
@@ -530,7 +593,7 @@ def _js_class_question(path: str, node: Node, data: bytes, category: Category) -
             "Methods inside a class cannot accept parameters or return values.",
             "TypeScript automatically freezes all properties on every instance at runtime.",
         ),
-        f"A class like `{name}` keeps state and operations cohesive, while introducing "
+        f"A class like {label} keeps state and operations cohesive, while introducing "
         "instance lifecycle and `this`-binding conventions.",
         ("Compare a class with standalone functions operating on plain objects.",),
         start,
@@ -545,12 +608,16 @@ def _js_inheritance_question(
 ) -> Draft | None:
     start, end = _node_lines(node)
     clause_text = _node_text(node, data)
-    base = clause_text.removeprefix("extends").strip() or "its base type"
+    base = _short_snippet(clause_text.removeprefix("extends").strip())
+    if base is None:
+        return None
     owner = node.parent
     if owner is not None and owner.type == "class_heritage":
         owner = owner.parent
-    owner_name = _node_text(owner.child_by_field_name("name"), data) if owner else "this type"
-    owner_name = owner_name or "this type"
+    raw_owner = _node_text(owner.child_by_field_name("name"), data) if owner else ""
+    owner_name = _short_snippet(raw_owner, 40) if raw_owner else "this type"
+    if owner_name is None:
+        return None
     if category == "explain":
         return Draft(
             f"In `{path}`, what relationship does `extends {base}` declare for `{owner_name}`?",
@@ -631,6 +698,27 @@ def _js_exception_question(path: str, node: Node, category: Category) -> Draft |
                 "easy",
             )
         return None
+    if not has_catch:
+        if not has_finally:
+            return None
+        return Draft(
+            f"Why place cleanup in the `finally` block at line {start} in `{path}` instead of "
+            "after the `try` statement?",
+            "Code in `finally` still runs when the `try` block throws or returns early.",
+            (
+                "A `finally` block catches and suppresses any thrown error automatically.",
+                "Code after a `try` statement runs even when an uncaught error unwinds the "
+                "function.",
+                "A `finally` block executes before the `try` body begins.",
+            ),
+            "Putting cleanup in `finally` guarantees it runs on both normal and abrupt exits "
+            "without swallowing exceptions.",
+            ("Consider what happens on an early return or thrown error inside `try`.",),
+            start,
+            end,
+            "exceptions",
+            "medium",
+        )
     return Draft(
         "What tradeoff must be considered when catching errors in the `try` block at line "
         f"{start} in `{path}`?",
@@ -727,7 +815,28 @@ def _js_type_annotation_question(path: str, node: Node, category: Category) -> D
 
 def _js_generator_question(path: str, node: Node, category: Category) -> Draft | None:
     start, end = _node_lines(node)
+    is_async = any(child.type == "async" for child in node.children)
     if category == "explain":
+        if is_async:
+            return Draft(
+                f"What does calling the async generator function at line {start} in `{path}` "
+                "return?",
+                "An async generator whose `.next()` calls return Promises, consumable with "
+                "`for await...of`.",
+                (
+                    "An array containing every yielded value computed synchronously upfront.",
+                    "A plain synchronous iterator whose `.next()` returns values without "
+                    "Promises.",
+                    "Only the first yielded value directly, discarding the rest.",
+                ),
+                "Calling an `async function*` returns an `AsyncGenerator` object that yields "
+                "values asynchronously as it is iterated.",
+                ("Inspect both `async` and `*` on the generator declaration.",),
+                start,
+                start,
+                "generators",
+                "medium",
+            )
         return Draft(
             f"What does calling the generator function at line {start} in `{path}` return?",
             "A generator iterator object that runs lazily as `.next()` is called.",
@@ -764,6 +873,9 @@ def _js_generator_question(path: str, node: Node, category: Category) -> Draft |
 
 
 def _js_yield_question(path: str, node: Node, category: Category) -> Draft | None:
+    enclosing = _enclosing_js_function(node)
+    if enclosing is not None and any(child.type == "async" for child in enclosing.children):
+        return None
     start, end = _node_lines(node)
     if category == "explain":
         return Draft(
@@ -819,6 +931,8 @@ def _js_component_composition_question(
     parent_tag = _jsx_tag_name(node, data)
     child_tag = _jsx_tag_name(child_jsx, data)
     if not parent_tag or not child_tag:
+        return None
+    if not (parent_tag[0].isupper() or child_tag[0].isupper()):
         return None
     start, end = _node_lines(node)
     if category == "explain":
@@ -979,25 +1093,27 @@ def _js_hook_or_route_question(
                     "react-effects",
                     "medium",
                 )
-            if deps is not None and deps.type == "array":
-                return Draft(
-                    f"What role does the dependency array on `useEffect` at line {start} in "
-                    f"`{path}` serve?",
-                    "It tells React to re-run the effect after renders where any listed "
-                    "dependency changed.",
-                    (
-                        "It passes those values as arguments into the effect callback.",
-                        "It prevents the listed values from ever changing.",
-                        "It causes the effect to run before React commits the DOM.",
-                    ),
-                    "React compares each item in the dependency array between renders to decide "
-                    "whether to clean up the previous effect and re-run it.",
-                    ("Check how React uses the second argument to `useEffect`.",),
-                    start,
-                    min(end, start + 5),
-                    "react-effects",
-                    "medium",
-                )
+            if deps is not None:
+                if deps.type == "array":
+                    return Draft(
+                        f"What role does the dependency array on `useEffect` at line {start} in "
+                        f"`{path}` serve?",
+                        "It tells React to re-run the effect after renders where any listed "
+                        "dependency changed.",
+                        (
+                            "It passes those values as arguments into the effect callback.",
+                            "It prevents the listed values from ever changing.",
+                            "It causes the effect to run before React commits the DOM.",
+                        ),
+                        "React compares each item in the dependency array between renders to "
+                        "decide whether to clean up the previous effect and re-run it.",
+                        ("Check how React uses the second argument to `useEffect`.",),
+                        start,
+                        min(end, start + 5),
+                        "react-effects",
+                        "medium",
+                    )
+                return None
             return Draft(
                 f"When `useEffect` at line {start} in `{path}` has no dependency array, when "
                 "does it run?",
@@ -1032,18 +1148,40 @@ def _js_hook_or_route_question(
             "hard",
         )
 
-    # Express / router HTTP route registration: app.get("/path", ...)
+    # Express / router HTTP route registration: app.get("/path", handler)
     if callee.type == "member_expression":
         prop = _node_text(callee.child_by_field_name("property"), data)
         obj = _node_text(callee.child_by_field_name("object"), data)
         args = node.child_by_field_name("arguments")
         arg_nodes = list(args.named_children) if args is not None else []
-        if prop in JS_ROUTE_METHODS and arg_nodes and arg_nodes[0].type == "string":
-            route_path = _node_text(arg_nodes[0], data)
-            if len(route_path) >= 2 and route_path[1] == "/":
+        receiver = obj.rsplit(".", 1)[-1]
+        is_router_receiver = (
+            receiver.lower() not in HTTP_CLIENT_NAMES
+            and (
+                receiver in JS_ROUTER_NAMES
+                or receiver.endswith(("Router", "router", "App", "app"))
+            )
+        )
+        has_handler = len(arg_nodes) >= 2 and (
+            any(arg.type in {"arrow_function", "function_expression"} for arg in arg_nodes[1:])
+            or (
+                receiver in {"app", "router"}
+                and arg_nodes[-1].type == "identifier"
+                and arg_nodes[1].type != "object"
+            )
+        )
+        if (
+            is_router_receiver
+            and has_handler
+            and prop in JS_ROUTE_METHODS
+            and arg_nodes[0].type == "string"
+        ):
+            route_path = _short_snippet(_node_text(arg_nodes[0], data), 40)
+            short_obj = _short_snippet(obj, 32)
+            if route_path and short_obj and len(route_path) >= 2 and route_path[1] == "/":
                 if category == "explain":
                     return Draft(
-                        f"What does `{obj}.{prop}({route_path}, ...)` at line {start} in "
+                        f"What does `{short_obj}.{prop}({route_path}, ...)` at line {start} in "
                         f"`{path}` register?",
                         f"A route handler for incoming HTTP `{prop.upper()}` requests matching "
                         f"{route_path}.",
@@ -1053,8 +1191,8 @@ def _js_hook_or_route_question(
                             "A static type definition erased at compile time.",
                             "A database migration script for the matching table.",
                         ),
-                        f"Calling `{obj}.{prop}({route_path}, ...)` binds a handler to HTTP "
-                        f"`{prop.upper()}` requests for that route path.",
+                        f"Calling `{short_obj}.{prop}({route_path}, ...)` binds a handler to "
+                        f"HTTP `{prop.upper()}` requests for that route path.",
                         ("Look at the HTTP method name and the leading-slash path literal.",),
                         start,
                         start,
@@ -1064,7 +1202,7 @@ def _js_hook_or_route_question(
                 return Draft(
                     f"What tradeoff follows from registering `{prop.upper()} {route_path}` "
                     "directly "
-                    f"on `{obj}` in `{path}`?",
+                    f"on `{short_obj}` in `{path}`?",
                     "The HTTP method and path are explicit in one place, while coupling this "
                     "file to the router.",
                     (
@@ -1169,15 +1307,16 @@ def _js_closure_question(path: str, node: Node, data: bytes, category: Category)
     enclosing = _enclosing_js_function(node)
     if enclosing is None:
         return None
-    outer_bindings = _js_bound_identifiers(enclosing, data)
+    outer_bindings = _js_bound_identifiers(enclosing, data, include_nested=False)
     if not outer_bindings:
         return None
-    inner_bindings = _js_bound_identifiers(node, data)
+    inner_bindings = _js_bound_identifiers(node, data, include_nested=True)
     body = node.child_by_field_name("body")
     if body is None:
         return None
+    reserved = {"this", "arguments", "undefined", "super"}
     free_vars = sorted(
-        _js_referenced_identifiers(body, data) & (outer_bindings - inner_bindings)
+        (_js_referenced_identifiers(body, data) & (outer_bindings - inner_bindings)) - reserved
     )
     if not free_vars:
         return None
@@ -1237,7 +1376,9 @@ def _enclosing_js_function(node: Node) -> Node | None:
     return None
 
 
-def _js_bound_identifiers(fn_node: Node, data: bytes) -> set[str]:
+def _js_bound_identifiers(
+    fn_node: Node, data: bytes, *, include_nested: bool = False
+) -> set[str]:
     names: set[str] = set()
     params = fn_node.child_by_field_name("parameters")
     if params is not None:
@@ -1247,13 +1388,37 @@ def _js_bound_identifiers(fn_node: Node, data: bytes) -> set[str]:
         names.add(_node_text(param, data))
     body = fn_node.child_by_field_name("body")
     if body is not None and body.type == "statement_block":
-        for child in body.named_children:
-            if child.type in {"lexical_declaration", "variable_declaration"}:
-                for decl in child.named_children:
-                    if decl.type == "variable_declarator":
-                        lhs = decl.child_by_field_name("name")
-                        if lhs is not None:
-                            _collect_pattern_identifiers(lhs, data, names)
+        if not include_nested:
+            for child in body.named_children:
+                if child.type in {"lexical_declaration", "variable_declaration"}:
+                    for decl in child.named_children:
+                        if decl.type == "variable_declarator":
+                            lhs = decl.child_by_field_name("name")
+                            if lhs is not None:
+                                _collect_pattern_identifiers(lhs, data, names)
+        else:
+            stack = list(body.named_children)
+            while stack:
+                current = stack.pop()
+                if current.type in {"lexical_declaration", "variable_declaration"}:
+                    for decl in current.named_children:
+                        if decl.type == "variable_declarator":
+                            lhs = decl.child_by_field_name("name")
+                            if lhs is not None:
+                                _collect_pattern_identifiers(lhs, data, names)
+                    continue
+                if current.type == "catch_clause":
+                    catch_param = current.child_by_field_name("parameter")
+                    if catch_param is not None:
+                        _collect_pattern_identifiers(catch_param, data, names)
+                elif current.type in {"function_declaration", "class_declaration"}:
+                    decl_name = current.child_by_field_name("name")
+                    if decl_name is not None:
+                        names.add(_node_text(decl_name, data))
+                    continue
+                elif current.type in {"function_expression", "arrow_function", "class"}:
+                    continue
+                stack.extend(current.named_children)
     return {name for name in names if name}
 
 
@@ -1312,6 +1477,9 @@ def _js_arithmetic(
 ) -> Draft | None:
     if any(child.type == "async" for child in node.children):
         return None
+    return_type = node.child_by_field_name("return_type")
+    if return_type is not None and not _is_ts_number_annotation(return_type, data):
+        return None
     params = _js_simple_params(node, data)
     if params is None or not 1 <= len(params) <= 3:
         return None
@@ -1336,7 +1504,7 @@ def _js_arithmetic(
         return None
     op_node = expr.child_by_field_name("operator")
     op_label = _node_text(op_node, data)
-    if op_label not in JS_OPERATORS:
+    if op_node is None or op_label not in JS_OPERATORS:
         return None
     if _js_node_count(expr, 23) >= 23:
         return None
@@ -1371,21 +1539,27 @@ def _js_arithmetic(
             difficulty,
         )
 
-    for alternate, calculate in JS_OPERATORS.items():
+    # Re-evaluate actual rewritten expression for every candidate operator to avoid
+    # precedence lies and ambiguous distractors.
+    rewritten_results: dict[str, int | float | None] = {}
+    for candidate in ("+", "-", "*", "/"):
+        if candidate == op_label:
+            continue
+        rewritten_results[candidate] = _js_eval_rewritten(expr, op_node, data, candidate, values)
+        if rewritten_results[candidate] == predicted:
+            return None
+
+    for alternate in ("+", "-", "*"):
         if alternate == op_label:
             continue
-        faulty = calculate(left, right)
-        if faulty != predicted:
+        faulty = rewritten_results.get(alternate)
+        if isinstance(faulty, int) and faulty != predicted:
             return Draft(
                 f"A hypothetical edit to {subject} replaced the outermost return operator "
                 f"with `{alternate}`. For {args_text}, it returns {faulty} instead of "
                 f"{predicted}. Which operator restores the pinned implementation?",
                 op_label,
-                tuple(
-                    label
-                    for label in ("+", "-", "*", "/")
-                    if label != op_label
-                ),
+                tuple(label for label in ("+", "-", "*", "/") if label != op_label),
                 f"The pinned line applies `{op_label}` to the two operands. Restoring "
                 f"that operator makes this input return {predicted}.",
                 ("Compare the outermost operator with the original referenced line.",),
@@ -1395,6 +1569,63 @@ def _js_arithmetic(
                 difficulty,
             )
     return None
+
+
+def _is_ts_number_annotation(type_ann: Node, data: bytes) -> bool:
+    text = _node_text(type_ann, data).lstrip(":").strip()
+    return text == "number"
+
+
+def _js_eval_rewritten(
+    expr: Node, op_node: Node, data: bytes, alternate: str, values: dict[str, int]
+) -> int | float | None:
+    rel_start = op_node.start_byte - expr.start_byte
+    rel_end = op_node.end_byte - expr.start_byte
+    raw_expr = data[expr.start_byte : expr.end_byte]
+    rewritten = raw_expr[:rel_start] + alternate.encode("utf-8") + raw_expr[rel_end:]
+    parsed = Parser(GRAMMARS[Language.JAVASCRIPT]).parse(rewritten)
+    if parsed.root_node.has_error or not parsed.root_node.named_children:
+        return None
+    stmt = parsed.root_node.named_children[0]
+    target = stmt.named_children[0] if stmt.type == "expression_statement" else stmt
+    try:
+        return _js_number_eval(target, rewritten, values)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _js_number_eval(node: Node | None, data: bytes, values: dict[str, int]) -> int | float:
+    if node is None:
+        raise ValueError("Missing operand.")
+    while node.type == "parenthesized_expression" and node.named_children:
+        node = node.named_children[0]
+    if node.type == "identifier":
+        name = _node_text(node, data)
+        if name in values:
+            return values[name]
+    if node.type == "number":
+        raw = _node_text(node, data)
+        if raw.isdigit():
+            val = int(raw)
+            if abs(val) <= 10**6:
+                return val
+    if node.type == "unary_expression":
+        op = _node_text(node.child_by_field_name("operator"), data)
+        if op == "-":
+            return -_js_number_eval(node.child_by_field_name("argument"), data, values)
+    if node.type == "binary_expression":
+        op = _node_text(node.child_by_field_name("operator"), data)
+        lhs = _js_number_eval(node.child_by_field_name("left"), data, values)
+        rhs = _js_number_eval(node.child_by_field_name("right"), data, values)
+        if op == "/":
+            if rhs == 0:
+                raise ZeroDivisionError("Division by zero.")
+            return lhs / rhs
+        if op in JS_OPERATORS:
+            result = JS_OPERATORS[op](lhs, rhs)
+            if abs(result) <= 10**12:
+                return result
+    raise ValueError("Expression outside numeric subset.")
 
 
 def _js_simple_params(node: Node, data: bytes) -> list[str] | None:
@@ -1410,6 +1641,9 @@ def _js_simple_params(node: Node, data: bytes) -> list[str] | None:
             names.append(_node_text(child, data))
         elif child.type == "required_parameter":
             if child.child_by_field_name("value") is not None:
+                return None
+            type_ann = next((c for c in child.named_children if c.type == "type_annotation"), None)
+            if type_ann is not None and not _is_ts_number_annotation(type_ann, data):
                 return None
             pattern = child.child_by_field_name("pattern")
             if pattern is None or pattern.type != "identifier":
@@ -1474,16 +1708,19 @@ def _js_integer(node: Node | None, data: bytes, values: dict[str, int]) -> int:
 
 
 def _manifest_drafts(
-    source: SourceFile, category: Category, difficulty: Difficulty
+    source: SourceFile,
+    category: Category,
+    difficulty: Difficulty,
+    concept_id: str | None = None,
 ) -> list[Draft]:
-    if category not in EXPLAIN_AND_DEFEND:
+    if category not in EXPLAIN_AND_DEFEND or concept_id not in {None, "dependency-management"}:
         return []
     name = PurePosixPath(source.path.replace("\\", "/")).name
     packages: list[str] = []
     if name == "package.json":
         try:
             payload = json.loads(source.text)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError, ValueError):
             return []
         if isinstance(payload, dict):
             for section in ("dependencies", "devDependencies", "peerDependencies"):
@@ -1493,7 +1730,7 @@ def _manifest_drafts(
     elif name == "pyproject.toml":
         try:
             payload = tomllib.loads(source.text)
-        except tomllib.TOMLDecodeError:
+        except (tomllib.TOMLDecodeError, RecursionError, ValueError):
             return []
         project = payload.get("project")
         if isinstance(project, dict) and isinstance(project.get("dependencies"), list):
@@ -1508,12 +1745,12 @@ def _manifest_drafts(
             if isinstance(deps, dict):
                 packages.extend(str(pkg) for pkg in deps.keys() if pkg != "python")
 
-    unique_packages = list(dict.fromkeys(packages))
+    unique_packages = [pkg for pkg in dict.fromkeys(packages) if _short_snippet(pkg, 48)]
     if not unique_packages:
         return []
 
     pkg = unique_packages[0]
-    line = _find_line(source.text, pkg)
+    line = _find_manifest_package_line(source.text, name, pkg)
     present_lower = {item.lower() for item in unique_packages}
     distractors = tuple(
         item for item in MANIFEST_DISTRACTORS if item.lower() not in present_lower
@@ -1554,10 +1791,31 @@ def _manifest_drafts(
     return _order_by_difficulty([draft], difficulty)
 
 
-def _find_line(text: str, needle: str) -> int:
-    for index, line in enumerate(text.splitlines(), 1):
-        if needle in line:
-            return index
+def _find_manifest_package_line(text: str, manifest_name: str, pkg: str) -> int:
+    lines = text.splitlines()
+    if manifest_name == "package.json":
+        section_pattern = re.compile(r'"(?:dev|peer)?[Dd]ependencies"\s*:')
+        key_pattern = re.compile(rf'"{re.escape(pkg)}"\s*:')
+        in_deps = False
+        for index, line in enumerate(lines, 1):
+            if section_pattern.search(line):
+                in_deps = True
+                continue
+            if in_deps:
+                if key_pattern.search(line):
+                    return index
+                if "}" in line:
+                    in_deps = False
+    elif manifest_name == "pyproject.toml":
+        dep_header = re.compile(r"^\s*(?:dependencies\s*=|\[tool\.poetry\.dependencies\])")
+        quoted_pkg = re.compile(rf'["\']{re.escape(pkg)}(?:[\s\[<>=!~;,"\'\]])')
+        poetry_pkg = re.compile(rf"^\s*{re.escape(pkg)}\s*=")
+        in_deps = False
+        for index, line in enumerate(lines, 1):
+            if dep_header.search(line):
+                in_deps = True
+            if in_deps and (quoted_pkg.search(line) or poetry_pkg.search(line)):
+                return index
     return 1
 
 
@@ -1675,42 +1933,6 @@ def _function_question(
                 "functions",
                 "easy",
             )
-    if node.returns is not None:
-        if category == "explain":
-            annotation = ast.unparse(node.returns)
-            return Draft(
-                f"What does the return annotation `-> {annotation}` on {subject} communicate?",
-                f"The expected return type (`{annotation}`) for readers and static type checkers.",
-                (
-                    f"Automatic runtime conversion of every return value to `{annotation}`.",
-                    "A runtime exception whenever a caller ignores the return value.",
-                    "That the function cannot return any value at runtime.",
-                ),
-                f"The `-> {annotation}` annotation documents the expected return type for "
-                "static analysis without changing runtime behavior by itself.",
-                ("Separate type annotations from runtime enforcement in Python.",),
-                node.lineno,
-                _line_range(node.returns)[1],
-                "type-annotations",
-                "easy",
-            )
-        if category == "defend":
-            return Draft(
-                f"What purpose can the return annotation of {subject} serve?",
-                "It describes the expected result to readers and static tools.",
-                (
-                    "It converts every returned value automatically before it is sent to callers.",
-                    "It prevents callers from invoking the function at runtime.",
-                    "It discards returned values that don't match the annotation.",
-                ),
-                "The annotation communicates an expected return type. Python does not enforce that "
-                "type at runtime without additional code.",
-                ("Separate type checking from execution of a Python function.",),
-                node.lineno,
-                _line_range(node.returns)[1],
-                "type-annotations",
-                "hard",
-            )
     if category == "defend" and isinstance(node, ast.FunctionDef) and not _contains_yield(node):
         if node.args.defaults:
             default_param = node.args.args[-len(node.args.defaults)].arg
@@ -1753,11 +1975,55 @@ def _function_question(
     return None
 
 
+def _python_return_annotation_question(
+    path: str, node: ast.FunctionDef | ast.AsyncFunctionDef, category: Category
+) -> Draft | None:
+    if node.returns is None:
+        return None
+    subject = f"`{node.name}` in `{path}`"
+    if category == "explain":
+        annotation = _short_snippet(ast.unparse(node.returns))
+        if annotation is None:
+            return None
+        return Draft(
+            f"What does the return annotation `-> {annotation}` on {subject} communicate?",
+            f"The expected return type (`{annotation}`) for readers and static type checkers.",
+            (
+                f"Automatic runtime conversion of every return value to `{annotation}`.",
+                "A runtime exception whenever a caller ignores the return value.",
+                "That the function cannot return any value at runtime.",
+            ),
+            f"The `-> {annotation}` annotation documents the expected return type for "
+            "static analysis without changing runtime behavior by itself.",
+            ("Separate type annotations from runtime enforcement in Python.",),
+            node.lineno,
+            _line_range(node.returns)[1],
+            "type-annotations",
+            "easy",
+        )
+    if category == "defend":
+        return Draft(
+            f"What purpose can the return annotation of {subject} serve?",
+            "It describes the expected result to readers and static tools.",
+            (
+                "It converts every returned value automatically before it is sent to callers.",
+                "It prevents callers from invoking the function at runtime.",
+                "It discards returned values that don't match the annotation.",
+            ),
+            "The annotation communicates an expected return type. Python does not enforce that "
+            "type at runtime without additional code.",
+            ("Separate type checking from execution of a Python function.",),
+            node.lineno,
+            _line_range(node.returns)[1],
+            "type-annotations",
+            "hard",
+        )
+    return None
+
+
 def _python_param_annotation_question(
     path: str, node: ast.FunctionDef | ast.AsyncFunctionDef, category: Category
 ) -> Draft | None:
-    if node.returns is not None:
-        return None
     annotated = next(
         (
             arg
@@ -1768,7 +2034,9 @@ def _python_param_annotation_question(
     )
     if annotated is None or annotated.annotation is None:
         return None
-    ann_text = ast.unparse(annotated.annotation)
+    ann_text = _short_snippet(ast.unparse(annotated.annotation))
+    if ann_text is None:
+        return None
     subject = f"`{node.name}` in `{path}`"
     if category == "explain":
         return Draft(
@@ -1809,8 +2077,10 @@ def _python_param_annotation_question(
 def _python_ann_assign_question(
     path: str, node: ast.AnnAssign, category: Category
 ) -> Draft | None:
-    target = ast.unparse(node.target)
-    annotation = ast.unparse(node.annotation)
+    target = _short_snippet(ast.unparse(node.target), 32)
+    annotation = _short_snippet(ast.unparse(node.annotation))
+    if target is None or annotation is None:
+        return None
     start, end = _line_range(node)
     if category == "explain":
         return Draft(
@@ -1949,7 +2219,9 @@ def _python_inheritance_question(
 ) -> Draft | None:
     if not node.bases:
         return None
-    bases = ", ".join(ast.unparse(base) for base in node.bases)
+    bases = _short_snippet(", ".join(ast.unparse(base) for base in node.bases))
+    if bases is None:
+        return None
     if category == "explain":
         return Draft(
             f"In `{path}`, what relationship does `class {node.name}({bases})` declare?",
@@ -1990,8 +2262,15 @@ def _python_inheritance_question(
 def _python_exception_question(
     path: str, node: ast.Try | ast.TryStar, category: Category
 ) -> Draft | None:
+    if isinstance(node, ast.TryStar):
+        return None
     start, end = _line_range(node)
-    handler_types = [ast.unparse(h.type) for h in node.handlers if h.type is not None]
+    handler_types: list[tuple[ast.expr, str]] = []
+    for handler in node.handlers:
+        if handler.type is not None:
+            snippet = _short_snippet(ast.unparse(handler.type))
+            if snippet is not None:
+                handler_types.append((handler.type, snippet))
     if category == "explain":
         if node.finalbody:
             return Draft(
@@ -2012,7 +2291,26 @@ def _python_exception_question(
                 "medium",
             )
         if handler_types:
-            exc_name = handler_types[0]
+            exc_expr, exc_name = handler_types[0]
+            if isinstance(exc_expr, ast.Tuple):
+                return Draft(
+                    f"In `{path}`, what happens if the `try` block at line {start} raises one of "
+                    f"`{exc_name}`?",
+                    f"Execution jumps to the matching `except {exc_name}` handler instead of "
+                    "immediately propagating.",
+                    (
+                        "The remaining statements in the `try` block still execute first.",
+                        "Python requires every exception in the tuple to be raised together.",
+                        "The `try` block is automatically retried from the top.",
+                    ),
+                    f"An `except {exc_name}` tuple clause matches any exception whose type is "
+                    "listed in the tuple.",
+                    ("Check the tuple of exception types in the `except` clause.",),
+                    start,
+                    min(end, start + 6),
+                    "exceptions",
+                    "medium",
+                )
             return Draft(
                 f"In `{path}`, what happens if the `try` block at line {start} raises "
                 f"`{exc_name}`?",
@@ -2031,6 +2329,8 @@ def _python_exception_question(
                 "exceptions",
                 "easy",
             )
+        if not node.handlers:
+            return None
         return Draft(
             f"What is the role of the `try`/`except` block at line {start} in `{path}`?",
             "It intercepts exceptions raised in the `try` suite so the handler can recover or "
@@ -2048,26 +2348,53 @@ def _python_exception_question(
             "exceptions",
             "easy",
         )
-    if handler_types and handler_types[0] not in {"Exception", "BaseException"}:
-        exc_name = handler_types[0]
+    if not node.handlers:
+        if not node.finalbody:
+            return None
         return Draft(
-            f"Why catch `{exc_name}` specifically at line {start} in `{path}` instead of a bare "
-            "`except:`?",
-            "It handles the expected failure mode while letting unrelated bugs surface instead "
-            "of hiding them.",
+            f"Why place cleanup in the `finally` block at line {start} in `{path}` instead of "
+            "after the `try` statement?",
+            "Code in `finally` still runs when the `try` block raises or returns early.",
             (
-                "A bare `except:` is a syntax error in Python.",
-                f"Catching `{exc_name}` also prevents `KeyboardInterrupt` from stopping the "
-                "program.",
-                "Specific `except` clauses run faster only because they skip the `try` block.",
+                "A `finally` block catches and suppresses any raised exception automatically.",
+                "Statements after a `try` block run even when an uncaught exception propagates.",
+                "A `finally` block executes before the `try` suite begins.",
             ),
-            f"Narrowly catching `{exc_name}` avoids accidentally swallowing unrelated errors.",
-            ("Consider what happens if an unexpected error occurs inside `try`.",),
+            "Using `try`/`finally` guarantees cleanup runs on normal and exceptional exits "
+            "without swallowing exceptions.",
+            ("Trace what happens if an exception or early `return` occurs inside `try`.",),
             start,
             min(end, start + 6),
             "exceptions",
             "medium",
         )
+    if handler_types:
+        exc_expr, exc_name = handler_types[0]
+        broad_names = {"Exception", "BaseException"}
+        if isinstance(exc_expr, ast.Tuple):
+            names = {ast.unparse(elt) for elt in exc_expr.elts}
+            is_broad = bool(names & broad_names)
+        else:
+            is_broad = exc_name in broad_names
+        if not is_broad:
+            return Draft(
+                f"Why catch `{exc_name}` specifically at line {start} in `{path}` instead of a "
+                "bare `except:`?",
+                "It handles the expected failure mode while letting unrelated bugs surface "
+                "instead of hiding them.",
+                (
+                    "A bare `except:` is a syntax error in Python.",
+                    f"Catching `{exc_name}` also prevents `KeyboardInterrupt` from stopping the "
+                    "program.",
+                    "Specific `except` clauses run faster only because they skip the `try` block.",
+                ),
+                f"Narrowly catching `{exc_name}` avoids accidentally swallowing unrelated errors.",
+                ("Consider what happens if an unexpected error occurs inside `try`.",),
+                start,
+                min(end, start + 6),
+                "exceptions",
+                "medium",
+            )
     return Draft(
         f"What risk comes with a broad exception handler at line {start} in `{path}`?",
         "It can swallow unexpected errors unless they are logged, re-raised, or handled "
@@ -2244,7 +2571,9 @@ def _python_decorator_question(
     if not node.decorator_list:
         return None
     decorator = node.decorator_list[0]
-    dec_text = ast.unparse(decorator)
+    dec_text = _short_snippet(ast.unparse(decorator))
+    if dec_text is None:
+        return None
     target_kind = "class" if isinstance(node, ast.ClassDef) else "function"
     start, end = _line_range(decorator)
     if category == "explain":
@@ -2288,52 +2617,82 @@ def _python_http_route_question(
     path: str, node: ast.FunctionDef | ast.AsyncFunctionDef, category: Category
 ) -> Draft | None:
     for decorator in node.decorator_list:
-        func = decorator.func if isinstance(decorator, ast.Call) else decorator
-        if isinstance(func, ast.Attribute) and func.attr in ROUTE_METHODS:
-            method = func.attr
-            dec_text = ast.unparse(decorator)
-            start, end = _line_range(decorator)
-            method_desc = (
-                f"HTTP `{method.upper()}` requests"
-                if method != "route"
-                else "matching HTTP requests"
-            )
-            if category == "explain":
-                return Draft(
-                    f"What does the route decorator `@{dec_text}` on `{node.name}` in `{path}` "
-                    "declare?",
-                    f"It registers `{node.name}` as a handler for {method_desc}.",
-                    (
-                        f"It sends an outbound HTTP request to `{node.name}` on module import.",
-                        f"It restricts `{node.name}` to only be callable from unit tests.",
-                        "It caches the function's return value in a database table.",
-                    ),
-                    f"Framework route decorators like `@{dec_text}` map incoming {method_desc} "
-                    f"to `{node.name}`.",
-                    ("Look at the router attribute name and path argument in the decorator.",),
-                    start,
-                    end,
-                    "http-routing",
-                    "easy",
-                )
+        if not isinstance(decorator, ast.Call):
+            continue
+        func = decorator.func
+        if not (isinstance(func, ast.Attribute) and func.attr in ROUTE_METHODS):
+            continue
+        receiver = ast.unparse(func.value).rsplit(".", 1)[-1]
+        if receiver.lower() in HTTP_CLIENT_NAMES or receiver.lower() in {
+            "mocker",
+            "monkeypatch",
+            "patcher",
+            "unittest",
+        }:
+            continue
+        if not (
+            receiver.lower() in PYTHON_ROUTER_NAMES
+            or receiver.lower().endswith(("_router", "_app", "_bp", "_blueprint"))
+        ):
+            continue
+        route_arg: ast.expr | None = decorator.args[0] if decorator.args else None
+        if route_arg is None:
+            for kw in decorator.keywords:
+                if kw.arg in {"path", "rule"}:
+                    route_arg = kw.value
+                    break
+        if not (
+            isinstance(route_arg, ast.Constant)
+            and isinstance(route_arg.value, str)
+            and route_arg.value.startswith("/")
+        ):
+            continue
+        method = func.attr
+        dec_text = _short_snippet(ast.unparse(decorator))
+        if dec_text is None:
+            continue
+        start, end = _line_range(decorator)
+        method_desc = (
+            f"HTTP `{method.upper()}` requests"
+            if method != "route"
+            else "matching HTTP requests"
+        )
+        if category == "explain":
             return Draft(
-                f"What tradeoff follows from registering `{node.name}` with `@{dec_text}` in "
-                f"`{path}`?",
-                "The route binding stays colocated with the handler, while coupling the module "
-                "to the router object.",
+                f"What does the route decorator `@{dec_text}` on `{node.name}` in `{path}` "
+                "declare?",
+                f"It registers `{node.name}` as a handler for {method_desc}.",
                 (
-                    f"It prevents `{node.name}` from being called as a regular Python function.",
-                    "It automatically encrypts all responses without server configuration.",
-                    "It guarantees the route path cannot conflict with any other route.",
+                    f"It sends an outbound HTTP request to `{node.name}` on module import.",
+                    f"It restricts `{node.name}` to only be callable from unit tests.",
+                    "It caches the function's return value in a database table.",
                 ),
-                "Decorator-based routing makes endpoint wiring readable next to the handler, "
-                "at the cost of tying the handler definition to the router instance.",
-                ("Consider colocation versus framework coupling.",),
+                f"Framework route decorators like `@{dec_text}` map incoming {method_desc} "
+                f"to `{node.name}`.",
+                ("Look at the router attribute name and path argument in the decorator.",),
                 start,
                 end,
                 "http-routing",
-                "medium",
+                "easy",
             )
+        return Draft(
+            f"What tradeoff follows from registering `{node.name}` with `@{dec_text}` in "
+            f"`{path}`?",
+            "The route binding stays colocated with the handler, while coupling the module "
+            "to the router object.",
+            (
+                f"It prevents `{node.name}` from being called as a regular Python function.",
+                "It automatically encrypts all responses without server configuration.",
+                "It guarantees the route path cannot conflict with any other route.",
+            ),
+            "Decorator-based routing makes endpoint wiring readable next to the handler, "
+            "at the cost of tying the handler definition to the router instance.",
+            ("Consider colocation versus framework coupling.",),
+            start,
+            end,
+            "http-routing",
+            "medium",
+        )
     return None
 
 
@@ -2346,22 +2705,25 @@ def _python_di_question(
             and isinstance(child.func, ast.Name)
             and child.func.id == "Depends"
         ):
-            dep_name = ast.unparse(child.args[0]) if child.args else "the declared provider"
+            dep_arg = _short_snippet(ast.unparse(child.args[0]), 40) if child.args else None
+            if child.args and dep_arg is None:
+                continue
+            call_label = f"`Depends({dep_arg})`" if dep_arg else "`Depends()`"
+            provider_label = f"`{dep_arg}`" if dep_arg else "the parameter's dependency callable"
             start, end = _line_range(child)
             if category == "explain":
                 return Draft(
-                    f"What does `Depends({dep_name})` in `{node.name}`'s signature in `{path}` "
-                    "declare?",
-                    f"It tells the framework to resolve `{dep_name}` and inject its value into "
-                    f"`{node.name}`.",
+                    f"What does {call_label} in `{node.name}`'s signature in `{path}` declare?",
+                    f"It tells the framework to resolve {provider_label} and inject its value "
+                    f"into `{node.name}`.",
                     (
-                        f"It calls `{dep_name}` once at import time and freezes the result "
+                        f"It calls {provider_label} once at import time and freezes the result "
                         "forever.",
-                        f"It prevents `{node.name}` from running unless `{dep_name}` raises an "
-                        "error.",
-                        f"It exports `{dep_name}` as an HTTP response header.",
+                        f"It prevents `{node.name}` from running unless {provider_label} raises "
+                        "an error.",
+                        f"It exports {provider_label} as an HTTP response header.",
                     ),
-                    f"`Depends({dep_name})` declares a collaborator that FastAPI resolves and "
+                    f"{call_label} declares a collaborator that FastAPI resolves and "
                     f"supplies to `{node.name}` rather than `{node.name}` constructing it inline.",
                     ("Read the `Depends(...)` expression in the parameter signature.",),
                     start,
@@ -2370,18 +2732,18 @@ def _python_di_question(
                     "medium",
                 )
             return Draft(
-                f"What benefit follows from injecting `{dep_name}` via `Depends(...)` in "
+                f"What benefit follows from injecting {provider_label} via {call_label} in "
                 f"`{node.name}`?",
-                f"It decouples `{node.name}` from constructing `{dep_name}`, making "
+                f"It decouples `{node.name}` from constructing {provider_label}, making "
                 "collaborators easier to share or override in tests.",
                 (
-                    f"It eliminates the need for `{dep_name}` to exist at runtime.",
+                    f"It eliminates the need for {provider_label} to exist at runtime.",
                     f"It forces `{node.name}` to be synchronous.",
-                    f"It guarantees `{dep_name}` can never fail or raise exceptions.",
+                    f"It guarantees {provider_label} can never fail or raise exceptions.",
                 ),
                 "Dependency injection separates collaborator creation from endpoint logic and "
                 "supports clean test overrides.",
-                (f"Think about how you would swap `{dep_name}` in a test.",),
+                (f"Think about how you would swap {provider_label} in a test.",),
                 start,
                 end,
                 "dependency-injection",
@@ -2437,7 +2799,7 @@ def _python_module_question(
     if not node.names:
         return None
     mod = node.names[0].name
-    alias = node.names[0].asname or mod
+    alias = node.names[0].asname or mod.split(".")[0]
     if category == "explain":
         return Draft(
             f"What does `import {mod}` at line {start} in `{path}` bind in this module?",
@@ -2483,7 +2845,11 @@ def _python_closure_questions(path: str, source_text: str, category: Category) -
         scope = scopes.pop()
         scopes.extend(scope.get_children())
         if isinstance(scope, symtable.Function):
-            frees = sorted(scope.get_frees())
+            frees = sorted(
+                name
+                for name in scope.get_frees()
+                if not (name.startswith("__") and name.endswith("__"))
+            )
             if not frees:
                 continue
             free_var = frees[0]
@@ -2598,6 +2964,22 @@ def _arithmetic(
             "functions",
             difficulty,
         )
+
+    # Ensure outer operator replacement preserves grouping under Python precedence
+    # and produces unambiguous distractors across all 4 operators.
+    prec = {ast.Add: 1, ast.Sub: 1, ast.Mult: 2, ast.FloorDiv: 2}
+    if isinstance(expression.left, ast.BinOp) and prec.get(type(expression.left.op), 0) < 2:
+        return None
+    if isinstance(expression.right, ast.BinOp):
+        return None
+
+    for alternate, calculate in OPERATORS.values():
+        if alternate == operator_label:
+            continue
+        if alternate == "//" and right == 0:
+            continue
+        if calculate(left, right) == predicted:
+            return None
 
     for alternate, calculate in OPERATORS.values():
         if alternate == operator_label:
