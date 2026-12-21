@@ -276,9 +276,9 @@ export function Knowledge({
           {search && topics.length === 0 && (
             <p>No concept matches this search.</p>
           )}
-          <ul className="space-y-2">
+          <ul className="learn-topics">
             {topics.map((concept) => (
-              <li key={concept.id} className="border-b border-line pb-2">
+              <li key={concept.id}>
                 <button
                   className="text-left font-semibold text-accent"
                   type="button"
@@ -286,14 +286,14 @@ export function Knowledge({
                 >
                   {concept.name}
                 </button>
-                <p className="text-sm text-muted">
+                <span>
                   {
                     statusLabels[
                       activity.data?.states[concept.id] ?? "not_started"
                     ]
-                  }{" "}
-                  · {concept.description}
-                </p>
+                  }
+                </span>
+                <p className="text-sm text-muted">{concept.description}</p>
               </li>
             ))}
           </ul>

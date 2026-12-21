@@ -143,3 +143,43 @@
   outline: 2px solid var(--violet);
   outline-offset: 2px;
 }
+
+.studio .learn-topics:not(:empty) {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--shadow);
+  padding: 0 var(--learn-pad);
+  border-radius: 22px;
+}
+.studio .learn-topics li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 1rem;
+  padding: 16px 0;
+}
+.studio .learn-topics li + li {
+  border-top: 1px solid var(--learn-divider);
+}
+.studio .learn-topics li > button {
+  justify-self: start;
+  font-weight: 610;
+  color: var(--ink);
+}
+.studio .learn-topics li > button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.studio .learn-topics span {
+  font-size: 0.78rem;
+  color: var(--quiet);
+}
+.studio .learn-topics p {
+  grid-column: 1 / -1;
+  max-width: 76ch;
+}
+@media (max-width: 540px) {
+  .studio .learn-topics li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
