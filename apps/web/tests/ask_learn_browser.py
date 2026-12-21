@@ -113,7 +113,7 @@ def verify(browser, url, width):
         return route.fulfill(status=404, json={"message": "No fixture"})
 
     page.route("**/*", replay)
-    page.goto(url, wait_until="domcontentloaded")
+    page.goto(url + "/?atlas=ask", wait_until="domcontentloaded")
     prompt = page.get_by_role("textbox", name="Ask a question about this repository")
     page.get_by_label("Next answer", exact=True).select_option("technical")
     prompt.fill("How does the row work?")

@@ -67,7 +67,7 @@ def verify(browser, url, width):
         return route.fulfill(status=404, json={"message": "Not in fixture"})
 
     page.route("**/*", replay)
-    page.goto(url, wait_until="domcontentloaded", timeout=90000)
+    page.goto(url + "/?atlas=ask", wait_until="domcontentloaded", timeout=90000)
     atlas = page.get_by_role("tab", name="Ask & Saved Lessons")
     features = page.get_by_role("tab", name="Features & Flows")
     qa = page.get_by_role("region", name="Ask the codebase and saved lessons")

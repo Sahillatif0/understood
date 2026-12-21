@@ -91,7 +91,7 @@ def verify(url, chromium, width):
         page = browser.new_page(viewport={"width": width, "height": 844}, accept_downloads=True)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", replay)
-        page.goto(url, wait_until="domcontentloaded")
+        page.goto(url + "/?atlas=ask", wait_until="domcontentloaded")
         page.get_by_role("tab", name="Ask & Saved Lessons").click(timeout=30000)
         qa = page.get_by_role("region", name="Ask the codebase and saved lessons")
         qa.get_by_role("textbox").fill("How do saved classes match?")
