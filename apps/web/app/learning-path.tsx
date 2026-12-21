@@ -40,9 +40,11 @@ export function LearningPath({
   const curriculum = useQuery({
     queryKey: [base, "curriculum"],
     queryFn: () =>
-      api<{ tracks: Track[]; project_sections?: ProjectSection[] }>(
-        `${base}/curriculum`,
-      ),
+      api<{
+        tracks: Track[];
+        project_sections?: ProjectSection[];
+        coverage_partial?: boolean;
+      }>(`${base}/curriculum`),
   });
   if (curriculum.isPending)
     return <p role="status">Building your learning path…</p>;
@@ -70,6 +72,11 @@ export function LearningPath({
           Explore concepts found in this snapshot, grouped by where they appear.
         </p>
       </div>
+      {curriculum.data.coverage_partial && (
+        <p role="status">
+          This learning path covers only part of the indexed project.
+        </p>
+      )}
       {curriculum.data.project_sections?.map((section) => (
         <section key={section.id} className="learning-track">
           <div className="learning-track-heading">
