@@ -116,6 +116,7 @@ const [selectedId, selectRepository] = useState<string>();
     const tabParam = params.get("tab") as (typeof navigation)[number] | null;
     if (repoParam) selectRepository(repoParam);
     if (tabParam && navigation.includes(tabParam)) setTab(tabParam);
+    else if(!tabParam && !params.has("atlas") && !params.has("repo") && !params.has("depth")) setTab("Dashboard");
     const view = params.get("atlas");
     // A legacy ?tab=Today link (without atlas) opens Features & Flows.
     if (!tabParam || tabParam === "Today") {
