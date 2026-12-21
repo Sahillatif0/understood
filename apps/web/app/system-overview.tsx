@@ -189,7 +189,7 @@ export function SystemOverview({
 
       {section === "architecture" && (
         <div className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className="system-layers grid gap-3">
             {architecture.layers.map((layer) => {
               const items = architecture.subsystems.filter(
                 (s) => s.layer === layer.id,
@@ -218,6 +218,7 @@ export function SystemOverview({
                             onClick={() =>
                               setSelectedSub(isSelected ? null : sub.id)
                             }
+                            aria-pressed={isSelected}
                             className={`w-full rounded border px-2.5 py-2 text-left text-xs transition ${
                               isSelected
                                 ? "border-accent bg-accent/10 font-semibold"
@@ -229,7 +230,10 @@ export function SystemOverview({
                                 {sub.label}
                               </span>
                               <span className="shrink-0 text-[11px] text-muted">
-                                {sub.file_count}f · {sub.symbol_count}s
+                                {sub.file_count}{" "}
+                                {sub.file_count === 1 ? "file" : "files"} ·{" "}
+                                {sub.symbol_count}{" "}
+                                {sub.symbol_count === 1 ? "symbol" : "symbols"}
                               </span>
                             </div>
                             {(inCount > 0 || outCount > 0) && (

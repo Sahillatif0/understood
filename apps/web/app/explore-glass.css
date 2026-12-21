@@ -257,3 +257,34 @@
   color: var(--explore-active);
   font-weight: 580;
 }
+
+.studio .system-layers {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+.studio .system-layers > div {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+}
+.studio .system-layers h3 {
+  font: 600 0.93rem / 1.4 var(--explore-font);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.studio .system-layers button[aria-pressed] {
+  border-radius: 12px;
+  background: transparent;
+  border-color: var(--explore-rule);
+  padding: 10px;
+}
+.studio .system-layers button[aria-pressed] > div:first-child {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.studio .system-layers button[aria-pressed="true"] {
+  background: var(--explore-tint);
+  border-color: var(--violet);
+  color: var(--explore-active);
+}
