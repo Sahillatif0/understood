@@ -110,9 +110,60 @@ const KIND_LABELS: Record<string, string> = {
 
 const BEHAVIOR_KINDS = new Set(["new", "modified", "removed", "architecture"]);
 
-function fileBasename(path: string): string {
-  const parts = path.split("/");
+export function fileBasename(path: string): string {
+  const parts = path.split(/[/\\]/);
   return parts[parts.length - 1] || path;
+}
+
+export function resolveEffectiveBaseline(
+  baselineId: string,
+  effectiveTarget: string,
+): string {
+  return baselineId && baselineId !== effectiveTarget ? baselineId : "";
+}
+
+export function resolveEffectiveStudyFilter(
+  filter: StudyFilter,
+  counts: Record<StudyFilter, number>,
+): StudyFilter {
+  return filter === "all" || counts[filter] > 0 ? filter : "all";
+}
+
+export function citationVersionForFile(
+  status: string,
+  baselineId: string | null | undefined,
+  targetId: string,
+): string | undefined {
+  if (status === "removed") return baselineId || undefined;
+  return targetId;
+}
+
+export function resolveConceptEvidence(
+  group: Pick<ChangeGroup, "evidence">,
+  concept: Pick<ChangeGroup["concepts"][number], "evidence_id">,
+  allGroups: ReadonlyArray<Pick<ChangeGroup, "evidence">> = [],
+): Citation | undefined {
+  const local = group.evidence.find(
+    (entry) => entry.id === concept.evidence_id,
+  );
+  if (local) return local;
+  for (const candidate of allGroups) {
+    const match = candidate.evidence.find(
+      (entry) => entry.id === concept.evidence_id,
+    );
+    if (match) return match;
+  }
+  return undefined;
+}
+
+export function formatCommitDate(value: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(parsed);
 }
 
 function detectBehavior(group: ChangeGroup) {
@@ -124,7 +175,7 @@ function detectBehavior(group: ChangeGroup) {
   return undefined;
 }
 
-function groupTitle(
+export function groupTitle(
   group: ChangeGroup,
   behavior?: ReturnType<typeof detectBehavior>,
 ) {
@@ -135,14 +186,20 @@ function groupTitle(
   return "Source changes";
 }
 
-function groupMetadataSummary(group: ChangeGroup): string {
+export function groupMetadataSummary(group: ChangeGroup): string {
   const symbols = Object.entries(group.symbols).flatMap(([kind, entries]) =>
     entries.map(([, name]) => ({ kind, name })),
   );
   const files = Object.keys(group.paths);
   if (symbols.length === 1) {
     const label = symbols[0].kind;
-    return `${label[0].toUpperCase()}${label.slice(1)} ${symbols[0].name} changed in ${fileBasename(files[0] ?? "indexed source")}.`;
+    if (files.length === 1) {
+      return `${label[0].toUpperCase()}${label.slice(1)} ${symbols[0].name} changed in ${fileBasename(files[0])}.`;
+    }
+    if (files.length > 1) {
+      return `${label[0].toUpperCase()}${label.slice(1)} ${symbols[0].name} changed across ${files.length} files.`;
+    }
+    return `${label[0].toUpperCase()}${label.slice(1)} ${symbols[0].name} changed in indexed source.`;
   }
   if (files.length === 1 && symbols.length > 0) {
     return `${symbols.length} changed symbols in ${fileBasename(files[0])}.`;
@@ -152,7 +209,10 @@ function groupMetadataSummary(group: ChangeGroup): string {
   return `${files.length} changed ${files.length === 1 ? "file" : "files"} in indexed source.`;
 }
 
-function matchesStudyFilter(group: ChangeGroup, filter: StudyFilter): boolean {
+export function matchesStudyFilter(
+  group: ChangeGroup,
+  filter: StudyFilter,
+): boolean {
   if (filter === "all") return true;
   if (filter === "lessons") return Boolean(group.teaching);
   if (filter === "concepts") return group.concepts.length > 0;
@@ -160,7 +220,7 @@ function matchesStudyFilter(group: ChangeGroup, filter: StudyFilter): boolean {
   return group.kind === "tests" || group.kind === "support";
 }
 
-function formatGenerationNote(
+export function formatGenerationNote(
   status: string,
   cacheHit: boolean,
 ): { text: string; warn: boolean } | null {
@@ -220,18 +280,6 @@ export function LearningChanges({
   const targetId = controlledTarget ?? uncontrolledTarget;
   const baselineId = controlledBaseline ?? uncontrolledBaseline;
 
-  const setTargetId = (next: string) => {
-    setSelectedCitation(undefined);
-    if (onTargetChange) onTargetChange(next);
-    else setUncontrolledTarget(next);
-  };
-
-  const setBaselineId = (next: string) => {
-    setSelectedCitation(undefined);
-    if (onBaselineChange) onBaselineChange(next);
-    else setUncontrolledBaseline(next);
-  };
-
   const options = useMemo(() => {
     const unique = new Map<string, Version>();
     unique.set(current.id, current);
@@ -247,8 +295,33 @@ export function LearningChanges({
   const effectiveTarget = options.some((item) => item.id === targetId)
     ? targetId
     : current.id;
+  const effectiveBaseline = resolveEffectiveBaseline(
+    baselineId,
+    effectiveTarget,
+  );
 
-  const comparison = useDevelopment(repositoryId, effectiveTarget, baselineId);
+  const setBaselineId = (next: string) => {
+    setSelectedCitation(undefined);
+    const safeNext = next === effectiveTarget ? "" : next;
+    if (onBaselineChange) onBaselineChange(safeNext);
+    else setUncontrolledBaseline(safeNext);
+  };
+
+  const setTargetId = (next: string) => {
+    setSelectedCitation(undefined);
+    if (next === effectiveBaseline) {
+      if (onBaselineChange) onBaselineChange("");
+      else setUncontrolledBaseline("");
+    }
+    if (onTargetChange) onTargetChange(next);
+    else setUncontrolledTarget(next);
+  };
+
+  const comparison = useDevelopment(
+    repositoryId,
+    effectiveTarget,
+    effectiveBaseline,
+  );
   const data = comparison.data;
   const groups = (data?.groups ?? []) as ChangeGroup[];
   const model = data?.generation;
@@ -265,7 +338,7 @@ export function LearningChanges({
 
   const activeCitation =
     selectedCitation &&
-    data &&
+    data?.state === "changes" &&
     [data.baseline_id, data.target_id].includes(selectedCitation.version_id)
       ? selectedCitation
       : undefined;
@@ -305,9 +378,14 @@ export function LearningChanges({
     [groups],
   );
 
+  const effectiveFilter = resolveEffectiveStudyFilter(
+    studyFilter,
+    filterCounts,
+  );
+
   const visibleGroups = useMemo(
-    () => groups.filter((group) => matchesStudyFilter(group, studyFilter)),
-    [groups, studyFilter],
+    () => groups.filter((group) => matchesStudyFilter(group, effectiveFilter)),
+    [groups, effectiveFilter],
   );
 
   const featuredLesson = groups.find((group) => group.teaching)?.teaching;
@@ -316,17 +394,14 @@ export function LearningChanges({
     ? formatGenerationNote(model.status, model.cache_hit)
     : null;
   const allLimitations = [
-    ...(data?.limitations ?? []),
-    ...(model?.limitations ?? []),
+    ...new Set([...(data?.limitations ?? []), ...(model?.limitations ?? [])]),
   ];
 
   function openConceptFromGroup(
     group: ChangeGroup,
     concept: ChangeGroup["concepts"][number],
   ) {
-    const evidence = group.evidence.find(
-      (entry) => entry.id === concept.evidence_id,
-    );
+    const evidence = resolveConceptEvidence(group, concept, groups);
     if (!evidence) return;
     if (studyConcept) {
       studyConcept(evidence.version_id, {
@@ -381,11 +456,11 @@ export function LearningChanges({
             Baseline snapshot
             <select
               className="action"
-              value={baselineId}
+              value={effectiveBaseline}
               onChange={(event) => setBaselineId(event.target.value)}
             >
               <option value="">
-                {chosenBaseline && !baselineId
+                {chosenBaseline && !effectiveBaseline
                   ? revisionLabel(chosenBaseline, true)
                   : "Previous indexed snapshot"}
               </option>
@@ -658,7 +733,7 @@ export function LearningChanges({
                   key={value}
                   type="button"
                   className="learn-changes-filter-btn"
-                  aria-pressed={studyFilter === value}
+                  aria-pressed={effectiveFilter === value}
                   onClick={() => setStudyFilter(value)}
                 >
                   {label} ({filterCounts[value]})
@@ -803,7 +878,7 @@ export function LearningChanges({
                           {routes.map((route) => (
                             <p key={route.key}>{route.label}</p>
                           ))}
-                          {group.limitations.map((item) => (
+                          {[...new Set(group.limitations)].map((item) => (
                             <p key={item}>{item}</p>
                           ))}
                         </div>
@@ -834,23 +909,31 @@ export function LearningChanges({
                                   </span>
                                 </button>
                               ))
-                            : files.map(([path, status]) => (
-                                <button
-                                  key={path}
-                                  type="button"
-                                  className="learn-changes-link-btn"
-                                  title={path}
-                                  disabled={!openSource}
-                                  onClick={() =>
-                                    openSource?.(path, 1, data.target_id)
-                                  }
-                                >
-                                  <code>{fileBasename(path)}</code>
-                                  <span className="learn-changes-side-tag">
-                                    {status}
-                                  </span>
-                                </button>
-                              ))}
+                            : files.map(([path, status]) => {
+                                const versionId = citationVersionForFile(
+                                  status,
+                                  data.baseline_id,
+                                  data.target_id,
+                                );
+                                return (
+                                  <button
+                                    key={path}
+                                    type="button"
+                                    className="learn-changes-link-btn"
+                                    title={path}
+                                    disabled={!openSource || !versionId}
+                                    onClick={() =>
+                                      versionId &&
+                                      openSource?.(path, 1, versionId)
+                                    }
+                                  >
+                                    <code>{fileBasename(path)}</code>
+                                    <span className="learn-changes-side-tag">
+                                      {status}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                           {openSource &&
                             files.length === 1 &&
                             citations.length > 0 &&
@@ -900,18 +983,31 @@ export function LearningChanges({
                                 ↗
                               </button>
                             )}
-                            {group.concepts.map((concept) => (
-                              <button
-                                key={`${group.id}:${concept.id}`}
-                                type="button"
-                                className="learn-changes-link-btn"
-                                onClick={() =>
-                                  openConceptFromGroup(group, concept)
-                                }
-                              >
-                                Study {concept.name}
-                              </button>
-                            ))}
+                            {group.concepts.map((concept) => {
+                              const evidence = resolveConceptEvidence(
+                                group,
+                                concept,
+                                groups,
+                              );
+                              return (
+                                <button
+                                  key={`${group.id}:${concept.id}:${concept.evidence_id}:${concept.line ?? ""}`}
+                                  type="button"
+                                  className="learn-changes-link-btn"
+                                  disabled={!evidence}
+                                  title={
+                                    evidence
+                                      ? `${evidence.path}:${concept.line ?? evidence.start_line}`
+                                      : "No source evidence available for this concept"
+                                  }
+                                  onClick={() =>
+                                    openConceptFromGroup(group, concept)
+                                  }
+                                >
+                                  Study {concept.name}
+                                </button>
+                              );
+                            })}
                             {openCapability &&
                               group.capabilities.slice(0, 2).map((cap) => {
                                 const versionId =
@@ -999,19 +1095,20 @@ function RecentCommitList({
     <section aria-label="Recent Git commits">
       <h4 className="learn-changes-kicker">Recent Git commits</h4>
       <ul className="learn-changes-commits">
-        {history.data.revisions.slice(0, 6).map((rev) => (
-          <li key={rev.sha}>
-            <span>
-              <code>{rev.sha.slice(0, 8)}</code>
-              <span>{rev.title}</span>
-            </span>
-            {rev.date && (
-              <time dateTime={rev.date}>
-                {new Date(rev.date).toLocaleDateString()}
-              </time>
-            )}
-          </li>
-        ))}
+        {history.data.revisions.slice(0, 6).map((rev) => {
+          const formattedDate = formatCommitDate(rev.date);
+          return (
+            <li key={rev.sha}>
+              <span>
+                <code>{rev.sha.slice(0, 8)}</code>
+                <span>{rev.title}</span>
+              </span>
+              {rev.date && formattedDate && (
+                <time dateTime={rev.date}>{formattedDate}</time>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

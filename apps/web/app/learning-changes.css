@@ -395,6 +395,16 @@
   background: var(--lc-wash);
 }
 
+.learn-changes-link-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.learn-changes-link-btn:disabled:hover {
+  border-color: var(--lc-rule);
+  background: color-mix(in srgb, var(--lc-solid) 86%, transparent);
+}
+
 .learn-changes-link-btn code {
   font-size: 0.78rem;
   overflow: hidden;
