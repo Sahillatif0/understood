@@ -5,9 +5,11 @@ import { GuideIcon } from "./field-guide";
 import {
   type ExecutionExercise,
   type ExecutionResolution,
+  executionExerciseKey,
   type LessonEvidenceInput,
   resolveCollectionFilter,
   resolveSettingsGate,
+  type SelectExecutionOptions,
   selectExecutionExercise,
 } from "./lesson-execution-logic";
 import {
@@ -15,21 +17,59 @@ import {
   filterBehavior,
   settingsGate,
   teachingObservation,
+  teachingObservations,
 } from "./source-behavior";
 import "./lesson-execution-exercise.css";
+
+export { executionExerciseKey };
 
 const parsers = {
   collectionFilter,
   filterBehavior,
   settingsGate,
   teachingObservation,
+  teachingObservations,
 };
 
 export function deriveLessonExecutionExercise(
   evidence: LessonEvidenceInput[],
   focusPath?: string,
+  options?: SelectExecutionOptions,
 ): ExecutionExercise | undefined {
-  return selectExecutionExercise(evidence, parsers, focusPath);
+  return selectExecutionExercise(evidence, parsers, focusPath, options);
+}
+
+function RadioOptionGroup<T extends string>({
+  legend,
+  options,
+  selectedValue,
+  onSelect,
+}: {
+  legend: string;
+  options: { value: T; label: string }[];
+  selectedValue: T | undefined;
+  onSelect: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="fg-exec-group">
+      <legend>{legend}</legend>
+      <div className="fg-exec-choices">
+        {options.map((option) => (
+          <label key={option.value} className="fg-exec-toggle fg-exec-radio">
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={selectedValue === option.value}
+              onChange={() => onSelect(option.value)}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 export function LessonExecutionExercise({
@@ -41,9 +81,6 @@ export function LessonExecutionExercise({
 }) {
   const headingId = useId();
   const hintId = useId();
-  const filterLegendId = useId();
-  const scenarioLegendId = useId();
-  const promptLegendId = useId();
 
   const [filterValue, setFilterValue] = useState<boolean>(
     exercise.kind === "collection-filter" ? exercise.defaultValue : true,
@@ -107,32 +144,18 @@ export function LessonExecutionExercise({
       <code className="fg-exec-code">{exercise.expression}</code>
 
       {exercise.kind === "collection-filter" && (
-        <fieldset className="fg-exec-group">
-          <legend id={filterLegendId}>
-            Sample entry value for {exercise.field}
-          </legend>
-          <div
-            className="fg-exec-choices"
-            role="radiogroup"
-            aria-labelledby={filterLegendId}
-          >
-            {[true, false].map((value) => (
-              <button
-                key={String(value)}
-                type="button"
-                role="radio"
-                className="action"
-                aria-checked={filterValue === value}
-                onClick={() => {
-                  setFilterValue(value);
-                  setSelectedId(undefined);
-                }}
-              >
-                {exercise.field} = {value ? "True" : "False"}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <RadioOptionGroup
+          legend={`Sample entry value for ${exercise.field}`}
+          options={[true, false].map((value) => ({
+            value: String(value),
+            label: `${exercise.field} = ${value ? "True" : "False"}`,
+          }))}
+          selectedValue={String(filterValue)}
+          onSelect={(value) => {
+            setFilterValue(value === "true");
+            setSelectedId(undefined);
+          }}
+        />
       )}
 
       {exercise.kind === "settings-gate" && (
@@ -158,53 +181,29 @@ export function LessonExecutionExercise({
       )}
 
       {exercise.kind === "choice-scenario" && exercise.scenarios.length > 1 && (
-        <fieldset className="fg-exec-group">
-          <legend id={scenarioLegendId}>{exercise.sampleLabel}</legend>
-          <div
-            className="fg-exec-choices"
-            role="radiogroup"
-            aria-labelledby={scenarioLegendId}
-          >
-            {exercise.scenarios.map((scenario, index) => (
-              <button
-                key={scenario.id}
-                type="button"
-                role="radio"
-                className="action"
-                aria-checked={scenarioIndex === index}
-                onClick={() => {
-                  setScenarioIndex(index);
-                  setSelectedId(undefined);
-                }}
-              >
-                {scenario.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <RadioOptionGroup
+          legend={exercise.sampleLabel}
+          options={exercise.scenarios.map((scenario, index) => ({
+            value: String(index),
+            label: scenario.label,
+          }))}
+          selectedValue={String(scenarioIndex)}
+          onSelect={(value) => {
+            setScenarioIndex(Number(value));
+            setSelectedId(undefined);
+          }}
+        />
       )}
 
-      <fieldset className="fg-exec-group">
-        <legend id={promptLegendId}>{activePrompt}</legend>
-        <div
-          className="fg-exec-choices"
-          role="radiogroup"
-          aria-labelledby={promptLegendId}
-        >
-          {resolution.options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              className="action"
-              aria-checked={selectedId === option.id}
-              onClick={() => setSelectedId(option.id)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
+      <RadioOptionGroup
+        legend={activePrompt}
+        options={resolution.options.map((option) => ({
+          value: option.id,
+          label: option.label,
+        }))}
+        selectedValue={selectedId}
+        onSelect={setSelectedId}
+      />
 
       <div className="fg-exec-controls">
         <button

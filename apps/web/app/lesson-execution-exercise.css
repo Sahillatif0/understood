@@ -66,6 +66,13 @@
   background: color-mix(in srgb, var(--fg-light) 88%, var(--fg-rust) 12%);
 }
 
+.fg-exec-radio:has(input:checked) {
+  border-color: var(--fg-rust);
+  border-width: 2px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--fg-light) 88%, var(--fg-rust) 12%);
+}
+
 .fg-exec-toggle {
   display: inline-flex;
   align-items: center;
