@@ -1165,8 +1165,7 @@ def _js_hook_or_route_question(
         has_handler = len(arg_nodes) >= 2 and (
             any(arg.type in {"arrow_function", "function_expression"} for arg in arg_nodes[1:])
             or (
-                receiver in {"app", "router"}
-                and arg_nodes[-1].type == "identifier"
+                arg_nodes[-1].type in {"identifier", "member_expression"}
                 and arg_nodes[1].type != "object"
             )
         )
@@ -1426,15 +1425,20 @@ def _collect_pattern_identifiers(node: Node, data: bytes, out: set[str]) -> None
     stack = [node]
     while stack:
         current = stack.pop()
-        if current.type == "identifier":
+        if current.type in {"identifier", "shorthand_property_identifier_pattern"}:
             out.add(_node_text(current, data))
+            continue
+        if current.type == "pair_pattern":
+            value = current.child_by_field_name("value")
+            if value is not None:
+                stack.append(value)
             continue
         if current.type == "required_parameter" or current.type == "optional_parameter":
             pattern = current.child_by_field_name("pattern")
             if pattern is not None:
                 stack.append(pattern)
             continue
-        if current.type in {"assignment_pattern", "rest_pattern"}:
+        if current.type in {"assignment_pattern", "object_assignment_pattern", "rest_pattern"}:
             left = current.child_by_field_name("left")
             if left is not None:
                 stack.append(left)
@@ -1798,8 +1802,14 @@ def _find_manifest_package_line(text: str, manifest_name: str, pkg: str) -> int:
         key_pattern = re.compile(rf'"{re.escape(pkg)}"\s*:')
         in_deps = False
         for index, line in enumerate(lines, 1):
-            if section_pattern.search(line):
+            section_match = section_pattern.search(line)
+            if section_match:
                 in_deps = True
+                tail = line[section_match.end() :]
+                if key_pattern.search(tail):
+                    return index
+                if "}" in tail:
+                    in_deps = False
                 continue
             if in_deps:
                 if key_pattern.search(line):
@@ -2632,7 +2642,9 @@ def _python_http_route_question(
             continue
         if not (
             receiver.lower() in PYTHON_ROUTER_NAMES
-            or receiver.lower().endswith(("_router", "_app", "_bp", "_blueprint"))
+            or receiver.lower().endswith(
+                ("_router", "_app", "_bp", "_blueprint", "_api", "_routes")
+            )
         ):
             continue
         route_arg: ast.expr | None = decorator.args[0] if decorator.args else None
@@ -2648,7 +2660,9 @@ def _python_http_route_question(
         ):
             continue
         method = func.attr
-        dec_text = _short_snippet(ast.unparse(decorator))
+        dec_text = _short_snippet(ast.unparse(decorator)) or _short_snippet(
+            f"{receiver}.{method}({route_arg.value!r})"
+        )
         if dec_text is None:
             continue
         start, end = _line_range(decorator)
@@ -2845,6 +2859,11 @@ def _python_closure_questions(path: str, source_text: str, category: Category) -
         scope = scopes.pop()
         scopes.extend(scope.get_children())
         if isinstance(scope, symtable.Function):
+            fn_name = scope.get_name()
+            if fn_name in {"lambda", "genexpr", "listcomp", "dictcomp", "setcomp"} or (
+                fn_name.startswith("<")
+            ):
+                continue
             frees = sorted(
                 name
                 for name in scope.get_frees()
@@ -2853,7 +2872,6 @@ def _python_closure_questions(path: str, source_text: str, category: Category) -
             if not frees:
                 continue
             free_var = frees[0]
-            fn_name = scope.get_name()
             line = max(1, scope.get_lineno())
             if category == "explain":
                 drafts.append(
@@ -2938,6 +2956,13 @@ def _arithmetic(
     parameters = (*args.posonlyargs, *args.args, *args.kwonlyargs)
     if not 1 <= len(parameters) <= 3 or args.vararg or args.kwarg:
         return None
+    if node.returns is not None and not _is_py_int_annotation(node.returns):
+        return None
+    if any(
+        param.annotation is not None and not _is_py_int_annotation(param.annotation)
+        for param in parameters
+    ):
+        return None
     if len(list(islice(ast.walk(expression), 23))) >= 23:
         return None
     values = dict(zip((param.arg for param in parameters), INPUTS[difficulty], strict=False))
@@ -3002,6 +3027,14 @@ def _arithmetic(
                 difficulty,
             )
     return None
+
+
+def _is_py_int_annotation(annotation: ast.expr) -> bool:
+    if isinstance(annotation, ast.Name):
+        return annotation.id == "int"
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return annotation.value.strip() == "int"
+    return False
 
 
 def _integer(node: ast.expr, values: dict[str, int]) -> int:

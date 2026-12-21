@@ -954,3 +954,106 @@ def test_grounded_edge_cases_across_languages() -> None:
         text=f"def huge() -> {long_type}:\n    return {{}}\n",
     )
     assert source_drafts(long_src, "explain", "easy", concept_id="type-annotations") == []
+
+
+def test_python_arithmetic_rejects_non_int_annotations_and_accepts_int() -> None:
+    py_str = SourceFile(
+        path="strings.py",
+        language="python",
+        text="def concat(a: str, b: str) -> str:\n    return a + b\n",
+    )
+    assert source_drafts(py_str, "predict", "easy") == []
+    assert source_drafts(py_str, "debug", "easy") == []
+
+    py_float = SourceFile(
+        path="floats.py",
+        language="python",
+        text="def scale(x: float) -> float:\n    return x * 2\n",
+    )
+    assert source_drafts(py_float, "predict", "easy") == []
+    assert source_drafts(py_float, "debug", "easy") == []
+
+    py_int = SourceFile(
+        path="ints.py",
+        language="python",
+        text="def calc(n: int) -> int:\n    return 2 * n - 1\n",
+    )
+    assert source_drafts(py_int, "predict", "easy")[0].expected == "5"
+    assert source_drafts(py_int, "debug", "easy")[0].expected == "-"
+
+
+def test_js_closure_excludes_destructuring_shadowing_and_python_synthetic_scopes() -> None:
+    js_destruct = SourceFile(
+        path="destruct.js",
+        language="javascript",
+        text=(
+            "function outer(x, y) {\n"
+            "  const f1 = (obj) => { const { x } = obj; return x; };\n"
+            "  const f2 = (obj) => { const { a: y } = obj; return y; };\n"
+            "  const f3 = ({ x }) => x;\n"
+            "  return [f1, f2, f3];\n"
+            "}\n"
+        ),
+    )
+    assert source_drafts(js_destruct, "explain", "medium", concept_id="closures") == []
+    assert source_drafts(js_destruct, "defend", "hard", concept_id="closures") == []
+
+    py_synth = SourceFile(
+        path="synth.py",
+        language="python",
+        text=(
+            "def outer(offset, items):\n"
+            "    gen = (item + offset for item in items)\n"
+            "    fn = lambda v: v + offset\n"
+            "    return gen, fn\n"
+        ),
+    )
+    assert source_drafts(py_synth, "explain", "medium", concept_id="closures") == []
+    assert source_drafts(py_synth, "defend", "hard", concept_id="closures") == []
+
+
+def test_router_aliases_long_decorators_and_single_line_manifest() -> None:
+    js_routes = SourceFile(
+        path="routes.ts",
+        language="typescript",
+        text=(
+            "usersRouter.get('/users', listUsers);\n"
+            "server.get('/health', healthCheck);\n"
+            "app.get('/items', controller.list);\n"
+        ),
+    )
+    js_drafts = source_drafts(js_routes, "explain", "easy", concept_id="http-routing")
+    assert len(js_drafts) == 3
+
+    py_routes = SourceFile(
+        path="api.py",
+        language="python",
+        text=(
+            "@users_api.get('/users')\n"
+            "def list_users():\n"
+            "    return []\n\n"
+            "@v1_routes.post(\n"
+            "    '/assessments',\n"
+            "    status_code=status.HTTP_201_CREATED,\n"
+            "    response_model=PublicAssessment,\n"
+            ")\n"
+            "def create_item():\n"
+            "    return {}\n"
+        ),
+    )
+    py_drafts = source_drafts(py_routes, "explain", "easy", concept_id="http-routing")
+    assert len(py_drafts) == 2
+
+    single_line_pkg = SourceFile(
+        path="package.json",
+        language="json",
+        text=(
+            "{\n"
+            '  "name": "react-app",\n'
+            '  "dependencies": { "react": "^19.0.0" }\n'
+            "}\n"
+        ),
+    )
+    pkg_drafts = source_drafts(single_line_pkg, "explain", "easy")
+    assert len(pkg_drafts) == 1
+    assert pkg_drafts[0].start_line == 3
