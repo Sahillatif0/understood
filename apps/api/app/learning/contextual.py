@@ -695,6 +695,24 @@ def _demonstrated(event):
     return ((event.details.get("evaluation") or {}).get("data") or {}).get("outcome") == "correct"
 
 
+def _event_focus(event):
+    raw = event.details.get("focus") if isinstance(event.details, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    focus = {}
+    if isinstance(raw.get("path"), str) and raw["path"]:
+        focus["path"] = raw["path"]
+    if (
+        isinstance(raw.get("line"), int)
+        and not isinstance(raw.get("line"), bool)
+        and raw["line"] >= 1
+    ):
+        focus["line"] = raw["line"]
+    if raw.get("depth") in {"simple", "detailed", "technical"}:
+        focus["depth"] = raw["depth"]
+    return focus or None
+
+
 def knowledge_activity(db, version):
     events = list(
         db.scalars(
@@ -820,6 +838,28 @@ def knowledge_activity(db, version):
             .distinct()
         )
     )
+    recently_explored = []
+    seen_explored = set()
+    for event in events:
+        if (
+            event.kind != "explored"
+            or event.concept_id in seen_explored
+            or event.concept_id not in current
+            or states.get(event.concept_id) != "explored"
+        ):
+            continue
+        seen_explored.add(event.concept_id)
+        item = {
+            "id": event.concept_id,
+            "name": names[event.concept_id],
+            "explored_at": event.created_at,
+        }
+        focus = _event_focus(event)
+        if focus is not None:
+            item["focus"] = focus
+        recently_explored.append(item)
+        if len(recently_explored) == 5:
+            break
     return {
         "states": states,
         "reviews": sorted(reviews, key=lambda item: (item["due_at"], item["name"])),
@@ -828,6 +868,7 @@ def knowledge_activity(db, version):
             for e in events
             if e.kind == "practiced"
         ][:30],
+        "recently_explored": recently_explored,
         "recent": [
             {"id": item.id, "name": item.name, "first_seen": item.first_seen}
             for item in seen

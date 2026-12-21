@@ -466,3 +466,167 @@ def test_knowledge_activity_preserves_progress_beyond_300_events():
         assert activity["states"]["async"] == "demonstrated"
         assert activity["states"]["functions"] == "practiced"
         assert len(activity["attempts"]) == 30
+
+
+@pytest.mark.skipif(
+    not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
+)
+def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_focus():
+    from app.learning.contextual import knowledge_activity
+    from app.learning.models import ConceptEvidence, LearningEvent
+
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"recently-explored-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Recently explored",
+        )
+        db.add(repo)
+        db.flush()
+        base = datetime.now(UTC)
+        older = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=base - timedelta(hours=2),
+        )
+        current = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=base - timedelta(hours=1),
+        )
+        future = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=base + timedelta(hours=1),
+        )
+        db.add_all([older, current, future])
+        db.flush()
+
+        def add_evidence(ver, concept_id, path, line):
+            db.add(
+                ConceptEvidence(
+                    version_id=ver.id,
+                    concept_id=concept_id,
+                    path=path,
+                    start_line=line,
+                    end_line=line + 1,
+                    explanation=f"{concept_id} evidence",
+                    detection_method="ast",
+                    confidence="direct",
+                )
+            )
+
+        # classes is first seen in older, functions is first seen in current.
+        add_evidence(older, "classes", "models.py", 10)
+        add_evidence(older, "exceptions", "errors.py", 5)
+        add_evidence(older, "async", "worker.py", 1)
+
+        add_evidence(current, "classes", "models.py", 10)
+        add_evidence(current, "functions", "app.py", 20)
+        add_evidence(current, "async", "worker.py", 1)
+
+        add_evidence(future, "decorators", "routes.py", 1)
+
+        latest_classes_at = base - timedelta(minutes=10)
+        earlier_functions_at = base - timedelta(minutes=30)
+
+        db.add_all(
+            [
+                # Older explored event for classes without focus
+                LearningEvent(
+                    version_id=older.id,
+                    concept_id="classes",
+                    kind="explored",
+                    created_at=base - timedelta(minutes=50),
+                    details={},
+                ),
+                # Latest explored event for classes with focus/depth
+                LearningEvent(
+                    version_id=current.id,
+                    concept_id="classes",
+                    kind="explored",
+                    created_at=latest_classes_at,
+                    details={
+                        "focus": {
+                            "path": "models.py",
+                            "line": 10,
+                            "depth": "detailed",
+                        }
+                    },
+                ),
+                # functions was first indexed later than classes, but explored earlier
+                LearningEvent(
+                    version_id=current.id,
+                    concept_id="functions",
+                    kind="explored",
+                    created_at=earlier_functions_at,
+                    details={},
+                ),
+                # async was explored more recently, then practiced (state != explored)
+                LearningEvent(
+                    version_id=current.id,
+                    concept_id="async",
+                    kind="explored",
+                    created_at=base - timedelta(minutes=5),
+                    details={"focus": {"depth": "technical"}},
+                ),
+                LearningEvent(
+                    version_id=current.id,
+                    concept_id="async",
+                    kind="practiced",
+                    created_at=base - timedelta(minutes=1),
+                    details={"evidence": []},
+                ),
+                # exceptions was explored in older snapshot but is absent from current
+                LearningEvent(
+                    version_id=older.id,
+                    concept_id="exceptions",
+                    kind="explored",
+                    created_at=base - timedelta(minutes=2),
+                    details={},
+                ),
+                # decorators was explored in a future snapshot
+                LearningEvent(
+                    version_id=future.id,
+                    concept_id="decorators",
+                    kind="explored",
+                    created_at=base + timedelta(minutes=5),
+                    details={},
+                ),
+            ]
+        )
+        db.flush()
+
+        activity = knowledge_activity(db, current)
+
+        # Backward compatibility: `recent` still reflects concept first_seen order
+        # (tie-broken by Concept.name).
+        assert [item["id"] for item in activity["recent"]] == [
+            "functions",
+            "async",
+            "classes",
+        ]
+
+        # `recently_explored` reflects LearningEvent timestamps scoped to current snapshot
+        # and only includes explored-only concepts still present in the snapshot.
+        explored = activity["recently_explored"]
+        assert [item["id"] for item in explored] == ["classes", "functions"]
+        assert explored[0]["explored_at"] == latest_classes_at
+        assert explored[0]["focus"] == {
+            "path": "models.py",
+            "line": 10,
+            "depth": "detailed",
+        }
+        assert explored[1]["explored_at"] == earlier_functions_at
+        assert "focus" not in explored[1]
+
+        # Older snapshot sees only events through `older` and concepts indexed in `older`.
+        older_activity = knowledge_activity(db, older)
+        assert [item["id"] for item in older_activity["recently_explored"]] == [
+            "exceptions",
+            "classes",
+        ]
