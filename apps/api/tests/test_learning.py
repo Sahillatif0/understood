@@ -42,6 +42,11 @@ def test_lesson_must_cite_the_selected_occurrence():
         validate_lesson(lesson, evidence)
     lesson["observations"][0]["evidence_ids"].append("selected")
     assert not validate_lesson(lesson, evidence)[1]
+    lesson["walkthrough"] = [{"text": "An unsupported step", "evidence_ids": ["missing"]}]
+    with pytest.raises(ValueError, match="Unknown lesson citation"):
+        validate_lesson(lesson, evidence)
+    lesson["walkthrough"][0]["evidence_ids"] = ["selected"]
+    assert validate_lesson(lesson, evidence)[0]["walkthrough"][0]["text"] == "An unsupported step"
 
 
 @pytest.mark.skipif(
