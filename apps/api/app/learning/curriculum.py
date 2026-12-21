@@ -32,7 +32,7 @@ def build_curriculum(concepts, states):
     for concept in concepts:
         if not concept.evidence:
             continue
-        source = min(
+        ranked = sorted(
             concept.evidence,
             key=lambda item: (
                 any(
@@ -43,6 +43,15 @@ def build_curriculum(concepts, states):
                 item.start_line,
             ),
         )
+        source = ranked[0]
+        examples = []
+        seen_paths = set()
+        for item in ranked:
+            if item.path not in seen_paths:
+                examples.append({"path": item.path, "line": item.start_line})
+                seen_paths.add(item.path)
+            if len(examples) == 3:
+                break
         grouped[track_for(source.path, concept.id)].append(
             {
                 "id": concept.id,
@@ -51,8 +60,23 @@ def build_curriculum(concepts, states):
                 "prerequisites": list(concept.prerequisites),
                 "state": states.get(concept.id, "not_started"),
                 "source": {"path": source.path, "line": source.start_line},
+                "examples": examples,
             }
         )
+    for key, topics in grouped.items():
+        pending = {topic["id"]: topic for topic in topics}
+        ordered = []
+        while pending:
+            available = [
+                topic
+                for topic in pending.values()
+                if not any(parent in pending for parent in topic["prerequisites"])
+            ]
+            # A malformed prerequisite cycle must not hide a lesson.
+            selected = min(available or list(pending.values()), key=lambda t: (t["name"], t["id"]))
+            ordered.append(selected)
+            del pending[selected["id"]]
+        grouped[key] = ordered
     return {
         "tracks": [
             {"id": key, "name": title, "topics": grouped[key]}
