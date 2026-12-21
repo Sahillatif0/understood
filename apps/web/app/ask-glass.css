@@ -313,3 +313,28 @@
   background: var(--wash);
   color: var(--violet);
 }
+.studio .source-inspector section[aria-label="Source and walkthrough"] {
+  background: var(--solid);
+}
+.studio .source-inspector pre:has([aria-current="location"]) {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.81rem;
+  line-height: 1.7;
+  color: var(--ink);
+}
+.studio
+  .source-inspector
+  code
+  > span:is([aria-current="location"], [data-cited]) {
+  background: var(--wash);
+  box-shadow: inset 3px 0 var(--violet);
+  color: var(--ink);
+}
+.studio .source-inspector pre code > span > span:first-child {
+  font-variant-numeric: tabular-nums;
+  border-right: 1px solid var(--fg-rule);
+  padding-right: 10px;
+  min-inline-size: 5ch;
+}
