@@ -1,4 +1,5 @@
 from collections import defaultdict
+from pathlib import PurePosixPath
 
 TRACKS = (
     ("fundamentals", "Project fundamentals"),
@@ -11,7 +12,7 @@ TRACKS = (
 
 
 def track_for(path: str, concept_id: str) -> str:
-    parts = path.lower().replace("\\", "/").split("/")
+    parts = PurePosixPath(path.lower().replace("\\", "/")).parts[:-1]
     if concept_id == "dependency-management":
         return "fundamentals"
     if any(part in {"ai", "agent", "agents", "llm"} for part in parts):
@@ -61,8 +62,8 @@ def build_curriculum(concepts, states):
             concept.evidence,
             key=lambda item: (
                 any(
-                    part in item.path.lower().split("/")
-                    for part in ("migrations", "alembic", "tests")
+                    part in PurePosixPath(item.path.lower().replace("\\", "/")).parts
+                    for part in ("migrations", "alembic", "tests", "test", "generated")
                 ),
                 item.path,
                 item.start_line,
