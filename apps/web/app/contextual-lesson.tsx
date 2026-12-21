@@ -70,6 +70,8 @@ type Lesson = {
   concept: { id: string; name: string; description: string; aliases: string[] };
   outline?: {
     definition: string;
+    explanation?: string;
+    example?: string;
     observation: string;
     evidence_id: string;
     walkthrough: string[];
@@ -349,8 +351,23 @@ export function LessonPanel({
               aria-label="Source walkthrough"
             >
               <h3>Explore the source</h3>
+              {lesson.outline.explanation && (
+                <p>{lesson.outline.explanation}</p>
+              )}
+              {lesson.outline.example && (
+                <p>
+                  <strong>General example</strong> · {lesson.outline.example}
+                </p>
+              )}
               <p>{lesson.outline.observation}</p>
               {cite(lesson.outline.evidence_id)}
+              {lesson.evidence[0]?.content && (
+                <section aria-label="Selected source excerpt">
+                  <pre>
+                    <code>{lesson.evidence[0].content}</code>
+                  </pre>
+                </section>
+              )}
               <ol>
                 {lesson.outline.walkthrough.map((step) => (
                   <li key={step}>{step}</li>
