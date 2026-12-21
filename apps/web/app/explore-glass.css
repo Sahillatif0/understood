@@ -441,3 +441,29 @@
   word-break: normal;
   overflow-wrap: anywhere;
 }
+
+.studio .fg-understand-overview .fg-project-notes,
+.studio .fg-feature .fg-capability-picker {
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--glass);
+  padding: clamp(12px, 2vw, 20px);
+  color: var(--ink);
+}
+.studio
+  :is(.fg-understand-overview, .fg-feature)
+  .field
+  :is(select, input, textarea) {
+  background: var(--solid);
+  border: 1px solid var(--explore-rule);
+  border-radius: 13px;
+  padding: 10px 12px;
+  max-inline-size: 100%;
+  color: var(--ink);
+  font: 450 0.94rem / 1.45 var(--explore-font);
+}
+.studio .fg-journey .fg-journey-route button[aria-current="step"] {
+  color: var(--explore-active);
+  background: var(--explore-tint);
+  border-color: var(--violet);
+}
