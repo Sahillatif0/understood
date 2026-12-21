@@ -263,3 +263,28 @@
     row-gap: 7px;
   }
 }
+.studio .source-inspector,
+.studio dialog.fg-source-dialog {
+  border: 1px solid var(--edge);
+  background: var(--solid);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.studio aside.source-inspector {
+  border-radius: 18px;
+  background: var(--glass);
+}
+.studio dialog.source-inspector::backdrop,
+.studio dialog.fg-source-dialog::backdrop {
+  background: #16112c45;
+  backdrop-filter: blur(4px);
+}
+@media (min-width: 730px) {
+  .studio dialog.source-inspector {
+    width: min(46rem, 90%);
+    height: calc(100dvh - 32px);
+    margin: 16px 16px 16px auto;
+    border-radius: 23px;
+    box-shadow: 0 17px 54px #170d3930;
+  }
+}

@@ -321,7 +321,7 @@ function SourceInspector({
     return (
       <aside
         ref={panel}
-        className={`${styles.drawer} ${styles.inline}`}
+        className={`source-inspector ${styles.drawer} ${styles.inline}`}
         aria-label={label}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -338,7 +338,7 @@ function SourceInspector({
   return (
     <dialog
       ref={dialog}
-      className={styles.drawer}
+      className={`source-inspector ${styles.drawer}`}
       aria-modal="true"
       onKeyDown={keepFocus}
       onCancel={(event) => {
