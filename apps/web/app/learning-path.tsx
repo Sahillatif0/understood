@@ -57,6 +57,11 @@ export function LearningPath({
     !curriculum.data.project_sections?.length
   )
     return <p>No learning path is available for this snapshot yet.</p>;
+  const names = new Map(
+    curriculum.data.tracks.flatMap((track) =>
+      track.topics.map((topic) => [topic.id, topic.name] as const),
+    ),
+  );
   return (
     <div className="learning-path">
       <div className="learning-path-intro">
@@ -129,28 +134,35 @@ export function LearningPath({
                   </button>
                   {topic.prerequisites.length > 0 && (
                     <p className="text-sm text-muted">
-                      Prerequisites: {topic.prerequisites.join(", ")}
+                      Prerequisites:{" "}
+                      {topic.prerequisites
+                        .map((id) => names.get(id) ?? id.replaceAll("-", " "))
+                        .join(", ")}
                     </p>
                   )}
                   {(topic.examples?.length ?? 0) > 1 && (
                     <details>
                       <summary>Choose another example</summary>
-                      {topic.examples?.map((example) => (
-                        <button
-                          key={`${example.path}:${example.line}`}
-                          type="button"
-                          className="lesson-citation"
-                          onClick={() =>
-                            choose({
-                              id: topic.id,
-                              path: example.path,
-                              line: example.line,
-                            })
-                          }
-                        >
-                          {example.path}:{example.line}
-                        </button>
-                      ))}
+                      <ul>
+                        {topic.examples?.map((example) => (
+                          <li key={`${example.path}:${example.line}`}>
+                            <button
+                              type="button"
+                              className="lesson-citation"
+                              aria-label={`Open ${topic.name} example at ${example.path}:${example.line}`}
+                              onClick={() =>
+                                choose({
+                                  id: topic.id,
+                                  path: example.path,
+                                  line: example.line,
+                                })
+                              }
+                            >
+                              {example.path}:{example.line}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     </details>
                   )}
                 </li>
