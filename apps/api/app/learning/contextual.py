@@ -46,6 +46,83 @@ Do not claim broad mastery, score writing style, or grade based on answer length
 STRING = {"type": "string"}
 STRINGS = {"type": "array", "items": STRING}
 
+# General instruction is separate from observations about the indexed project.
+CONCEPT_GUIDANCE = {
+    "functions": (
+        "Functions name reusable operations with inputs and results.",
+        "A function can calculate a total from a list of prices.",
+    ),
+    "modules": (
+        "Modules organize related definitions and expose them to other files.",
+        "A reporting module might import a shared date formatter.",
+    ),
+    "classes": (
+        "Classes define a type that can group data with operations on that data.",
+        "A cart object might hold items and calculate a total.",
+    ),
+    "async": (
+        "Async code can suspend while waiting, allowing other work to proceed.",
+        "A request handler might await a database query.",
+    ),
+    "closures": (
+        "A closure can retain access to values in an enclosing scope.",
+        "A function factory can return a function that remembers a threshold.",
+    ),
+    "exceptions": (
+        "Exception handling gives code a way to respond to failures or let them propagate.",
+        "A file reader can catch a missing-file error and report it to the caller.",
+    ),
+    "type-annotations": (
+        "Annotations describe expected types for readers and tools. "
+        "Runtime enforcement depends on the language and framework.",
+        "A function may annotate that its input is a string.",
+    ),
+    "inheritance": (
+        "Inheritance lets a derived class reuse or specialize behavior from a base class.",
+        "A specific notification could extend a general notification type.",
+    ),
+    "comprehensions": (
+        "Comprehensions construct collections by transforming and optionally filtering items.",
+        "A list comprehension can collect only positive numbers.",
+    ),
+    "context-managers": (
+        "Context managers pair entry and exit behavior, including cleanup on errors.",
+        "Opening a file with a context manager closes it after the block.",
+    ),
+    "generators": (
+        "Generators produce values incrementally and retain their execution state between yields.",
+        "A generator can read one record at a time.",
+    ),
+    "decorators": (
+        "Decorators apply a function to another definition, often wrapping or registering it.",
+        "A logging decorator could record calls to a function.",
+    ),
+    "http-routing": (
+        "Routing selects a handler using request information such as method and path.",
+        "A GET request to /items may be routed to a list handler.",
+    ),
+    "dependency-injection": (
+        "Dependency injection supplies collaborators from outside a function or object.",
+        "A handler can receive a database session as a parameter.",
+    ),
+    "component-composition": (
+        "Composition builds a UI by combining components into a tree.",
+        "A page component may render a search form and a result list.",
+    ),
+    "state-management": (
+        "State keeps values across renders and lets updates drive the interface.",
+        "A search input can store its current text in component state.",
+    ),
+    "react-effects": (
+        "Effects synchronize a React component with an external system after rendering.",
+        "An effect might subscribe to an event and remove the subscription during cleanup.",
+    ),
+    "dependency-management": (
+        "Dependency management records the libraries a project needs and resolves their versions.",
+        "A package manifest can declare a web framework dependency.",
+    ),
+}
+
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -437,6 +514,8 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     # The observation comes from the index and is deliberately labelled as such.
     outline = {
         "definition": concept.description,
+        "explanation": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[0],
+        "example": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[1],
         "observation": evidence[0]["observation"],
         "evidence_id": evidence[0]["id"],
         "walkthrough": {
