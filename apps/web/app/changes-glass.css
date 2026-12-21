@@ -1,0 +1,6 @@
+
+
+.studio nav[aria-label="Change views"]{display:inline-flex;border:1px solid var(--edge);background:var(--glass);border-radius:28px;gap:3px;padding:5px;box-shadow:var(--shadow);max-width:100%}
+.studio.fg-workspace[data-theme] nav[aria-label="Change views"] .action{background:transparent;color:var(--quiet);border:0;box-shadow:none;border-radius:23px}
+.studio.fg-workspace[data-theme] nav[aria-label="Change views"] .action[aria-current]{background:var(--solid);color:var(--ink);box-shadow:var(--shadow)}
+
