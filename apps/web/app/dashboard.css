@@ -13,3 +13,19 @@
 .studio .dash-board p{margin:5px 0 0}
 .studio .dash-between{display:flex;align-items:center;justify-content:space-between;gap:10px}
 
+
+
+.studio .dash-period,.studio .dash-numbers,.studio .dash-numbers small{display:flex;align-items:center;gap:8px}
+.studio .dash-period{font-size:13px;border-radius:30px;padding:10px 14px;background:var(--glass);box-shadow:var(--shadow)}
+.studio .dash-period svg{width:16px}
+.studio .dash-period select{background:transparent;max-width:100%}
+.studio .dash-numbers{gap:40px;margin:18px 0}
+.studio .dash-numbers small{color:var(--quiet);font-size:13px}
+.studio .dash-numbers small:before{content:"";width:9px;height:9px;background:#8566cf;border-radius:50%}
+.studio .dash-numbers div+div small:before{background:#b6a4ec}
+.studio .dash-numbers strong{font-size:27px;letter-spacing:-.04em}
+.studio .dash-plot{position:relative;margin:34px 0 26px 42px;height:157px}
+.studio .dash-lines{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between}
+.studio .dash-lines div{border-top:1px dashed var(--fg-rule);position:relative}
+.studio .dash-lines small{position:absolute;right:calc(100% + 9px);top:-10px;color:var(--quiet);font-size:12px}
+
