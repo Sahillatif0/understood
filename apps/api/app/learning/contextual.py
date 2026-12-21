@@ -452,8 +452,8 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
             ],
             "technical": [
                 "Identify execution boundaries, assumptions, and dependencies in the excerpt.",
-                "Trace control flow, state changes, and failure paths through the surrounding source.",
-                "Inspect callers and tests for constraints and trade-offs; distinguish inference from evidence.",
+                "Trace control flow, state changes, and failure paths through the source.",
+                "Inspect callers and tests for trade-offs; distinguish inference from evidence.",
             ],
         }[depth],
         "limitation": "The indexed occurrence alone may not describe the full runtime behavior.",
