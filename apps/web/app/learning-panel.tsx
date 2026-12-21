@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
 import { LearningProgress } from "./learning-progress";
+import { LearningQuiz } from "./learning-quiz";
 import {
   buildEvidenceByConcept,
   progressQueryKeysToInvalidate,
@@ -412,6 +413,20 @@ export function LearningPanel({
           </article>
         )}
       </section>
+      <details className="fg-lesson-reading">
+        <summary>Start a multi-question quiz</summary>
+        <LearningQuiz
+          base={base}
+          versionId={versionId}
+          open={open}
+          conceptId={concept?.id}
+          conceptName={concept?.name}
+          sourcePath={sourcePath || undefined}
+          conceptNamesById={Object.fromEntries(
+            (concepts.data?.concepts ?? []).map((item) => [item.id, item.name]),
+          )}
+        />
+      </details>
       {concepts.data && (
         <SourcePractice concepts={concepts.data.concepts} open={open} />
       )}
