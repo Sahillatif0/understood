@@ -439,11 +439,23 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
         "definition": concept.description,
         "observation": evidence[0]["observation"],
         "evidence_id": evidence[0]["id"],
-        "walkthrough": [
-            "Read the surrounding source and identify its inputs.",
-            "Find the operation that illustrates this concept.",
-            "Trace its result and inspect callers before drawing conclusions.",
-        ],
+        "walkthrough": {
+            "simple": [
+                "Read the excerpt and identify the names and values it uses.",
+                "Find the highlighted operation and describe it in your own words.",
+                "Look for the result and follow where it is used next.",
+            ],
+            "detailed": [
+                "Identify the inputs, their sources, and any conditions in this excerpt.",
+                "Trace each relevant operation and its result in execution order.",
+                "Inspect callers and related source before concluding how the feature behaves.",
+            ],
+            "technical": [
+                "Identify execution boundaries, assumptions, and dependencies in the excerpt.",
+                "Trace control flow, state changes, and failure paths through the surrounding source.",
+                "Inspect callers and tests for constraints and trade-offs; distinguish inference from evidence.",
+            ],
+        }[depth],
         "limitation": "The indexed occurrence alone may not describe the full runtime behavior.",
     }
     return {
