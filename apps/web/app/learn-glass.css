@@ -516,3 +516,32 @@
 .studio .reflection-feedback ul {
   margin-block: 14px;
 }
+
+.studio .learn-log {
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  padding: var(--learn-pad);
+}
+.studio .learn-log :is(details, div).border-b {
+  border-color: var(--learn-divider);
+}
+.studio .learn-log :is(details, div).border-b:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.studio .learn-log summary {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  font-weight: 550;
+  padding-block: 5px;
+}
+.studio .learn-log summary::marker {
+  color: var(--violet);
+}
+.studio .learn-log details[open] > .whitespace-pre-wrap {
+  padding: 12px 16px;
+  background: var(--learn-inset);
+  border-radius: 14px;
+}

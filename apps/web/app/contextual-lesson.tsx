@@ -507,7 +507,7 @@ export function LearningHistory({
 }) {
   if (!activity?.attempts.length) return null;
   return (
-    <section className="space-y-3">
+    <section className="learn-log space-y-3">
       <h2 className="text-xl font-semibold">Recent practice</h2>
       {activity.attempts.map((attempt) => (
         <details
@@ -563,7 +563,7 @@ export function LearningReviews({
   });
   if (!activity?.reviews.length) return null;
   return (
-    <section className="space-y-3">
+    <section className="learn-log space-y-3">
       <h2 className="text-xl font-semibold">Review suggestions</h2>
       {activity.reviews.map((item) => (
         <div
