@@ -141,7 +141,7 @@ export function LearningPanel({
   }
 
   return (
-    <div className="space-y-8 p-5">
+    <div className="practice-board">
       <section>
         <h2 className="mb-3 text-lg font-semibold">Concepts</h2>
         {concepts.isPending && (
