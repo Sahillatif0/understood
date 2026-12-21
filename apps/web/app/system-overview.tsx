@@ -455,7 +455,7 @@ export function SystemOverview({
       )}
 
       {section === "runtime" && (
-        <div className="grid gap-4 md:grid-cols-3 text-xs">
+        <div className="system-runtime grid gap-4">
           <div className="rounded-lg border border-line bg-bg/70 p-3 space-y-2">
             <h3 className="font-semibold">Run, Build &amp; Test Commands</h3>
             {runtime.scripts.length === 0 ? (
@@ -474,9 +474,7 @@ export function SystemOverview({
                         {s.source}
                       </button>
                     </div>
-                    <code className="block truncate text-[11px] text-muted">
-                      {s.command}
-                    </code>
+                    <code className="block text-muted">{s.command}</code>
                   </li>
                 ))}
               </ul>

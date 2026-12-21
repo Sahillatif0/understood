@@ -328,3 +328,29 @@
   gap: 6px 10px;
   border-color: var(--explore-rule);
 }
+
+.studio .system-runtime {
+  font-size: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.studio .system-runtime > div {
+  min-width: 0;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 16px;
+}
+.studio .system-runtime li,
+.studio .system-runtime li > div {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.studio .system-runtime li {
+  border-block-start: 1px solid var(--explore-rule);
+  padding-block: 8px;
+}
+.studio .system-runtime :is(code, button) {
+  white-space: pre-wrap;
+  max-width: 100%;
+  font-size: 0.8rem;
+}
