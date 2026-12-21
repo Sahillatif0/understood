@@ -136,7 +136,7 @@ def verify(browser, url, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
-    expect(page.get_by_text("Up next · Functions")).to_be_visible()
+    expect(page.get_by_text("Continue learning · Functions")).to_be_visible()
     page.get_by_role("button", name="Practice", exact=True).click()
     page.get_by_role("button", name="Functions", exact=True).and_(
         page.locator("[aria-pressed]")
