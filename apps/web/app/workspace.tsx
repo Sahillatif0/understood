@@ -1071,6 +1071,7 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
+  const [lessonQuestion, setLessonQuestion] = useState<string>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -1458,6 +1459,8 @@ function ProjectExperience({
                 </div>
               )}
               <CodebaseQA
+                lessonQuestion={lessonQuestion}
+                clearLessonQuestion={() => setLessonQuestion(undefined)}
                 initialView={initialSaved ? "saved" : "ask"}
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
@@ -1565,6 +1568,11 @@ function ProjectExperience({
         )}
         {tab === "Knowledge" && (
           <Knowledge
+            askLesson={(question) => {
+              setLessonQuestion(question);
+              setAtlasView("ask");
+              setTab("Today");
+            }}
             base={base}
             versionId={version.id}
             focus={lesson}

@@ -113,6 +113,7 @@ export function Knowledge({
   openCapability,
   openChanges,
   openHistoricalLesson,
+  askLesson,
 }: {
   base: string;
   versionId?: string;
@@ -123,6 +124,7 @@ export function Knowledge({
   openCapability: (id: string) => void;
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
+  askLesson: (question: string) => void;
 }) {
   const [mode, setMode] = useState<"path" | "concepts" | "practice">("path");
   const concepts = useConcepts(base);
@@ -179,6 +181,7 @@ export function Knowledge({
             </ul>
           </aside>
           <LessonPanel
+            askLesson={askLesson}
             key={JSON.stringify(focus)}
             base={base}
             focus={focus}
@@ -262,7 +265,12 @@ export function Knowledge({
           )}
           {mode === "practice" && versionId && (
             <div className="mt-4">
-              <LearningPanel key={`${base}:${versionId}`} base={base} versionId={versionId} open={open} />
+              <LearningPanel
+                key={`${base}:${versionId}`}
+                base={base}
+                versionId={versionId}
+                open={open}
+              />
             </div>
           )}
           {!!activity.data?.recent.length && (

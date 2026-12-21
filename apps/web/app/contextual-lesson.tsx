@@ -172,6 +172,7 @@ export function LessonPanel({
   choose,
   openCapability,
   openChanges,
+  askLesson,
 }: {
   base: string;
   focus: LessonFocus;
@@ -180,6 +181,7 @@ export function LessonPanel({
   choose: (focus: LessonFocus) => void;
   openCapability: (id: string) => void;
   openChanges: () => void;
+  askLesson: (question: string) => void;
 }) {
   const client = useQueryClient();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
@@ -288,6 +290,18 @@ export function LessonPanel({
           <div className="fg-lesson-hero space-y-2">
             <p className="fg-kicker">Contextual lesson</p>
             <h2 className="text-2xl font-semibold">{lesson.concept.name}</h2>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                const source = lesson.evidence[0];
+                askLesson(
+                  `Explain ${lesson.concept.name} in ${source.path}:${source.start_line} at ${depth} depth. How does it work in this project?`,
+                );
+              }}
+            >
+              Ask about this lesson
+            </button>
             <fieldset disabled={generate.isPending || submit.isPending}>
               <DepthSelect
                 label="Lesson depth"

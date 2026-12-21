@@ -256,8 +256,12 @@ export function CodebaseQA({
   base,
   openInWorkspace,
   initialView = "ask",
+  lessonQuestion,
+  clearLessonQuestion,
 }: {
   initialView?: "ask" | "saved";
+  lessonQuestion?: string;
+  clearLessonQuestion?: () => void;
   repoId: string;
   version: Version;
   snapshots: Version[];
@@ -269,6 +273,9 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
+  useEffect(() => {
+    if (lessonQuestion) setActiveView("ask");
+  }, [lessonQuestion]);
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -282,7 +289,8 @@ export function CodebaseQA({
   const depth = session.depth ?? defaultDepth;
   // Cache notifications are batched; controlled inputs need synchronous feedback.
   const [draft, setDraft] = useState<string>();
-  const input = draft ?? session.input;
+  const currentInput = draft ?? session.input;
+  const input = currentInput || lessonQuestion || "";
   const recent = thread[0];
   const recentCitation =
     session.inspected?.turnId === recent?.id
@@ -514,6 +522,10 @@ export function CodebaseQA({
     event.preventDefault();
     const q = input.trim();
     if (!q || pending) return;
+    if (lessonQuestion && !currentInput) {
+      edit(input);
+      clearLessonQuestion?.();
+    }
     ask.mutate({
       question: q,
       depth,
@@ -601,13 +613,39 @@ export function CodebaseQA({
         hidden={view !== "ask"}
         className="space-y-4 [overflow-wrap:anywhere]"
       >
+        {lessonQuestion && currentInput && (
+          <div role="status" className="space-y-2">
+            <p>Your existing draft is preserved. Suggested lesson question:</p>
+            <p>{lessonQuestion}</p>
+            <button
+              type="button"
+              className="action"
+              onClick={() => {
+                edit(lessonQuestion);
+                clearLessonQuestion?.();
+              }}
+            >
+              Replace draft with lesson question
+            </button>
+            <button
+              type="button"
+              className="action"
+              onClick={clearLessonQuestion}
+            >
+              Dismiss suggestion
+            </button>
+          </div>
+        )}
         <form onSubmit={submit} className="ask-composer flex flex-wrap gap-2">
           <input
             id={`${id}-prompt`}
             type="text"
             maxLength={800}
             value={input}
-            onChange={(event) => edit(event.target.value)}
+            onChange={(event) => {
+              edit(event.target.value);
+              if (!currentInput) clearLessonQuestion?.();
+            }}
             placeholder="Ask a question…"
             aria-label="Ask a question about this repository"
             className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
