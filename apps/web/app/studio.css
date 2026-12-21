@@ -26,3 +26,13 @@ body:has(.studio[data-theme=dark]){background-color:#343145;background-blend-mod
 .studio.fg-workspace[data-theme] #guide-main{margin:0;padding:0;width:100%;max-width:none;min-width:0}
 .studio.fg-workspace[data-theme] #guide-main .fg-page{margin:0;padding:0;width:100%;max-width:none}
 
+
+
+.studio.fg-workspace[data-theme] .action{background:var(--glass);border:1px solid var(--edge);color:var(--ink);border-radius:14px;min-height:36px;padding:7px 14px;box-shadow:var(--shadow);font:550 14px/1.4 var(--fg-sans)}
+.studio.fg-workspace[data-theme] :is(.action[aria-pressed=true],.action.fg-primary,.action.primary,.action.watch-primary){background:var(--violet);color:var(--solid)}
+.studio button:not(:disabled),.studio summary{cursor:pointer}
+.studio.fg-workspace[data-theme] :focus-visible{outline:3px solid var(--violet);outline-offset:3px}
+.studio.fg-workspace[data-theme] :is(button,summary):hover:not(:disabled){filter:brightness(.96)}
+.studio.fg-workspace[data-theme] :is(input,textarea,select) {accent-color:var(--violet);color:var(--ink)}
+.studio option{background:var(--solid);color:var(--ink)}
+
