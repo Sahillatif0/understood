@@ -24,7 +24,8 @@ from app.ingestion.jobs import (
     scoped_job,
 )
 from app.ingestion.models import IngestionError, Language, Snapshot, SourceFile, WorkingTreeSnapshot
-from app.ingestion.worker import _prepare, run_once
+from app.ingestion.worker import INDEX_REVISION, _prepare, run_once
+from app.learning.models import ConceptEvidence, LearningEvent
 from app.repositories import models
 
 pytestmark = pytest.mark.skipif(
@@ -644,3 +645,156 @@ def test_deleted_job_cannot_publish(factory: sessionmaker) -> None:
     with factory.begin() as session:
         assert scoped_job(session, job.id) is None
         assert not publish_snapshot(session, claim, SNAPSHOT)
+
+
+def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
+    factory: sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_text = "def run():\n    return 1\n"
+    test_text = "def test_old():\n    return 0\n"
+    snapshot = Snapshot(
+        "github:example/job-fixture",
+        "job-fixture",
+        "main",
+        "a" * 40,
+        (
+            SourceFile("app.py", Language.PYTHON, app_text, sha256(app_text.encode()).hexdigest()),
+            SourceFile(
+                "tests/test_old.py",
+                Language.PYTHON,
+                test_text,
+                sha256(test_text.encode()).hexdigest(),
+            ),
+        ),
+    )
+    monkeypatch.setattr("app.ingestion.worker.load_github_snapshot", lambda *a, **kw: snapshot)
+
+    with factory.begin() as session:
+        first = enqueue_import(session, URL)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION - 1)
+
+    with factory.begin() as session:
+        version_id = scoped_job(session, first.id).version_id
+        assert version_id is not None
+        assert session.get(models.RepositoryVersion, version_id).index_revision == (
+            INDEX_REVISION - 1
+        )
+        # Simulate stale unlinked evidence left by an older ranking/revision.
+        stale = ConceptEvidence(
+            version_id=version_id,
+            concept_id="modules",
+            path="tests/stale_unlinked.py",
+            start_line=1,
+            end_line=1,
+            explanation="Stale unlinked evidence.",
+            detection_method="static_analysis",
+            confidence="direct",
+            symbol_id=None,
+        )
+        event = LearningEvent(
+            version_id=version_id,
+            concept_id="functions",
+            kind="explored",
+            details={"focus": "run"},
+        )
+        session.add_all([stale, event])
+        session.flush()
+        stale_id = stale.id
+        event_id = event.id
+        enqueue_reindex(session, first.repository_id)
+
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+
+    with factory.begin() as session:
+        repaired = session.get(models.RepositoryVersion, version_id)
+        assert repaired is not None and repaired.index_revision == INDEX_REVISION
+        assert session.get(ConceptEvidence, stale_id) is None
+        assert session.get(LearningEvent, event_id) is not None
+        function_paths = list(
+            session.scalars(
+                select(ConceptEvidence.path).where(
+                    ConceptEvidence.version_id == version_id,
+                    ConceptEvidence.concept_id == "functions",
+                )
+            )
+        )
+        assert "app.py" in function_paths
+
+
+def test_github_worker_reuses_same_repo_analysis_cache_without_cross_repo_leakage(
+    factory: sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stable = "def stable():\n    return 1\n"
+    changed_v1 = "def helper():\n    return 10\n"
+    changed_v2 = "def helper():\n    return 20\n"
+
+    def src(path: str, text: str) -> SourceFile:
+        return SourceFile(path, Language.PYTHON, text, sha256(text.encode()).hexdigest())
+
+    v1 = Snapshot(
+        "github:example/job-fixture",
+        "job-fixture",
+        "main",
+        "1" * 40,
+        (src("stable.py", stable), src("helper.py", changed_v1)),
+    )
+    v2 = Snapshot(
+        "github:example/job-fixture",
+        "job-fixture",
+        "main",
+        "2" * 40,
+        (src("stable.py", stable), src("helper.py", changed_v2)),
+    )
+    other_url = "https://github.com/example/other-job-fixture"
+    other = Snapshot(
+        "github:example/other-job-fixture",
+        "other-job-fixture",
+        "main",
+        "3" * 40,
+        (src("stable.py", stable),),
+    )
+
+    current = [v1]
+    monkeypatch.setattr("app.ingestion.worker.load_github_snapshot", lambda *a, **kw: current[0])
+
+    with factory.begin() as session:
+        first = enqueue_import(session, URL)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+    with factory.begin() as session:
+        job_one = scoped_job(session, first.id)
+        assert job_one.indexing_metrics["files"] == 2
+        assert job_one.indexing_metrics["parsed"] == 2
+        assert job_one.indexing_metrics["reused"] == 0
+        assert session.scalar(select(func.count()).select_from(FileAnalysisCache)) == 2
+        second = enqueue_reindex(session, first.repository_id)
+
+    current[0] = v2
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+    with factory.begin() as session:
+        job_two = scoped_job(session, second.id)
+        assert job_two.indexing_metrics["files"] == 2
+        assert job_two.indexing_metrics["parsed"] == 1
+        assert job_two.indexing_metrics["reused"] == 1
+        assert session.scalar(select(func.count()).select_from(FileAnalysisCache)) == 3
+        other_job = enqueue_import(session, other_url)
+
+    current[0] = other
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+    with factory.begin() as session:
+        job_other = scoped_job(session, other_job.id)
+        assert job_other.indexing_metrics["files"] == 1
+        assert job_other.indexing_metrics["parsed"] == 1
+        assert job_other.indexing_metrics["reused"] == 0
+        assert session.scalar(select(func.count()).select_from(FileAnalysisCache)) == 4
+        mismatched = enqueue_reindex(session, other_job.repository_id)
+
+    # Return a snapshot belonging to the first repository while processing the second.
+    current[0] = v1
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+    with factory.begin() as session:
+        failed = scoped_job(session, mismatched.id)
+        assert failed.status == "failed"
+        assert (
+            failed.error_message == "The fetched snapshot did not match the requested repository."
+        )
+        assert session.scalar(select(func.count()).select_from(FileAnalysisCache)) == 4

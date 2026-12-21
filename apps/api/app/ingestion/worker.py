@@ -21,13 +21,14 @@ from app.ingestion.models import IngestionError, Language, Snapshot
 from app.ingestion.models import SourceFile as SnapshotFile
 from app.intelligence.providers import remote_source_allowed
 from app.learning.indexing import extract_concepts, persist_concepts
+from app.learning.models import ConceptEvidence
 from app.repositories.models import RepositoryVersion, SourceFile
 from app.retrieval.index import index_snapshot
 
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
-INDEX_REVISION = 3
+INDEX_REVISION = 4
 
 
 def run_once(
@@ -56,12 +57,17 @@ def run_once(
             snapshot = load_demo_snapshot(claim.branch)
         else:
             snapshot = load_github_snapshot(claim.url, branch=claim.branch)
+            if snapshot.source_key != claim.source_key:
+                raise IngestionError("The fetched snapshot did not match the requested repository.")
         writer = None
         if prepare_projection is not None:
             with factory.begin() as session:
                 if not advance_stage(session, claim, "parsing"):
                     return True
-            if claim.source_key.startswith("local:"):
+            uses_analysis_cache = claim.source_key.startswith("local:") or (
+                claim.source_key.startswith("github:") and prepare_projection is _prepare
+            )
+            if uses_analysis_cache:
                 with factory.begin() as session:
                     analyses, reused = cached_analyses(session, claim.repository_id, snapshot)
                 projection = prepare_snapshot(snapshot, analyses=analyses)
@@ -78,8 +84,10 @@ def run_once(
                     "reused": reused,
                     "prepare_ms": round((monotonic() - started) * 1000),
                 }
+                source_label = "Local" if claim.source_key.startswith("local:") else "GitHub"
                 logger.info(
-                    "Local analysis: %s parsed, %s reused, %s ms",
+                    "%s analysis: %s parsed, %s reused, %s ms",
+                    source_label,
                     indexing_metrics["parsed"],
                     indexing_metrics["reused"],
                     indexing_metrics["prepare_ms"],
@@ -178,8 +186,10 @@ def _repair(
         ),
     )
     write = prepare(snapshot)
-    # Node removal cascades to stale edges and symbol evidence. The writer
-    # rebuilds both in the same transaction as the index revision update.
+    # Node removal cascades to stale edges and symbol-linked evidence. Delete
+    # all concept evidence for this version too so unlinked stale rows cannot
+    # survive insert-on-conflict-do-nothing when ranking/selection changes.
+    session.execute(delete(ConceptEvidence).where(ConceptEvidence.version_id == version.id))
     session.execute(delete(GraphNode).where(GraphNode.version_id == version.id))
     write(session, version.id)
 
