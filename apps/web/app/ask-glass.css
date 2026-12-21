@@ -1,0 +1,16 @@
+.studio.fg-workspace [data-workbench-ask] {
+  --ask-stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+  --ask-tint: color-mix(in srgb, var(--solid) 62%, transparent);
+  --ask-accent: color-mix(in srgb, var(--violet) 68%, var(--ink));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.studio [data-workbench-ask] > div:first-child {
+  border: none;
+  padding: 0;
+}
+.studio [data-workbench-ask] > [role="tabpanel"] {
+  min-width: 0;
+}
