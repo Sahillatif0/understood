@@ -73,3 +73,18 @@
  font:500 .84rem/1.4 var(--explore-font)
 }
 .studio .capability-map .atlas-role-filter button[aria-pressed=true]{background:var(--explore-tint);color:var(--explore-active);border-color:var(--violet)}
+
+.studio .capability-map input[type=search], .studio .capability-map input[placeholder] {
+ min-height:40px;
+ max-width:100%;
+ border-radius:14px;
+ border:1px solid var(--explore-rule);
+ padding:9px 13px;
+ background:var(--solid);
+ color:var(--ink);
+ font-size:.9rem;
+}
+.studio :is(.capability-map, .fg-system-overview,.fg-understand-overview,.screen-walkthrough,.visual-decision) :is(button,summary,input,select):focus-visible{
+ outline:3px solid var(--violet);outline-offset:2px;
+}
+.studio .atlas-toolbar details[open]{flex-basis:100%}
