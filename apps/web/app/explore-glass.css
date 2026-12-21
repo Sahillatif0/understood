@@ -17,3 +17,20 @@
  padding:clamp(14px,2vw,26px);
  box-shadow:var(--shadow);
 }
+
+.studio .capability-map :is(.atlas-purpose, blockquote, .atlas-entry-intro) {
+ margin-inline:0; max-inline-size:72ch;
+ font: 450 .96rem/1.55 var(--explore-font);
+ letter-spacing:-.012em;
+ color:var(--ink);
+}
+.studio .capability-map :is(.atlas-eyebrow, .atlas-evidence-note, .atlas-disclosure){
+ color: var(--quiet);
+ font: 550 .82rem/1.5 var(--explore-font);
+ text-transform:none;
+ letter-spacing:normal;
+}
+.studio .capability-map .fg-source-link{
+ color:var(--explore-active);
+ text-underline-offset:.2em;
+}
