@@ -8,6 +8,7 @@ import "./workbench-layout.css";
 import "./beta-workbench.css";
 import "./studio.css";
 import "./dashboard.css";
+import "./changes-glass.css";
 import "./ask-glass.css";
 import "./learn-glass.css";
 import "./explore-glass.css";
