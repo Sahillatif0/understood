@@ -4,3 +4,12 @@
 .studio.fg-workspace[data-theme] nav[aria-label="Change views"] .action{background:transparent;color:var(--quiet);border:0;box-shadow:none;border-radius:23px}
 .studio.fg-workspace[data-theme] nav[aria-label="Change views"] .action[aria-current]{background:var(--solid);color:var(--ink);box-shadow:var(--shadow)}
 
+
+
+.studio.fg-workspace .fg-change-intro{border:0;background:none;padding:8px 0 18px;color:var(--ink)}
+.studio.fg-workspace .fg-change-intro h1,.studio .watch-page-heading h1{font:650 clamp(23px,2.4vw,34px)/1.2 var(--fg-sans);letter-spacing:-.035em;color:var(--ink)}
+.studio .fg-change-intro p,.studio .fg-selected-branch{color:var(--quiet)}
+.studio.fg-workspace .fg-snapshot-controls{background:var(--glass);padding:16px;border:1px solid var(--edge);border-radius:20px;box-shadow:var(--shadow);color:var(--ink)}
+.studio .fg-snapshot-controls select{border-radius:12px;background:var(--solid);border-color:var(--fg-rule);padding:9px;min-width:0;max-width:100%}
+.studio .fg-compare-arrow{color:var(--violet)}
+
