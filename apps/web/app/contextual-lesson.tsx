@@ -10,9 +10,14 @@ import {
   MembershipPrediction,
 } from "./field-experiments";
 import { collectionFilter, filterBehavior } from "./source-behavior";
-import { DepthSelect } from "./teaching";
+import { type Depth, DepthSelect } from "./teaching";
 
-export type LessonFocus = { id: string; path?: string; line?: number };
+export type LessonFocus = {
+  id: string;
+  path?: string;
+  line?: number;
+  depth?: Depth;
+};
 type Evidence = {
   id: string;
   path: string;
@@ -177,7 +182,9 @@ export function LessonPanel({
   openChanges: () => void;
 }) {
   const client = useQueryClient();
-  const { depth, setDepth } = useDepth();
+  const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
+  const [selectedDepth, setDepth] = useState<Depth>();
+  const depth = selectedDepth ?? focus.depth ?? defaultDepth;
   const root = `${base}/learning/${encodeURIComponent(focus.id)}`;
   const params = new URLSearchParams();
   if (focus.path) params.set("path", focus.path);
@@ -281,7 +288,16 @@ export function LessonPanel({
           <div className="fg-lesson-hero space-y-2">
             <p className="fg-kicker">Contextual lesson</p>
             <h2 className="text-2xl font-semibold">{lesson.concept.name}</h2>
-            <DepthSelect label="Lesson depth" value={depth} change={setDepth} />
+            <fieldset disabled={generate.isPending || submit.isPending}>
+              <DepthSelect
+                label="Lesson depth"
+                value={depth}
+                change={(next) => {
+                  setDepth(next);
+                  setDefaultDepth(next);
+                }}
+              />
+            </fieldset>
             <p className="fg-lesson-lede">
               {detail?.meaning ?? lesson.concept.description}
             </p>
