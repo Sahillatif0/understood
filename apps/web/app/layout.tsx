@@ -7,6 +7,10 @@ import "./workspace-refresh.css";
 import "./workbench-layout.css";
 import "./beta-workbench.css";
 import "./studio.css";
+import "./dashboard.css";
+import "./ask-glass.css";
+import "./learn-glass.css";
+import "./explore-glass.css";
 
 export const metadata: Metadata = {
   title: "Understood",
