@@ -680,3 +680,57 @@
   color: var(--explore-active);
   border-radius: 12px;
 }
+
+@media (max-width: 640px) {
+  .studio.fg-workspace[data-theme]
+    :is(.fg-system-overview, .fg-understand-overview)
+    > :is(.system-header, [role="tablist"]) {
+    width: 100%;
+  }
+  .studio.fg-workspace[data-theme]
+    :is(
+      .atlas-surfaces,
+      .fg-system-overview [role="tablist"],
+      .fg-understand-overview > [role="tablist"]
+    )
+    > button {
+    flex: 1 1 auto;
+    max-width: 100%;
+    padding: 9px 10px;
+    white-space: normal;
+    min-height: 42px;
+    font-size: 0.83rem;
+  }
+  .studio .capability-map .atlas-feature-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .studio .screen-walkthrough .journey-map {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .studio .screen-walkthrough .journey-map__line {
+    display: none;
+  }
+  .studio .screen-walkthrough .journey-node {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 3px 10px;
+    justify-items: start;
+    text-align: start;
+    padding: 10px;
+  }
+  .studio .screen-walkthrough .journey-node svg {
+    grid-row: span 2;
+    width: 42px;
+  }
+  .studio .screen-walkthrough .journey-node span {
+    display: block;
+    min-width: 0;
+  }
+  .studio .screen-walkthrough .journey-controls button {
+    min-height: 44px;
+  }
+  .studio .visual-decision__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
