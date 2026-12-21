@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import { SourcePractice } from "./source-practice";
 
 type Evidence = {
   path: string;
@@ -376,6 +377,9 @@ export function LearningPanel({
           </article>
         )}
       </section>
+      {concepts.data && (
+        <SourcePractice concepts={concepts.data.concepts} open={open} />
+      )}
       <section className="space-y-2 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Review schedule</h2>
         {reviews.error && (
