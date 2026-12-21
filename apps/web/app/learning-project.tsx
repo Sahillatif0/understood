@@ -113,7 +113,7 @@ export function LearningProject({
             These candidates are derived from indexed source.
           </p>
           <ul>
-            {features.map((feature) => (
+            {features.slice(0, 6).map((feature) => (
               <li key={feature.id}>
                 <button
                   type="button"
@@ -128,6 +128,29 @@ export function LearningProject({
               </li>
             ))}
           </ul>
+          {features.length > 6 && (
+            <details>
+              <summary>
+                Show {features.length - 6} more project features
+              </summary>
+              <ul>
+                {features.slice(6).map((feature) => (
+                  <li key={feature.id}>
+                    <button
+                      type="button"
+                      onClick={() => openCapability(feature.id)}
+                    >
+                      <span>
+                        <strong>{feature.name}</strong>
+                        <small>{feature.description}</small>
+                      </span>
+                      <span aria-hidden="true">↗</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </section>
       )}
       {!!architecture?.components.length && (
