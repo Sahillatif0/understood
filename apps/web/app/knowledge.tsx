@@ -13,6 +13,7 @@ import {
 } from "./contextual-lesson";
 import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
+import { LearnHomeProgress } from "./learn-home-progress";
 import { LearningPanel } from "./learning-panel";
 import { LearningPath } from "./learning-path";
 import { LearningProject } from "./learning-project";
@@ -60,50 +61,6 @@ const statusLabels: Record<string, string> = {
   demonstrated: "Demonstrated in an exercise",
 };
 
-function nextLesson(concepts: Concept[], activity: Activity) {
-  const review = activity.reviews.find((item) =>
-    concepts.some((concept) => concept.id === item.concept_id),
-  );
-  if (review) {
-    return {
-      focus: { id: review.concept_id, ...review.focus },
-      title: review.name,
-      reason:
-        review.reason === "source_changed"
-          ? "The source changed since your last review."
-          : "Your next review is due.",
-    };
-  }
-  const unfinished = activity.recent.find(
-    (item) =>
-      activity.states[item.id] === "explored" &&
-      concepts.some((concept) => concept.id === item.id),
-  );
-  if (unfinished) {
-    return {
-      focus: { id: unfinished.id },
-      title: unfinished.name,
-      reason: "Try the exercise for a concept you recently explored.",
-    };
-  }
-  const candidates = concepts.filter(
-    (topic) => !activity.states[topic.id] && topic.evidence.length > 0,
-  );
-  const topic =
-    candidates.find((candidate) =>
-      candidate.prerequisites.every((id) =>
-        ["practiced", "demonstrated"].includes(activity.states[id] ?? ""),
-      ),
-    ) ?? candidates[0];
-  return (
-    topic && {
-      title: topic.name,
-      focus: { id: topic.id },
-      reason: "Start a new concept with an example from this snapshot.",
-    }
-  );
-}
-
 export function Knowledge({
   base,
   versionId,
@@ -144,16 +101,7 @@ export function Knowledge({
     );
   });
   const categories = [...new Set(topics.map((topic) => topic.category))].sort();
-  const practiced =
-    concepts.data?.concepts.filter(({ id }) => {
-      const state = activity.data?.states[id];
-      return state === "practiced" || state === "demonstrated";
-    }).length ?? 0;
   const error = concepts.error ?? activity.error;
-  const next =
-    concepts.data &&
-    activity.data &&
-    nextLesson(concepts.data.concepts, activity.data);
   return (
     <div className="learn-library space-y-7">
       {error && (
@@ -221,33 +169,12 @@ export function Knowledge({
               Learn from changes
             </button>
           </nav>
-          {activity.data &&
-            concepts.data &&
-            concepts.data.concepts.length > 0 && (
-              <div className="learn-progress">
-                <strong>Concepts practiced</strong>
-                <span>
-                  {practiced} of {concepts.data.concepts.length}
-                </span>
-                <progress
-                  aria-label="Concepts practiced"
-                  value={practiced}
-                  max={concepts.data.concepts.length}
-                />
-              </div>
-            )}
-          {next && mode === "path" && !search && (
-            <div className="learn-next">
-              <h3 className="font-semibold">Up next · {next.title}</h3>
-              <p className="text-sm text-muted">{next.reason}</p>
-              <button
-                type="button"
-                className="action fg-primary"
-                onClick={() => choose(next.focus)}
-              >
-                Open suggested lesson
-              </button>
-            </div>
+          {mode === "path" && concepts.data && (
+            <LearnHomeProgress
+              base={base}
+              topics={concepts.data.concepts}
+              choose={choose}
+            />
           )}
           {mode === "path" && (
             <LearningProject

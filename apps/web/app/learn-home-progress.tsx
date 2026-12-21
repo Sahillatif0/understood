@@ -2,7 +2,7 @@
 
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 
-type Topic = { id: string; name: string };
+type Topic = { id: string; name: string; prerequisites: string[] };
 
 /** Suggestions use the current index and recorded project learning activity. */
 export function LearnHomeProgress({
@@ -28,7 +28,15 @@ export function LearnHomeProgress({
   const recent = data.recent.find(
     (topic) => indexed.has(topic.id) && data.states[topic.id] === "explored",
   );
-  const next = topics.find((topic) => !data.states[topic.id]);
+  const unstarted = topics.filter((topic) => !data.states[topic.id]);
+  const next =
+    unstarted.find((topic) =>
+      topic.prerequisites.every(
+        (id) =>
+          !indexed.has(id) ||
+          ["practiced", "demonstrated"].includes(data.states[id] ?? ""),
+      ),
+    ) ?? unstarted[0];
   const focus = review
     ? { id: review.concept_id, ...review.focus }
     : recent
