@@ -666,15 +666,17 @@ export function CodebaseQA({
     // Query cache updates synchronously even when React has not rendered the
     // latest scope choice yet. Respect a just-clicked clear or scope button.
     const latest = client.getQueryData<Session>(sessionKey);
-    const selectedMode = usingLessonScope
-      ? (latest?.lessonScope?.mode ?? sourceMode)
+    const latestLessonScope = latest?.lessonScope;
+    const selectedMode = latestLessonScope
+      ? latestLessonScope.mode
       : latest?.scopeChoice?.turnId === recent?.id
         ? latest.scopeChoice.mode
         : sourceMode;
+    const selectedSource = latestLessonScope?.source ?? activeSource;
     ask.mutate({
       question: q,
       depth,
-      source: selectedMode !== "none" ? activeSource : undefined,
+      source: selectedMode !== "none" ? selectedSource : undefined,
       mode: selectedMode,
     });
   };
