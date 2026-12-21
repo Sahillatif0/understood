@@ -1,143 +1,259 @@
-
-.studio :is(.capability-map, .fg-system-overview, .fg-understand-overview, .fg-feature, .screen-walkthrough, .visual-journey, .visual-decision) {
- --explore-tint: color-mix(in srgb, var(--violet) 12%, transparent);
- --explore-rule: color-mix(in srgb, var(--quiet) 20%, transparent);
- --explore-active: color-mix(in srgb, var(--ink) 55%, var(--violet));
- --explore-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
- min-inline-size: 0;
- color:var(--ink);
- font-family:var(--explore-font);
- overflow-wrap:anywhere;
+.studio
+  :is(
+    .capability-map,
+    .fg-system-overview,
+    .fg-understand-overview,
+    .fg-feature,
+    .screen-walkthrough,
+    .visual-journey,
+    .visual-decision
+  ) {
+  --explore-tint: color-mix(in srgb, var(--violet) 12%, transparent);
+  --explore-rule: color-mix(in srgb, var(--quiet) 20%, transparent);
+  --explore-active: color-mix(in srgb, var(--ink) 55%, var(--violet));
+  --explore-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  min-inline-size: 0;
+  color: var(--ink);
+  font-family: var(--explore-font);
+  overflow-wrap: anywhere;
 }
 .studio .fg-lesson-entry .capability-map,
 .studio .fg-lesson-entry .fg-system-overview {
- background: var(--glass);
- border:1px solid var(--edge);
- border-radius:24px;
- padding:clamp(14px,2vw,26px);
- box-shadow:var(--shadow);
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  padding: clamp(14px, 2vw, 26px);
+  box-shadow: var(--shadow);
 }
 
 .studio .capability-map :is(.atlas-purpose, blockquote, .atlas-entry-intro) {
- margin-inline:0; max-inline-size:72ch;
- font: 450 .96rem/1.55 var(--explore-font);
- letter-spacing:-.012em;
- color:var(--ink);
+  margin-inline: 0;
+  max-inline-size: 72ch;
+  font: 450 0.96rem / 1.55 var(--explore-font);
+  letter-spacing: -0.012em;
+  color: var(--ink);
 }
-.studio .capability-map :is(.atlas-eyebrow, .atlas-evidence-note, .atlas-disclosure){
- color: var(--quiet);
- font: 550 .82rem/1.5 var(--explore-font);
- text-transform:none;
- letter-spacing:normal;
+.studio
+  .capability-map
+  :is(.atlas-eyebrow, .atlas-evidence-note, .atlas-disclosure) {
+  color: var(--quiet);
+  font: 550 0.82rem / 1.5 var(--explore-font);
+  text-transform: none;
+  letter-spacing: normal;
 }
-.studio .capability-map .fg-source-link{
- color:var(--explore-active);
- text-underline-offset:.2em;
+.studio .capability-map .fg-source-link {
+  color: var(--explore-active);
+  text-underline-offset: 0.2em;
 }
 
-.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) {
- display:flex;
- flex-wrap:wrap;
- gap:4px;
- max-width:100%;
- width:fit-content;
- min-inline-size:0;
- padding:5px;
- background:var(--glass);
- border:1px solid var(--edge);
- border-radius:22px;
- box-shadow:var(--shadow);
+.studio
+  :is(
+    .atlas-surfaces,
+    .journey-depth,
+    .fg-system-overview [role="tablist"],
+    .fg-understand-overview > [role="tablist"]
+  ) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+  width: fit-content;
+  min-inline-size: 0;
+  padding: 5px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
 }
-.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) > button {
- background:transparent;
- border:0;
- border-radius:18px;
- padding:8px 14px;
- color:var(--quiet);
- font: 520 .875rem/1.4 var(--explore-font);
- box-shadow:none;
+.studio
+  :is(
+    .atlas-surfaces,
+    .journey-depth,
+    .fg-system-overview [role="tablist"],
+    .fg-understand-overview > [role="tablist"]
+  )
+  > button {
+  background: transparent;
+  border: 0;
+  border-radius: 18px;
+  padding: 8px 14px;
+  color: var(--quiet);
+  font: 520 0.875rem / 1.4 var(--explore-font);
+  box-shadow: none;
 }
-.studio :is(.atlas-surfaces, .journey-depth, .fg-system-overview [role="tablist"], .fg-understand-overview > [role="tablist"]) > button:is([aria-selected=true],[aria-pressed=true]){
- background:var(--solid);
- color:var(--ink);
- box-shadow:var(--shadow);
+.studio
+  :is(
+    .atlas-surfaces,
+    .journey-depth,
+    .fg-system-overview [role="tablist"],
+    .fg-understand-overview > [role="tablist"]
+  )
+  > button:is([aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--solid);
+  color: var(--ink);
+  box-shadow: var(--shadow);
 }
-.studio .atlas-surfaces button span {color:var(--explore-active);background:var(--explore-tint);border-radius:12px;padding:2px 7px;font-variant-numeric:tabular-nums}
+.studio .atlas-surfaces button span {
+  color: var(--explore-active);
+  background: var(--explore-tint);
+  border-radius: 12px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
 
-.studio .capability-map .atlas-role-filter{min-inline-size:0;gap:6px;flex-wrap:wrap}
-.studio .capability-map .atlas-role-filter button{
- border:1px solid var(--explore-rule);
- color:var(--quiet);
- border-radius:18px;
- background:transparent; padding:7px 13px;
- font:500 .84rem/1.4 var(--explore-font)
+.studio .capability-map .atlas-role-filter {
+  min-inline-size: 0;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-.studio .capability-map .atlas-role-filter button[aria-pressed=true]{background:var(--explore-tint);color:var(--explore-active);border-color:var(--violet)}
+.studio .capability-map .atlas-role-filter button {
+  border: 1px solid var(--explore-rule);
+  color: var(--quiet);
+  border-radius: 18px;
+  background: transparent;
+  padding: 7px 13px;
+  font: 500 0.84rem / 1.4 var(--explore-font);
+}
+.studio .capability-map .atlas-role-filter button[aria-pressed="true"] {
+  background: var(--explore-tint);
+  color: var(--explore-active);
+  border-color: var(--violet);
+}
 
-.studio .capability-map input[type=search], .studio .capability-map input[placeholder] {
- min-height:40px;
- max-width:100%;
- border-radius:14px;
- border:1px solid var(--explore-rule);
- padding:9px 13px;
- background:var(--solid);
- color:var(--ink);
- font-size:.9rem;
+.studio .capability-map input[type="search"],
+.studio .capability-map input[placeholder] {
+  min-height: 40px;
+  max-width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--explore-rule);
+  padding: 9px 13px;
+  background: var(--solid);
+  color: var(--ink);
+  font-size: 0.9rem;
 }
-.studio :is(.capability-map, .fg-system-overview,.fg-understand-overview,.screen-walkthrough,.visual-decision) :is(button,summary,input,select):focus-visible{
- outline:3px solid var(--violet);outline-offset:2px;
+.studio
+  :is(
+    .capability-map,
+    .fg-system-overview,
+    .fg-understand-overview,
+    .screen-walkthrough,
+    .visual-decision
+  )
+  :is(button, summary, input, select):focus-visible {
+  outline: 3px solid var(--violet);
+  outline-offset: 2px;
 }
-.studio .atlas-toolbar details[open]{flex-basis:100%}
+.studio .atlas-toolbar details[open] {
+  flex-basis: 100%;
+}
 
 .studio .capability-map .atlas-feature-layout {
- gap:18px; border-color:var(--explore-rule);padding-block-start:16px;
+  gap: 18px;
+  border-color: var(--explore-rule);
+  padding-block-start: 16px;
 }
 .studio .capability-map .atlas-feature-layout .atlas-feature-choice {
- padding:12px 14px;
- border:1px solid transparent;
- border-radius:14px;
- font:520 .95rem/1.4 var(--explore-font);
- color:var(--ink);text-align:start;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  font: 520 0.95rem / 1.4 var(--explore-font);
+  color: var(--ink);
+  text-align: start;
 }
-.studio .capability-map .atlas-feature-layout[data-started=false] .atlas-feature-choice[aria-pressed=true] {
- color:var(--explore-active);background:var(--explore-tint);border-color:var(--edge);
+.studio
+  .capability-map
+  .atlas-feature-layout[data-started="false"]
+  .atlas-feature-choice[aria-pressed="true"] {
+  color: var(--explore-active);
+  background: var(--explore-tint);
+  border-color: var(--edge);
 }
-.studio .capability-map .atlas-feature-layout[data-started=false] .atlas-feature-preview {
- background:var(--glass);border:1px solid var(--edge);border-radius:20px;
- padding:clamp(14px,2vw,24px); color:var(--ink);box-shadow:var(--shadow);
+.studio
+  .capability-map
+  .atlas-feature-layout[data-started="false"]
+  .atlas-feature-preview {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  padding: clamp(14px, 2vw, 24px);
+  color: var(--ink);
+  box-shadow: var(--shadow);
 }
 .studio .capability-map .atlas-feature-preview h3 {
- font:620 clamp(1.12rem,2vw,1.4rem)/1.3 var(--explore-font);
- letter-spacing:-.025em;
+  font: 620 clamp(1.12rem, 2vw, 1.4rem) / 1.3 var(--explore-font);
+  letter-spacing: -0.025em;
 }
 
 .studio .capability-map .atlas-entry-art {
- border:0;
- background:radial-gradient(var(--explore-rule) .65px,transparent .9px) 0 0/12px 12px;
- border-radius:16px;
- padding:12px;
- color:var(--ink);
+  border: 0;
+  background:
+    radial-gradient(var(--explore-rule) 0.65px, transparent 0.9px) 0 0 / 12px
+    12px;
+  border-radius: 16px;
+  padding: 12px;
+  color: var(--ink);
 }
-.studio .atlas-entry-art > :is(div,figcaption){
- border:1px solid var(--edge);
- border-radius:14px;
- background:var(--solid);
- color:var(--ink);
- padding:12px;
+.studio .atlas-entry-art > :is(div, figcaption) {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--solid);
+  color: var(--ink);
+  padding: 12px;
 }
-.studio .atlas-entry-art svg path{stroke:var(--explore-active)}
-.studio .atlas-entry-art strong{font:600 .9rem/1.4 var(--explore-font);color:var(--ink)}
-.studio .atlas-entry-art code{font-size:.82rem;color:var(--quiet);white-space:normal}
+.studio .atlas-entry-art svg path {
+  stroke: var(--explore-active);
+}
+.studio .atlas-entry-art strong {
+  font: 600 0.9rem / 1.4 var(--explore-font);
+  color: var(--ink);
+}
+.studio .atlas-entry-art code {
+  font-size: 0.82rem;
+  color: var(--quiet);
+  white-space: normal;
+}
 
-.studio .fg-lesson-entry .atlas-start, .studio .atlas-general-lesson {
- background:var(--glass);
- border:1px solid var(--edge);
- border-radius:18px;
- padding:clamp(15px,2vw,24px);
- color:var(--ink)
+.studio .fg-lesson-entry .atlas-start,
+.studio .atlas-general-lesson {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: clamp(15px, 2vw, 24px);
+  color: var(--ink);
 }
-.studio .fg-lesson-entry .atlas-start h3,.studio .atlas-general-lesson > h3{
- font:620 1.12rem/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
- color:var(--ink);letter-spacing:-.025em
+.studio .fg-lesson-entry .atlas-start h3,
+.studio .atlas-general-lesson > h3 {
+  font:
+    620 1.12rem / 1.35 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+  letter-spacing: -0.025em;
 }
-.studio .fg-lesson-entry .atlas-start p{color:var(--quiet);font-size:.94rem;max-width:65ch}
+.studio .fg-lesson-entry .atlas-start p {
+  color: var(--quiet);
+  font-size: 0.94rem;
+  max-width: 65ch;
+}
+
+.studio .fg-system-overview .system-header {
+  border-color: var(--explore-rule);
+  padding-block-end: 18px;
+  gap: 16px;
+}
+.studio .fg-system-overview .system-header h2 {
+  color: var(--ink);
+  font: 640 1.28rem / 1.36 var(--explore-font);
+  letter-spacing: -0.03em;
+}
+.studio .system-header p {
+  font: 450 0.85rem / 1.5 var(--explore-font);
+  color: var(--quiet);
+}
+.studio .system-header .fg-kicker {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--explore-active);
+  font-weight: 580;
+}

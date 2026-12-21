@@ -136,10 +136,10 @@ export function SystemOverview({
       className="fg-system-overview space-y-4 rounded-xl border border-line bg-panel/60 p-5"
       aria-label="Whole-system architecture and runtime map"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+      <div className="system-header flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
         <div>
           <p className="fg-kicker text-xs uppercase tracking-wider text-muted">
-            Whole-repository mental model
+            Project overview
           </p>
           <h2 className="text-xl font-semibold">
             System Architecture, Data &amp; Runtime
