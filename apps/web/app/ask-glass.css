@@ -357,3 +357,26 @@
   line-height: 1.5;
   margin-top: 4px;
 }
+.studio .source-browser {
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  overflow: clip;
+}
+.studio .source-browser > aside {
+  background: color-mix(in srgb, var(--solid) 32%, transparent);
+  padding: 18px 15px;
+}
+.studio .source-browser > aside h2 {
+  font-size: 1rem;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.studio .source-browser > aside input {
+  max-width: 100%;
+  background: var(--solid);
+  border-radius: 12px;
+  color: var(--ink);
+  font: 400 0.86rem / 1.5 var(--fg-mono);
+}

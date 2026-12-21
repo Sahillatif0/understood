@@ -159,7 +159,7 @@ export function SourceExplorer({
   };
 
   return (
-    <div className="grid min-w-0 xl:grid-cols-[225px_minmax(0,1fr)]">
+    <div className="source-browser grid min-w-0 xl:grid-cols-[245px_minmax(0,1fr)]">
       <aside className="border-b border-line p-4 xl:border-r xl:border-b-0">
         <h2 className="mb-3 text-sm font-semibold">Files</h2>
         <label className="field">
