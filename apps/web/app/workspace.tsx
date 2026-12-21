@@ -26,7 +26,11 @@ import { useAppearance } from "./appearance";
 import { BehaviorWatch, type WatchSeed } from "./behavior-watch";
 import { CodeDrawer } from "./code-drawer";
 import { CodeGuide } from "./code-guide";
-import { CodebaseQA } from "./codebase-qa";
+import {
+  CodebaseQA,
+  type LessonQuestion,
+  type LessonReturn,
+} from "./codebase-qa";
 import { type LessonFocus, useLearningActivity } from "./contextual-lesson";
 import { Dashboard } from "./dashboard";
 import { DepthProvider, useDepth } from "./depth-context";
@@ -79,6 +83,24 @@ export function normalizeSourceLocation(
   if (!path?.trim()) return undefined;
   const safeLine = Number.isFinite(line) && line >= 1 ? Math.floor(line) : 1;
   return { path, line: safeLine };
+}
+
+export function resolveLessonSource(
+  question: string,
+  focus?: LessonFocus,
+): SourceLocation | undefined {
+  const match = question.match(
+    /\bin\s+(.+):(\d+)\s+at\s+(?:simple|detailed|technical)\s+depth\./i,
+  );
+  const parsed = match
+    ? normalizeSourceLocation(match[1], Number(match[2]))
+    : undefined;
+  if (focus?.path) {
+    const line =
+      focus.line ?? (parsed && parsed.path === focus.path ? parsed.line : 1);
+    return normalizeSourceLocation(focus.path, line);
+  }
+  return parsed;
 }
 
 export function resolveSnapshotSourceNavigation({
@@ -1156,10 +1178,8 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
-  const [lessonQuestion, setLessonQuestion] = useState<{
-    question: string;
-    depth: Depth;
-  }>();
+  const [lessonQuestion, setLessonQuestion] = useState<LessonQuestion>();
+  const [lessonReturn, setLessonReturn] = useState<LessonReturn>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -1551,6 +1571,18 @@ function ProjectExperience({
               <CodebaseQA
                 lessonQuestion={lessonQuestion}
                 clearLessonQuestion={() => setLessonQuestion(undefined)}
+                lessonReturn={lessonReturn}
+                onBackToLesson={() => {
+                  if (!lessonReturn) return;
+                  setLesson({
+                    id: lessonReturn.id,
+                    ...(lessonReturn.path ? { path: lessonReturn.path } : {}),
+                    ...(lessonReturn.line ? { line: lessonReturn.line } : {}),
+                    depth: lessonReturn.depth,
+                  });
+                  setLessonReturn(undefined);
+                  setTab("Knowledge");
+                }}
                 initialView={initialSaved ? "saved" : "ask"}
                 key={`qa:${repository.id}:${base}`}
                 repoId={repository.id}
@@ -1659,7 +1691,20 @@ function ProjectExperience({
         {tab === "Knowledge" && (
           <Knowledge
             askLesson={(question, depth) => {
-              setLessonQuestion({ question, depth });
+              const source = resolveLessonSource(question, lesson);
+              setLessonQuestion({
+                question,
+                depth,
+                ...(source ? { source } : {}),
+              });
+              if (lesson) {
+                setLessonReturn({
+                  id: lesson.id,
+                  ...(lesson.path ? { path: lesson.path } : {}),
+                  ...(lesson.line ? { line: lesson.line } : {}),
+                  depth,
+                });
+              }
               setAtlasView("ask");
               setTab("Today");
             }}

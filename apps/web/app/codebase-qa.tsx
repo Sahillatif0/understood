@@ -66,12 +66,24 @@ type AskScope = {
   turnId: string;
   citation: Citation;
 };
+export type PreferredSource = {
+  path: string;
+  line: number;
+  symbol?: string | null;
+};
+
+export type LessonScope = {
+  source: PreferredSource;
+  mode: "prefer" | "only" | "none";
+};
+
 export type Session = {
   input: string;
   depth?: Depth;
   thread: Turn[];
   inspected?: AskScope;
   scopeChoice?: { turnId: string; mode: "prefer" | "only" | "none" };
+  lessonScope?: LessonScope;
 };
 const followUpStart =
   /^(?:if\b|what (?:if|about)\b|(?:why|how|what|(?:which|where|when))\b[^?]{0,90}\b(?:it|that|those|these)\b|(?:and|then)\b|(?:does|do|can|could|would|will|is|are) (?:it|that|they|these|those)\b)/i;
@@ -247,7 +259,99 @@ function CitationButton({
   );
 }
 
-export type LessonQuestion = { question: string; depth: Depth };
+export type LessonQuestion = {
+  question: string;
+  depth: Depth;
+  source?: PreferredSource;
+};
+
+export type LessonReturn = {
+  id: string;
+  path?: string;
+  line?: number;
+  depth: Depth;
+};
+
+export function buildQuestionScopePayload(
+  source: PreferredSource | undefined,
+  mode: "prefer" | "only" | "none",
+): Record<string, string | number | undefined> {
+  if (!source || mode === "none" || source.path.length > 512) return {};
+  if (mode === "only") {
+    return {
+      path_prefix: source.path,
+      ...(source.symbol && source.symbol.trim().length <= 160
+        ? { context: source.symbol }
+        : {}),
+    };
+  }
+  return {
+    preferred_path: source.path,
+    preferred_line: source.line,
+  };
+}
+
+export function applyLessonQuestionToSession(
+  prev: Session,
+  lessonQuestion: LessonQuestion,
+): {
+  next: Session;
+  preserved: { draft: boolean; depth: boolean; scope: boolean };
+} {
+  const hasDraft = prev.input.trim().length > 0;
+  const hasDifferentDepth =
+    prev.depth !== undefined && prev.depth !== lessonQuestion.depth;
+  const hasExistingScope =
+    prev.scopeChoice !== undefined ||
+    (prev.lessonScope !== undefined && prev.lessonScope.mode !== "none");
+  const validSource =
+    lessonQuestion.source &&
+    lessonQuestion.source.path.trim().length > 0 &&
+    lessonQuestion.source.path.length <= 512
+      ? {
+          path: lessonQuestion.source.path,
+          line:
+            Number.isFinite(lessonQuestion.source.line) &&
+            lessonQuestion.source.line >= 1
+              ? Math.floor(lessonQuestion.source.line)
+              : 1,
+          ...(lessonQuestion.source.symbol
+            ? { symbol: lessonQuestion.source.symbol }
+            : {}),
+        }
+      : undefined;
+
+  if (hasDraft) {
+    return {
+      next: prev,
+      preserved: {
+        draft: true,
+        depth: hasDifferentDepth,
+        scope: Boolean(validSource && hasExistingScope),
+      },
+    };
+  }
+
+  const nextDepth = prev.depth ?? lessonQuestion.depth;
+  const nextLessonScope: LessonScope | undefined =
+    validSource && !hasExistingScope
+      ? { source: validSource, mode: "prefer" }
+      : prev.lessonScope;
+
+  return {
+    next: {
+      ...prev,
+      input: lessonQuestion.question,
+      depth: nextDepth,
+      ...(nextLessonScope ? { lessonScope: nextLessonScope } : {}),
+    },
+    preserved: {
+      draft: false,
+      depth: hasDifferentDepth,
+      scope: Boolean(validSource && hasExistingScope),
+    },
+  };
+}
 
 export function CodebaseQA({
   repoId,
@@ -260,10 +364,14 @@ export function CodebaseQA({
   initialView = "ask",
   lessonQuestion,
   clearLessonQuestion,
+  lessonReturn,
+  onBackToLesson,
 }: {
   initialView?: "ask" | "saved";
   lessonQuestion?: LessonQuestion;
   clearLessonQuestion?: () => void;
+  lessonReturn?: LessonReturn;
+  onBackToLesson?: () => void;
   repoId: string;
   version: Version;
   snapshots: Version[];
@@ -297,15 +405,17 @@ export function CodebaseQA({
     if (consumedLesson.current === lessonQuestion) return;
     consumedLesson.current = lessonQuestion;
     const key = [base, "qa-session"];
-    const existingInput =
-      draftRef.current ?? client.getQueryData<Session>(key)?.input ?? "";
-    if (!existingInput.trim()) {
-      setDraft(lessonQuestion.question);
-      client.setQueryData<Session>(key, (prev = emptySession) => ({
-        ...prev,
-        input: lessonQuestion.question,
-        depth: lessonQuestion.depth,
-      }));
+    const prev = client.getQueryData<Session>(key) ?? emptySession;
+    const existingInput = draftRef.current ?? prev.input ?? "";
+    const { next, preserved } = applyLessonQuestionToSession(
+      { ...prev, input: existingInput },
+      lessonQuestion,
+    );
+    if (!preserved.draft) {
+      setDraft(next.input);
+    }
+    client.setQueryData<Session>(key, next);
+    if (!preserved.draft && !preserved.depth && !preserved.scope) {
       clearLessonQuestion?.();
     }
   }, [lessonQuestion, base, client, clearLessonQuestion]);
@@ -316,20 +426,43 @@ export function CodebaseQA({
     session.inspected?.turnId === recent?.id
       ? session.inspected?.citation
       : recent?.response.citations[0];
+  const lessonScope = session.lessonScope;
+  const usingLessonScope =
+    !!lessonScope && lessonScope.source.path.length <= 512;
+  const activeSource: PreferredSource | undefined = usingLessonScope
+    ? lessonScope.source
+    : recentCitation
+      ? {
+          path: recentCitation.path,
+          line: recentCitation.start_line,
+          symbol: recentCitation.symbol,
+        }
+      : undefined;
   // An explicit file in the question should not silently reuse the old file.
-  const sourceAvailable = !!recentCitation && recentCitation.path.length <= 512;
-  const sourceMode =
-    !sourceAvailable || !recent
-      ? "none"
-      : session.scopeChoice?.turnId === recent.id
-        ? session.scopeChoice.mode
-        : followUpStart.test(input.trim()) &&
-            !/\b[\w.-]+\.(?:tsx?|jsx?|py|mjs|go|rs|md|sql|vue|svelte)\b/i.test(
-              input,
-            )
-          ? "prefer"
-          : "none";
-  function chooseScope(mode: NonNullable<Session["scopeChoice"]>["mode"]) {
+  const sourceAvailable = !!activeSource && activeSource.path.length <= 512;
+  const sourceMode = !sourceAvailable
+    ? "none"
+    : usingLessonScope
+      ? lessonScope.mode
+      : recent
+        ? session.scopeChoice?.turnId === recent.id
+          ? session.scopeChoice.mode
+          : followUpStart.test(input.trim()) &&
+              !/\b[\w.-]+\.(?:tsx?|jsx?|py|mjs|go|rs|md|sql|vue|svelte)\b/i.test(
+                input,
+              )
+            ? "prefer"
+            : "none"
+        : "none";
+  function chooseScope(mode: LessonScope["mode"]) {
+    if (usingLessonScope) {
+      client.setQueryData<Session>(sessionKey, (prev = emptySession) =>
+        prev.lessonScope
+          ? { ...prev, lessonScope: { ...prev.lessonScope, mode } }
+          : prev,
+      );
+      return;
+    }
     if (!recent) return;
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
       ...prev,
@@ -497,12 +630,12 @@ export function CodebaseQA({
       question,
       depth,
       source,
-      onlySource,
+      mode,
     }: {
       question: string;
       depth: Depth;
-      source?: Citation;
-      onlySource: boolean;
+      source?: PreferredSource;
+      mode: LessonScope["mode"];
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
@@ -510,19 +643,7 @@ export function CodebaseQA({
           question,
           director: true,
           depth,
-          ...(source &&
-            (onlySource
-              ? {
-                  path_prefix: source.path,
-                  context:
-                    source.symbol && source.symbol.trim().length <= 160
-                      ? source.symbol
-                      : undefined,
-                }
-              : {
-                  preferred_path: source.path,
-                  preferred_line: source.start_line,
-                })),
+          ...buildQuestionScopePayload(source, mode),
         }),
       }),
     onSuccess: (response, { question, depth }) => {
@@ -545,8 +666,8 @@ export function CodebaseQA({
     ask.mutate({
       question: q,
       depth,
-      source: sourceMode !== "none" ? recentCitation : undefined,
-      onlySource: sourceMode === "only",
+      source: sourceMode !== "none" ? activeSource : undefined,
+      mode: sourceMode,
     });
   };
 
@@ -615,6 +736,15 @@ export function CodebaseQA({
             </button>
           ))}
         </div>
+        {lessonReturn && onBackToLesson && (
+          <button
+            type="button"
+            className="action text-xs"
+            onClick={onBackToLesson}
+          >
+            Back to lesson
+          </button>
+        )}
       </div>
 
       {storageError && (
@@ -629,44 +759,124 @@ export function CodebaseQA({
         hidden={view !== "ask"}
         className="space-y-4 [overflow-wrap:anywhere]"
       >
-        {lessonQuestion && (
-          <div role="status" className="space-y-2">
-            <p>
-              {currentInput.trim()
-                ? "Your existing draft is preserved. Suggested lesson question:"
-                : "Suggested lesson question:"}
-            </p>
-            <p>{lessonQuestion.question}</p>
-            <p className="text-xs text-muted">Depth: {lessonQuestion.depth}</p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="action"
-                onClick={() => {
-                  setDraft(lessonQuestion.question);
-                  client.setQueryData<Session>(
-                    sessionKey,
-                    (prev = emptySession) => ({
-                      ...prev,
-                      input: lessonQuestion.question,
-                      depth: lessonQuestion.depth,
-                    }),
-                  );
-                  clearLessonQuestion?.();
-                }}
-              >
-                Replace draft with lesson question
-              </button>
-              <button
-                type="button"
-                className="action"
-                onClick={clearLessonQuestion}
-              >
-                Dismiss suggestion
-              </button>
-            </div>
-          </div>
-        )}
+        {lessonQuestion &&
+          (() => {
+            const draftDiffers =
+              currentInput.trim().length > 0 &&
+              currentInput.trim() !== lessonQuestion.question.trim();
+            const depthDiffers = depth !== lessonQuestion.depth;
+            const lessonSource =
+              lessonQuestion.source && lessonQuestion.source.path.length <= 512
+                ? lessonQuestion.source
+                : undefined;
+            const sourceDiffers =
+              !!lessonSource &&
+              (activeSource?.path !== lessonSource.path ||
+                activeSource?.line !== lessonSource.line ||
+                sourceMode !== "prefer");
+            return (
+              <div role="status" className="space-y-2">
+                <p>
+                  {draftDiffers
+                    ? "Your existing draft is preserved. Suggested lesson question:"
+                    : "Your existing question settings are preserved. Lesson suggestions:"}
+                </p>
+                {draftDiffers && <p>{lessonQuestion.question}</p>}
+                {(draftDiffers || depthDiffers) && (
+                  <p className="text-xs text-muted">
+                    Depth: {lessonQuestion.depth}
+                  </p>
+                )}
+                {lessonSource && (draftDiffers || sourceDiffers) && (
+                  <p className="text-xs text-muted [overflow-wrap:anywhere]">
+                    Preferred source:{" "}
+                    <code>
+                      {lessonSource.path}:{lessonSource.line}
+                    </code>
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {draftDiffers ? (
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => {
+                        setDraft(lessonQuestion.question);
+                        client.setQueryData<Session>(
+                          sessionKey,
+                          (prev = emptySession) => ({
+                            ...prev,
+                            input: lessonQuestion.question,
+                            depth: lessonQuestion.depth,
+                            ...(lessonSource
+                              ? {
+                                  lessonScope: {
+                                    source: lessonSource,
+                                    mode: "prefer" as const,
+                                  },
+                                }
+                              : {}),
+                          }),
+                        );
+                        clearLessonQuestion?.();
+                      }}
+                    >
+                      Replace draft with lesson question
+                    </button>
+                  ) : (
+                    <>
+                      {depthDiffers && (
+                        <button
+                          type="button"
+                          className="action"
+                          onClick={() => {
+                            client.setQueryData<Session>(
+                              sessionKey,
+                              (prev = emptySession) => ({
+                                ...prev,
+                                depth: lessonQuestion.depth,
+                              }),
+                            );
+                            if (!sourceDiffers) clearLessonQuestion?.();
+                          }}
+                        >
+                          Use lesson depth
+                        </button>
+                      )}
+                      {lessonSource && sourceDiffers && (
+                        <button
+                          type="button"
+                          className="action"
+                          onClick={() => {
+                            client.setQueryData<Session>(
+                              sessionKey,
+                              (prev = emptySession) => ({
+                                ...prev,
+                                lessonScope: {
+                                  source: lessonSource,
+                                  mode: "prefer",
+                                },
+                              }),
+                            );
+                            if (!depthDiffers) clearLessonQuestion?.();
+                          }}
+                        >
+                          Use lesson source
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={clearLessonQuestion}
+                  >
+                    Dismiss suggestion
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         <form onSubmit={submit} className="ask-composer flex flex-wrap gap-2">
           <input
             id={`${id}-prompt`}
@@ -723,7 +933,7 @@ export function CodebaseQA({
                   : "Focus on implementation details and edge cases."}
             </span>
           </div>
-          {sourceAvailable && recentCitation && (
+          {sourceAvailable && activeSource && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               {sourceMode === "none" ? (
                 <button
@@ -732,15 +942,17 @@ export function CodebaseQA({
                   disabled={pending}
                   onClick={() => chooseScope("prefer")}
                 >
-                  Prefer {recentCitation.path} (line {recentCitation.start_line}
-                  )
+                  Prefer {activeSource.path} (line {activeSource.line})
                 </button>
               ) : (
                 <p className="min-w-0 [overflow-wrap:anywhere]">
                   {sourceMode === "only"
                     ? "Only this file: "
                     : "Prioritizing: "}
-                  <code>{recentCitation.path}</code>
+                  <code>{activeSource.path}</code>
+                  {sourceMode === "prefer"
+                    ? ` (line ${activeSource.line})`
+                    : ""}
                 </p>
               )}
               {sourceMode !== "only" && (
