@@ -19,6 +19,7 @@ type Concept = {
   id: string;
   name: string;
   description: string;
+  category: string;
   aliases: string[];
   prerequisites: string[];
   evidence: {
@@ -140,6 +141,7 @@ export function Knowledge({
       a.name.localeCompare(b.name)
     );
   });
+  const categories = [...new Set(topics.map((topic) => topic.category))].sort();
   const practiced =
     concepts.data?.concepts.filter(({ id }) => {
       const state = activity.data?.states[id];
@@ -278,8 +280,11 @@ export function Knowledge({
           {search && topics.length === 0 && (
             <p>No concept matches this search.</p>
           )}
+          {categories.map((category) => (
+          <section key={category} aria-label={`${category} concepts`}>
+          <h3 className="font-semibold">{category}</h3>
           <ul className="learn-topics">
-            {topics.map((concept) => (
+            {topics.filter((concept) => concept.category === category).map((concept) => (
               <li key={concept.id}>
                 <button
                   className="text-left font-semibold text-accent"
@@ -299,6 +304,8 @@ export function Knowledge({
               </li>
             ))}
           </ul>
+          </section>
+          ))}
           <details className="fg-lesson-reading">
             <summary>Illustrative practice examples</summary>
             <QueueExperiment />
