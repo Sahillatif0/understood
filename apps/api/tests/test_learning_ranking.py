@@ -211,7 +211,7 @@ def test_track_for_directory_classification(path: str, concept_id: str, expected
 @pytest.mark.skipif(
     not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="requires migrated PostgreSQL"
 )
-def test_evidence_prefers_app_code_and_honors_explicit_source_selection():
+def test_evidence_prefers_app_code_and_honors_explicit_source_selection(monkeypatch):
     version_id = uuid4()
     concept_id = "exceptions"
     file_text = "\n".join(f"line_{i} = {i}" for i in range(1, 30)) + "\n"
@@ -303,4 +303,12 @@ def test_evidence_prefers_app_code_and_honors_explicit_source_selection():
         assert line_evidence[0]["path"] == migration_path
         assert line_rows[0].start_line == 20
         assert line_evidence[0]["start_line"] <= 20 <= line_evidence[0]["end_line"]
+
+        from app.learning import routes
+
+        monkeypatch.setattr(routes, "get_version", lambda *_: version)
+        response = routes.concepts(repo.id, version_id, db)
+        indexed = next(topic for topic in response.concepts if topic.id == concept_id)
+        assert indexed.evidence[0].path == app_path
+        assert indexed.evidence[-1].path != app_path
         db.rollback()
