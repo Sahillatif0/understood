@@ -15,6 +15,7 @@ import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
 import { LearningPanel } from "./learning-panel";
 import { LearningPath } from "./learning-path";
+import { LearningProject } from "./learning-project";
 
 type Concept = {
   id: string;
@@ -247,6 +248,13 @@ export function Knowledge({
                 Open suggested lesson
               </button>
             </div>
+          )}
+          {mode === "path" && (
+            <LearningProject
+              base={base}
+              open={open}
+              openCapability={openCapability}
+            />
           )}
           {mode === "path" && (
             <LearningPath
