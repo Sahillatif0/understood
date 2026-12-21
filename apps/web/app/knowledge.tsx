@@ -124,9 +124,6 @@ export function Knowledge({
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
 }) {
-  const [knowledgeTab, setKnowledgeTab] = useState<"concepts" | "quiz">(
-    "concepts",
-  );
   const [mode, setMode] = useState<"path" | "concepts" | "practice">("path");
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
@@ -255,31 +252,14 @@ export function Knowledge({
               choose={choose}
             />
           )}
-          {mode === "practice" && (
+          {mode === "practice" && !versionId && (
             <div className="learn-mode flex flex-wrap gap-2 pt-2">
-              {versionId ? (
-                <button
-                  type="button"
-                  className="action"
-                  aria-expanded={knowledgeTab === "quiz"}
-                  onClick={() =>
-                    setKnowledgeTab(
-                      knowledgeTab === "quiz" ? "concepts" : "quiz",
-                    )
-                  }
-                >
-                  {knowledgeTab === "quiz"
-                    ? "Hide practice quiz"
-                    : "Open practice quiz & reviews"}
-                </button>
-              ) : (
-                <button type="button" className="action" onClick={practice}>
-                  Open quick practice
-                </button>
-              )}
+              <button type="button" className="action" onClick={practice}>
+                Open quick practice
+              </button>
             </div>
           )}
-          {mode === "practice" && versionId && knowledgeTab === "quiz" && (
+          {mode === "practice" && versionId && (
             <div className="mt-4">
               <LearningPanel base={base} versionId={versionId} open={open} />
             </div>
