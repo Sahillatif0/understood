@@ -29,3 +29,14 @@
 .studio .dash-lines div{border-top:1px dashed var(--fg-rule);position:relative}
 .studio .dash-lines small{position:absolute;right:calc(100% + 9px);top:-10px;color:var(--quiet);font-size:12px}
 
+
+
+.studio .dash-bars{position:relative;display:flex;height:100%;gap:14px;justify-content:space-evenly}
+.studio .dash-bars button{position:relative;display:flex;flex:1;max-width:110px;min-width:0;flex-direction:column-reverse;align-items:center;gap:3px}
+.studio .dash-bars span{width:100%;background:repeating-linear-gradient(-25deg,#fff2 0 3px,transparent 3px 7px),#b199e859;border-radius:9px;min-height:2px}
+.studio .dash-bars span+span{opacity:.65}
+.studio .dash-bars button[aria-pressed=true] span{background-color:#886bd6}
+.studio .dash-bars button[aria-pressed=true] span+span{background-color:#baa5ee;opacity:1}
+.studio .dash-bars small{position:absolute;bottom:-25px;color:var(--quiet);font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio .dash-bars b{position:absolute;white-space:nowrap;padding:6px 10px;font-size:12px;border-radius:10px;background:var(--solid);box-shadow:var(--shadow);z-index:1}
+
