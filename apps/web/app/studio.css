@@ -1,0 +1,12 @@
+
+
+.studio.fg-workspace[data-theme] {
+ --ink:#22222c;--quiet:#626171;--violet:#7051bd;--wash:#eee9fb;--solid:#fff;
+ --edge:#ffffffb5;--glass:linear-gradient(155deg,#ffffffb8,#ffffff59);
+ --shadow:inset 0 1px 2px #fff6,0 12px 27px -10px #4937571b;
+ --fg-ink:var(--ink);--fg-muted:var(--quiet);--fg-rule:#76738b38;--fg-paper:#f9f8fc;--fg-rust:var(--violet);
+ --fg-moss:var(--violet);--fg-serif:"Field Sans",system-ui,sans-serif;--fg-sans:var(--fg-serif);
+ --color-bg:var(--fg-paper);--color-panel:var(--solid);--color-ink:var(--ink);--color-muted:var(--quiet);--color-accent:var(--violet);--color-line:var(--fg-rule);
+ color-scheme:light;color:var(--ink);font:15px/1.5 var(--fg-sans);
+}
+
