@@ -1,4 +1,4 @@
-"""Replay the Ask-first path, including import and indexing, with no live provider."""
+"""Replay the dashboard to Ask path, including import and indexing, with no live provider."""
 
 import argparse
 from urllib.parse import parse_qs, urlsplit
@@ -70,6 +70,11 @@ def verify(browser, url, width):
 
     page.route("**/*", replay)
     page.goto(url, wait_until="domcontentloaded", timeout=90000)
+    expect(page.locator(".dash-board")).to_be_visible(timeout=30000)
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    if menu.is_visible():
+        menu.click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role("button", name="Ask", exact=True).click()
     prompt = page.get_by_role("textbox", name="Ask a question about this repository")
     examples = page.get_by_role("group", name="Try a question").get_by_role("button")
     expect(prompt).to_be_in_viewport(timeout=30000)
@@ -166,4 +171,4 @@ if __name__ == "__main__":
             verify(browser, f"http://127.0.0.1:{args.port}", width)
         verify_project_lifecycle(browser, f"http://127.0.0.1:{args.port}")
         browser.close()
-    print("Ask-first entry, grounded drafts, legacy links and indexing passed.")
+    print("Dashboard entry, grounded drafts, legacy links and indexing passed.")
