@@ -67,6 +67,51 @@ import {
   pageLinks,
 } from "./workspace-navigation";
 
+export type SourceLocation = {
+  path: string;
+  line: number;
+};
+
+export function normalizeSourceLocation(
+  path: string,
+  line: number,
+): SourceLocation | undefined {
+  if (!path?.trim()) return undefined;
+  const safeLine = Number.isFinite(line) && line >= 1 ? Math.floor(line) : 1;
+  return { path, line: safeLine };
+}
+
+export function resolveSnapshotSourceNavigation({
+  path,
+  line,
+  versionId,
+  currentVersionId,
+  snapshots,
+  latestVersionId,
+}: {
+  path: string;
+  line: number;
+  versionId?: string;
+  currentVersionId: string;
+  snapshots: ReadonlyArray<Pick<Version, "id">>;
+  latestVersionId?: string;
+}):
+  | { kind: "current"; source: SourceLocation }
+  | { kind: "snapshot"; versionId: string; source: SourceLocation }
+  | undefined {
+  const source = normalizeSourceLocation(path, line);
+  if (!source) return undefined;
+  const requested = versionId?.trim();
+  if (!requested || requested === currentVersionId) {
+    return { kind: "current", source };
+  }
+  const indexed =
+    requested === latestVersionId ||
+    snapshots.some((item) => item.id === requested);
+  if (!indexed) return undefined;
+  return { kind: "snapshot", versionId: requested, source };
+}
+
 function projectDisplayName(repository: Repository) {
   return repository.source_key ===
     "github:gothinkster/react-redux-realworld-example-app"
@@ -101,6 +146,7 @@ function Explorer() {
     versionId: string;
     capability?: string;
     lesson?: LessonFocus;
+    source?: SourceLocation;
   }>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -994,6 +1040,26 @@ function Explorer() {
                     ? selectedSnapshot.lesson
                     : undefined
                 }
+                initialSource={
+                  selectedSnapshot?.repositoryId === repository.id &&
+                  selectedSnapshot.versionId === version.id
+                    ? selectedSnapshot.source
+                    : undefined
+                }
+                clearInitialSource={() => {
+                  selectSnapshot((current) =>
+                    current?.repositoryId === repository.id &&
+                    current.versionId === version.id &&
+                    current.source
+                      ? {
+                          repositoryId: current.repositoryId,
+                          versionId: current.versionId,
+                          capability: current.capability,
+                          lesson: current.lesson,
+                        }
+                      : current,
+                  );
+                }}
                 openSnapshotLesson={(versionId, lesson) => {
                   setTab("Knowledge");
                   selectSnapshot({
@@ -1008,6 +1074,18 @@ function Explorer() {
                     repositoryId: repository.id,
                     versionId,
                     capability,
+                  });
+                }}
+                openSnapshotSource={(versionId, source) => {
+                  const indexed =
+                    versionId === latestVersion?.id ||
+                    snapshots.data?.some((item) => item.id === versionId);
+                  if (!indexed) return;
+                  setTab("Knowledge");
+                  selectSnapshot({
+                    repositoryId: repository.id,
+                    versionId,
+                    source,
                   });
                 }}
               />
@@ -1041,8 +1119,11 @@ function ProjectExperience({
   setTab,
   initialCapability,
   initialLesson,
+  initialSource,
+  clearInitialSource,
   openSnapshotLesson,
   openSnapshotCapability,
+  openSnapshotSource,
 }: {
   repository: Repository;
   version: Version;
@@ -1061,8 +1142,11 @@ function ProjectExperience({
   setTab: (tab: (typeof navigation)[number]) => void;
   initialCapability?: string;
   initialLesson?: LessonFocus;
+  initialSource?: SourceLocation;
+  clearInitialSource: () => void;
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability?: string) => void;
+  openSnapshotSource: (version: string, source: SourceLocation) => void;
 }) {
   const showIntent = atlasView !== "briefing";
   const [feature, setFeature] = useState(initialCapability);
@@ -1149,10 +1233,12 @@ function ProjectExperience({
     recentAttempt?.details.evaluation?.data?.outcome === "incorrect"
       ? { id: recentAttempt.concept_id, ...recentAttempt.details.focus }
       : undefined;
-  const [drawerSource, setDrawerSource] = useState<{
-    path: string;
-    line: number;
-  } | null>(null);
+  const [drawerSource, setDrawerSource] = useState<SourceLocation | null>(null);
+  useEffect(() => {
+    if (!initialSource) return;
+    setDrawerSource(initialSource);
+    clearInitialSource();
+  }, [initialSource, clearInitialSource]);
   function showAdvanced(detail: { path: string; line: number } | "practice") {
     if (detail !== "practice") {
       setDrawerSource(detail);
@@ -1597,6 +1683,25 @@ function ProjectExperience({
                 onTargetChange={setTarget}
                 onBaselineChange={setBaseline}
                 depth={defaultDepth}
+                openSource={(path, line, versionId) => {
+                  const targetNavigation = resolveSnapshotSourceNavigation({
+                    path,
+                    line,
+                    versionId,
+                    currentVersionId: version.id,
+                    snapshots,
+                    latestVersionId: repository.latest_version?.id,
+                  });
+                  if (!targetNavigation) return;
+                  if (targetNavigation.kind === "current") {
+                    showAdvanced(targetNavigation.source);
+                  } else {
+                    openSnapshotSource(
+                      targetNavigation.versionId,
+                      targetNavigation.source,
+                    );
+                  }
+                }}
                 openCapability={(revision, id) => {
                   if (revision === version.id) open(id);
                   else openSnapshotCapability(revision, id);
