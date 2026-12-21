@@ -54,3 +54,33 @@ def test_prerequisite_cycles_do_not_drop_topics():
         {},
     )
     assert [topic["id"] for topic in result["tracks"][0]["topics"]] == ["a", "b"]
+
+
+def test_project_sections_preserve_source_and_do_not_invent_entries():
+    from app.learning.curriculum import project_sections
+
+    sections = project_sections(
+        {
+            "entries": {
+                "api": [
+                    {
+                        "id": "route-1",
+                        "label": "GET /users",
+                        "path": "backend/routes.py",
+                        "line": 17,
+                        "description": "",
+                    }
+                ]
+            }
+        }
+    )
+    assert len(sections) == 1
+    assert sections[0]["entries"][0]["source"] == {"path": "backend/routes.py", "line": 17}
+    assert sections[0]["entries"][0]["id"] == "route-1"
+
+
+def test_frontend_routes_are_not_misclassified_as_backend():
+    from app.learning.curriculum import track_for
+
+    assert track_for("frontend/src/routes/profile.tsx", "functions") == "frontend"
+    assert track_for("src/routes/profile.tsx", "functions") == "architecture"

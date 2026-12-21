@@ -22,9 +22,34 @@ def track_for(path: str, concept_id: str) -> str:
         return "database"
     if any(part in {"frontend", "web", "client", "components"} for part in parts):
         return "frontend"
-    if any(part in {"backend", "api", "server", "routes"} for part in parts):
+    if any(part in {"backend", "api", "server"} for part in parts):
         return "backend"
     return "architecture"
+
+
+def project_sections(capability_map):
+    labels = {
+        "screen": "Screens and user journeys",
+        "api": "API entry points",
+        "worker": "Background work",
+        "command": "Commands",
+        "function": "Public functions",
+    }
+    sections = []
+    for surface, label in labels.items():
+        entries = [
+            {
+                "id": entry["id"],
+                "name": entry["label"],
+                "description": entry.get("description") or "",
+                "surface": surface,
+                "source": {"path": entry["path"], "line": entry["line"]},
+            }
+            for entry in capability_map.get("entries", {}).get(surface, [])
+        ]
+        if entries:
+            sections.append({"id": surface, "name": label, "entries": entries})
+    return sections
 
 
 def build_curriculum(concepts, states):

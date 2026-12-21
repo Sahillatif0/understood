@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.http import Database, fail
 from app.learning.contextual import knowledge_activity, lesson_view, submit_reflection
-from app.learning.curriculum import build_curriculum
+from app.learning.curriculum import build_curriculum, project_sections
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
@@ -290,7 +290,7 @@ def concepts(
     repository_id: UUID,
     version_id: UUID,
     db: Database,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    limit: Annotated[int, Query(ge=1, le=10000)] = 50,
 ) -> Concepts:
     get_version(db, repository_id, version_id)
     detected = list(
@@ -347,9 +347,15 @@ def concepts(
 
 @router.get(VERSION_PATH + "/curriculum")
 def curriculum(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    from app.experience.routes import intelligence_capability_map
+
     version = get_version(db, repository_id, version_id)
-    indexed = concepts(repository_id, version_id, db, limit=100)
-    return build_curriculum(indexed.concepts, knowledge_activity(db, version)["states"])
+    indexed = concepts(repository_id, version_id, db, limit=10000)
+    result = build_curriculum(indexed.concepts, knowledge_activity(db, version)["states"])
+    capability_map = intelligence_capability_map(repository_id, version_id, db)
+    result["project_sections"] = project_sections(capability_map)
+    result["coverage_partial"] = indexed.truncated or capability_map.get("coverage_partial", False)
+    return result
 
 
 @router.get(VERSION_PATH + "/knowledge-map")
