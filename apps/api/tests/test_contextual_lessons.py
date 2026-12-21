@@ -207,3 +207,183 @@ def test_evidence_falls_back_to_same_file_when_no_other_files_exist():
 def test_lesson_prompt_includes_required_sections():
     for section in ("walkthrough", "alternatives", "what_if", "misconceptions", "tradeoffs"):
         assert section in contextual.LESSON_PROMPT
+
+
+@pytest.mark.parametrize(
+    "outcomes,expected_state",
+    [
+        (["correct", "incorrect"], "practiced"),
+        (["correct", "partially_correct"], "practiced"),
+        (["correct", None], "demonstrated"),
+        (["incorrect", "correct"], "demonstrated"),
+        ([None], "practiced"),
+    ],
+)
+def test_reflection_state_uses_latest_evaluated_outcome(outcomes, expected_state):
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    attempts = [
+        SimpleNamespace(
+            created_at=base,
+            details=(
+                {"evaluation": {"data": {"outcome": outcome}}}
+                if outcome is not None
+                else {"evaluation": {"status": "saved", "data": None}}
+            ),
+        )
+        for outcome in reversed(outcomes)
+    ]
+    latest_evaluated = next(
+        (event for event in attempts if contextual._reflection_outcome(event) is not None),
+        None,
+    )
+    state = (
+        "demonstrated"
+        if latest_evaluated is not None
+        and contextual._reflection_outcome(latest_evaluated) == "correct"
+        else "practiced"
+        if attempts
+        else "explored"
+    )
+    assert state == expected_state
+
+
+def test_reflection_schedule_does_not_fabricate_unassisted_streak_without_hints_used():
+    unknown_hints = SimpleNamespace(
+        details={"evaluation": {"data": {"outcome": "correct"}}},
+    )
+    streak, interval = contextual._reflection_schedule(unknown_hints, 0)
+    assert streak == 0
+    assert interval.days == 1
+    streak, interval = contextual._reflection_schedule(unknown_hints, streak)
+    assert streak == 0
+    assert interval.days == 1
+
+    explicit_unassisted = SimpleNamespace(
+        details={"hints_used": 0, "evaluation": {"data": {"outcome": "correct"}}},
+    )
+    streak, interval = contextual._reflection_schedule(explicit_unassisted, 0)
+    assert streak == 1
+    assert interval.days == 1
+    streak, interval = contextual._reflection_schedule(explicit_unassisted, streak)
+    assert streak == 2
+    assert interval.days == 3
+
+    explicit_hinted = SimpleNamespace(
+        details={"hints_used": 1, "evaluation": {"data": {"outcome": "correct"}}},
+    )
+    streak, interval = contextual._reflection_schedule(explicit_hinted, streak)
+    assert streak == 2
+    assert interval.days == 1
+
+    failed = SimpleNamespace(
+        details={"hints_used": 0, "evaluation": {"data": {"outcome": "incorrect"}}},
+    )
+    streak, interval = contextual._reflection_schedule(failed, streak)
+    assert streak == 0
+    assert interval.days == 1
+
+
+def test_knowledge_activity_truthful_state_and_review_interval_with_db():
+    import os
+
+    if not os.getenv("UNDERSTOOD_TEST_DATABASE"):
+        pytest.skip("requires migrated PostgreSQL")
+
+    from datetime import timedelta
+
+    from app.core.database import get_session_factory
+    from app.learning.models import ConceptEvidence, LearningEvent
+    from app.repositories.models import Repository, RepositoryVersion, Workspace
+
+    now = datetime.now(UTC)
+    with get_session_factory()() as db:
+        workspace = Workspace(slug=f"activity-truth-{uuid4().hex}")
+        db.add(workspace)
+        db.flush()
+        repo = Repository(
+            workspace_id=workspace.id,
+            source_kind="local",
+            source_key=f"test:{uuid4()}",
+            name="Truth fixture",
+        )
+        db.add(repo)
+        db.flush()
+        version = RepositoryVersion(
+            repository_id=repo.id,
+            commit_sha=uuid4().hex,
+            published_at=now,
+        )
+        db.add(version)
+        db.flush()
+        db.add(
+            ConceptEvidence(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                path="src/app.py",
+                start_line=1,
+                end_line=2,
+                explanation="Defines a function.",
+                detection_method="syntax",
+                confidence="direct",
+            )
+        )
+        # Two older correct reflections without recorded hints_used, followed by a newer failure.
+        db.add_all(
+            [
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=version.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=now - timedelta(days=5),
+                    details={
+                        "exercise": {"id": "ex1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "a1",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                ),
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=version.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=now - timedelta(days=3),
+                    details={
+                        "exercise": {"id": "ex1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "a2",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                ),
+            ]
+        )
+        db.flush()
+        activity = contextual.knowledge_activity(db, version)
+        assert activity["states"]["functions"] == "demonstrated"
+        # Unknown hints_used keeps the conservative 1-day review interval (due now, not 3 days out).
+        assert any(item["concept_id"] == "functions" for item in activity["reviews"])
+
+        # A newer evaluated failure downgrades state from demonstrated back to practiced.
+        db.add(
+            LearningEvent(
+                id=uuid4(),
+                version_id=version.id,
+                concept_id="functions",
+                kind="practiced",
+                created_at=now - timedelta(days=2),
+                details={
+                    "exercise": {"id": "ex1", "prompt": "p"},
+                    "criteria": {},
+                    "evidence": [],
+                    "answer": "a3",
+                    "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+                },
+            )
+        )
+        db.flush()
+        after_failure = contextual.knowledge_activity(db, version)
+        assert after_failure["states"]["functions"] == "practiced"

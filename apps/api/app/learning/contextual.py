@@ -908,6 +908,31 @@ def _demonstrated(event):
     return ((event.details.get("evaluation") or {}).get("data") or {}).get("outcome") == "correct"
 
 
+def _reflection_outcome(event) -> str | None:
+    details = event.details if isinstance(event.details, dict) else {}
+    return ((details.get("evaluation") or {}).get("data") or {}).get("outcome")
+
+
+def _reflection_hints_used(event) -> int | None:
+    details = event.details if isinstance(event.details, dict) else {}
+    raw = details.get("hints_used")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return None
+
+
+def _reflection_schedule(attempt, streak: int) -> tuple[int, timedelta]:
+    correct = _demonstrated(attempt)
+    if not correct:
+        return 0, timedelta(days=1)
+    hints_used = _reflection_hints_used(attempt)
+    if hints_used is None:
+        # Hint usage was not recorded for this reflection; avoid fabricating hints_used=0
+        # or advancing an unassisted streak.
+        return streak, timedelta(days=1)
+    return review_interval(correct, hints_used, streak)
+
+
 def _event_focus(event):
     raw = event.details.get("focus") if isinstance(event.details, dict) else None
     if not isinstance(raw, dict):
@@ -957,9 +982,13 @@ def knowledge_activity(db, version):
     for concept_id in concepts:
         history = [e for e in events if e.concept_id == concept_id]
         attempts = [e for e in history if e.kind == "practiced"]
+        latest_evaluated = next(
+            (event for event in attempts if _reflection_outcome(event) is not None),
+            None,
+        )
         states[concept_id] = (
             "demonstrated"
-            if any(_demonstrated(event) for event in attempts)
+            if latest_evaluated is not None and _reflection_outcome(latest_evaluated) == "correct"
             else "practiced"
             if attempts
             else "explored"
@@ -969,7 +998,7 @@ def knowledge_activity(db, version):
         latest = attempts[0]
         streak = 0
         for attempt in reversed(attempts):
-            streak, interval = review_interval(_demonstrated(attempt), 0, streak)
+            streak, interval = _reflection_schedule(attempt, streak)
         due = latest.created_at + interval
         changed = False
         current_hashes = []
