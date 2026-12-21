@@ -240,9 +240,11 @@
 
 .studio .practice-board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(22rem, 40%)), 1fr)
+    );
 }
 .studio .practice-board > section {
   border-radius: 22px;
@@ -754,4 +756,26 @@
 .studio .fg-teacher .fg-teaching-depth {
   color: var(--quiet);
   font-size: 0.86rem;
+}
+
+.studio
+  :is(.practice-board, .learn-library, .fg-teacher, .fg-teaching-story)
+  :is(summary, button, select):focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .studio
+    :is(.practice-board, .learn-library, .fg-teacher, .fg-teaching-story)
+    :is(button.action, summary) {
+    min-height: 44px;
+    align-content: center;
+    white-space: normal;
+  }
+  .studio .learn-library .fg-knowledge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio .practice-board .practice-controls select.action {
+    font-size: 1rem;
+  }
 }
