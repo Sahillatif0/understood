@@ -67,6 +67,13 @@ class Evidence:
     symbol_id: str | None = None
 
 
+def evidence_priority(item: Evidence) -> tuple[int, str, int, int]:
+    """Favor project code while preserving a stable order within each tier."""
+    parts = {part.lower() for part in PurePosixPath(item.path).parts}
+    secondary = bool(parts & {"tests", "test", "migrations", "alembic", "generated"})
+    return (int(secondary), item.path, item.start_line, item.end_line)
+
+
 def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Evidence, ...]:
     evidence: dict[str, dict[tuple[str, int, int], Evidence]] = defaultdict(dict)
     nodes = {node.id: node for node in projection.nodes}
@@ -78,9 +85,11 @@ def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Eviden
 
     def add(candidate: Evidence) -> None:
         matches = evidence[candidate.concept_id]
-        if len(matches) < MAX_EVIDENCE_PER_CONCEPT:
-            location = (candidate.path, candidate.start_line, candidate.end_line)
-            matches.setdefault(location, candidate)
+        location = (candidate.path, candidate.start_line, candidate.end_line)
+        matches.setdefault(location, candidate)
+        if len(matches) > MAX_EVIDENCE_PER_CONCEPT:
+            least_useful = max(matches, key=lambda key: evidence_priority(matches[key]))
+            del matches[least_useful]
 
     frameworks: dict[str, set[str]] = defaultdict(set)
     for edge in projection.edges:
@@ -158,7 +167,11 @@ def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Eviden
                 )
             )
 
-    return tuple(item for topic in TAXONOMY for item in evidence[topic.id].values())
+    return tuple(
+        item
+        for topic in TAXONOMY
+        for item in sorted(evidence[topic.id].values(), key=evidence_priority)
+    )
 
 
 def _ast_fact(path: str, node: ast.AST, topic: str, explanation: str) -> Evidence:
