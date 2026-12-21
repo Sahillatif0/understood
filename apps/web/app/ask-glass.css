@@ -224,3 +224,15 @@
   color: var(--ask-accent);
   text-decoration-color: var(--violet);
 }
+.studio .ask-library-empty {
+  background: var(--glass);
+  border-radius: 20px;
+  padding: clamp(18px, 4vw, 40px);
+  border: 1px solid var(--edge);
+  line-height: 1.6;
+  text-align: center;
+  color: var(--quiet);
+}
+.studio .ask-library-empty strong {
+  color: var(--ink);
+}

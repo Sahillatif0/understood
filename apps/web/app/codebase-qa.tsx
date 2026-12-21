@@ -811,7 +811,7 @@ export function CodebaseQA({
         tabIndex={saved.length === 0 ? 0 : -1}
       >
         {saved.length === 0 ? (
-          <p className="text-sm text-muted">
+          <p className="ask-library-empty text-sm text-muted">
             No saved lessons for this repository yet. Ask a question and click{" "}
             <strong>Save lesson</strong> to build your personal reference.
           </p>
