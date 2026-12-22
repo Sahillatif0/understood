@@ -36,13 +36,12 @@ individual test suite does not establish that the whole plan is complete.
   and regression coverage before it can be enabled safely.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
-  relevant evidence is available. The existing Ask bridge preserves drafts;
-  browser verification of the new entry points remains outstanding. Change
+  relevant evidence is available. Phone and desktop browser checks cover the
+  prepared question and preferred source for both entry points. Change
   cards can prepare questions about either available revision, with the chosen
   depth and source preference. Unit checks cover side and revision matching; a
   phone and desktop browser check confirms that before-source questions open on
-  the earlier snapshot. Browser verification of the project and architecture
-  entry points and cross-revision draft preservation remains outstanding.
+  the earlier snapshot and preserve an existing draft until explicitly replaced.
 - Prior work identified missing topic-specific interactive visuals. Check the
   current implementation and complete the missing lesson-specific flows.
 - A requirement-by-requirement audit of the complete plan has not yet been
