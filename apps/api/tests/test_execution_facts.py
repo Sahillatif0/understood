@@ -26,12 +26,14 @@ def test_supported_patterns_and_concept_alignment():
         "sum_return",
         "membership_return",
         "ternary_return",
+        "len_return",
     }
     assert CONCEPT_PATTERNS["comprehensions"] == ("comprehension_filter",)
     assert CONCEPT_PATTERNS["functions"] == (
         "sum_return",
         "membership_return",
         "ternary_return",
+        "len_return",
     )
 
 
@@ -1291,6 +1293,60 @@ def test_ternary_return_rejects_unsupported_cases(source, concept_id, start_line
         source,
         path="src/flags.py",
         concept_id=concept_id,
+        start_line=start_line,
+        end_line=end_line,
+    )
+    assert fact is None
+
+
+def test_len_return_positive_case():
+    src = (
+        "def count_items(items):\n"
+        '    """Return item count."""\n'
+        "    return len(items)\n"
+    )
+    fact = extract_execution_fact(
+        src,
+        path="src/counts.py",
+        concept_id="functions",
+        start_line=3,
+        end_line=3,
+        evidence_id="ev-len-1",
+    )
+    assert fact is not None
+    assert fact["kind"] == "len_return"
+    assert fact["concept_id"] == "functions"
+    assert fact["enclosing_scope"] == "count_items"
+    assert fact["evidence_id"] == "ev-len-1"
+    assert fact["data"] == {
+        "function_name": "count_items",
+        "parameters": ["items"],
+        "target": "items",
+    }
+
+
+@pytest.mark.parametrize(
+    "source,start_line,end_line",
+    [
+        # Shadowed len at module scope
+        ("len = custom_len\ndef count(items):\n    return len(items)\n", 3, 3),
+        # Shadowed len as parameter
+        ("def count(len, items):\n    return len(items)\n", 2, 2),
+        # Star import
+        ("from helpers import *\ndef count(items):\n    return len(items)\n", 3, 3),
+        # Non-name argument
+        ("def count(items):\n    return len(items[:2])\n", 2, 2),
+        # Decorated function
+        ("@cache\ndef count(items):\n    return len(items)\n", 3, 3),
+        # Class method
+        ("class Bag:\n    def count(self, items):\n        return len(items)\n", 3, 3),
+    ],
+)
+def test_len_return_rejects_unsupported_cases(source, start_line, end_line):
+    fact = extract_execution_fact(
+        source,
+        path="src/counts.py",
+        concept_id="functions",
         start_line=start_line,
         end_line=end_line,
     )
