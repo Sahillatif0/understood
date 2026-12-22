@@ -653,6 +653,22 @@ def verify(browser, url, width):
         VERS_V2["id"],
         VERS_V1["id"],
     ) in development_requests
+
+    # A before-source question must switch to that source's own revision.
+    target_select = changes.get_by_label("Target snapshot")
+    target_select.select_option(VERS_V3["id"])
+    baseline_select = changes.get_by_label("Baseline snapshot")
+    baseline_select.select_option(VERS_V2["id"])
+    card = changes.locator(".learn-changes-card").filter(
+        has=page.get_by_role("heading", name="Filter active items")
+    )
+    card.get_by_role("button", name="Ask about before source").click()
+    prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    expect(prompt).to_have_value(
+        "Explain the before source for Filter active items in this snapshot. What can it establish?"
+    )
+    expect(page.get_by_text("src/filter.py", exact=False).first).to_be_visible()
+    expect(page.get_by_text("2222222222", exact=True)).to_be_visible()
     assert not errors, errors
     page.close()
 
