@@ -124,6 +124,8 @@ type Lesson = {
     name: string;
     prerequisite: boolean;
     indexed: boolean;
+    relationship?: "prerequisite" | "next_topic" | "related";
+    state?: string;
   }[];
   saved_walkthrough: { text: string; evidence_id: string } | null;
 };
@@ -808,30 +810,93 @@ export function LessonPanel({
           <button type="button" className="action" onClick={back}>
             All project concepts
           </button>
-          {lesson.related.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="font-semibold">Related concepts</h3>
-              <ul className="flex flex-wrap gap-2">
-                {lesson.related.map((item) => (
-                  <li key={item.id}>
-                    {item.indexed ? (
-                      <button
-                        type="button"
-                        className="action"
-                        onClick={() => choose({ id: item.id })}
-                      >
-                        {item.name}
-                      </button>
-                    ) : (
-                      <span className="text-sm text-muted">
-                        {item.name} · prerequisite
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {lesson.related.length > 0 &&
+            (() => {
+              const stateText = (state?: string): string | undefined => {
+                if (state === "not_started") return "not yet explored";
+                if (state === "explored") return "explored";
+                if (state === "practiced") return "practiced";
+                if (state === "demonstrated")
+                  return "demonstrated in prior exercise";
+                if (state === "review_due") return "review due";
+                return undefined;
+              };
+              const kindOf = (item: Lesson["related"][number]) =>
+                item.relationship ??
+                (item.prerequisite ? "prerequisite" : "related");
+              const groups = [
+                {
+                  key: "prerequisites",
+                  title: "Prerequisites",
+                  items: lesson.related.filter(
+                    (item) => kindOf(item) === "prerequisite",
+                  ),
+                },
+                {
+                  key: "next",
+                  title: "Recommended next",
+                  items: lesson.related.filter(
+                    (item) => kindOf(item) === "next_topic" && item.indexed,
+                  ),
+                },
+                {
+                  key: "other",
+                  title: "Other indexed topics",
+                  items: lesson.related.filter(
+                    (item) =>
+                      kindOf(item) === "related" ||
+                      (kindOf(item) === "next_topic" && !item.indexed),
+                  ),
+                },
+              ].filter((group) => group.items.length > 0);
+              return (
+                <section className="space-y-3" aria-label="Related concepts">
+                  <h3 className="font-semibold">Related concepts</h3>
+                  {groups.map((group) => (
+                    <div key={group.key} className="space-y-1">
+                      <h4 className="text-sm font-medium text-muted">
+                        {group.title}
+                      </h4>
+                      <ul className="flex flex-wrap gap-2">
+                        {group.items.map((item) => {
+                          const stateLabel = stateText(item.state);
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              {item.indexed ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="action"
+                                    onClick={() => choose({ id: item.id })}
+                                  >
+                                    {item.name}
+                                  </button>
+                                  {stateLabel && (
+                                    <span className="text-sm text-muted">
+                                      {stateLabel}
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-sm text-muted">
+                                  {item.name} ·{" "}
+                                  {kindOf(item) === "prerequisite"
+                                    ? "prerequisite (not indexed)"
+                                    : "not indexed"}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              );
+            })()}
           {lesson.projects.length > 1 && (
             <p className="text-sm text-muted">
               Also encountered across{" "}

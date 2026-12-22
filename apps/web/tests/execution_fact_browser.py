@@ -345,7 +345,17 @@ def verify(browser, url, width):
                             "name": "Comprehensions",
                             "prerequisite": False,
                             "indexed": True,
-                        }
+                            "relationship": "next_topic",
+                            "state": "demonstrated",
+                        },
+                        {
+                            "id": "expressions",
+                            "name": "Expressions",
+                            "prerequisite": True,
+                            "indexed": False,
+                            "relationship": "prerequisite",
+                            "state": "not_started",
+                        },
                     ],
                 )
             )
@@ -380,6 +390,9 @@ def verify(browser, url, width):
     ).to_be_visible()
     # Generic static MembershipPrediction is replaced when execution_fact is active.
     expect(page.get_by_role("heading", name="Predict the result")).to_have_count(0)
+    related_region = page.get_by_role("region", name="Related concepts")
+    expect(related_region.get_by_role("heading", name="Other indexed topics")).to_be_visible()
+    expect(related_region.get_by_role("button", name="Functions", exact=True)).to_be_visible()
     _assert_responsive_and_accessible(page)
 
     # Incorrect prediction feedback
@@ -420,6 +433,12 @@ def verify(browser, url, width):
     expect(practice.get_by_text("src/totals.py:2")).to_be_visible()
     expect(practice.get_by_text("Start value:", exact=False)).to_be_visible()
     expect(practice.locator(".fg-fact-assumptions")).to_have_attribute("open", "")
+    fn_related = page.get_by_role("region", name="Related concepts")
+    expect(fn_related.get_by_role("heading", name="Prerequisites")).to_be_visible()
+    expect(fn_related.get_by_text("Expressions · prerequisite (not indexed)")).to_be_visible()
+    expect(fn_related.get_by_role("heading", name="Recommended next")).to_be_visible()
+    expect(fn_related.get_by_role("button", name="Comprehensions", exact=True)).to_be_visible()
+    expect(fn_related.get_by_text("demonstrated in prior exercise")).to_be_visible()
     _assert_responsive_and_accessible(page)
 
     # Empty iterable returns start_value (10)
