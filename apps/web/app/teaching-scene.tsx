@@ -16,18 +16,21 @@ export type SceneObject =
   | "source";
 
 export function objectFor(text: string): SceneObject {
-  if (/\b(?:queue|worker|job|claim)\b/i.test(text)) return "queue";
+  if (/\b(?:worker|runner|background|executor)\b/i.test(text)) return "worker";
+  if (/\b(?:queue|job|claim)\b/i.test(text)) return "queue";
+  if (/\b(?:token|auth|secret|key|password|credential|session)\b/i.test(text))
+    return "credential";
+  if (/\b(?:user|account|member|actor|profile|owner)\b/i.test(text))
+    return "actor";
+  if (/\b(?:record|document|report|schema|model|entry)\b/i.test(text))
+    return "record";
   if (/\b(?:store|saved|cache|database|persist)\b/i.test(text))
     return "storage";
   if (/\b(?:check|condition|validate|guard|permission|rule)\b/i.test(text))
     return "decision";
   if (/\b(?:rows|list|filter|label|count|items|total|collection)\b/i.test(text))
     return "collection";
-  if (
-    /\b(?:request|response|inquiry|message|route|entry|submit)\b|^at \//i.test(
-      text,
-    )
-  )
+  if (/\b(?:request|response|inquiry|message|route|submit)\b|^at \//i.test(text))
     return "message";
   if (/\b(?:parts|components|connections)\b/i.test(text)) return "system";
   return "source";
