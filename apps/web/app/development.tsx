@@ -637,6 +637,15 @@ export function DevelopmentBrief({
                   ) : (
                     <p>No connected concept in this comparison.</p>
                   )}
+                  {data?.target_id === current.id && concepts.length > 0 && (
+                    <button
+                      type="button"
+                      className="action mt-2"
+                      onClick={openKnowledge}
+                    >
+                      Explore concepts
+                    </button>
+                  )}
                 </section>
                 <section>
                   <h2>
@@ -781,43 +790,6 @@ export function DevelopmentBrief({
         >
           Explore {recommendation.responsibility}
         </button>
-      )}
-      {detailed && concepts.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="font-semibold">
-            Engineering concepts in these changes
-          </h3>
-          <div className="flex flex-wrap gap-2">
-            {concepts.map((item) => {
-              const evidence = data?.groups
-                .flatMap((group) => group.evidence)
-                .find((entry) => entry.id === item.evidence_id);
-              return (
-                evidence && (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="action"
-                    onClick={() =>
-                      studyConcept(evidence.version_id, {
-                        id: item.id,
-                        path: evidence.path,
-                        line: item.line ?? evidence.start_line,
-                      })
-                    }
-                  >
-                    Study {item.name}
-                  </button>
-                )
-              );
-            })}
-          </div>
-          {data?.target_id === current.id && (
-            <button type="button" className="action" onClick={openKnowledge}>
-              Explore concepts
-            </button>
-          )}
-        </div>
       )}
       {selectedCitation && (
         <SourcePreview
