@@ -21,9 +21,18 @@ from app.repositories.models import SourceFile
 
 
 def test_supported_patterns_and_concept_alignment():
-    assert set(SUPPORTED_PATTERNS) == {"comprehension_filter", "sum_return", "membership_return"}
+    assert set(SUPPORTED_PATTERNS) == {
+        "comprehension_filter",
+        "sum_return",
+        "membership_return",
+        "ternary_return",
+    }
     assert CONCEPT_PATTERNS["comprehensions"] == ("comprehension_filter",)
-    assert CONCEPT_PATTERNS["functions"] == ("sum_return", "membership_return")
+    assert CONCEPT_PATTERNS["functions"] == (
+        "sum_return",
+        "membership_return",
+        "ternary_return",
+    )
 
 
 def test_comprehension_filter_attribute_subscript_and_comparison():
@@ -1173,3 +1182,116 @@ def test_ast_line_splitting_and_single_source_query_in_lesson_context(monkeypatc
             db, version, "functions", "src/unicode.py", 2
         )
         assert "execution_fact" not in unicode_exercise
+
+
+def test_ternary_return_positive_cases():
+    src = (
+        "def status_label(active):\n"
+        '    """Return label."""\n'
+        '    return "on" if active else "off"\n'
+    )
+    fact = extract_execution_fact(
+        src,
+        path="src/flags.py",
+        concept_id="functions",
+        start_line=3,
+        end_line=3,
+        evidence_id="ev-tern-1",
+    )
+    assert fact is not None
+    assert fact["kind"] == "ternary_return"
+    assert fact["language"] == "python"
+    assert fact["concept_id"] == "functions"
+    assert fact["enclosing_scope"] == "status_label"
+    assert fact["evidence_id"] == "ev-tern-1"
+    assert fact["data"] == {
+        "function_name": "status_label",
+        "parameters": ["active"],
+        "condition": "active",
+        "negated": False,
+        "true_value": "on",
+        "false_value": "off",
+    }
+
+    negated_src = (
+        "def retry_code(done):\n"
+        "    return 1 if not done else None\n"
+    )
+    neg_fact = extract_execution_fact(
+        negated_src,
+        path="src/flags.py",
+        concept_id="functions",
+        start_line=2,
+        end_line=2,
+    )
+    assert neg_fact is not None
+    assert neg_fact["kind"] == "ternary_return"
+    assert neg_fact["data"]["condition"] == "done"
+    assert neg_fact["data"]["negated"] is True
+    assert neg_fact["data"]["true_value"] == 1
+    assert neg_fact["data"]["false_value"] is None
+
+
+@pytest.mark.parametrize(
+    "source,concept_id,start_line,end_line",
+    [
+        # Non-literal branch
+        (
+            "def pick(flag, a):\n    return a if flag else 0\n",
+            "functions",
+            2,
+            2,
+        ),
+        # Call in condition
+        (
+            "def pick(x):\n    return 'a' if check(x) else 'b'\n",
+            "functions",
+            2,
+            2,
+        ),
+        # Decorated function
+        (
+            "@cache\ndef pick(flag):\n    return 1 if flag else 2\n",
+            "functions",
+            3,
+            3,
+        ),
+        # Multi-statement function body
+        (
+            "def pick(flag):\n    x = 1\n    return 'a' if flag else 'b'\n",
+            "functions",
+            3,
+            3,
+        ),
+        # Nested function
+        (
+            "def outer():\n    def inner(flag):\n        return True if flag else False\n",
+            "functions",
+            3,
+            3,
+        ),
+        # Method inside a class
+        (
+            "class Box:\n    def pick(self, flag):\n        return 1 if flag else 0\n",
+            "functions",
+            3,
+            3,
+        ),
+        # Wrong concept_id
+        (
+            "def pick(flag):\n    return 'a' if flag else 'b'\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+    ],
+)
+def test_ternary_return_rejects_unsupported_cases(source, concept_id, start_line, end_line):
+    fact = extract_execution_fact(
+        source,
+        path="src/flags.py",
+        concept_id=concept_id,
+        start_line=start_line,
+        end_line=end_line,
+    )
+    assert fact is None
