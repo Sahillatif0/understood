@@ -1,6 +1,7 @@
 """Offline Playwright integration test for AST execution_fact practice in Learn lessons."""
 
 import argparse
+import json
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -452,6 +453,207 @@ def verify(browser, url, width):
     page.close()
 
 
+def verify_reflection_hints(browser, url, width):
+    def _setup_page(block_storage=False):
+        page = browser.new_page(viewport={"width": width, "height": 844})
+        page.set_default_timeout(10000)
+        errors = []
+        submissions = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if block_storage:
+            page.add_init_script(
+                """(() => {
+                    const fail = () => { throw new DOMException('blocked', 'SecurityError'); };
+                    Storage.prototype.getItem = fail;
+                    Storage.prototype.setItem = fail;
+                    Storage.prototype.removeItem = fail;
+                })()"""
+            )
+        topics = [
+            {
+                "id": "comprehensions",
+                "name": "Comprehensions",
+                "description": "Filter collections concisely.",
+                "category": "Programming",
+                "aliases": [],
+                "prerequisites": [],
+                "evidence": [
+                    {
+                        "id": COMP_EVIDENCE["id"],
+                        "path": FILTER_FILE["path"],
+                        "start_line": 2,
+                        "end_line": 2,
+                    }
+                ],
+            },
+        ]
+        fixtures = {
+            "/api/v1/repositories": [
+                {
+                    "id": "fixture-repository",
+                    "name": "Fixture",
+                    "source_kind": "github",
+                    "source_key": "test/fixture",
+                    "latest_version": VERS,
+                }
+            ],
+            "/api/v1/repositories/fixture-repository/versions": [VERS],
+            "/api/v1/experience/settings": {"source_sharing": False},
+            BASE + "/learning": {
+                "states": {"comprehensions": "explored"},
+                "reviews": [],
+                "attempts": [],
+                "recent": [{"id": "comprehensions", "name": "Comprehensions"}],
+            },
+            BASE + "/learning/comprehensions/activity": {
+                "states": {"comprehensions": "explored"},
+                "reviews": [],
+                "attempts": [],
+                "recent": [{"id": "comprehensions", "name": "Comprehensions"}],
+            },
+            BASE + "/concepts": {"concepts": topics},
+            BASE + "/curriculum": {"tracks": [], "project_sections": []},
+            BASE + "/curriculum/project": {
+                "project": None,
+                "features": [],
+                "architecture": None,
+                "limitations": [],
+            },
+            BASE + "/knowledge-map": {"nodes": [], "edges": [], "related": []},
+            BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
+            BASE + "/intelligence/capability-map": {
+                "entries": {
+                    k: [] for k in ("screen", "api", "worker", "command", "function")
+                },
+            },
+            BASE + "/visual-decisions": {"examples": []},
+            BASE + "/files/" + FILTER_FILE["id"]: _file_payload(FILTER_FILE, FILTER_TEXT),
+            "/api/v1/progress": {"items": []},
+            "/api/v1/reviews": {"items": []},
+        }
+
+        def replay(route):
+            request = route.request
+            if not request.url.startswith(url + "/"):
+                return route.abort()
+            parsed = urlsplit(request.url)
+            path = parsed.path
+            if not path.startswith("/api/"):
+                return route.continue_()
+            if path == BASE + "/learning/comprehensions/reflections" and request.method == "POST":
+                body = json.loads(request.post_data or "{}")
+                submissions.append(body)
+                return route.fulfill(
+                    json={
+                        "id": body.get("attempt_id", "att-1"),
+                        "concept_id": "comprehensions",
+                        "version_id": VERS["id"],
+                        "kind": "practiced",
+                        "created_at": "2026-01-01T00:00:00Z",
+                        "details": {
+                            "answer": body.get("answer", ""),
+                            "evaluation": {
+                                "status": "saved",
+                                "data": None,
+                                "cached": False,
+                                "usage": {"requests": 0},
+                            },
+                            **(
+                                {"hints_used": body["hints_used"]}
+                                if "hints_used" in body
+                                else {}
+                            ),
+                        },
+                    }
+                )
+            if path == BASE + "/learning/comprehensions":
+                return route.fulfill(
+                    json=_lesson(
+                        "comprehensions",
+                        "Comprehensions",
+                        "Filter collections concisely.",
+                        COMP_EVIDENCE,
+                        COMP_FACT,
+                        [],
+                    )
+                )
+            if path in fixtures:
+                return route.fulfill(json=fixtures[path])
+            return route.fulfill(status=404, json={"message": f"No fixture: {path}"})
+
+        page.route("**/*", replay)
+        return page, errors, submissions
+
+    def _open_reflection(page):
+        page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+        page.get_by_role("button", name="Concepts", exact=True).click()
+        page.get_by_role("button", name="Comprehensions", exact=True).first.click()
+        expect(page.get_by_role("heading", name="Comprehensions", exact=True)).to_be_visible()
+        section = page.locator("section.fg-lesson-section").filter(
+            has=page.get_by_role("heading", name="Reflect in your own words")
+        )
+        expect(section).to_be_visible()
+        return section
+
+    def _wait_for_submissions(page, submissions, expected):
+        for _ in range(50):
+            if len(submissions) >= expected:
+                return
+            page.wait_for_timeout(100)
+        assert len(submissions) == expected, f"Expected {expected} submissions, got {submissions}"
+
+    # A. Hint opened then hidden persists across depth switch and reload; no source sharing.
+    page, errors, submissions = _setup_page(block_storage=False)
+    section = _open_reflection(page)
+    section.get_by_role("button", name="Show hint").click()
+    expect(section.get_by_text("Look at the cited expression.")).to_be_visible()
+    section.get_by_role("button", name="Hide hint").click()
+    expect(section.get_by_role("button", name="Show hint")).to_be_visible()
+
+    page.get_by_label("Lesson depth").select_option("technical")
+    expect(section).to_be_visible()
+
+    page.reload(wait_until="domcontentloaded")
+    section = _open_reflection(page)
+    section.get_by_label("Your explanation").fill("Filters only active items.")
+    section.get_by_role("button", name="Save reflection").click()
+    _wait_for_submissions(page, submissions, 1)
+    assert submissions[0].get("hints_used") == 1, submissions[0]
+    assert submissions[0].get("evaluate") is False, submissions[0]
+
+    # B. Missing storage key stays unknown rather than claiming unassisted (0).
+    page.evaluate("() => localStorage.removeItem('understood:reflection-hint:ex-comprehensions')")
+    page.reload(wait_until="domcontentloaded")
+    section = _open_reflection(page)
+    page.evaluate("() => localStorage.removeItem('understood:reflection-hint:ex-comprehensions')")
+    section.get_by_label("Your explanation").fill("Checks active key.")
+    section.get_by_role("button", name="Save reflection").click()
+    _wait_for_submissions(page, submissions, 2)
+    assert "hints_used" not in submissions[1], submissions[1]
+    assert submissions[1].get("evaluate") is False, submissions[1]
+    assert not errors, errors
+    page.close()
+
+    # C. Blocked/unavailable storage stays unknown when unopened, records 1 when opened in-session.
+    blocked_page, blocked_errors, blocked_submissions = _setup_page(block_storage=True)
+    section = _open_reflection(blocked_page)
+    section.get_by_label("Your explanation").fill("Keeps active rows.")
+    section.get_by_role("button", name="Save reflection").click()
+    _wait_for_submissions(blocked_page, blocked_submissions, 1)
+    assert "hints_used" not in blocked_submissions[0], blocked_submissions[0]
+    assert blocked_submissions[0].get("evaluate") is False, blocked_submissions[0]
+
+    section.get_by_role("button", name="Show hint").click()
+    section.get_by_role("button", name="Hide hint").click()
+    section.get_by_label("Your explanation").fill("Still tracks opened hint.")
+    section.get_by_role("button", name="Save reflection").click()
+    _wait_for_submissions(blocked_page, blocked_submissions, 2)
+    assert blocked_submissions[1].get("hints_used") == 1, blocked_submissions[1]
+    assert blocked_submissions[1].get("evaluate") is False, blocked_submissions[1]
+    assert not blocked_errors, blocked_errors
+    blocked_page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3000)
@@ -461,5 +663,6 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=args.chromium)
         for width in (390, 1280):
             verify(browser, f"http://127.0.0.1:{args.port}", width)
+            verify_reflection_hints(browser, f"http://127.0.0.1:{args.port}", width)
         browser.close()
-    print("Execution fact Learn UI integration checks passed on phone and desktop.")
+    print("Execution fact and reflection hint Learn UI checks passed on phone and desktop.")
