@@ -2,7 +2,8 @@ export type ExecutionFactKind =
   | "comprehension_filter"
   | "sum_return"
   | "membership_return"
-  | "ternary_return";
+  | "ternary_return"
+  | "len_return";
 
 export type MembershipContainerKind = "tuple" | "list" | "set";
 
@@ -66,6 +67,12 @@ export type TernaryReturnData = {
   false_value: MembershipLiteral;
 };
 
+export type LenReturnData = {
+  function_name: string;
+  parameters: string[];
+  target: string;
+};
+
 type ExecutionFactBase = {
   language: "python";
   path: string;
@@ -102,6 +109,13 @@ export type TernaryReturnFact = ExecutionFactBase & {
   concept_id: "functions";
   enclosing_scope: string;
   data: TernaryReturnData;
+};
+
+export type LenReturnFact = ExecutionFactBase & {
+  kind: "len_return";
+  concept_id: "functions";
+  enclosing_scope: string;
+  data: LenReturnData;
 };
 
 export type ExecutionFact =
@@ -182,6 +196,18 @@ export type TernaryPracticeScenario = {
   explanation: string;
   trace: PracticeTraceStep[];
   result: MembershipLiteral;
+};
+
+export type LenPracticeScenario = {
+  id: string;
+  label: string;
+  itemsLabel: string;
+  prompt: string;
+  options: PracticeOption[];
+  correctId: string;
+  explanation: string;
+  trace: PracticeTraceStep[];
+  result: number;
 };
 
 export type ExecutionFactPracticeModel =
