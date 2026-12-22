@@ -166,7 +166,11 @@ function isPositiveInt(value: unknown): value is number {
 }
 
 function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    (!Number.isInteger(value) || Number.isSafeInteger(value))
+  );
 }
 
 function isPythonPath(value: unknown): value is string {
@@ -309,6 +313,14 @@ export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
       }
       const operator = data.operator as ComparisonOperator;
       if (!isSafeLiteral(data.literal_value)) return undefined;
+      // The generated samples use one value on each side of the literal.
+      // Stay within exact JavaScript integer arithmetic for those samples.
+      if (
+        typeof data.literal_value === "number" &&
+        Number.isInteger(data.literal_value) &&
+        Math.abs(data.literal_value) >= Number.MAX_SAFE_INTEGER
+      )
+        return undefined;
       if (ORDERING_OPERATORS.has(operator)) {
         if (
           data.literal_value === null ||
@@ -356,6 +368,8 @@ export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
       !data.parameters.every((p) => typeof p === "string") ||
       !isNonEmptyString(data.argument_expression) ||
       !isFiniteNumber(data.start_value) ||
+      !Number.isSafeInteger(data.start_value) ||
+      Math.abs(data.start_value) > Number.MAX_SAFE_INTEGER - 16 ||
       !isNonEmptyString(data.iterable) ||
       (data.target !== null && !isNonEmptyString(data.target)) ||
       !isNonEmptyString(data.value_expression)
@@ -460,8 +474,7 @@ export function formatPythonLiteral(value: unknown): string {
 }
 
 function formatNumber(value: number): string {
-  if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toFixed(6)));
+  return String(value);
 }
 
 function evaluateComparison(
@@ -585,9 +598,9 @@ function buildComprehensionCandidates(
   if (typeof lit === "number") {
     const step = Number.isInteger(lit) ? 1 : 0.5;
     return [
-      { id: "below", predicateVal: Number((lit - step).toFixed(6)) },
+      { id: "below", predicateVal: lit - step },
       { id: "equal", predicateVal: lit },
-      { id: "above", predicateVal: Number((lit + step).toFixed(6)) },
+      { id: "above", predicateVal: lit + step },
     ];
   }
   if (typeof lit === "string") {

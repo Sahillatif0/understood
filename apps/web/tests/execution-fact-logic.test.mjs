@@ -220,6 +220,45 @@ test("parses valid sum_return with custom start value and empty iterable case", 
   assert.match(attrSum.scenarios[0].itemsLabel, /item\(amount=2\)/);
 });
 
+test("practice avoids lossy numeric grading", () => {
+  const sum = makeSumFact();
+  for (const value of [0.0000001, 0.1, Number.MAX_SAFE_INTEGER, 1e100]) {
+    assert.equal(
+      buildExecutionFactPractice({
+        ...sum,
+        data: { ...sum.data, start_value: value },
+      }),
+      undefined,
+    );
+  }
+  const comp = makeCompFact();
+  const comparison = {
+    ...comp.data,
+    predicate_kind: "comparison",
+    operator: ">=",
+    literal_value: 0.0000001,
+    predicate_expression: 'item["active"] >= 0.0000001',
+  };
+  const model = buildExecutionFactPractice({ ...comp, data: comparison });
+  assert.equal(model?.kind, "comprehension_filter");
+  assert.equal(model.samples[1].predicateValue, 0.0000001);
+  assert.match(model.scenarios[1].trace[1].value, /1e-7/);
+  assert.equal(
+    buildExecutionFactPractice({
+      ...comp,
+      data: { ...comparison, literal_value: Number.MAX_SAFE_INTEGER },
+    }),
+    undefined,
+  );
+  assert.equal(
+    buildExecutionFactPractice({
+      ...comp,
+      data: { ...comparison, literal_value: 9007199254740992 },
+    }),
+    undefined,
+  );
+});
+
 test("fails closed for unsupported, malformed, or ungrounded execution_fact shapes", () => {
   assert.equal(parseExecutionFact(null), undefined);
   assert.equal(parseExecutionFact({}), undefined);
