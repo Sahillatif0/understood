@@ -191,6 +191,33 @@ TERNARY_FACT = {
     },
 }
 
+LEN_FACT = {
+    "kind": "len_return",
+    "language": "python",
+    "concept_id": "functions",
+    "path": SUM_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "expression": "return len(items)",
+    "enclosing_scope": "count_items",
+    "evidence_id": "ev-sum-1",
+    "assumptions": [
+        {
+            "id": "builtin_len",
+            "description": "Assumes 'len' refers to built-in len().",
+        },
+        {
+            "id": "no_side_effects",
+            "description": "Static AST fact only; does not execute repository code or verify runtime types or custom __len__ methods.",
+        },
+    ],
+    "data": {
+        "function_name": "count_items",
+        "parameters": ["items"],
+        "target": "items",
+    },
+}
+
 
 def _file_payload(meta, text):
     total = len(text.splitlines())
@@ -867,6 +894,21 @@ def verify_membership_and_ternary_facts(browser, url, width):
     expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
     practice.get_by_role("radio", name="Falsy input").check()
     practice.get_by_role("radio", name='"off"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    # len_return on uncached depth ("technical")
+    active_fact["current"] = LEN_FACT
+    page.get_by_label("Lesson depth").select_option("technical")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "len_return")
+    _assert_responsive_and_accessible(page)
+    practice.get_by_role("radio", name="Empty list").check()
+    practice.get_by_role("radio", name="1", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name="0", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+    practice.get_by_role("radio", name="Three items").check()
+    practice.get_by_role("radio", name="3", exact=True).check()
     expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
 
     assert not errors, errors
