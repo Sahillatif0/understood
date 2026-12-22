@@ -114,6 +114,16 @@ function PracticeBody({
             Operator: <code>{model.fact.data.operator}</code>
           </span>
         )}
+        {model.kind === "ternary_return" && (
+          <span>
+            Condition:{" "}
+            <code>
+              {model.fact.data.negated
+                ? `not ${model.fact.data.condition}`
+                : model.fact.data.condition}
+            </code>
+          </span>
+        )}
       </div>
 
       <code className="fg-fact-code">{model.fact.expression}</code>
@@ -124,7 +134,9 @@ function PracticeBody({
             ? `Illustrative sample for ${model.fact.data.target}`
             : model.kind === "membership_return"
               ? `Illustrative input for ${model.fact.data.target}`
-              : `Illustrative input for ${model.fact.data.iterable}`
+              : model.kind === "ternary_return"
+                ? `Illustrative input for ${model.fact.data.condition}`
+                : `Illustrative input for ${model.fact.data.iterable}`
         }
         options={model.scenarios.map((item, index) => ({
           value: String(index),
@@ -147,6 +159,12 @@ function PracticeBody({
         <p className="fg-fact-sample-preview">
           Sample <code>{model.fact.data.target}</code>:{" "}
           <code>{scenario.candidateLabel}</code>
+        </p>
+      )}
+      {model.kind === "ternary_return" && "inputLabel" in scenario && (
+        <p className="fg-fact-sample-preview">
+          Sample <code>{model.fact.data.condition}</code>:{" "}
+          <code>{scenario.inputLabel}</code>
         </p>
       )}
 

@@ -107,7 +107,8 @@ export type TernaryReturnFact = ExecutionFactBase & {
 export type ExecutionFact =
   | ComprehensionFilterFact
   | SumReturnFact
-  | MembershipReturnFact;
+  | MembershipReturnFact
+  | TernaryReturnFact;
 
 export type LessonExecutionFactContext = {
   conceptId: string;
@@ -210,6 +211,15 @@ export type ExecutionFactPracticeModel =
       citationLabel: string;
       hint: string;
       scenarios: MembershipPracticeScenario[];
+      boundaryNote: string;
+    }
+  | {
+      kind: "ternary_return";
+      fact: TernaryReturnFact;
+      title: string;
+      citationLabel: string;
+      hint: string;
+      scenarios: TernaryPracticeScenario[];
       boundaryNote: string;
     };
 
@@ -585,6 +595,38 @@ export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
         negated: data.negated,
         container_kind: data.container_kind as MembershipContainerKind,
         values,
+      },
+    };
+  }
+
+  if (raw.kind === "ternary_return") {
+    if (raw.concept_id !== "functions") return undefined;
+    if (!isNonEmptyString(raw.enclosing_scope)) return undefined;
+    const data = raw.data;
+    if (
+      !isNonEmptyString(data.function_name) ||
+      data.function_name !== raw.enclosing_scope ||
+      !Array.isArray(data.parameters) ||
+      !data.parameters.every((p) => typeof p === "string") ||
+      !isNonEmptyString(data.condition) ||
+      typeof data.negated !== "boolean" ||
+      !isSafeLiteral(data.true_value) ||
+      !isSafeLiteral(data.false_value)
+    ) {
+      return undefined;
+    }
+    return {
+      ...base,
+      kind: "ternary_return",
+      concept_id: "functions",
+      enclosing_scope: raw.enclosing_scope,
+      data: {
+        function_name: data.function_name,
+        parameters: data.parameters as string[],
+        condition: data.condition,
+        negated: data.negated,
+        true_value: data.true_value,
+        false_value: data.false_value,
       },
     };
   }
@@ -1086,6 +1128,73 @@ function buildMembershipPractice(
   };
 }
 
+function buildTernaryPractice(
+  fact: TernaryReturnFact,
+): Extract<ExecutionFactPracticeModel, { kind: "ternary_return" }> {
+  const { data } = fact;
+  const trueLabel = formatPythonLiteral(data.true_value);
+  const falseLabel = formatPythonLiteral(data.false_value);
+  const optionLabels =
+    trueLabel === falseLabel ? [trueLabel] : [trueLabel, falseLabel];
+  const options: PracticeOption[] = optionLabels.map((label) => ({
+    id: label,
+    label,
+  }));
+  const testExpr = data.negated ? `not ${data.condition}` : data.condition;
+
+  const sampleCases: {
+    id: string;
+    label: string;
+    inputBool: boolean;
+  }[] = [
+    { id: "truthy", label: "Truthy input", inputBool: true },
+    { id: "falsy", label: "Falsy input", inputBool: false },
+  ];
+
+  const scenarios: TernaryPracticeScenario[] = sampleCases.map((item) => {
+    const condResult = data.negated ? !item.inputBool : item.inputBool;
+    const result = condResult ? data.true_value : data.false_value;
+    const resultLabel = formatPythonLiteral(result);
+    const inputLabel = item.inputBool ? "True" : "False";
+
+    return {
+      id: item.id,
+      label: item.label,
+      inputLabel,
+      prompt: `With illustrative ${data.condition} = ${inputLabel}, what does ${data.function_name}(...) return?`,
+      options,
+      correctId: resultLabel,
+      explanation: `With ${data.condition} = ${inputLabel}, '${testExpr}' is ${condResult ? "True" : "False"}, so the ${condResult ? "if" : "else"} branch returns ${resultLabel}.`,
+      trace: [
+        { label: `Sample ${data.condition}`, value: inputLabel },
+        {
+          label: "Condition check",
+          value: `${testExpr} -> ${condResult ? "True" : "False"}`,
+        },
+        {
+          label: "Selected branch",
+          value: condResult ? `if branch -> ${trueLabel}` : `else branch -> ${falseLabel}`,
+        },
+      ],
+      result,
+    };
+  });
+
+  const hint = data.negated
+    ? `Watch the 'not' in '${testExpr}': when ${data.condition} is True, the else branch (${falseLabel}) runs.`
+    : `Evaluate '${data.condition}' first: True picks ${trueLabel}, False picks ${falseLabel}.`;
+
+  return {
+    kind: "ternary_return",
+    fact,
+    title: "Predict the conditional return",
+    citationLabel: formatExecutionFactCitation(fact),
+    hint,
+    scenarios,
+    boundaryNote: STATIC_BOUNDARY_NOTE,
+  };
+}
+
 export function buildExecutionFactPractice(
   raw: unknown,
   context?: LessonExecutionFactContext,
@@ -1100,6 +1209,9 @@ export function buildExecutionFactPractice(
   }
   if (fact.kind === "membership_return") {
     return buildMembershipPractice(fact);
+  }
+  if (fact.kind === "ternary_return") {
+    return buildTernaryPractice(fact);
   }
   return buildSumPractice(fact);
 }
