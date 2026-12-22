@@ -464,6 +464,65 @@ test("executionFactKey changes when fact, depth, or focus changes", () => {
   );
 });
 
+function makeMembershipFact(overrides = {}) {
+  return {
+    kind: "membership_return",
+    language: "python",
+    concept_id: "functions",
+    path: "src/roles.py",
+    start_line: 4,
+    end_line: 4,
+    expression: 'return role in ("admin", "owner")',
+    enclosing_scope: "is_privileged",
+    evidence_id: "ev-mem-1",
+    assumptions: [
+      {
+        id: "standard_equality",
+        description: "Assumes standard Python equality and hashing.",
+      },
+    ],
+    data: {
+      function_name: "is_privileged",
+      parameters: ["role"],
+      target: "role",
+      operator: "in",
+      negated: false,
+      container_kind: "tuple",
+      values: ["admin", "owner"],
+    },
+    ...overrides,
+  };
+}
+
+test("parses valid membership_return for in and not in with tuple/list/set", () => {
+  const inModel = buildExecutionFactPractice(makeMembershipFact());
+  assert.ok(inModel);
+  assert.equal(inModel.kind, "membership_return");
+  assert.equal(inModel.scenarios.length, 2);
+  assert.equal(inModel.scenarios[0].correctId, "True");
+  assert.equal(inModel.scenarios[1].correctId, "False");
+  assert.equal(inModel.scenarios[0].trace[1].value, '("admin", "owner")');
+
+  const notInModel = buildExecutionFactPractice(
+    makeMembershipFact({
+      expression: "return code not in (404,)",
+      data: {
+        ...makeMembershipFact().data,
+        target: "code",
+        operator: "not in",
+        negated: true,
+        container_kind: "tuple",
+        values: [404],
+      },
+    }),
+  );
+  assert.ok(notInModel);
+  assert.equal(notInModel.scenarios[0].correctId, "False");
+  assert.equal(notInModel.scenarios[1].correctId, "True");
+  assert.equal(notInModel.scenarios[0].trace[1].value, "(404,)");
+  assert.equal(notInModel.scenarios[0].trace.length, 4);
+});
+
 test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
   const lessonSource = readFileSync(
     new URL("../app/contextual-lesson.tsx", import.meta.url),
