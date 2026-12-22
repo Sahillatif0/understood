@@ -1,4 +1,4 @@
-from app.learning.contextual import CONCEPT_GUIDANCE
+from app.learning.contextual import CONCEPT_GUIDANCE, _offline_reflection
 from app.learning.offline_guidance import GUIDANCE, offline_guidance
 from app.learning.taxonomy import TAXONOMY
 
@@ -26,3 +26,17 @@ def test_unknown_concept_and_depth_fail_back_to_provided_description():
         "tradeoffs": [],
     }
     assert offline_guidance("functions", "unknown", "Fallback")["explanation"] == "Fallback"
+
+
+def test_offline_reflection_varies_by_depth_and_cites_location():
+    outputs = [
+        _offline_reflection("Functions", "src/app.py", 12, depth)
+        for depth in ("simple", "detailed", "technical")
+    ]
+    assert len({item[0] for item in outputs}) == 3
+    assert len({item[1] for item in outputs}) == 3
+    assert len({tuple(item[2]) for item in outputs}) == 3
+    for prompt, hint, criteria in outputs:
+        assert "src/app.py:12" in prompt
+        assert hint.strip()
+        assert len(criteria) == 2
