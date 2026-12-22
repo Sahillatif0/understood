@@ -185,6 +185,20 @@ export function GuidedJourney({
         <button type="button" className="fg-source-link" onClick={investigate}>
           Investigate technically
         </button>
+        {(completed || cursor > 0) && (
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => {
+              setCompleted(false);
+              setActive(0);
+              onVisitRef.current?.(0);
+              saveTeaching(key, "0");
+            }}
+          >
+            Reset journey
+          </button>
+        )}
       </div>
     </section>
   );
