@@ -12,6 +12,7 @@ import "./changes-glass.css";
 import "./ask-glass.css";
 import "./learn-glass.css";
 import "./explore-glass.css";
+import "./function-trace.css";
 
 export const metadata: Metadata = {
   title: "Understood",
