@@ -128,6 +128,9 @@ def _seed_evidence(
     start_line: int,
     end_line: int,
     explanation: str | None = None,
+    *,
+    symbol_id: str | None = None,
+    confidence: str = "direct",
 ):
     db.execute(
         insert(table).values(
@@ -138,9 +141,9 @@ def _seed_evidence(
             start_line=start_line,
             end_line=end_line,
             explanation=explanation or f"Found in {path}:{start_line}",
-            symbol_id=None,
+            symbol_id=symbol_id,
             detection_method="syntax",
-            confidence="direct",
+            confidence=confidence,
         )
     )
 
@@ -202,6 +205,113 @@ def test_evidence_falls_back_to_same_file_when_no_other_files_exist():
         assert len(rows) == 2
         assert all(row.path == "src/only.py" for row in rows)
         assert len(evidence) == 2
+
+
+def test_evidence_ranks_direct_symbol_linked_above_weaker_or_unlinked_in_same_tier():
+    from app.architecture.models import GraphNode
+
+    engine, ev_table, sf_table = _make_sqlite_evidence_db()
+    GraphNode.__table__.create(engine)
+    version_id = uuid4()
+    version = SimpleNamespace(id=version_id, repository_id=uuid4(), published_at=datetime.now(UTC))
+    with Session(engine) as db:
+        for path in (
+            "src/a_inferred.py",
+            "src/b_direct_unlinked.py",
+            "src/c_direct_symbol.py",
+            "src/d_inferred_symbol.py",
+            "tests/test_symbol.py",
+        ):
+            _seed_file(db, sf_table, version_id, path, lines=30)
+
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/a_inferred.py",
+            5,
+            6,
+            confidence="inferred",
+            symbol_id=None,
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/b_direct_unlinked.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id=None,
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/c_direct_symbol.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id="sym:c",
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/d_inferred_symbol.py",
+            5,
+            6,
+            confidence="inferred",
+            symbol_id="sym:d",
+        )
+        # Boilerplate direct+symbol still ranks behind app code.
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "tests/test_symbol.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id="sym:test",
+        )
+        db.commit()
+
+        _, rows = _evidence(db, version, "functions", None, None)
+        assert [row.path for row in rows] == [
+            "src/c_direct_symbol.py",
+            "src/b_direct_unlinked.py",
+            "src/d_inferred_symbol.py",
+        ]
+
+        # Explicit focus still overrides boilerplate, confidence, and symbol priority.
+        _, focused = _evidence(db, version, "functions", "tests/test_symbol.py", 5)
+        assert focused[0].path == "tests/test_symbol.py"
+        assert [row.path for row in focused[1:]] == [
+            "src/c_direct_symbol.py",
+            "src/b_direct_unlinked.py",
+        ]
+
+        # Same-distance focus tie (line 6 is inside both 5..6 and 6..7) breaks by confidence.
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/a_inferred.py",
+            6,
+            7,
+            confidence="direct",
+            symbol_id="sym:a_best",
+        )
+        db.commit()
+        _, tied = _evidence(db, version, "functions", "src/a_inferred.py", 6)
+        assert tied[0].symbol_id == "sym:a_best"
 
 
 def test_lesson_prompt_includes_required_sections():

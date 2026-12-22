@@ -446,8 +446,12 @@ def _evidence_with_sources(db, version, concept_id, path, line):
         (normalized_path.like("%/generated/%"), 1),
         else_=0,
     )
+    confidence_rank = case((ConceptEvidence.confidence == "direct", 0), else_=1)
+    symbol_rank = case((ConceptEvidence.symbol_id.is_not(None), 0), else_=1)
     order = [
         boilerplate,
+        confidence_rank,
+        symbol_rank,
         ConceptEvidence.path,
         ConceptEvidence.start_line,
         ConceptEvidence.end_line,
@@ -477,6 +481,8 @@ def _evidence_with_sources(db, version, concept_id, path, line):
             .order_by(
                 boilerplate,
                 case((ConceptEvidence.path == seed.path, 1), else_=0),
+                confidence_rank,
+                symbol_rank,
                 ConceptEvidence.path,
                 ConceptEvidence.start_line,
                 ConceptEvidence.end_line,
