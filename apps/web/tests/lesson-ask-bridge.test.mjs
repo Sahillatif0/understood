@@ -50,6 +50,21 @@ const { resolveLessonSource } = await import(
   )
 );
 
+const { askableChangeEvidence } = await import(
+  loadExportedHelpers(
+    "../app/learning-changes.tsx",
+    new Set(["Citation", "askableChangeEvidence"]),
+  )
+);
+
+test("change Ask uses only evidence from the active snapshot", () => {
+  const before = { id: "old", version_id: "v1", side: "before" };
+  const after = { id: "new", version_id: "v2", side: "after" };
+  assert.equal(askableChangeEvidence([before, after], "v2"), after);
+  assert.equal(askableChangeEvidence([before, after], "v1"), before);
+  assert.equal(askableChangeEvidence([before, after], "v3"), undefined);
+});
+
 const { applyLessonQuestionToSession, buildQuestionScopePayload } =
   await import(
     loadExportedHelpers(

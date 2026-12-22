@@ -65,6 +65,13 @@ type ChangeGroup = {
 
 type StudyFilter = "all" | "lessons" | "concepts" | "behavior" | "tests";
 
+export function askableChangeEvidence(
+  evidence: Citation[],
+  activeVersionId: string,
+): Citation | undefined {
+  return evidence.find((item) => item.version_id === activeVersionId);
+}
+
 export type LearningChangesProps = {
   /** Repository ID used to fetch snapshot comparisons from the development API. */
   repositoryId: string;
@@ -960,8 +967,9 @@ export function LearningChanges({
                 );
                 const hasGroundedAnnotation = Boolean(annotation);
                 const citations = group.evidence.slice(0, 4);
-                const askEvidence = group.evidence.find(
-                  (item) => item.version_id === current.id,
+                const askEvidence = askableChangeEvidence(
+                  group.evidence,
+                  current.id,
                 );
                 const files = presentation.files.slice(0, 4);
 
