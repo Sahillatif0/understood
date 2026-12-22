@@ -140,6 +140,49 @@
   color: var(--ink);
   border-radius: 14px;
 }
+.studio .fg-diff-lines {
+  display: grid;
+  padding: 10px 0;
+  font: 12.5px / 1.6 var(--fg-mono);
+}
+.studio .fg-diff-line {
+  display: block;
+  padding: 0 12px;
+  white-space: pre;
+}
+.studio .fg-diff-line[data-kind="add"] {
+  background: #39bf8624;
+  box-shadow: inset 3px 0 #39b37b;
+}
+.studio .fg-diff-line[data-kind="del"] {
+  background: #ed686824;
+  box-shadow: inset 3px 0 #df7378;
+}
+.studio .fg-diff-line[data-kind="hunk"] {
+  background: var(--wash);
+  color: var(--violet);
+  font-weight: 600;
+}
+.studio .fg-diff-line[data-kind="meta"] {
+  color: var(--quiet);
+}
+.studio .fg-rail-outline {
+  display: grid;
+  gap: 2px;
+}
+.studio .fg-swap-snapshots {
+  align-self: center;
+  white-space: nowrap;
+}
+.studio .fg-change-error {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--glass);
+}
 
 .studio .watch-page {
   --watch-plum: var(--ink);
