@@ -74,6 +74,9 @@ export function GuidedJourney({
     onVisit?.(index);
     if (!completed) saveTeaching(key, String(index));
   }
+  const incompleteCount = steps.filter(
+    (item) => item.basis === "Evidence incomplete",
+  ).length;
   function changeDepth(next: Depth) {
     setDepth(next);
     onDepthChange?.(next);
@@ -88,6 +91,13 @@ export function GuidedJourney({
           label="Journey explanation depth"
         />
       </div>
+      <p className="fg-journey-progress text-sm text-muted">
+        Stop {cursor + 1} of {steps.length}
+        {incompleteCount > 0
+          ? ` · ${incompleteCount} incomplete ${incompleteCount === 1 ? "stop" : "stops"}`
+          : ""}
+        {completed ? " · Finished" : ""}
+      </p>
       <p className="fg-lesson-current" aria-live="polite">
         {step[depth ?? defaultDepth]}
       </p>
