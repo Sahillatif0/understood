@@ -57,6 +57,11 @@ individual test suite does not establish that the whole plan is complete.
 - The lesson evidence visual allows learners to inspect source excerpts and
   distinguishes them from an execution sequence. Further topic-specific visual
   explanations and interaction remain to be assessed against the plan.
+- Offline lessons now provide different general explanations at each depth for
+  all 18 indexed concepts, with general misconceptions and trade-offs. Focused
+  tests cover concept coverage and fallback, and the lesson browser workflow
+  checks their display on phone and desktop. The rest of the lesson content,
+  including exercises and examples, still needs a depth-by-depth audit.
 - A requirement-by-requirement audit of the complete plan has not yet been
   performed. Earlier passing tests and browser checks cover selected flows,
   not every item above.
