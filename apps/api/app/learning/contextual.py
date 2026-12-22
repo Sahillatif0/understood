@@ -674,6 +674,51 @@ def lesson_context(
     return concept, evidence, rows, result, reflection, criteria, reference
 
 
+def _rank_lesson_relations(
+    items,
+    parents: set[str],
+    children: set[str],
+    indexed_ids: set[str],
+    states: dict[str, str],
+) -> list[dict]:
+    """Order related lesson concepts by prerequisite need, indexed progression, and name."""
+
+    def _entry(item):
+        is_prereq = item.id in parents
+        is_indexed = item.id in indexed_ids
+        is_next = not is_prereq and item.id in children
+        state = states.get(item.id, "not_started")
+        if is_prereq:
+            relationship = "prerequisite"
+            if is_indexed and state != "demonstrated":
+                tier = 0
+            elif not is_indexed:
+                tier = 1
+            else:
+                tier = 2
+        elif is_next and is_indexed:
+            relationship = "next_topic"
+            tier = 3
+        else:
+            relationship = "related"
+            tier = 4
+        return (
+            (tier, item.name, item.id),
+            {
+                "id": item.id,
+                "name": item.name,
+                "prerequisite": is_prereq,
+                "indexed": is_indexed,
+                "relationship": relationship,
+                "state": state,
+            },
+        )
+
+    ranked = [_entry(item) for item in items if item.id in parents or item.id in indexed_ids]
+    ranked.sort(key=lambda pair: pair[0])
+    return [entry for _, entry in ranked[:8]]
+
+
 def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False, depth="simple"):
     concept, evidence, rows, outcome, exercise, _, _ = lesson_context(
         db, version, concept_id, path, line, generate=generate, depth=depth
@@ -696,11 +741,18 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     inventory = version.change_inventory or {}
     changed_files = inventory.get("files", {})
     changed = paths.intersection(changed_files.get("added", []) + changed_files.get("modified", []))
-    parents = list(
+    parents = set(
         db.scalars(
             select(ConceptPrerequisite.prerequisite_id)
             .where(ConceptPrerequisite.concept_id == concept_id)
             .order_by(ConceptPrerequisite.prerequisite_id)
+        )
+    )
+    children = set(
+        db.scalars(
+            select(ConceptPrerequisite.concept_id)
+            .where(ConceptPrerequisite.prerequisite_id == concept_id)
+            .order_by(ConceptPrerequisite.concept_id)
         )
     )
     occurrences = db.scalars(
@@ -723,30 +775,22 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
             for e in evidence
         )
     }
+    candidate_ids = related | parents | children
     indexed_related = set(
         db.scalars(
             select(ConceptEvidence.concept_id)
             .where(
                 ConceptEvidence.version_id == version.id,
-                ConceptEvidence.concept_id.in_(related | set(parents)),
+                ConceptEvidence.concept_id.in_(candidate_ids),
             )
             .distinct()
         )
     )
-    relations = [
-        {
-            "id": item.id,
-            "name": item.name,
-            "prerequisite": item.id in parents,
-            "indexed": item.id in indexed_related,
-        }
-        for item in db.scalars(
-            select(Concept)
-            .where(Concept.id.in_(related | set(parents)))
-            .order_by(Concept.name)
-            .limit(8)
-        )
-    ]
+    activity_states = knowledge_activity(db, version)["states"]
+    relation_items = list(db.scalars(select(Concept).where(Concept.id.in_(candidate_ids))))
+    relations = _rank_lesson_relations(
+        relation_items, parents, children, indexed_related, activity_states
+    )
     workspace = db.scalar(
         select(Repository.workspace_id).where(Repository.id == version.repository_id)
     )

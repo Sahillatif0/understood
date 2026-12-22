@@ -319,6 +319,49 @@ def test_lesson_prompt_includes_required_sections():
         assert section in contextual.LESSON_PROMPT
 
 
+def test_rank_lesson_relations_orders_prerequisites_next_topics_and_preserves_fields():
+    items = [
+        SimpleNamespace(id=f"rel-{i}", name=f"Alpha Related {i}") for i in range(9)
+    ] + [
+        SimpleNamespace(id="z-prereq-due", name="Zebra Prereq"),
+        SimpleNamespace(id="m-prereq-missing", name="Middle Unindexed Prereq"),
+        SimpleNamespace(id="a-prereq-done", name="Aardvark Done Prereq"),
+        SimpleNamespace(id="next-indexed", name="Closures"),
+        SimpleNamespace(id="next-unindexed", name="Unindexed Next"),
+    ]
+    ranked = contextual._rank_lesson_relations(
+        items,
+        parents={"z-prereq-due", "m-prereq-missing", "a-prereq-done"},
+        children={"next-indexed", "next-unindexed"},
+        indexed_ids={
+            "z-prereq-due",
+            "a-prereq-done",
+            "next-indexed",
+            *(f"rel-{i}" for i in range(9)),
+        },
+        states={
+            "z-prereq-due": "practiced",
+            "a-prereq-done": "demonstrated",
+            "next-indexed": "explored",
+        },
+    )
+    assert len(ranked) == 8
+    # Unmet indexed prerequisite comes first, then unindexed prerequisite, then demonstrated.
+    assert [
+        (r["id"], r["relationship"], r["prerequisite"], r["indexed"], r["state"])
+        for r in ranked[:4]
+    ] == [
+        ("z-prereq-due", "prerequisite", True, True, "practiced"),
+        ("m-prereq-missing", "prerequisite", True, False, "not_started"),
+        ("a-prereq-done", "prerequisite", True, True, "demonstrated"),
+        ("next-indexed", "next_topic", False, True, "explored"),
+    ]
+    # Unindexed next topics are excluded rather than recommended without evidence.
+    assert "next-unindexed" not in {r["id"] for r in ranked}
+    # Remaining slots are filled with indexed related concepts sorted by name.
+    assert all(r["relationship"] == "related" and r["state"] == "not_started" for r in ranked[4:])
+
+
 @pytest.mark.parametrize(
     "outcomes,expected_state",
     [
