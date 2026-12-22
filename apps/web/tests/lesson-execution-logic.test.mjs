@@ -417,8 +417,19 @@ test("executionExerciseKey includes choice-scenario variant", () => {
     parsers,
   );
   assert.notEqual(executionExerciseKey(norm), executionExerciseKey(total));
-  assert.match(executionExerciseKey(norm), /string-normalization$/);
-  assert.match(executionExerciseKey(total), /number-total$/);
+  assert.match(executionExerciseKey(norm), /string-normalization/);
+  assert.match(executionExerciseKey(total), /number-total/);
+  assert.notEqual(
+    executionExerciseKey(norm),
+    executionExerciseKey({ ...norm, startLine: norm.startLine + 1 }),
+  );
+  assert.notEqual(
+    executionExerciseKey(norm),
+    executionExerciseKey({
+      ...norm,
+      expression: "return other.trim().toLowerCase();",
+    }),
+  );
 });
 
 test("rejects all 16 comment, string, template-literal, docstring, and cross-function false positives", () => {

@@ -21,9 +21,15 @@ export type SelectExecutionOptions = {
 };
 
 export function executionExerciseKey(exercise: ExecutionExercise): string {
-  return exercise.kind === "choice-scenario"
-    ? `${exercise.evidenceId}:${exercise.kind}:${exercise.variant}`
-    : `${exercise.evidenceId}:${exercise.kind}`;
+  const variant = exercise.kind === "choice-scenario" ? exercise.variant : "";
+  return JSON.stringify([
+    exercise.evidenceId,
+    exercise.path,
+    exercise.startLine,
+    exercise.kind,
+    variant,
+    exercise.expression,
+  ]);
 }
 
 export type LessonEvidenceInput = {
