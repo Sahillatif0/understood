@@ -414,6 +414,14 @@ const GENERAL_EXAMPLES: Record<
           "Fails contract validation before downstream code assumes id exists.",
         outcome: "Sample check: mismatch",
       },
+      {
+        id: "wrong-type",
+        label: "Wrong field type",
+        summary: "{ id: 123 }",
+        detail:
+          "The key exists, but the value type differs from the expected string.",
+        outcome: "Sample check: type error",
+      },
     ],
   },
   testing: {
