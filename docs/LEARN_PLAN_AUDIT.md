@@ -1,0 +1,48 @@
+# Learn plan completion audit
+
+The Learn redesign is complete only when each planned capability has been
+checked against the current implementation and its behavior. Passing an
+individual test suite does not establish that the whole plan is complete.
+
+## Requirements to verify
+
+- Project, concepts, and changes learning modes, including a project-specific
+  path that contains only topics supported by the indexed repository.
+- Lessons covering the concept, its purpose, contrasting approaches, project
+  evidence, execution, consequences, misconceptions, alternatives, practice,
+  knowledge checks, and suggested next topics. General teaching must be
+  distinguished from claims supported by the project source.
+- Simple, detailed, and technical depth across lessons, with progress and
+  position retained when depth changes.
+- Teaching-quality example ranking and appropriate simple, project, and
+  advanced examples where the indexed source supports them.
+- Learn home, lesson navigation, source access, and responsive layouts.
+- Topic-specific interactive visual explanations and code walkthroughs.
+- Predict, trace, mistake finding, fill-in, comparison, explanation, and
+  what-if exercises, with feedback grounded in the evidence provided.
+- Contextual Ask from concept, project, architecture, and change views,
+  carrying the relevant topic, source, and depth when available.
+- Distinct progress states, evaluated practice, mastery evidence, review
+  scheduling, and recommendations. Opening a lesson alone is not mastery.
+- On-demand generated lessons, source validation, offline lessons, caching,
+  reuse for unchanged source, and regeneration when relevant source changes.
+- Accessibility, mobile and desktop behavior, performance, and end-to-end
+  verification against representative indexed repositories.
+
+## Known unfinished or unverified work
+
+- A source-pattern execution exercise was disabled after review found that it
+  could misread comments or unrelated code. It needs evidence-based handling
+  and regression coverage before it can be enabled safely.
+- Prior work identified missing topic-specific interactive visuals and Ask
+  entry points from project, architecture, and change views. Check the current
+  implementation and finish each missing flow.
+- A requirement-by-requirement audit of the complete plan has not yet been
+  performed. Earlier passing tests and browser checks cover selected flows,
+  not every item above.
+- Existing snapshots may need to be refreshed or reindexed to use improved
+  example selection.
+
+Update this document with concrete implementation and verification evidence as
+each requirement is assessed. Do not mark a requirement complete solely
+because a component or test with a similar name exists.
