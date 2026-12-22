@@ -1842,6 +1842,39 @@ function ProjectExperience({
             studyConcept={study}
             teach={teach}
             depth={defaultDepth}
+            openSource={(path, line, versionId) => {
+              const targetNavigation = resolveSnapshotSourceNavigation({
+                path,
+                line,
+                versionId,
+                currentVersionId: version.id,
+                snapshots,
+                latestVersionId: repository.latest_version?.id,
+              });
+              if (!targetNavigation) return;
+              if (targetNavigation.kind === "current") {
+                showAdvanced(targetNavigation.source);
+              } else {
+                openSnapshotSource(
+                  targetNavigation.versionId,
+                  targetNavigation.source,
+                );
+              }
+            }}
+            askSource={(question, depth, source, sourceVersion) => {
+              if (sourceVersion !== version.id) {
+                openSnapshotQuestion(sourceVersion, {
+                  question,
+                  depth,
+                  source,
+                });
+                return;
+              }
+              setLessonReturn(undefined);
+              setLessonQuestion({ question, depth, source });
+              setAtlasView("ask");
+              setTab("Today");
+            }}
           />
         )}
         {tab === "Today" && !showIntent && (
