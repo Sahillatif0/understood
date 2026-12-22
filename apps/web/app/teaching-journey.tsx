@@ -21,6 +21,7 @@ export type JourneyStep = {
     | "Evidence incomplete"
     | "Documented workflow · not verified at runtime";
   source?: { path: string; start_line: number };
+  excerpt?: string;
   target?: string;
   experiment?: "string-normalization" | "number-total";
   settings?: string[];
@@ -35,6 +36,7 @@ export function GuidedJourney({
   investigate,
   choose,
   onVisit,
+  onDepthChange,
 }: {
   title: string;
   id: string;
@@ -44,6 +46,7 @@ export function GuidedJourney({
   investigate: () => void;
   choose?: (id: string) => void;
   onVisit?: (index: number) => void;
+  onDepthChange?: (depth: Depth) => void;
 }) {
   const key = `understood:journey:1:${id}`;
   const [depth, setDepth] = useState<Depth>();
@@ -71,13 +74,17 @@ export function GuidedJourney({
     onVisit?.(index);
     if (!completed) saveTeaching(key, String(index));
   }
+  function changeDepth(next: Depth) {
+    setDepth(next);
+    onDepthChange?.(next);
+  }
   return (
     <section className="fg-journey fg-visual-lesson" aria-label={title}>
       <div className="fg-teaching-bar">
         <h2>{title}</h2>
         <DepthSelect
           value={depth ?? defaultDepth}
-          change={setDepth}
+          change={changeDepth}
           label="Journey explanation depth"
         />
       </div>
