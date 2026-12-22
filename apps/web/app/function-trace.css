@@ -106,6 +106,7 @@
 }
 
 /* Segmented depth toggle */
+.studio.fg-workspace[data-theme] .function-trace > header .journey-depth,
 .function-trace > header .journey-depth,
 .function-trace[data-request="true"] .journey-depth {
   float: none;
@@ -121,27 +122,39 @@
   box-shadow: none;
 }
 
+.studio.fg-workspace[data-theme] .function-trace > header .journey-depth button,
 .function-trace > header .journey-depth button,
 .function-trace[data-request="true"] .journey-depth button {
   min-height: 30px;
-  padding: 0.25rem 0.7rem;
+  padding: 0.28rem 0.72rem;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--ft-muted);
   font-family: var(--ft-font);
   font-size: 0.78rem;
-  font-weight: 550;
+  font-weight: 560;
   line-height: 1;
+  box-shadow: none;
   transition:
     background-color 140ms ease,
     color 140ms ease;
 }
 
+.studio.fg-workspace[data-theme]
+  .function-trace
+  > header
+  .journey-depth
+  button:hover,
 .function-trace > header .journey-depth button:hover {
   color: var(--ft-text);
 }
 
+.studio.fg-workspace[data-theme]
+  .function-trace
+  > header
+  .journey-depth
+  button[aria-pressed="true"],
 .function-trace > header .journey-depth button[aria-pressed="true"] {
   background: var(--ft-accent);
   color: var(--ft-accent-ink);
@@ -275,11 +288,12 @@
 /* Left rail timeline stepper */
 .function-trace__outline,
 .function-trace[data-request="true"] .function-trace__outline {
-  max-height: 440px;
+  max-height: 560px;
   overflow-y: auto;
-  padding: 0.9rem 0.75rem;
+  padding: 0.9rem 0.75rem 1.25rem;
   border-right: 1px solid var(--ft-border-subtle);
   background: color-mix(in srgb, var(--ft-surface-muted) 55%, transparent);
+  align-self: stretch;
 }
 
 .function-trace__outline h5 {
@@ -506,7 +520,11 @@
 .function-trace[data-request="true"] .function-trace__form-data {
   display: grid;
   gap: 0.45rem;
-  padding: 0.75rem 0.9rem;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  justify-self: stretch;
+  padding: 0.8rem 0.95rem;
   border: 1px solid var(--ft-border-subtle);
   border-radius: 12px;
   background: var(--ft-surface-muted);
@@ -612,6 +630,7 @@
 }
 
 .function-trace footer .action {
+  gap: 0.35rem;
   min-height: 38px;
   padding: 0.45rem 1rem;
   border-radius: 9px;
