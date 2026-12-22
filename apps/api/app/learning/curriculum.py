@@ -53,6 +53,13 @@ def project_sections(capability_map):
     return sections
 
 
+def _is_secondary_path(path: str) -> bool:
+    return any(
+        part in PurePosixPath(path.lower().replace("\\", "/")).parts
+        for part in ("migrations", "alembic", "tests", "test", "generated")
+    )
+
+
 def build_curriculum(concepts, states):
     grouped = defaultdict(list)
     for concept in concepts:
@@ -61,14 +68,12 @@ def build_curriculum(concepts, states):
         ranked = sorted(
             concept.evidence,
             key=lambda item: (
-                any(
-                    part in PurePosixPath(item.path.lower().replace("\\", "/")).parts
-                    for part in ("migrations", "alembic", "tests", "test", "generated")
-                ),
+                _is_secondary_path(item.path),
                 getattr(item, "confidence", "direct") != "direct",
                 getattr(item, "symbol_id", None) is None,
                 item.path,
                 item.start_line,
+                getattr(item, "end_line", item.start_line),
             ),
         )
         source = ranked[0]
@@ -76,16 +81,24 @@ def build_curriculum(concepts, states):
         seen_paths = set()
         for item in ranked:
             if item.path not in seen_paths:
+                secondary = _is_secondary_path(item.path)
                 examples.append(
                     {
                         "path": item.path,
                         "line": item.start_line,
                         "explanation": getattr(item, "explanation", ""),
+                        "role": "secondary" if secondary else "project",
+                        # Indexed evidence does not measure pedagogical difficulty;
+                        # never fabricate simple/advanced labels from path or confidence.
+                        "difficulty": "unknown",
+                        "confidence": getattr(item, "confidence", None) or "unknown",
+                        "symbol_linked": getattr(item, "symbol_id", None) is not None,
                     }
                 )
                 seen_paths.add(item.path)
             if len(examples) == 3:
                 break
+        project_example = next((item for item in examples if item["role"] == "project"), None)
         grouped[track_for(source.path, concept.id)].append(
             {
                 "id": concept.id,
@@ -95,6 +108,11 @@ def build_curriculum(concepts, states):
                 "state": states.get(concept.id, "not_started"),
                 "source": {"path": source.path, "line": source.start_line},
                 "examples": examples,
+                "example_tiers": {
+                    "simple": None,
+                    "project": project_example,
+                    "advanced": None,
+                },
             }
         )
     for key, topics in grouped.items():

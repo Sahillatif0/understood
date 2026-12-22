@@ -265,3 +265,33 @@ def test_project_curriculum_resolves_unique_component_endpoints_only(monkeypatch
         "F_route": "api/routes.py",
         "F_shared": "shared/service.py",
     }
+
+
+def test_curriculum_example_tiers_do_not_guess_difficulty():
+    topic = concept("functions", "Functions", [])
+    topic.evidence = [
+        SimpleNamespace(path="app/z.py", start_line=10, confidence="direct", symbol_id="sym:z"),
+        SimpleNamespace(path="app/a.py", start_line=1, confidence="inferred", symbol_id=None),
+        SimpleNamespace(path="tests/test_x.py", start_line=2, confidence="direct", symbol_id="t"),
+    ]
+    forward = build_curriculum([topic], {})["tracks"][0]["topics"][0]
+    topic.evidence = list(reversed(topic.evidence))
+    backward = build_curriculum([topic], {})["tracks"][0]["topics"][0]
+
+    assert forward == backward
+    assert forward["example_tiers"]["simple"] is None
+    assert forward["example_tiers"]["advanced"] is None
+    assert forward["example_tiers"]["project"]["path"] == "app/z.py"
+    assert [e["role"] for e in forward["examples"]] == ["project", "project", "secondary"]
+    assert all(e["difficulty"] == "unknown" for e in forward["examples"])
+    assert [e["symbol_linked"] for e in forward["examples"]] == [True, False, True]
+    assert [e["confidence"] for e in forward["examples"]] == ["direct", "inferred", "direct"]
+
+
+def test_curriculum_example_tiers_marks_project_unavailable_for_boilerplate_only():
+    topic = concept("functions", "Functions", ["tests/test_a.py", "migrations/0001_init.py"])
+    lesson = build_curriculum([topic], {})["tracks"][0]["topics"][0]
+    assert lesson["example_tiers"] == {"simple": None, "project": None, "advanced": None}
+    assert all(e["role"] == "secondary" for e in lesson["examples"])
+    assert all(e["difficulty"] == "unknown" for e in lesson["examples"])
+    assert all(e["confidence"] == "unknown" for e in lesson["examples"])
