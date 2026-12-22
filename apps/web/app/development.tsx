@@ -355,7 +355,7 @@ export function DevelopmentBrief({
         <>
           <div className="fg-change-intro">
             <p className="fg-kicker">Changes</p>
-            <h1>{headline}</h1>
+            <h1 tabIndex={-1}>{headline}</h1>
             {lesson && (
               <>
                 <FilterContrast lesson={lesson} />
