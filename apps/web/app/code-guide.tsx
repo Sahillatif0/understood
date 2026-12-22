@@ -1542,6 +1542,8 @@ function FeatureDetail({
       id: step.id,
       title:
         observation?.title ??
+        source?.symbol_name ??
+        step.title ??
         (index === 0
           ? "Start with the entry point"
           : `Inspect implementation ${index + 1}`),
@@ -1563,6 +1565,7 @@ function FeatureDetail({
           ? "Indexed source"
           : "Evidence incomplete",
       source,
+      excerpt: source?.content,
       experiment:
         observation && "experiment" in observation
           ? observation.experiment
