@@ -354,7 +354,7 @@ test("provides clearly labeled, concept-sensitive general examples without claim
     assert.ok(model);
     assert.equal(model.generalExample.badge, "General example");
     assert.match(model.generalExample.disclaimer, /not executed from/i);
-    assert.ok(model.generalExample.options.length >= 2);
+    assert.ok(model.generalExample.options.length >= 3);
     assert.ok(
       model.generalExample.options.some(
         (opt) => opt.id === model.generalExample.defaultOptionId,
