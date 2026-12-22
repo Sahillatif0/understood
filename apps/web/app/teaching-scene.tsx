@@ -89,15 +89,25 @@ export function LessonMap({
   allowPlayback?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   useEffect(() => {
-    if (!playing) return;
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const handler = (event: MediaQueryListEvent) =>
+      setPrefersReducedMotion(event.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+  useEffect(() => {
+    if (!playing || prefersReducedMotion) return;
     if (active >= stops.length - 1) {
       setPlaying(false);
       return;
     }
     const timer = window.setTimeout(() => select(active + 1), 3800);
     return () => window.clearTimeout(timer);
-  }, [active, playing, select, stops.length]);
+  }, [active, playing, prefersReducedMotion, select, stops.length]);
   return (
     <div
       className="fg-lesson-map"
