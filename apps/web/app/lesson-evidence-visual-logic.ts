@@ -335,6 +335,14 @@ const GENERAL_EXAMPLES: Record<
         detail: "Exits early into the nearest handler rather than returning.",
         outcome: "Sample outcome: error path",
       },
+      {
+        id: "fallback",
+        label: "Handled fallback",
+        summary: "except ValueError: return default",
+        detail:
+          "Catches the expected error explicitly and returns a documented fallback.",
+        outcome: "Sample outcome: recovered value",
+      },
     ],
   },
   state: {
