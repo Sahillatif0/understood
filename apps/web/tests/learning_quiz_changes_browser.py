@@ -523,6 +523,24 @@ def verify(browser, url, width):
     page.route("**/*", replay)
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
 
+    # Keep a draft on the earlier revision before returning to the latest one.
+    page.locator("details.fg-worktree > summary").click()
+    page.get_by_label("View snapshot").select_option(VERS_V2["id"])
+    if width < 900:
+        page.get_by_role("button", name="Menu", exact=True).click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role(
+        "button", name="Ask", exact=True
+    ).click()
+    page.get_by_role("textbox", name="Ask a question about this repository").fill(
+        "Keep this earlier revision draft"
+    )
+    page.get_by_label("View snapshot").select_option("")
+    if width < 900:
+        page.get_by_role("button", name="Menu", exact=True).click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role(
+        "button", name="Learn", exact=True
+    ).click()
+
     # Verify Learn mode tabs are visible and switch to Practice.
     learn_nav = page.get_by_role("navigation", name="Learning sections")
     expect(learn_nav.get_by_role("button", name="Learning path")).to_be_visible()
@@ -664,6 +682,12 @@ def verify(browser, url, width):
     )
     card.get_by_role("button", name="Ask about before source").click()
     prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    expect(prompt).to_have_value("Keep this earlier revision draft")
+    expect(page.get_by_text(
+        "Explain the before source for Filter active items in this snapshot. What can it establish?",
+        exact=True,
+    )).to_be_visible()
+    page.get_by_role("button", name="Replace draft with lesson question").click()
     expect(prompt).to_have_value(
         "Explain the before source for Filter active items in this snapshot. What can it establish?"
     )
