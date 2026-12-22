@@ -235,6 +235,38 @@ export function LessonPanel({
   const hint = hints[depth] ?? false;
   const setHint = (value: boolean) =>
     setHints((current) => ({ ...current, [depth]: value }));
+  const hintOpenedRef = useRef<Set<string>>(new Set());
+  const hintStorageKey = (exerciseId: string) =>
+    `understood:reflection-hint:${exerciseId}`;
+  const readPersistedHintOpened = (
+    exerciseId: string,
+  ): { known: true; opened: boolean } | { known: false } => {
+    if (hintOpenedRef.current.has(exerciseId)) {
+      return { known: true, opened: true };
+    }
+    try {
+      const storageKey = hintStorageKey(exerciseId);
+      const value = localStorage.getItem(storageKey);
+      if (value === "1") {
+        hintOpenedRef.current.add(exerciseId);
+        return { known: true, opened: true };
+      }
+      if (value === "0") {
+        return { known: true, opened: false };
+      }
+      return { known: false };
+    } catch {
+      return { known: false };
+    }
+  };
+  const markHintOpened = (exerciseId: string) => {
+    hintOpenedRef.current.add(exerciseId);
+    try {
+      localStorage.setItem(hintStorageKey(exerciseId), "1");
+    } catch {
+      // Still tracked in memory for the current session.
+    }
+  };
   const [attempts, setAttempts] = useState<Partial<Record<Depth, Attempt>>>({});
   const attempt = attempts[depth];
   const lastMarked = useRef<string | undefined>(undefined);
@@ -288,6 +320,7 @@ export function LessonPanel({
       answer: string;
       evaluate: boolean;
       depth: Depth;
+      hints_used?: number;
     }) =>
       api<Attempt>(`${root}/reflections`, {
         method: "POST",
@@ -306,6 +339,22 @@ export function LessonPanel({
       void client.invalidateQueries({ queryKey: [base, "curriculum"] });
     },
   });
+  const activeExerciseId = query.data?.exercise.id;
+  useEffect(() => {
+    if (!activeExerciseId || hintOpenedRef.current.has(activeExerciseId))
+      return;
+    try {
+      const storageKey = `understood:reflection-hint:${activeExerciseId}`;
+      const existing = localStorage.getItem(storageKey);
+      if (existing === "1") {
+        hintOpenedRef.current.add(activeExerciseId);
+      } else if (existing === null) {
+        localStorage.setItem(storageKey, "0");
+      }
+    } catch {
+      // Storage unavailable: keep hint state unknown unless opened in session.
+    }
+  }, [activeExerciseId]);
   const { reset: resetGenerate } = generate;
   const { reset: resetSubmit } = submit;
   const focusKey = `${root}|${focus.path ?? ""}|${focus.line ?? ""}`;
@@ -691,7 +740,11 @@ export function LessonPanel({
               type="button"
               className="action"
               aria-expanded={hint}
-              onClick={() => setHint(!hint)}
+              onClick={() => {
+                const next = !hint;
+                if (next) markHintOpened(lesson.exercise.id);
+                setHint(next);
+              }}
             >
               {hint ? "Hide hint" : "Show hint"}
             </button>
@@ -703,12 +756,16 @@ export function LessonPanel({
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!answer.trim()) return;
+                const hintState = readPersistedHintOpened(lesson.exercise.id);
                 submit.mutate({
                   attempt_id: crypto.randomUUID(),
                   exercise_id: lesson.exercise.id,
                   answer: answer.trim(),
                   evaluate: share,
                   depth,
+                  ...(hintState.known
+                    ? { hints_used: hintState.opened ? 1 : 0 }
+                    : {}),
                 });
               }}
             >
