@@ -92,6 +92,8 @@ type Lesson = {
     explanation?: string;
     why?: string;
     example?: string;
+    misconceptions?: string[];
+    tradeoffs?: string[];
     observation: string;
     evidence_id: string;
     walkthrough: string[];
@@ -437,6 +439,11 @@ export function LessonPanel({
               aria-label="Source walkthrough"
             >
               <h3>Explore the source</h3>
+              <p className="text-sm text-muted">
+                The explanation, example, trade-offs, and misconceptions below
+                describe general concepts. The indexed observation links to this
+                project's source.
+              </p>
               {lesson.outline.explanation && (
                 <p>{lesson.outline.explanation}</p>
               )}
@@ -449,6 +456,26 @@ export function LessonPanel({
                 <p>
                   <strong>General example</strong> · {lesson.outline.example}
                 </p>
+              )}
+              {!!lesson.outline.misconceptions?.length && (
+                <div>
+                  <h4>Common misconceptions</h4>
+                  <ul>
+                    {lesson.outline.misconceptions.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {!!lesson.outline.tradeoffs?.length && (
+                <div>
+                  <h4>Trade-offs</h4>
+                  <ul>
+                    {lesson.outline.tradeoffs.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               <p>{lesson.outline.observation}</p>
               {cite(lesson.outline.evidence_id)}

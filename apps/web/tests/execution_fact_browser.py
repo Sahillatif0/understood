@@ -150,6 +150,19 @@ def _lesson(concept_id, name, description, evidence, execution_fact, related):
             "aliases": [],
         },
         "evidence": [evidence],
+        "outline": {
+            "definition": description,
+            "explanation": "General concept guidance.",
+            "why": "A general reason to use the concept.",
+            "example": "A hypothetical example.",
+            "misconceptions": ["A common misconception."],
+            "tradeoffs": ["A general trade-off."],
+            "observation": evidence["observation"],
+            "evidence_id": evidence["id"],
+            "walkthrough": ["Inspect the excerpt."],
+            "alternatives": [],
+            "limitation": "The excerpt may not show the whole behavior.",
+        },
         "generation": {
             "status": "unavailable",
             "cached": False,
@@ -355,6 +368,12 @@ def verify(browser, url, width):
     expect(practice).to_have_attribute("data-fact-kind", "comprehension_filter")
     expect(practice.get_by_text("src/filters.py:2")).to_be_visible()
     expect(practice.locator(".fg-fact-assumptions")).to_have_attribute("open", "")
+    outline = page.get_by_role("region", name="Source walkthrough")
+    expect(outline.get_by_role("heading", name="Common misconceptions")).to_be_visible()
+    expect(outline.get_by_text("A common misconception.")).to_be_visible()
+    expect(outline.get_by_role("heading", name="Trade-offs")).to_be_visible()
+    expect(outline.get_by_text("A general trade-off.")).to_be_visible()
+    expect(outline.get_by_text("The indexed observation links", exact=False)).to_be_visible()
     expect(
         practice.get_by_text("never executes repository code", exact=False)
     ).to_be_visible()
