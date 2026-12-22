@@ -407,9 +407,18 @@ export function DevelopmentBrief({
         <p role="status">Comparing indexed snapshots…</p>
       )}
       {comparison.error && (
-        <p role="alert" className="text-warn">
-          {comparison.error.message}
-        </p>
+        <div role="alert" className="fg-change-error">
+          <p className="text-warn">{comparison.error.message}</p>
+          <button
+            type="button"
+            className="action mt-2"
+            onClick={() => {
+              void comparison.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
       )}
       {data?.state === "first_use" && (
         <div className="space-y-3">
