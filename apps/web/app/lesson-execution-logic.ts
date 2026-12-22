@@ -1029,22 +1029,13 @@ export function selectExecutionExercise(
 ): ExecutionExercise | undefined {
   const focusLine = options?.focusLine;
   const conceptId = options?.conceptId;
-  const candidates = focusPath
-    ? evidence.filter((item) => item.path === focusPath)
-    : evidence;
-  const ordered =
-    focusLine !== undefined
-      ? [...candidates].sort((a, b) => {
-          const aHit = containsLine(a, focusLine) ? 0 : 1;
-          const bHit = containsLine(b, focusLine) ? 0 : 1;
-          if (aHit !== bHit) return aHit - bHit;
-          return (
-            Math.abs(a.start_line - focusLine) -
-            Math.abs(b.start_line - focusLine)
-          );
-        })
-      : candidates;
-  for (const item of ordered) {
+  if (focusLine !== undefined && !focusPath) return undefined;
+  const candidates = evidence.filter(
+    (item) =>
+      (!focusPath || item.path === focusPath) &&
+      (focusLine === undefined || containsLine(item, focusLine)),
+  );
+  for (const item of candidates) {
     const exercise = buildExecutionExercise(item, parsers);
     if (!exercise) continue;
     if (

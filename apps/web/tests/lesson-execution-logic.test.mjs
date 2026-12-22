@@ -290,6 +290,26 @@ test("selectExecutionExercise uses focusLine to pick the matching snippet in the
   assert.equal(selected?.kind, "collection-filter");
 });
 
+test("selection does not use an unrelated excerpt when the focused line is absent", () => {
+  const evidence = [
+    {
+      id: "other-function",
+      path: "b.py",
+      start_line: 40,
+      end_line: 45,
+      content: "return sum(xs)",
+    },
+  ];
+  assert.equal(
+    selectExecutionExercise(evidence, parsers, "b.py", { focusLine: 10 }),
+    undefined,
+  );
+  assert.equal(
+    selectExecutionExercise(evidence, parsers, undefined, { focusLine: 42 }),
+    undefined,
+  );
+});
+
 test("selectExecutionExercise rejects non-filter exercises for comprehensions concept", () => {
   const items = [ev("sum-only", "stats.py", "    return sum(xs)")];
   assert.equal(
