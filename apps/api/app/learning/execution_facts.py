@@ -12,16 +12,17 @@ import ast
 import math
 from typing import Any, Literal
 
-ExecutionFactKind = Literal["comprehension_filter", "sum_return"]
+ExecutionFactKind = Literal["comprehension_filter", "sum_return", "membership_return"]
 
 CONCEPT_PATTERNS: dict[str, tuple[ExecutionFactKind, ...]] = {
     "comprehensions": ("comprehension_filter",),
-    "functions": ("sum_return",),
+    "functions": ("sum_return", "membership_return"),
 }
 
 SUPPORTED_PATTERNS: tuple[ExecutionFactKind, ...] = (
     "comprehension_filter",
     "sum_return",
+    "membership_return",
 )
 
 _COMPARISON_OPS: dict[type[ast.cmpop], str] = {
@@ -875,6 +876,129 @@ def _match_sum_return(
     return result
 
 
+_MEMBERSHIP_CONTAINER_KINDS: dict[type[ast.AST], str] = {
+    ast.Tuple: "tuple",
+    ast.List: "list",
+    ast.Set: "set",
+}
+
+
+def _match_membership_return(
+    module: ast.Module,
+    source_text: str,
+    *,
+    path: str,
+    evidence_id: str | None,
+    start_line: int,
+    end_line: int,
+    focus_line: int | None,
+) -> dict[str, Any] | None:
+    matches: list[tuple[ast.Return, ast.FunctionDef]] = []
+
+    for node, functions, classes, control_depth, comp_depth, lambda_depth in _walk_scopes(module):
+        if not isinstance(node, ast.Return):
+            continue
+        span = _node_span(node)
+        if span is None:
+            continue
+        if not _ranges_overlap(span[0], span[1], start_line, end_line):
+            continue
+        if focus_line is not None and not (span[0] <= focus_line <= span[1]):
+            continue
+
+        if classes or control_depth > 0 or comp_depth > 0 or lambda_depth > 0:
+            return None
+        if len(functions) != 1:
+            return None
+        fn = functions[0]
+        if not isinstance(fn, ast.FunctionDef) or fn.decorator_list:
+            return None
+        if _function_has_scope_escape(fn):
+            return None
+
+        matches.append((node, fn))
+
+    if len(matches) != 1:
+        return None
+
+    ret_node, fn = matches[0]
+    non_doc_stmts = [stmt for stmt in fn.body if not _is_docstring_stmt(stmt)]
+    if non_doc_stmts != [ret_node]:
+        return None
+
+    if not isinstance(ret_node.value, ast.Compare):
+        return None
+    cmp_node = ret_node.value
+    if len(cmp_node.ops) != 1 or len(cmp_node.comparators) != 1:
+        return None
+    op = cmp_node.ops[0]
+    if not isinstance(op, (ast.In, ast.NotIn)):
+        return None
+    if not isinstance(cmp_node.left, ast.Name):
+        return None
+
+    container = cmp_node.comparators[0]
+    container_kind = _MEMBERSHIP_CONTAINER_KINDS.get(type(container))
+    if container_kind is None or not isinstance(container, (ast.Tuple, ast.List, ast.Set)):
+        return None
+    if not (1 <= len(container.elts) <= 12):
+        return None
+
+    values: list[bool | int | float | str | None] = []
+    for elt in container.elts:
+        ok, literal_value = _parse_safe_literal(elt)
+        if not ok:
+            return None
+        values.append(literal_value)
+
+    expression = _source_segment(source_text, ret_node)
+    span = _node_span(ret_node)
+    if expression is None or span is None:
+        return None
+
+    negated = isinstance(op, ast.NotIn)
+    assumptions = [
+        {
+            "id": "standard_equality",
+            "description": (
+                f"Assumes '{cmp_node.left.id}' uses standard Python equality and hashing "
+                "without custom __eq__ or __hash__ overrides."
+            ),
+        },
+        {
+            "id": "no_side_effects",
+            "description": (
+                "Static AST fact only; does not execute repository code or verify runtime types "
+                "or exceptions."
+            ),
+        },
+    ]
+
+    result: dict[str, Any] = {
+        "kind": "membership_return",
+        "language": "python",
+        "concept_id": "functions",
+        "path": path,
+        "start_line": span[0],
+        "end_line": span[1],
+        "expression": expression,
+        "enclosing_scope": fn.name,
+        "assumptions": assumptions,
+        "data": {
+            "function_name": fn.name,
+            "parameters": _all_param_names_ordered(fn.args),
+            "target": cmp_node.left.id,
+            "operator": "not in" if negated else "in",
+            "negated": negated,
+            "container_kind": container_kind,
+            "values": values,
+        },
+    }
+    if evidence_id is not None:
+        result["evidence_id"] = evidence_id
+    return result
+
+
 def extract_execution_fact(
     source_text: str | None,
     *,
@@ -944,6 +1068,16 @@ def extract_execution_fact(
             )
         elif pattern == "sum_return":
             fact = _match_sum_return(
+                module,
+                source_text,
+                path=path,
+                evidence_id=evidence_id,
+                start_line=start_line,
+                end_line=end_line,
+                focus_line=focus_line,
+            )
+        elif pattern == "membership_return":
+            fact = _match_membership_return(
                 module,
                 source_text,
                 path=path,

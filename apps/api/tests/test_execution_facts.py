@@ -21,9 +21,9 @@ from app.repositories.models import SourceFile
 
 
 def test_supported_patterns_and_concept_alignment():
-    assert set(SUPPORTED_PATTERNS) == {"comprehension_filter", "sum_return"}
+    assert set(SUPPORTED_PATTERNS) == {"comprehension_filter", "sum_return", "membership_return"}
     assert CONCEPT_PATTERNS["comprehensions"] == ("comprehension_filter",)
-    assert CONCEPT_PATTERNS["functions"] == ("sum_return",)
+    assert CONCEPT_PATTERNS["functions"] == ("sum_return", "membership_return")
 
 
 def test_comprehension_filter_attribute_subscript_and_comparison():
@@ -951,6 +951,92 @@ def test_rejects_preceding_header_walrus_rebinding_before_module_comprehension(
             source,
             path="src/walrus_header.py",
             concept_id="comprehensions",
+            start_line=start_line,
+            end_line=end_line,
+        )
+        is None
+    )
+
+
+def test_membership_return_positive_cases_and_json_safety():
+    tuple_src = (
+        "def is_allowed(role):\n"
+        '    """Check allowed roles."""\n'
+        '    return role in ("admin", "editor")\n'
+    )
+    fact = extract_execution_fact(
+        tuple_src,
+        path="src/auth.py",
+        concept_id="functions",
+        start_line=3,
+        end_line=3,
+        evidence_id="E-mem",
+    )
+    assert fact is not None
+    assert fact["kind"] == "membership_return"
+    assert fact["concept_id"] == "functions"
+    assert fact["evidence_id"] == "E-mem"
+    assert fact["enclosing_scope"] == "is_allowed"
+    assert fact["expression"] == 'return role in ("admin", "editor")'
+    assert fact["data"] == {
+        "function_name": "is_allowed",
+        "parameters": ["role"],
+        "target": "role",
+        "operator": "in",
+        "negated": False,
+        "container_kind": "tuple",
+        "values": ["admin", "editor"],
+    }
+    assert any(a["id"] == "standard_equality" for a in fact["assumptions"])
+    json.dumps(fact, allow_nan=False)
+
+    set_src = 'def is_visible(status):\n    return status not in {"archived", "deleted"}\n'
+    set_fact = extract_execution_fact(
+        set_src, path="src/state.py", concept_id="functions", start_line=2, end_line=2
+    )
+    assert set_fact is not None
+    assert set_fact["data"]["operator"] == "not in"
+    assert set_fact["data"]["negated"] is True
+    assert set_fact["data"]["container_kind"] == "set"
+    assert set_fact["data"]["values"] == ["archived", "deleted"]
+
+
+@pytest.mark.parametrize(
+    "source,concept_id,start_line,end_line",
+    [
+        # Wrong concept alignment.
+        ('def f(x):\n    return x in ("a", "b")\n', "comprehensions", 2, 2),
+        # Non-literal container (variable / call / empty).
+        ("def f(x, allowed):\n    return x in allowed\n", "functions", 2, 2),
+        ("def f(x):\n    return x in ()\n", "functions", 2, 2),
+        ("def f(x):\n    return x in (get_a(),)\n", "functions", 2, 2),
+        # Non-finite float inside container.
+        ("def f(x):\n    return x in (1.0, 1e309)\n", "functions", 2, 2),
+        # Conditional / extra statement before return.
+        (
+            'def f(x):\n    if not x:\n        return False\n    return x in ("a", "b")\n',
+            "functions",
+            4,
+            4,
+        ),
+        # Nested, class method, decorated, or async function.
+        ('def o():\n    def f(x):\n        return x in ("a",)\n    return f\n', "functions", 3, 3),
+        ('class C:\n    def f(self, x):\n        return x in ("a",)\n', "functions", 3, 3),
+        ('@dec\ndef f(x):\n    return x in ("a",)\n', "functions", 3, 3),
+        ('async def f(x):\n    return x in ("a",)\n', "functions", 2, 2),
+        # Chained comparison or non-Name left operand.
+        ('def f(x):\n    return "a" in x in ("b",)\n', "functions", 2, 2),
+        ('def f(d):\n    return d["k"] in ("a", "b")\n', "functions", 2, 2),
+        # Dict/string membership unsupported.
+        ('def f(x):\n    return x in "ab"\n', "functions", 2, 2),
+    ],
+)
+def test_membership_return_rejects_unsupported_cases(source, concept_id, start_line, end_line):
+    assert (
+        extract_execution_fact(
+            source,
+            path="src/mem_bad.py",
+            concept_id=concept_id,
             start_line=start_line,
             end_line=end_line,
         )
