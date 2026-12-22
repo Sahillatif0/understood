@@ -6,12 +6,12 @@ import { api, revisionLabel, type Version } from "./api";
 import {
   type Annotation,
   type Capability,
-  type ChangeGroup as Group,
   type Citation,
   changeGroupTitle,
   detectChangeBehavior,
   fileBasename,
   formatCommitDate,
+  type ChangeGroup as Group,
   KIND_LABELS as kinds,
   matchesStudyFilter,
   type Patch,
@@ -30,6 +30,7 @@ import {
   hasProgress,
   lessonFinished,
 } from "./teaching";
+
 type Comparison = {
   baseline_id: string | null;
   target_id: string;
@@ -1064,8 +1065,7 @@ function GroupDetail({
                     <>
                       See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
                       <code>{first}</code>
-                      {diffPaths.length > 1 &&
-                        ` +${diffPaths.length - 1} more`}
+                      {diffPaths.length > 1 && ` +${diffPaths.length - 1} more`}
                     </>
                   );
                 })()}
@@ -1150,31 +1150,33 @@ function GroupDetail({
 }
 
 function DiffBlock({ text }: { text: string }) {
-  const lines = text.trimEnd().split("\n");
+  const seen = new Map<string, number>();
+  const lines = text
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const count = (seen.get(line) ?? 0) + 1;
+      seen.set(line, count);
+      const kind =
+        line.startsWith("+") && !line.startsWith("+++")
+          ? "add"
+          : line.startsWith("-") && !line.startsWith("---")
+            ? "del"
+            : line.startsWith("@@")
+              ? "hunk"
+              : line.startsWith("+++") || line.startsWith("---")
+                ? "meta"
+                : "ctx";
+      return { key: `${count}:${line}`, line, kind };
+    });
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff
     <pre tabIndex={0} className="fg-diff-lines max-h-80 overflow-auto text-xs">
-      {lines.map((line, index) => {
-        const kind =
-          line.startsWith("+") && !line.startsWith("+++")
-            ? "add"
-            : line.startsWith("-") && !line.startsWith("---")
-              ? "del"
-              : line.startsWith("@@")
-                ? "hunk"
-                : line.startsWith("+++") || line.startsWith("---")
-                  ? "meta"
-                  : "ctx";
-        return (
-          <span
-            key={`${index}:${line.slice(0, 16)}`}
-            className="fg-diff-line"
-            data-kind={kind}
-          >
-            {line || " "}
-          </span>
-        );
-      })}
+      {lines.map(({ key, line, kind }) => (
+        <span key={key} className="fg-diff-line" data-kind={kind}>
+          {line || " "}
+        </span>
+      ))}
     </pre>
   );
 }
