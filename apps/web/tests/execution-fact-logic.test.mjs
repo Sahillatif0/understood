@@ -671,6 +671,63 @@ test("rejects malformed ternary_return facts", () => {
   );
 });
 
+function makeLenFact(overrides = {}) {
+  return {
+    kind: "len_return",
+    language: "python",
+    concept_id: "functions",
+    path: "src/counts.py",
+    start_line: 3,
+    end_line: 3,
+    expression: "return len(items)",
+    enclosing_scope: "count_items",
+    evidence_id: "ev-len-1",
+    assumptions: [
+      {
+        id: "builtin_len",
+        description: "Assumes 'len' refers to built-in len().",
+      },
+    ],
+    data: {
+      function_name: "count_items",
+      parameters: ["items"],
+      target: "items",
+    },
+    ...overrides,
+  };
+}
+
+test("parses valid len_return and builds empty/two/three item scenarios", () => {
+  const model = buildExecutionFactPractice(makeLenFact());
+  assert.ok(model);
+  assert.equal(model.kind, "len_return");
+  assert.equal(model.scenarios.length, 3);
+  assert.equal(model.scenarios[0].correctId, "0");
+  assert.equal(model.scenarios[1].correctId, "2");
+  assert.equal(model.scenarios[2].correctId, "3");
+});
+
+test("rejects malformed len_return facts", () => {
+  assert.equal(
+    parseExecutionFact(makeLenFact({ concept_id: "comprehensions" })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeLenFact({ data: { ...makeLenFact().data, target: "" } }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeLenFact({
+        data: { ...makeLenFact().data, function_name: "other_fn" },
+      }),
+    ),
+    undefined,
+  );
+});
+
 test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
   const lessonSource = readFileSync(
     new URL("../app/contextual-lesson.tsx", import.meta.url),
