@@ -41,6 +41,11 @@ individual test suite does not establish that the whole plan is complete.
   different receivers, nested JavaScript callbacks, template literals, JSX,
   f-strings, and multiple functions in the same excerpt. A parser-based path
   is needed before the exercise can be enabled; the regex path remains off.
+  A separate Python AST-based practice now supports selected comprehension and
+  sum patterns. Its browser workflow has been checked on phone and desktop;
+  broader languages and patterns remain outstanding. The UI declines floating
+  point sum starts and integers outside its exact arithmetic range until it can
+  grade them accurately.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. Phone and desktop browser checks cover the
@@ -49,8 +54,9 @@ individual test suite does not establish that the whole plan is complete.
   depth and source preference. Unit checks cover side and revision matching; a
   phone and desktop browser check confirms that before-source questions open on
   the earlier snapshot and preserve an existing draft until explicitly replaced.
-- Prior work identified missing topic-specific interactive visuals. Check the
-  current implementation and complete the missing lesson-specific flows.
+- The lesson evidence visual allows learners to inspect source excerpts and
+  distinguishes them from an execution sequence. Further topic-specific visual
+  explanations and interaction remain to be assessed against the plan.
 - A requirement-by-requirement audit of the complete plan has not yet been
   performed. Earlier passing tests and browser checks cover selected flows,
   not every item above.
