@@ -885,6 +885,9 @@ def submit_reflection(db, version, concept_id, body):
         "answer": body.answer,
         "focus": {"path": body.path, "line": body.line, "depth": body.depth},
     }
+    if body.hints_used is not None:
+        details["hints_used"] = body.hints_used
+        details["hints_source"] = "client_reported"
     saved = db.scalar(
         insert(LearningEvent)
         .values(
@@ -931,6 +934,7 @@ def _existing_attempt(event, version, concept_id, body):
         or event.details["exercise"]["id"] != body.exercise_id
         or event.details["answer"] != body.answer
         or event.details.get("focus", {}).get("depth", "simple") != body.depth
+        or _reflection_hints_used(event) != body.hints_used
     ):
         raise fail(409, "attempt_conflict", "This attempt key belongs to another response.")
     result = event_view(event)

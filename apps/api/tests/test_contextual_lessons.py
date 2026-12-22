@@ -283,6 +283,90 @@ def test_reflection_schedule_does_not_fabricate_unassisted_streak_without_hints_
     assert interval.days == 1
 
 
+def test_reflection_attempt_hints_used_validation_and_idempotency():
+    from pydantic import ValidationError
+
+    from app.learning.routes import ReflectionAttempt
+
+    base = {
+        "attempt_id": uuid4(),
+        "exercise_id": "a" * 64,
+        "answer": "Keeps matching items.",
+    }
+    assert ReflectionAttempt(**base).hints_used is None
+    assert ReflectionAttempt(**base, hints_used=0).hints_used == 0
+    assert ReflectionAttempt(**base, hints_used=1).hints_used == 1
+    for bad in (-1, True, False, "1", 1.5, 101):
+        with pytest.raises(ValidationError):
+            ReflectionAttempt(**base, hints_used=bad)
+
+    version_id = uuid4()
+    body_unassisted = ReflectionAttempt(**base, hints_used=0)
+    body_hinted = ReflectionAttempt(**base, hints_used=1)
+    body_unknown = ReflectionAttempt(**base)
+    event_unassisted = SimpleNamespace(
+        id=base["attempt_id"],
+        version_id=version_id,
+        concept_id="comprehensions",
+        kind="practiced",
+        created_at=datetime.now(UTC),
+        details={
+            "exercise": {"id": base["exercise_id"]},
+            "answer": base["answer"],
+            "focus": {"depth": "simple"},
+            "hints_used": 0,
+            "hints_source": "client_reported",
+            "evaluation": {
+                "status": "saved",
+                "data": None,
+                "cached": False,
+                "usage": {"requests": 0},
+            },
+        },
+    )
+    version = SimpleNamespace(id=version_id)
+    assert (
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_unassisted)[
+            "details"
+        ]["hints_used"]
+        == 0
+    )
+    with pytest.raises(Exception) as exc_hinted:
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_hinted)
+    assert exc_hinted.value.status_code == 409
+    with pytest.raises(Exception) as exc_unknown:
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_unknown)
+    assert exc_unknown.value.status_code == 409
+
+    event_legacy = SimpleNamespace(
+        id=base["attempt_id"],
+        version_id=version_id,
+        concept_id="comprehensions",
+        kind="practiced",
+        created_at=datetime.now(UTC),
+        details={
+            "exercise": {"id": base["exercise_id"]},
+            "answer": base["answer"],
+            "focus": {"depth": "simple"},
+            "evaluation": {
+                "status": "saved",
+                "data": None,
+                "cached": False,
+                "usage": {"requests": 0},
+            },
+        },
+    )
+    assert (
+        "hints_used"
+        not in contextual._existing_attempt(event_legacy, version, "comprehensions", body_unknown)[
+            "details"
+        ]
+    )
+    with pytest.raises(Exception) as exc_mismatch:
+        contextual._existing_attempt(event_legacy, version, "comprehensions", body_unassisted)
+    assert exc_mismatch.value.status_code == 409
+
+
 def test_knowledge_activity_truthful_state_and_review_interval_with_db():
     import os
 
