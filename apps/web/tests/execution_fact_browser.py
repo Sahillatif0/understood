@@ -130,6 +130,67 @@ MALFORMED_SUM_FACT = {
     },
 }
 
+MEMBERSHIP_FACT = {
+    "kind": "membership_return",
+    "language": "python",
+    "concept_id": "functions",
+    "path": SUM_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "expression": 'return role in ("admin", "owner")',
+    "enclosing_scope": "is_privileged",
+    "evidence_id": "ev-sum-1",
+    "assumptions": [
+        {
+            "id": "standard_equality",
+            "description": "Assumes 'role' uses standard Python equality and hashing.",
+        },
+        {
+            "id": "no_side_effects",
+            "description": "Static AST fact only; does not execute repository code or verify runtime types or exceptions.",
+        },
+    ],
+    "data": {
+        "function_name": "is_privileged",
+        "parameters": ["role"],
+        "target": "role",
+        "operator": "in",
+        "negated": False,
+        "container_kind": "tuple",
+        "values": ["admin", "owner"],
+    },
+}
+
+TERNARY_FACT = {
+    "kind": "ternary_return",
+    "language": "python",
+    "concept_id": "functions",
+    "path": SUM_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "expression": 'return "on" if active else "off"',
+    "enclosing_scope": "status_label",
+    "evidence_id": "ev-sum-1",
+    "assumptions": [
+        {
+            "id": "standard_truthiness",
+            "description": "Assumes 'active' uses standard Python truthiness.",
+        },
+        {
+            "id": "no_side_effects",
+            "description": "Static AST fact only; does not execute repository code or verify runtime types or exceptions.",
+        },
+    ],
+    "data": {
+        "function_name": "status_label",
+        "parameters": ["active"],
+        "condition": "active",
+        "negated": False,
+        "true_value": "on",
+        "false_value": "off",
+    },
+}
+
 
 def _file_payload(meta, text):
     total = len(text.splitlines())
@@ -331,7 +392,13 @@ def verify(browser, url, width):
             )
 
         if path == BASE + "/learning/functions":
-            fact = SUM_FACT if mode["functions"] == "valid" else MALFORMED_SUM_FACT
+            fact_map = {
+                "valid": SUM_FACT,
+                "membership": MEMBERSHIP_FACT,
+                "ternary": TERNARY_FACT,
+                "malformed": MALFORMED_SUM_FACT,
+            }
+            fact = fact_map[mode["functions"]]
             return route.fulfill(
                 json=_lesson(
                     "functions",
@@ -446,6 +513,38 @@ def verify(browser, url, width):
     practice.get_by_role("radio", name="11", exact=True).check()
     expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
     practice.get_by_role("radio", name="10", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    # 3b. membership_return practice renders, checks wrong/right, and meets touch targets
+    mode["functions"] = "membership"
+    page.get_by_label("Lesson depth").select_option("detailed")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "membership_return")
+    expect(practice.get_by_text("Operator:", exact=False)).to_be_visible()
+    _assert_responsive_and_accessible(page)
+    practice.get_by_role("radio", name="Present value").check()
+    practice.get_by_role("radio", name="False", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name="True", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+    practice.get_by_role("radio", name="Absent value").check()
+    practice.get_by_role("radio", name="False", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    # 3c. ternary_return practice renders, checks wrong/right, and meets touch targets
+    mode["functions"] = "ternary"
+    page.get_by_label("Lesson depth").select_option("technical")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "ternary_return")
+    expect(practice.get_by_text("Condition:", exact=False)).to_be_visible()
+    _assert_responsive_and_accessible(page)
+    practice.get_by_role("radio", name="Truthy input").check()
+    practice.get_by_role("radio", name='"off"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name='"on"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+    practice.get_by_role("radio", name="Falsy input").check()
+    practice.get_by_role("radio", name='"off"', exact=True).check()
     expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
 
     # 4. Unsupported/malformed facts fail closed safely
