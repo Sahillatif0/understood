@@ -523,6 +523,53 @@ test("parses valid membership_return for in and not in with tuple/list/set", () 
   assert.equal(notInModel.scenarios[0].trace.length, 4);
 });
 
+test("rejects malformed membership_return facts", () => {
+  // Mismatched operator and negated flag
+  assert.equal(
+    parseExecutionFact(
+      makeMembershipFact({
+        data: { ...makeMembershipFact().data, operator: "not in", negated: false },
+      }),
+    ),
+    undefined,
+  );
+  // Empty container values
+  assert.equal(
+    parseExecutionFact(
+      makeMembershipFact({
+        data: { ...makeMembershipFact().data, values: [] },
+      }),
+    ),
+    undefined,
+  );
+  // Too many container values (> 12)
+  assert.equal(
+    parseExecutionFact(
+      makeMembershipFact({
+        data: {
+          ...makeMembershipFact().data,
+          values: Array.from({ length: 13 }, (_, i) => i),
+        },
+      }),
+    ),
+    undefined,
+  );
+  // Unsupported container kind
+  assert.equal(
+    parseExecutionFact(
+      makeMembershipFact({
+        data: { ...makeMembershipFact().data, container_kind: "dict" },
+      }),
+    ),
+    undefined,
+  );
+  // Wrong concept_id
+  assert.equal(
+    parseExecutionFact(makeMembershipFact({ concept_id: "comprehensions" })),
+    undefined,
+  );
+});
+
 test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
   const lessonSource = readFileSync(
     new URL("../app/contextual-lesson.tsx", import.meta.url),
