@@ -570,6 +570,72 @@ test("rejects malformed membership_return facts", () => {
   );
 });
 
+function makeTernaryFact(overrides = {}) {
+  return {
+    kind: "ternary_return",
+    language: "python",
+    concept_id: "functions",
+    path: "src/flags.py",
+    start_line: 3,
+    end_line: 3,
+    expression: 'return "on" if active else "off"',
+    enclosing_scope: "status_label",
+    evidence_id: "ev-tern-1",
+    assumptions: [
+      {
+        id: "standard_truthiness",
+        description: "Assumes standard Python truthiness.",
+      },
+    ],
+    data: {
+      function_name: "status_label",
+      parameters: ["active"],
+      condition: "active",
+      negated: false,
+      true_value: "on",
+      false_value: "off",
+    },
+    ...overrides,
+  };
+}
+
+test("parses valid ternary_return for positive, negated, and equal branches", () => {
+  const model = buildExecutionFactPractice(makeTernaryFact());
+  assert.ok(model);
+  assert.equal(model.kind, "ternary_return");
+  assert.equal(model.scenarios.length, 2);
+  assert.equal(model.scenarios[0].correctId, '"on"');
+  assert.equal(model.scenarios[1].correctId, '"off"');
+
+  const negModel = buildExecutionFactPractice(
+    makeTernaryFact({
+      expression: "return 1 if not done else None",
+      data: {
+        ...makeTernaryFact().data,
+        condition: "done",
+        negated: true,
+        true_value: 1,
+        false_value: null,
+      },
+    }),
+  );
+  assert.ok(negModel);
+  assert.equal(negModel.scenarios[0].correctId, "None");
+  assert.equal(negModel.scenarios[1].correctId, "1");
+
+  const dupModel = buildExecutionFactPractice(
+    makeTernaryFact({
+      data: {
+        ...makeTernaryFact().data,
+        true_value: 1,
+        false_value: 1,
+      },
+    }),
+  );
+  assert.ok(dupModel);
+  assert.equal(dupModel.scenarios[0].options.length, 1);
+});
+
 test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
   const lessonSource = readFileSync(
     new URL("../app/contextual-lesson.tsx", import.meta.url),
