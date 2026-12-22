@@ -10,6 +10,8 @@ import "./lesson-evidence-visual.css";
 export {
   type BuildLessonEvidenceOptions,
   buildLessonEvidenceModel,
+  type ConceptExampleOption,
+  type ConceptGeneralExample,
   classifyEvidenceTopic,
   type EvidenceFileGroup,
   type EvidenceNode,
@@ -109,6 +111,8 @@ export function LessonEvidenceVisual({
 }: LessonEvidenceVisualProps) {
   const headingId = useId();
   const boundaryId = useId();
+  const exampleHeadingId = useId();
+  const exampleNoteId = useId();
   const currentKey = model?.lessonKey ?? "__empty__";
 
   const [trackedKey, setTrackedKey] = useState(currentKey);
@@ -119,6 +123,9 @@ export function LessonEvidenceVisual({
     number | undefined
   >(undefined);
   const [filter, setFilter] = useState<EvidenceFilter>("all");
+  const [exampleOptionId, setExampleOptionId] = useState<string | undefined>(
+    model?.generalExample.defaultOptionId,
+  );
 
   // Reset local selection and filter whenever the lesson changes, even if the
   // parent does not pass a React `key` prop.
@@ -127,6 +134,7 @@ export function LessonEvidenceVisual({
     setSelectedNodeId(model?.defaultSelectedId);
     setSelectedObservationIndex(undefined);
     setFilter("all");
+    setExampleOptionId(model?.generalExample.defaultOptionId);
   }
 
   if (!model || model.nodes.length === 0) return null;
@@ -197,6 +205,14 @@ export function LessonEvidenceVisual({
       }
     }
   }
+
+  const activeExample =
+    model.generalExample.options.find(
+      (option) => option.id === exampleOptionId,
+    ) ?? model.generalExample.options[0];
+  const exampleModified =
+    activeExample !== undefined &&
+    activeExample.id !== model.generalExample.defaultOptionId;
 
   const visibleGroups = model.fileGroups
     .map((group) => ({
@@ -486,6 +502,59 @@ export function LessonEvidenceVisual({
             </p>
           )}
         </div>
+      )}
+
+      {activeExample && (
+        <section
+          className="fg-ev-example"
+          aria-labelledby={exampleHeadingId}
+          aria-describedby={exampleNoteId}
+          data-topic={model.topicCategory}
+        >
+          <div className="fg-ev-example-head">
+            <div className="fg-ev-example-title">
+              <span className="fg-ev-badge fg-ev-badge--example">
+                {model.generalExample.badge}
+              </span>
+              <h4 id={exampleHeadingId}>{model.generalExample.title}</h4>
+            </div>
+            {exampleModified && (
+              <button
+                type="button"
+                className="fg-source-link"
+                onClick={() =>
+                  setExampleOptionId(model.generalExample.defaultOptionId)
+                }
+              >
+                Reset example
+              </button>
+            )}
+          </div>
+          <p id={exampleNoteId} className="fg-ev-example-note">
+            {model.generalExample.disclaimer}
+          </p>
+          <fieldset className="fg-ev-example-options">
+            <legend>{model.generalExample.prompt}</legend>
+            <div className="fg-ev-example-buttons">
+              {model.generalExample.options.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="fg-ev-filter"
+                  aria-pressed={activeExample.id === option.id}
+                  onClick={() => setExampleOptionId(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="fg-ev-example-card" role="status" aria-live="polite">
+            <code className="fg-ev-example-code">{activeExample.summary}</code>
+            <p>{activeExample.detail}</p>
+            <p className="fg-ev-example-outcome">{activeExample.outcome}</p>
+          </div>
+        </section>
       )}
     </section>
   );

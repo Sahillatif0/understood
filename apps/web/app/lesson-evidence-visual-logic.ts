@@ -56,6 +56,23 @@ export type EvidenceObservationItem = {
   hasPartialEvidence: boolean;
 };
 
+export type ConceptExampleOption = {
+  id: string;
+  label: string;
+  summary: string;
+  detail: string;
+  outcome: string;
+};
+
+export type ConceptGeneralExample = {
+  title: string;
+  badge: string;
+  disclaimer: string;
+  prompt: string;
+  defaultOptionId: string;
+  options: ConceptExampleOption[];
+};
+
 export type LessonEvidenceModel = {
   lessonKey: string;
   conceptId: string;
@@ -64,6 +81,7 @@ export type LessonEvidenceModel = {
   topicLabel: string;
   topicPrompt: string;
   boundaryNote: string;
+  generalExample: ConceptGeneralExample;
   mode: EvidenceVisualMode;
   excerptCount: number;
   fileCount: number;
@@ -208,6 +226,244 @@ const TOPIC_PROFILES: Record<
     patterns: [],
   },
 };
+
+const GENERAL_EXAMPLES: Record<
+  EvidenceTopicCategory,
+  Omit<ConceptGeneralExample, "badge" | "disclaimer">
+> = {
+  "data-transform": {
+    title: "Filtering a sample list",
+    prompt: "Switch the filter condition on a synthetic list [1, 2, 3, 4]:",
+    defaultOptionId: "even",
+    options: [
+      {
+        id: "even",
+        label: "Keep even",
+        summary: "[n for n in [1, 2, 3, 4] if n % 2 == 0]",
+        detail: "Includes only items where the condition evaluates to true.",
+        outcome: "Sample result: [2, 4]",
+      },
+      {
+        id: "gt2",
+        label: "Greater than 2",
+        summary: "[n for n in [1, 2, 3, 4] if n > 2]",
+        detail: "Drops values below the threshold without mutating the input.",
+        outcome: "Sample result: [3, 4]",
+      },
+      {
+        id: "all",
+        label: "No filter",
+        summary: "[n for n in [1, 2, 3, 4]]",
+        detail: "Copies every element from the sample input as-is.",
+        outcome: "Sample result: [1, 2, 3, 4]",
+      },
+    ],
+  },
+  "control-flow": {
+    title: "Comparing guard outcomes",
+    prompt: "Select a synthetic input state to compare which branch matches:",
+    defaultOptionId: "both",
+    options: [
+      {
+        id: "both",
+        label: "Value present & allowed",
+        summary: "if not value: return  |  if not allowed: return",
+        detail: "Both guards pass, so the main branch is reached.",
+        outcome: "Sample branch: main path",
+      },
+      {
+        id: "missing",
+        label: "Value missing",
+        summary: "if not value: return early",
+        detail: "Stops at the first failing guard before checking later ones.",
+        outcome: "Sample branch: missing-value exit",
+      },
+      {
+        id: "denied",
+        label: "Present but disallowed",
+        summary: "if not allowed: return early",
+        detail:
+          "Passes the presence check, then exits on the permission guard.",
+        outcome: "Sample branch: access exit",
+      },
+    ],
+  },
+  "async-io": {
+    title: "Inspecting async states",
+    prompt: "Pick a generic promise or task state to compare handling:",
+    defaultOptionId: "pending",
+    options: [
+      {
+        id: "pending",
+        label: "Pending",
+        summary: "Awaiting external result",
+        detail: "The caller waits for completion without a final value yet.",
+        outcome: "Sample state: in progress",
+      },
+      {
+        id: "resolved",
+        label: "Resolved",
+        summary: "Operation returned a value",
+        detail: "Control can continue with the returned payload.",
+        outcome: "Sample state: value available",
+      },
+      {
+        id: "rejected",
+        label: "Rejected",
+        summary: "Operation failed or timed out",
+        detail: "The failure path handles errors instead of a normal value.",
+        outcome: "Sample state: error handled",
+      },
+    ],
+  },
+  "error-handling": {
+    title: "Comparing valid vs invalid input",
+    prompt: "Switch the synthetic input check to see both paths:",
+    defaultOptionId: "valid",
+    options: [
+      {
+        id: "valid",
+        label: "Valid input",
+        summary: "check(sample) passes",
+        detail: "No exception is raised, so the caller receives the result.",
+        outcome: "Sample outcome: normal return",
+      },
+      {
+        id: "invalid",
+        label: "Invalid input",
+        summary: "raise ValueError('invalid')",
+        detail: "Exits early into the nearest handler rather than returning.",
+        outcome: "Sample outcome: error path",
+      },
+    ],
+  },
+  state: {
+    title: "Comparing state snapshots",
+    prompt: "Pick an illustrative UI state snapshot to inspect:",
+    defaultOptionId: "idle",
+    options: [
+      {
+        id: "idle",
+        label: "Idle",
+        summary: "{ status: 'idle', data: null }",
+        detail: "Initial snapshot before any request or update has occurred.",
+        outcome: "Sample view: ready for input",
+      },
+      {
+        id: "loading",
+        label: "Loading",
+        summary: "{ status: 'loading', data: null }",
+        detail: "Indicates work is underway without displaying stale output.",
+        outcome: "Sample view: progress indicator",
+      },
+      {
+        id: "ready",
+        label: "Ready",
+        summary: "{ status: 'ready', data: [...] }",
+        detail: "Holds the resolved value for rendering until replaced.",
+        outcome: "Sample view: content shown",
+      },
+    ],
+  },
+  "routing-api": {
+    title: "Comparing request shapes",
+    prompt: "Choose a synthetic HTTP request to contrast route responses:",
+    defaultOptionId: "ok",
+    options: [
+      {
+        id: "ok",
+        label: "GET /items",
+        summary: "Matches list handler",
+        detail: "Reads collection data without creating or modifying records.",
+        outcome: "Sample response: 200 OK",
+      },
+      {
+        id: "missing",
+        label: "GET /items/missing",
+        summary: "ID not found in store",
+        detail: "Returns a not-found status instead of an item payload.",
+        outcome: "Sample response: 404 Not Found",
+      },
+      {
+        id: "create",
+        label: "POST /items",
+        summary: "Submits a new record payload",
+        detail: "Validates the body before persisting a new entry.",
+        outcome: "Sample response: 201 Created",
+      },
+    ],
+  },
+  "types-schema": {
+    title: "Comparing schema checks",
+    prompt:
+      "Toggle a synthetic payload against a generic { id: string } contract:",
+    defaultOptionId: "match",
+    options: [
+      {
+        id: "match",
+        label: "Matching field",
+        summary: "{ id: 'abc' }",
+        detail: "Every required field is present with the expected type.",
+        outcome: "Sample check: conforms",
+      },
+      {
+        id: "mismatch",
+        label: "Missing required field",
+        summary: "{}",
+        detail:
+          "Fails contract validation before downstream code assumes id exists.",
+        outcome: "Sample check: mismatch",
+      },
+    ],
+  },
+  testing: {
+    title: "Comparing assertion outcomes",
+    prompt: "Switch the synthetic actual value to compare test feedback:",
+    defaultOptionId: "pass",
+    options: [
+      {
+        id: "pass",
+        label: "Actual matches expected",
+        summary: "assertEqual(actual=4, expected=4)",
+        detail: "Confirms the single checked behavior for this input case.",
+        outcome: "Sample result: pass",
+      },
+      {
+        id: "fail",
+        label: "Actual differs",
+        summary: "assertEqual(actual=3, expected=4)",
+        detail: "Flags a discrepancy between observed output and expectation.",
+        outcome: "Sample result: fail (3 != 4)",
+      },
+    ],
+  },
+  general: {
+    title: "Reading a cited excerpt",
+    prompt: "Switch reading focus to inspect the verified source above:",
+    defaultOptionId: "purpose",
+    options: [
+      {
+        id: "purpose",
+        label: "Role & inputs",
+        summary: "Look for parameters, props, or inputs named in the excerpt.",
+        detail:
+          "Separate what the code accepts from assumptions outside the snippet.",
+        outcome: "Reading tip: confirm inputs first",
+      },
+      {
+        id: "boundary",
+        label: "Missing context",
+        summary: "Note callers, imports, or lines cut off by partial excerpts.",
+        detail:
+          "Open the clickable citation to verify surrounding logic in full.",
+        outcome: "Reading tip: check the full file",
+      },
+    ],
+  },
+};
+
+const GENERAL_EXAMPLE_DISCLAIMER =
+  "Illustrative general example only — not executed from or verified against this project's runtime.";
 
 const TOPIC_ORDER: EvidenceTopicCategory[] = [
   "data-transform",
@@ -380,6 +636,13 @@ export function buildLessonEvidenceModel(
       ? "Separate source excerpts are grouped for reading only; their layout does not imply execution sequence or call order."
       : "Single source excerpt shown for reading only; surrounding code and execution sequence are not inferred here.";
 
+  const generalExampleTemplate = GENERAL_EXAMPLES[topicCategory];
+  const generalExample: ConceptGeneralExample = {
+    ...generalExampleTemplate,
+    badge: "General example",
+    disclaimer: GENERAL_EXAMPLE_DISCLAIMER,
+  };
+
   return {
     lessonKey,
     conceptId,
@@ -388,6 +651,7 @@ export function buildLessonEvidenceModel(
     topicLabel: profile.label,
     topicPrompt: profile.prompt,
     boundaryNote,
+    generalExample,
     mode,
     excerptCount: nodes.length,
     fileCount: fileGroups.length,

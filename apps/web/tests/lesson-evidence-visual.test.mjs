@@ -322,3 +322,52 @@ test("component resets selection on lesson change, keeps citations clickable, an
     /<LessonEvidenceVisual\s+key=\{evidenceVisualModel\.lessonKey\}\s+model=\{evidenceVisualModel\}\s+onOpen=\{open\}\s*\/>/,
   );
 });
+
+test("provides clearly labeled, concept-sensitive general examples without claiming project execution", () => {
+  const topics = [
+    ["comprehensions", "List comprehensions", /Sample result: \[2, 4\]/],
+    ["guards", "Guard clauses", /Sample branch:/],
+    ["async-await", "Async workflows", /Sample state:/],
+    ["error-handling", "Exceptions", /Sample outcome:/],
+    ["react-state", "Component state", /Sample view:/],
+    ["http-routes", "API endpoints", /Sample response:/],
+    ["schemas", "TypeScript interfaces", /Sample check:/],
+    ["unit-tests", "Fixtures", /Sample result: pass/],
+    ["custom-concept", "Domain abstraction", /Reading tip:/],
+  ];
+
+  for (const [id, name, outcomePattern] of topics) {
+    const model = buildLessonEvidenceModel({
+      conceptId: id,
+      conceptName: name,
+      mode: "outline",
+      evidence: [
+        {
+          id: `ev-${id}`,
+          path: "src/sample.py",
+          start_line: 1,
+          end_line: 5,
+          observation: "Observed snippet.",
+        },
+      ],
+    });
+    assert.ok(model);
+    assert.equal(model.generalExample.badge, "General example");
+    assert.match(model.generalExample.disclaimer, /not executed from/i);
+    assert.ok(model.generalExample.options.length >= 2);
+    assert.ok(
+      model.generalExample.options.some(
+        (opt) => opt.id === model.generalExample.defaultOptionId,
+      ),
+    );
+    assert.match(model.generalExample.options[0].outcome, outcomePattern);
+  }
+
+  assert.match(componentSource, /className="fg-ev-example"/);
+  assert.match(
+    componentSource,
+    /setExampleOptionId\(model\?\.generalExample\.defaultOptionId\)/,
+  );
+  assert.match(componentSource, /Reset example/);
+  assert.match(stylesSource, /\.fg-ev-example-options/);
+});

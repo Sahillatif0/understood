@@ -417,6 +417,106 @@
   outline-offset: 2px;
 }
 
+.fg-ev-example {
+  display: grid;
+  gap: 0.55rem;
+  border-top: 1px dashed var(--fg-rule);
+  padding-top: 0.8rem;
+  min-width: 0;
+}
+
+.fg-ev-example-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+
+.fg-ev-example-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.fg-ev-example-title h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 620;
+  color: var(--ink, var(--fg-ink));
+}
+
+.fg-ev-badge--example {
+  border-style: dashed;
+  border-color: color-mix(
+    in srgb,
+    var(--violet, var(--fg-rust)) 45%,
+    var(--fg-rule)
+  );
+  color: var(--ink, var(--fg-ink));
+  background: color-mix(in srgb, var(--wash, #eee9fb) 40%, transparent);
+}
+
+.fg-ev-example-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--quiet, var(--fg-muted));
+}
+
+.fg-ev-example-options {
+  display: grid;
+  gap: 0.45rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.fg-ev-example-options legend {
+  font-size: 0.84rem;
+  color: var(--ink, var(--fg-ink));
+  margin-bottom: 0.25rem;
+}
+
+.fg-ev-example-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fg-ev-example-card {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  border: 1px dashed var(--fg-rule);
+  background: color-mix(in srgb, var(--fg-paper, #f7f6fb) 70%, transparent);
+  min-width: 0;
+}
+
+.fg-ev-example-card p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fg-ev-example-code {
+  display: block;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 0.82rem / 1.45 var(--fg-mono, ui-monospace, monospace);
+  color: var(--ink, var(--fg-ink));
+}
+
+.fg-ev-example-outcome {
+  font-weight: 600;
+  color: var(--violet, var(--fg-rust));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fg-ev-node {
     transition: none;
