@@ -1,0 +1,446 @@
+"""Offline Playwright integration test for AST execution_fact practice in Learn lessons."""
+
+import argparse
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from v45_workspace_citation_browser import BASE, VERS
+
+FILTER_FILE = {
+    "id": "filter-file",
+    "path": "src/filters.py",
+    "language": "python",
+}
+FILTER_TEXT = "\n".join(
+    [
+        "def active_items(items):",
+        '    return [item for item in items if item["active"]]',
+    ]
+)
+
+SUM_FILE = {
+    "id": "sum-file",
+    "path": "src/totals.py",
+    "language": "python",
+}
+SUM_TEXT = "\n".join(
+    [
+        "def total_score(scores):",
+        "    return sum(scores, 10)",
+    ]
+)
+
+COMP_EVIDENCE = {
+    "id": "ev-comp-1",
+    "path": FILTER_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "observation": "Filters items by active flag.",
+    "content": FILTER_TEXT.splitlines()[1],
+}
+
+SUM_EVIDENCE = {
+    "id": "ev-sum-1",
+    "path": SUM_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "observation": "Sums scores starting from 10.",
+    "content": SUM_TEXT.splitlines()[1],
+}
+
+COMP_FACT = {
+    "kind": "comprehension_filter",
+    "language": "python",
+    "concept_id": "comprehensions",
+    "path": FILTER_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "expression": '[item for item in items if item["active"]]',
+    "enclosing_scope": "active_items",
+    "evidence_id": "ev-comp-1",
+    "assumptions": [
+        {
+            "id": "pure_iterable",
+            "description": "Assumes 'items' is an iterable producing values without side effects.",
+        },
+        {
+            "id": "no_side_effects",
+            "description": "Static AST fact only; does not execute repository code or verify runtime types or exceptions.",
+        },
+    ],
+    "data": {
+        "collection": "items",
+        "target": "item",
+        "output_expression": "item",
+        "output_access": {"kind": "name"},
+        "predicate_expression": 'item["active"]',
+        "predicate_kind": "subscript",
+        "access": {"kind": "subscript", "key": "active"},
+        "negated": False,
+        "operator": None,
+        "literal_value": None,
+    },
+}
+
+SUM_FACT = {
+    "kind": "sum_return",
+    "language": "python",
+    "concept_id": "functions",
+    "path": SUM_FILE["path"],
+    "start_line": 2,
+    "end_line": 2,
+    "expression": "return sum(scores, 10)",
+    "enclosing_scope": "total_score",
+    "evidence_id": "ev-sum-1",
+    "assumptions": [
+        {
+            "id": "builtin_sum",
+            "description": "Assumes 'sum' refers to Python's built-in sum() function and is not shadowed at runtime.",
+        },
+        {
+            "id": "no_side_effects",
+            "description": "Static AST fact only; does not execute repository code or verify runtime types or exceptions.",
+        },
+    ],
+    "data": {
+        "function_name": "total_score",
+        "parameters": ["scores"],
+        "argument_expression": "scores",
+        "start_value": 10,
+        "iterable": "scores",
+        "target": None,
+        "value_expression": "scores",
+        "predicate_expression": None,
+        "access": {"kind": "name"},
+    },
+}
+
+UNSUPPORTED_FACT = {
+    **COMP_FACT,
+    "kind": "regex_match",
+}
+
+MALFORMED_SUM_FACT = {
+    **SUM_FACT,
+    "data": {
+        **SUM_FACT["data"],
+        "target": "x",
+        "predicate_expression": "x > 0",
+    },
+}
+
+
+def _file_payload(meta, text):
+    total = len(text.splitlines())
+    return {
+        **meta,
+        "text": text,
+        "start_line": 1,
+        "end_line": total,
+        "total_lines": total,
+    }
+
+
+def _lesson(concept_id, name, description, evidence, execution_fact, related):
+    return {
+        "concept": {
+            "id": concept_id,
+            "name": name,
+            "description": description,
+            "aliases": [],
+        },
+        "evidence": [evidence],
+        "generation": {
+            "status": "unavailable",
+            "cached": False,
+            "message": None,
+            "data": None,
+        },
+        "exercise": {
+            "id": f"ex-{concept_id}",
+            "prompt": f"Explain how {name} works here.",
+            "hint": "Look at the cited expression.",
+        },
+        "execution_fact": execution_fact,
+        "capabilities": [],
+        "changed_paths": [],
+        "projects": [],
+        "related": related,
+        "saved_walkthrough": None,
+    }
+
+
+def _assert_responsive_and_accessible(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+        "Horizontal overflow detected"
+    )
+    targets = page.evaluate(
+        """() => {
+            const els = Array.from(document.querySelectorAll('.fg-fact-radio, .fg-fact-controls button'));
+            return els.map(e => ({ text: e.textContent.trim(), height: e.getBoundingClientRect().height }));
+        }"""
+    )
+    assert all(item["height"] >= 44 for item in targets), targets
+
+
+def verify(browser, url, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    mode = {"comp": "valid", "functions": "valid"}
+
+    topics = [
+        {
+            "id": "comprehensions",
+            "name": "Comprehensions",
+            "description": "Filter collections concisely.",
+            "category": "Programming",
+            "aliases": [],
+            "prerequisites": [],
+            "evidence": [
+                {
+                    "id": COMP_EVIDENCE["id"],
+                    "path": FILTER_FILE["path"],
+                    "start_line": 2,
+                    "end_line": 2,
+                }
+            ],
+        },
+        {
+            "id": "functions",
+            "name": "Functions",
+            "description": "Return computed values.",
+            "category": "Programming",
+            "aliases": [],
+            "prerequisites": [],
+            "evidence": [
+                {
+                    "id": SUM_EVIDENCE["id"],
+                    "path": SUM_FILE["path"],
+                    "start_line": 2,
+                    "end_line": 2,
+                }
+            ],
+        },
+    ]
+
+    fixtures = {
+        "/api/v1/repositories": [
+            {
+                "id": "fixture-repository",
+                "name": "Fixture",
+                "source_kind": "github",
+                "source_key": "test/fixture",
+                "latest_version": VERS,
+            }
+        ],
+        "/api/v1/repositories/fixture-repository/versions": [VERS],
+        "/api/v1/experience/settings": {"source_sharing": False},
+        BASE + "/learning": {
+            "states": {"comprehensions": "explored", "functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [
+                {"id": "comprehensions", "name": "Comprehensions"},
+                {"id": "functions", "name": "Functions"},
+            ],
+        },
+        BASE + "/learning/comprehensions/activity": {
+            "states": {"comprehensions": "explored", "functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [{"id": "comprehensions", "name": "Comprehensions"}],
+        },
+        BASE + "/learning/functions/activity": {
+            "states": {"comprehensions": "explored", "functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [{"id": "functions", "name": "Functions"}],
+        },
+        BASE + "/concepts": {"concepts": topics},
+        BASE + "/curriculum": {"tracks": [], "project_sections": []},
+        BASE + "/curriculum/project": {
+            "project": None,
+            "features": [],
+            "architecture": None,
+            "limitations": [],
+        },
+        BASE + "/knowledge-map": {"nodes": [], "edges": [], "related": []},
+        BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
+        BASE + "/intelligence/capability-map": {
+            "entries": {
+                k: [] for k in ("screen", "api", "worker", "command", "function")
+            },
+        },
+        BASE + "/visual-decisions": {"examples": []},
+        BASE + "/files/" + FILTER_FILE["id"]: _file_payload(FILTER_FILE, FILTER_TEXT),
+        BASE + "/files/" + SUM_FILE["id"]: _file_payload(SUM_FILE, SUM_TEXT),
+        "/api/v1/progress": {"items": []},
+        "/api/v1/reviews": {"items": []},
+    }
+
+    def replay(route):
+        request = route.request
+        if not request.url.startswith(url + "/"):
+            return route.abort()
+        parsed = urlsplit(request.url)
+        path = parsed.path
+        if not path.startswith("/api/"):
+            return route.continue_()
+
+        if path == BASE + "/file-at":
+            req_path = parse_qs(parsed.query).get("path", [""])[0]
+            if req_path == SUM_FILE["path"]:
+                return route.fulfill(json=SUM_FILE)
+            return route.fulfill(json=FILTER_FILE)
+
+        if path == BASE + "/learning/comprehensions":
+            fact = COMP_FACT if mode["comp"] == "valid" else UNSUPPORTED_FACT
+            return route.fulfill(
+                json=_lesson(
+                    "comprehensions",
+                    "Comprehensions",
+                    "Filter collections concisely.",
+                    COMP_EVIDENCE,
+                    fact,
+                    [
+                        {
+                            "id": "functions",
+                            "name": "Functions",
+                            "prerequisite": False,
+                            "indexed": True,
+                        }
+                    ],
+                )
+            )
+
+        if path == BASE + "/learning/functions":
+            fact = SUM_FACT if mode["functions"] == "valid" else MALFORMED_SUM_FACT
+            return route.fulfill(
+                json=_lesson(
+                    "functions",
+                    "Functions",
+                    "Return computed values.",
+                    SUM_EVIDENCE,
+                    fact,
+                    [
+                        {
+                            "id": "comprehensions",
+                            "name": "Comprehensions",
+                            "prerequisite": False,
+                            "indexed": True,
+                        }
+                    ],
+                )
+            )
+
+        if path in fixtures:
+            return route.fulfill(json=fixtures[path])
+        return route.fulfill(status=404, json={"message": f"No fixture: {path}"})
+
+    page.route("**/*", replay)
+
+    # 1. Valid comprehension_filter lesson
+    page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Concepts", exact=True).click()
+    page.get_by_role("button", name="Comprehensions", exact=True).first.click()
+    expect(
+        page.get_by_role("heading", name="Comprehensions", exact=True)
+    ).to_be_visible()
+
+    practice = page.locator("section.fg-fact-practice")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "comprehension_filter")
+    expect(practice.get_by_text("src/filters.py:2")).to_be_visible()
+    expect(practice.locator(".fg-fact-assumptions")).to_have_attribute("open", "")
+    expect(
+        practice.get_by_text("never executes repository code", exact=False)
+    ).to_be_visible()
+    # Generic static MembershipPrediction is replaced when execution_fact is active.
+    expect(page.get_by_role("heading", name="Predict the result")).to_have_count(0)
+    _assert_responsive_and_accessible(page)
+
+    # Incorrect prediction feedback
+    practice.get_by_role("radio", name="Filtered out").check()
+    feedback = practice.locator(".fg-fact-feedback")
+    expect(feedback).to_have_attribute("data-correct", "false")
+    expect(feedback.get_by_text("Not quite.", exact=False)).to_be_visible()
+    expect(feedback.get_by_text("Expected:", exact=False)).to_be_visible()
+    expect(feedback.get_by_role("list", name="Step-by-step evaluation")).to_be_visible()
+
+    # Correct prediction feedback
+    practice.get_by_role("radio", name='Included ({"active": True})').check()
+    expect(feedback).to_have_attribute("data-correct", "true")
+    expect(feedback.get_by_text("Correct.", exact=False)).to_be_visible()
+
+    # Hint toggle
+    hint_btn = practice.get_by_role("button", name="Show hint")
+    hint_btn.click()
+    expect(practice.get_by_role("button", name="Hide hint")).to_be_visible()
+
+    # Clicking source citation opens the file preview
+    practice.get_by_role("button", name="src/filters.py:2").click()
+    expect(page.get_by_text("def active_items(items):", exact=False)).to_be_visible()
+    page.keyboard.press("Escape")
+
+    # 2. Changing lesson depth resets exercise state
+    page.get_by_label("Lesson depth").select_option("technical")
+    expect(practice).to_be_visible()
+    expect(practice.get_by_role("button", name="Show hint")).to_be_visible()
+    expect(practice.locator(".fg-fact-feedback")).to_be_empty()
+
+    # 3. Changing focus/lesson to sum_return resets and renders sum practice
+    page.get_by_role("complementary", name="Concept atlas").get_by_role("button", name="Functions", exact=True).click()
+    expect(
+        page.get_by_role("heading", name="Functions", exact=True)
+    ).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "sum_return")
+    expect(practice.get_by_text("src/totals.py:2")).to_be_visible()
+    expect(practice.get_by_text("Start value:", exact=False)).to_be_visible()
+    expect(practice.locator(".fg-fact-assumptions")).to_have_attribute("open", "")
+    _assert_responsive_and_accessible(page)
+
+    # Empty iterable returns start_value (10)
+    practice.get_by_role("radio", name="Empty iterable").check()
+    practice.get_by_role("radio", name="11", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name="10", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    # 4. Unsupported/malformed facts fail closed safely
+    mode["comp"] = "unsupported"
+    mode["functions"] = "malformed"
+
+    page.get_by_role("complementary", name="Concept atlas").get_by_role("button", name="Comprehensions", exact=True).click()
+    expect(
+        page.get_by_role("heading", name="Comprehensions", exact=True)
+    ).to_be_visible()
+    # Switch depth so a fresh fetch hits the unsupported mock (staleTime is Infinity per key)
+    page.get_by_label("Lesson depth").select_option("detailed")
+    expect(page.locator("section.fg-fact-practice")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Predict the result")).to_be_visible()
+
+    page.get_by_role("complementary", name="Concept atlas").get_by_role("button", name="Functions", exact=True).click()
+    expect(
+        page.get_by_role("heading", name="Functions", exact=True)
+    ).to_be_visible()
+    page.get_by_label("Lesson depth").select_option("simple")
+    expect(page.locator("section.fg-fact-practice")).to_have_count(0)
+
+    assert not errors, errors
+    page.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.chromium)
+        for width in (390, 1280):
+            verify(browser, f"http://127.0.0.1:{args.port}", width)
+        browser.close()
+    print("Execution fact Learn UI integration checks passed on phone and desktop.")
