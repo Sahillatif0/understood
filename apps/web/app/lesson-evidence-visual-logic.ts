@@ -451,6 +451,14 @@ const GENERAL_EXAMPLES: Record<
         detail: "Flags a discrepancy between observed output and expectation.",
         outcome: "Sample result: fail (3 != 4)",
       },
+      {
+        id: "edge-case",
+        label: "Empty or boundary input",
+        summary: "assertEqual(actual=[], expected=[])",
+        detail:
+          "Exercises boundary behavior that normal happy-path inputs can miss.",
+        outcome: "Sample result: boundary checked",
+      },
     ],
   },
   general: {
