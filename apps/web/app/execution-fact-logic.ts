@@ -267,6 +267,73 @@ function isSafeLiteral(
   return isFiniteNumber(value);
 }
 
+const MEMBERSHIP_CONTAINER_KINDS = new Set<MembershipContainerKind>([
+  "tuple",
+  "list",
+  "set",
+]);
+
+function parseMembershipValues(value: unknown): MembershipLiteral[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 12) {
+    return undefined;
+  }
+  const parsed: MembershipLiteral[] = [];
+  for (const item of value) {
+    if (!isSafeLiteral(item)) return undefined;
+    parsed.push(item);
+  }
+  return parsed;
+}
+
+function pythonEqual(a: MembershipLiteral, b: MembershipLiteral): boolean {
+  if (a === b) return true;
+  if (
+    (typeof a === "boolean" || typeof a === "number") &&
+    (typeof b === "boolean" || typeof b === "number")
+  ) {
+    return Number(a) === Number(b);
+  }
+  return false;
+}
+
+function formatMembershipContainer(
+  kind: MembershipContainerKind,
+  values: MembershipLiteral[],
+): string {
+  const formatted = values.map(formatPythonLiteral).join(", ");
+  if (kind === "tuple") {
+    return values.length === 1 ? `(${formatted},)` : `(${formatted})`;
+  }
+  if (kind === "set") {
+    return `{${formatted}}`;
+  }
+  return `[${formatted}]`;
+}
+
+function pickMissingMembershipCandidate(
+  values: MembershipLiteral[],
+): MembershipLiteral {
+  const pool: MembershipLiteral[] = [
+    "other",
+    "missing",
+    "unknown",
+    99,
+    -1,
+    42,
+    null,
+  ];
+  for (const candidate of pool) {
+    if (!values.some((item) => pythonEqual(item, candidate))) {
+      return candidate;
+    }
+  }
+  let suffix = 1;
+  while (values.some((item) => item === `other_${suffix}`)) {
+    suffix += 1;
+  }
+  return `other_${suffix}`;
+}
+
 export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
   if (!isRecord(raw)) return undefined;
   if (raw.language !== "python") return undefined;
