@@ -636,6 +636,41 @@ test("parses valid ternary_return for positive, negated, and equal branches", ()
   assert.equal(dupModel.scenarios[0].options.length, 1);
 });
 
+test("rejects malformed ternary_return facts", () => {
+  // Wrong concept_id
+  assert.equal(
+    parseExecutionFact(makeTernaryFact({ concept_id: "comprehensions" })),
+    undefined,
+  );
+  // Missing condition
+  assert.equal(
+    parseExecutionFact(
+      makeTernaryFact({
+        data: { ...makeTernaryFact().data, condition: "" },
+      }),
+    ),
+    undefined,
+  );
+  // Non-boolean negated flag
+  assert.equal(
+    parseExecutionFact(
+      makeTernaryFact({
+        data: { ...makeTernaryFact().data, negated: "yes" },
+      }),
+    ),
+    undefined,
+  );
+  // Unsafe non-literal branch value
+  assert.equal(
+    parseExecutionFact(
+      makeTernaryFact({
+        data: { ...makeTernaryFact().data, true_value: { nested: 1 } },
+      }),
+    ),
+    undefined,
+  );
+});
+
 test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
   const lessonSource = readFileSync(
     new URL("../app/contextual-lesson.tsx", import.meta.url),
