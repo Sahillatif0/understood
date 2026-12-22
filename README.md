@@ -11,19 +11,13 @@ Understood is a local workspace for exploring unfamiliar repositories. Ask a que
 - **Learn** through source-backed lessons and practice.
 - **Changes** compares snapshots and tracks rules across revisions.
 
-### Screenshots and design
+### Screenshots
 
-The architecture explorer below shows an earlier version of the application. The current interface has since changed.
+The dashboard and Ask workspace with the booking rules demo in light mode.
 
-![Earlier Understood architecture explorer showing files and their relationships](docs/screenshots/explorer.png)
+![Understood dashboard in light mode](docs/screenshots/dashboard-light.png)
 
-The following images are design mockups for the field guide experience, not screenshots of the running application.
-
-| Feature atlas concept | Follow the request concept |
-| --- | --- |
-| ![Feature atlas design mockup](design/new-design/Understood%20-%20Feature%20Atlas.png) | ![Follow the request design mockup](design/new-design/Understood%20-%20Follow%20the%20Request.png) |
-
-See also the [journey map](design/new-design/Understood%20-%20Journey%20Map.png), [prediction lab](design/new-design/Understood%20-%20Prediction%20Lab.png), and [compare outcomes](design/new-design/Understood%20-%20Compare%20Outcomes.png) mockups.
+![Ask workspace in light mode](docs/screenshots/ask-light.png)
 
 **New here?** Start the local stack below, then click **Open booking rules demo**. You can compare two real indexed sample snapshots in the app without a GitHub login, repository permissions, or a model key. Follow the [developer beta guide](docs/DEVELOPER_BETA.md).
 
