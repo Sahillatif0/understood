@@ -1,5 +1,10 @@
 from app.learning.contextual import CONCEPT_GUIDANCE, _offline_reflection
-from app.learning.offline_guidance import GUIDANCE, offline_guidance
+from app.learning.offline_guidance import (
+    DEPTH_EXAMPLES,
+    GUIDANCE,
+    offline_example,
+    offline_guidance,
+)
 from app.learning.taxonomy import TAXONOMY
 
 
@@ -40,3 +45,17 @@ def test_offline_reflection_varies_by_depth_and_cites_location():
         assert "src/app.py:12" in prompt
         assert hint.strip()
         assert len(criteria) == 2
+
+
+def test_offline_example_covers_indexed_concepts_at_each_depth():
+    assert set(DEPTH_EXAMPLES) == {topic.id for topic in TAXONOMY} == set(CONCEPT_GUIDANCE)
+    for topic in TAXONOMY:
+        simple_example = CONCEPT_GUIDANCE[topic.id][1]
+        examples = [
+            offline_example(topic.id, depth, simple_example)
+            for depth in ("simple", "detailed", "technical")
+        ]
+        assert len(set(examples)) == 3
+        assert all(item.strip() for item in examples)
+    assert offline_example("unknown", "technical", "Fallback") == "Fallback"
+    assert offline_example("functions", "unknown", "Fallback") == "Fallback"
