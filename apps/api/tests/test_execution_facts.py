@@ -910,6 +910,53 @@ def test_rejects_nonfinite_floats_and_valid_facts_are_strict_json():
     assert valid is not None
     json.dumps(valid, allow_nan=False)
 
+    # Very large integer literal must not raise OverflowError from math.isfinite.
+    huge_int_literal = "1" + ("0" * 400)
+    huge = extract_execution_fact(
+        f"def f(items):\n    return sum(items, {huge_int_literal})\n",
+        path="src/huge.py",
+        concept_id="functions",
+        start_line=2,
+        end_line=2,
+    )
+    assert huge is not None
+    assert huge["data"]["start_value"] == 10**400
+    json.dumps(huge, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "source,start_line,end_line",
+    [
+        (
+            "def other(x=(items := get_items())):\n"
+            "    pass\n"
+            "active = [i for i in items if i.active]\n",
+            3,
+            3,
+        ),
+        (
+            "class Other(items := Base):\n"
+            "    pass\n"
+            "active = [i for i in items if i.active]\n",
+            3,
+            3,
+        ),
+    ],
+)
+def test_rejects_preceding_header_walrus_rebinding_before_module_comprehension(
+    source, start_line, end_line
+):
+    assert (
+        extract_execution_fact(
+            source,
+            path="src/walrus_header.py",
+            concept_id="comprehensions",
+            start_line=start_line,
+            end_line=end_line,
+        )
+        is None
+    )
+
 
 def test_ast_line_splitting_and_single_source_query_in_lesson_context(monkeypatch):
     # \u2028 is split by str.splitlines() but NOT by Python's AST parser.

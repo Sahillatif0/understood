@@ -303,12 +303,16 @@ def _contains_disallowed_expr(node: ast.AST) -> bool:
     return False
 
 
+def _is_finite_number(value: int | float) -> bool:
+    return math.isfinite(value) if isinstance(value, float) else True
+
+
 def _is_numeric_literal(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant):
         return (
             isinstance(node.value, (int, float))
             and not isinstance(node.value, bool)
-            and math.isfinite(node.value)
+            and _is_finite_number(node.value)
         )
     if (
         isinstance(node, ast.UnaryOp)
@@ -318,14 +322,14 @@ def _is_numeric_literal(node: ast.AST) -> bool:
         return (
             isinstance(node.operand.value, (int, float))
             and not isinstance(node.operand.value, bool)
-            and math.isfinite(node.operand.value)
+            and _is_finite_number(node.operand.value)
         )
     return False
 
 
 def _numeric_literal_value(node: ast.AST) -> int | float:
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        if not math.isfinite(node.value):
+        if not _is_finite_number(node.value):
             raise ValueError("Non-finite numeric literal")
         return node.value
     if (
@@ -334,7 +338,7 @@ def _numeric_literal_value(node: ast.AST) -> int | float:
         and isinstance(node.operand.value, (int, float))
     ):
         value = -node.operand.value if isinstance(node.op, ast.USub) else node.operand.value
-        if not math.isfinite(value):
+        if not _is_finite_number(value):
             raise ValueError("Non-finite numeric literal")
         return value
     raise ValueError("Not a numeric literal")
@@ -534,10 +538,6 @@ def _preceding_statements_are_clean(statements: list[ast.stmt], target_name: str
             return False
         if isinstance(stmt, ast.Delete):
             return False
-        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if stmt.name == target_name:
-                return False
-            continue
         if isinstance(stmt, ast.Expr):
             # Reject arbitrary preceding expression statements (e.g. mutating calls).
             return False
