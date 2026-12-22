@@ -1005,6 +1005,117 @@ def _match_membership_return(
     return result
 
 
+def _match_ternary_return(
+    module: ast.Module,
+    source_text: str,
+    *,
+    path: str,
+    evidence_id: str | None,
+    start_line: int,
+    end_line: int,
+    focus_line: int | None,
+) -> dict[str, Any] | None:
+    matches: list[tuple[ast.Return, ast.FunctionDef]] = []
+
+    for node, functions, classes, control_depth, comp_depth, lambda_depth in _walk_scopes(module):
+        if not isinstance(node, ast.Return):
+            continue
+        span = _node_span(node)
+        if span is None:
+            continue
+        if not _ranges_overlap(span[0], span[1], start_line, end_line):
+            continue
+        if focus_line is not None and not (span[0] <= focus_line <= span[1]):
+            continue
+
+        if classes or control_depth > 0 or comp_depth > 0 or lambda_depth > 0:
+            return None
+        if len(functions) != 1:
+            return None
+        fn = functions[0]
+        if not isinstance(fn, ast.FunctionDef) or fn.decorator_list:
+            return None
+        if _function_has_scope_escape(fn):
+            return None
+
+        matches.append((node, fn))
+
+    if len(matches) != 1:
+        return None
+
+    ret_node, fn = matches[0]
+    non_doc_stmts = [stmt for stmt in fn.body if not _is_docstring_stmt(stmt)]
+    if non_doc_stmts != [ret_node]:
+        return None
+
+    if not isinstance(ret_node.value, ast.IfExp):
+        return None
+    ifexp = ret_node.value
+
+    if isinstance(ifexp.test, ast.Name):
+        condition_name = ifexp.test.id
+        negated = False
+    elif (
+        isinstance(ifexp.test, ast.UnaryOp)
+        and isinstance(ifexp.test.op, ast.Not)
+        and isinstance(ifexp.test.operand, ast.Name)
+    ):
+        condition_name = ifexp.test.operand.id
+        negated = True
+    else:
+        return None
+
+    ok_true, true_value = _parse_safe_literal(ifexp.body)
+    ok_false, false_value = _parse_safe_literal(ifexp.orelse)
+    if not ok_true or not ok_false:
+        return None
+
+    expression = _source_segment(source_text, ret_node)
+    span = _node_span(ret_node)
+    if expression is None or span is None:
+        return None
+
+    assumptions = [
+        {
+            "id": "standard_truthiness",
+            "description": (
+                f"Assumes '{condition_name}' uses standard Python truthiness without "
+                "custom __bool__ or __len__ side effects."
+            ),
+        },
+        {
+            "id": "no_side_effects",
+            "description": (
+                "Static AST fact only; does not execute repository code or verify runtime types "
+                "or exceptions."
+            ),
+        },
+    ]
+
+    result: dict[str, Any] = {
+        "kind": "ternary_return",
+        "language": "python",
+        "concept_id": "functions",
+        "path": path,
+        "start_line": span[0],
+        "end_line": span[1],
+        "expression": expression,
+        "enclosing_scope": fn.name,
+        "assumptions": assumptions,
+        "data": {
+            "function_name": fn.name,
+            "parameters": _all_param_names_ordered(fn.args),
+            "condition": condition_name,
+            "negated": negated,
+            "true_value": true_value,
+            "false_value": false_value,
+        },
+    }
+    if evidence_id is not None:
+        result["evidence_id"] = evidence_id
+    return result
+
+
 def extract_execution_fact(
     source_text: str | None,
     *,
@@ -1084,6 +1195,16 @@ def extract_execution_fact(
             )
         elif pattern == "membership_return":
             fact = _match_membership_return(
+                module,
+                source_text,
+                path=path,
+                evidence_id=evidence_id,
+                start_line=start_line,
+                end_line=end_line,
+                focus_line=focus_line,
+            )
+        elif pattern == "ternary_return":
+            fact = _match_ternary_return(
                 module,
                 source_text,
                 path=path,
