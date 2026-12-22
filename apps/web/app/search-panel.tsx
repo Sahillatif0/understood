@@ -435,6 +435,19 @@ export function FunctionWalkthrough({
   );
 }
 
+function traceStepKind(excerpt: string): {
+  key: "storage" | "decision" | "step";
+  label: string;
+} {
+  if (/\b(?:execute|commit|insert|save)\b/i.test(excerpt)) {
+    return { key: "storage", label: "Write" };
+  }
+  if (/\b(?:if|not|==|!=|method)\b/.test(excerpt)) {
+    return { key: "decision", label: "Check" };
+  }
+  return { key: "step", label: "Step" };
+}
+
 function FunctionTrace({
   base,
   steps,
@@ -471,6 +484,7 @@ function FunctionTrace({
   if (!ordered.length) return null;
   const selected = Math.min(active, ordered.length - 1);
   const current = ordered[selected];
+  const currentKind = traceStepKind(current.step.excerpt);
   const post = ordered.findIndex(({ step }) =>
     /request\.method\s*==\s*["']POST["']/.test(step.excerpt),
   );
@@ -494,17 +508,46 @@ function FunctionTrace({
       : null;
   const outline = (
     <ol>
-      {ordered.map(({ step }, index) => (
-        <li key={`${step.line}-${step.column}`}>
-          <button
-            type="button"
-            aria-current={selected === index ? "step" : undefined}
-            onClick={() => setActive(index)}
-          >
-            {index + 1}. {step.label}
-          </button>
-        </li>
-      ))}
+      {ordered.map(({ step }, index) => {
+        const kind = traceStepKind(step.excerpt);
+        return (
+          <li key={`${step.line}-${step.column}`}>
+            <button
+              type="button"
+              data-visited={index < selected}
+              aria-current={selected === index ? "step" : undefined}
+              onClick={() => setActive(index)}
+              onKeyDown={(event) => {
+                if (
+                  (event.key === "ArrowDown" || event.key === "ArrowRight") &&
+                  index < ordered.length - 1
+                ) {
+                  event.preventDefault();
+                  setActive(index + 1);
+                } else if (
+                  (event.key === "ArrowUp" || event.key === "ArrowLeft") &&
+                  index > 0
+                ) {
+                  event.preventDefault();
+                  setActive(index - 1);
+                }
+              }}
+            >
+              <span className="function-trace__step-num" aria-hidden="true">
+                {index + 1}
+              </span>
+              <span className="function-trace__step-label">
+                <span>{step.label}</span>
+                {kind.key !== "step" && (
+                  <small className="function-trace__step-kind">
+                    {kind.label}
+                  </small>
+                )}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ol>
   );
   return (
@@ -514,188 +557,112 @@ function FunctionTrace({
       data-request={Boolean(requestLandmarks)}
     >
       <header>
-        <fieldset className="journey-depth" aria-label="Trace depth">
-          {(["simple", "detailed", "technical"] as const).map((level) => (
-            <button
-              key={level}
-              type="button"
-              aria-pressed={depth === level}
-              onClick={() => setDepth(level)}
-            >
-              {level[0].toUpperCase() + level.slice(1)}
-            </button>
+        <div className="function-trace__header-top">
+          <div className="function-trace__heading">
+            <p className="function-trace__eyebrow">Static source</p>
+            <h4>
+              {requestLandmarks
+                ? "Follow the request"
+                : "Follow the implementation"}
+            </h4>
+            <p className="function-trace__subtitle">
+              {requestLandmarks
+                ? "See how a submitted form reaches a database write when its checks pass."
+                : "Step through the indexed implementation one line at a time."}
+            </p>
+          </div>
+          <fieldset className="journey-depth" aria-label="Trace depth">
+            {(["simple", "detailed", "technical"] as const).map((level) => (
+              <button
+                key={level}
+                type="button"
+                aria-pressed={depth === level}
+                onClick={() => setDepth(level)}
+              >
+                {level[0].toUpperCase() + level.slice(1)}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+        <ol
+          className="function-trace__progress"
+          aria-label="Implementation progress"
+        >
+          {ordered.map(({ step }, index) => (
+            <li key={`${step.line}-${step.column}`}>
+              <button
+                type="button"
+                data-visited={index < selected}
+                aria-current={selected === index ? "step" : undefined}
+                aria-label={`Step ${index + 1}: ${step.label}`}
+                title={`${index + 1}. ${step.label}`}
+                onClick={() => setActive(index)}
+              />
+            </li>
           ))}
-        </fieldset>
-        <p className="atlas-eyebrow">Static source</p>
-        <h4>
-          {requestLandmarks
-            ? "Follow the request"
-            : "Follow the implementation"}
-        </h4>
-        <p>
-          {requestLandmarks
-            ? "See how a submitted form reaches a database write when its checks pass."
-            : "Follow the code one step at a time. Branches show alternatives."}
-        </p>
+        </ol>
       </header>
+      {requestLandmarks && (
+        <ol
+          className="function-trace__landmarks"
+          aria-label="Request landmarks"
+        >
+          {requestLandmarks.map(({ index, label }) => (
+            <li key={label}>
+              <button
+                type="button"
+                aria-current={selected === index ? "step" : undefined}
+                onClick={() => setActive(index)}
+              >
+                <span
+                  className="function-trace__landmark-dot"
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="function-trace__layout">
         <nav
           className="function-trace__outline"
           aria-label="Source step outline"
         >
-          {requestLandmarks && <h5>Source steps</h5>}
+          <h5>Source steps</h5>
           {outline}
         </nav>
         <details className="function-trace__mobile-outline">
-          <summary>Choose a source step</summary>
+          <summary>
+            <span>
+              Step {selected + 1} of {ordered.length} · Choose a source step
+            </span>
+          </summary>
           {outline}
         </details>
-        <div className="function-trace__scene">
-          <ol
-            className="function-trace__path"
-            data-request={Boolean(requestLandmarks)}
-          >
-            {requestLandmarks
-              ? requestLandmarks.map(({ index, label }) => (
-                  <li key={label}>
-                    <button
-                      type="button"
-                      aria-current={selected === index ? "step" : undefined}
-                      onClick={() => setActive(index)}
-                    >
-                      <svg
-                        className="function-trace__icon"
-                        viewBox="0 0 148 156"
-                        aria-hidden="true"
-                        stroke="#354933"
-                        strokeWidth="2.6"
-                        fill="#fffaf0"
-                      >
-                        {index === insert ? (
-                          <>
-                            <path d="M32 38v79c0 30 84 30 84 0V38" />
-                            <ellipse cx="74" cy="38" rx="42" ry="16" />
-                            <path
-                              fill="none"
-                              d="M32 65c0 21 84 21 84 0M32 92c0 21 84 21 84 0"
-                            />
-                            <path stroke="#c28a19" d="M110 16l6-12m4 17 14-9" />
-                          </>
-                        ) : (
-                          <>
-                            <rect
-                              x="9"
-                              y={index === post ? 35 : 6}
-                              width="130"
-                              height={index === post ? 100 : 144}
-                              rx="7"
-                            />
-                            {index === post ? (
-                              <>
-                                <path d="M9 72h130" />
-                                <text
-                                  x="74"
-                                  y="60"
-                                  textAnchor="middle"
-                                  fill="#234130"
-                                  stroke="none"
-                                  fontSize="17"
-                                  fontFamily="monospace"
-                                >
-                                  POST
-                                </text>
-                                <circle
-                                  cx="74"
-                                  cy="104"
-                                  r="19"
-                                  strokeWidth="8"
-                                  strokeDasharray="8 7"
-                                />
-                                <circle cx="74" cy="104" r="8" />
-                                <path
-                                  stroke="#ce931a"
-                                  d="M73 24V6m-11 19-9-13m32 13 8-13"
-                                />
-                              </>
-                            ) : (
-                              <>
-                                <path d="M9 25h130M20 16h5m5 0h5m5 0h5" />
-                                {formFields.slice(0, 2).map((field, i) => (
-                                  <g
-                                    key={field}
-                                    transform={"translate(0 " + i * 40 + ")"}
-                                  >
-                                    <text
-                                      x="24"
-                                      y="42"
-                                      fill="#234130"
-                                      stroke="none"
-                                      fontSize="12"
-                                    >
-                                      {field.slice(0, 14)}
-                                    </text>
-                                    <rect
-                                      x="24"
-                                      y="47"
-                                      width="100"
-                                      height="18"
-                                      rx="4"
-                                      strokeWidth="1"
-                                    />
-                                  </g>
-                                ))}
-                                <rect
-                                  x="44"
-                                  y="116"
-                                  width="60"
-                                  height="22"
-                                  rx="5"
-                                  fill="#325b38"
-                                />
-                                <text
-                                  x="74"
-                                  y="131"
-                                  textAnchor="middle"
-                                  fill="#fffaf0"
-                                  stroke="none"
-                                  fontSize="12"
-                                >
-                                  Submit
-                                </text>
-                              </>
-                            )}
-                          </>
-                        )}
-                      </svg>
-                      <strong>{label}</strong>
-                      <small>
-                        {label === "Form data"
-                          ? formFields.join(", ")
-                          : index === post
-                            ? "Check the request method."
-                            : "Write a row on the valid branch."}
-                      </small>
-                    </button>
-                  </li>
-                ))
-              : ordered.map(
-                  ({ step, branch }, index) =>
-                    Math.abs(index - selected) <= 1 && (
-                      <li key={`${step.line}-${step.column}`}>
-                        <button
-                          type="button"
-                          aria-current={selected === index ? "step" : undefined}
-                          onClick={() => setActive(index)}
-                        >
-                          <span>{index + 1}</span>
-                          <TraceStepIcon excerpt={step.excerpt} />
-                          {step.label}
-                          {branch && <small>{branch}</small>}
-                        </button>
-                      </li>
-                    ),
-                )}
-          </ol>
+        <div className="function-trace__stage">
+          <div className="function-trace__meta">
+            <span className="function-trace__meta-count">
+              Step {selected + 1} of {ordered.length}
+            </span>
+            <span
+              className="function-trace__badge"
+              data-kind={currentKind.key}
+            >
+              {currentKind.label}
+            </span>
+          </div>
+          {depth !== "simple" && current.branch && (
+            <p className="function-trace__branch">{current.branch}</p>
+          )}
+          <div className="function-trace__step-body" aria-live="polite">
+            <p className="function-trace__step-title">{current.step.label}</p>
+            {depth === "detailed" && (
+              <code className="function-trace__excerpt">
+                {current.step.excerpt}
+              </code>
+            )}
+          </div>
           {requestLandmarks && (
             <div className="function-trace__form-data">
               <h5>
@@ -703,16 +670,15 @@ function FunctionTrace({
                   ? "Which requests enter?"
                   : selected === insert
                     ? "What gets written?"
-                    : "Form data"}
+                    : "Form fields read"}
               </h5>
-              <p aria-live="polite">
+              <p>
                 {selected === post
                   ? "Only POST enters this branch."
                   : selected === insert
                     ? "The insert asks the database to store a row. Success is unknown."
-                    : current.step.label}
+                    : "The actual value of each field depends on the submitted form."}
               </p>
-              {depth !== "simple" && <code>{current.step.excerpt}</code>}
               <ul>
                 {formFields.map((field) => (
                   <li key={field}>
@@ -720,20 +686,10 @@ function FunctionTrace({
                   </li>
                 ))}
               </ul>
-              <p>
-                The actual value of each field depends on the submitted form.
-              </p>
             </div>
           )}
-        </div>
-        <div className="function-trace__source">
-          {depth !== "technical" && (
-            <>
-              <h4>
-                {depth === "simple" ? "What happens here" : "Implementation"}
-              </h4>
-              <p>{current.step.label}</p>
-              {depth === "detailed" && <code>{current.step.excerpt}</code>}
+          <div className="function-trace__source">
+            {depth !== "technical" && (
               <button
                 className="fg-source-link"
                 type="button"
@@ -741,23 +697,22 @@ function FunctionTrace({
               >
                 Show indexed source
               </button>
-            </>
-          )}
-          <div hidden={depth !== "technical"}>
-            <IndexedStepSource
-              base={base}
-              path={path}
-              line={current.step.line}
-              open={open}
-            />
+            )}
+            <div hidden={depth !== "technical"}>
+              <IndexedStepSource
+                base={base}
+                path={path}
+                line={current.step.line}
+                open={open}
+              />
+            </div>
+            {!requestLandmarks && formFields.length > 0 && (
+              <p className="function-trace__subtitle">
+                Form fields read in this function: {formFields.join(", ")}.
+                Values are not shown or sent.
+              </p>
+            )}
           </div>
-          {depth !== "simple" && current.branch && <p>{current.branch}</p>}
-          {!requestLandmarks && formFields.length > 0 && (
-            <p>
-              Form fields read in this function: {formFields.join(", ")}. Values
-              are not shown or sent.
-            </p>
-          )}
         </div>
       </div>
       <footer>
@@ -782,71 +737,6 @@ function FunctionTrace({
         </button>
       </footer>
     </section>
-  );
-}
-
-function TraceStepIcon({ excerpt }: { excerpt: string }) {
-  const storage = /\b(?:execute|commit|insert|save)\b/i.test(excerpt);
-  const decision = /\b(?:if|not|==|!=|method)\b/.test(excerpt);
-  return (
-    <svg
-      className="function-trace__icon"
-      viewBox="0 0 72 72"
-      aria-hidden="true"
-    >
-      {storage ? (
-        <>
-          <ellipse
-            cx="36"
-            cy="18"
-            rx="23"
-            ry="8"
-            fill="#e7ecd9"
-            stroke="#31543b"
-            strokeWidth="2"
-          />
-          <path
-            d="M13 18v34c0 11 46 11 46 0V18M13 35c0 11 46 11 46 0"
-            fill="none"
-            stroke="#31543b"
-            strokeWidth="2"
-          />
-        </>
-      ) : decision ? (
-        <>
-          <path
-            d="M36 7 62 34 36 61 10 34Z"
-            fill="#f3ead4"
-            stroke="#31543b"
-            strokeWidth="2"
-          />
-          <path
-            d="M36 20v18m0 7v2"
-            stroke="#ad7b21"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-        </>
-      ) : (
-        <>
-          <rect
-            x="12"
-            y="8"
-            width="48"
-            height="55"
-            rx="3"
-            fill="#fffaf0"
-            stroke="#31543b"
-            strokeWidth="2"
-          />
-          <path
-            d="M21 22h30M21 31h25M21 40h30M21 49h20"
-            stroke="#819276"
-            strokeWidth="2"
-          />
-        </>
-      )}
-    </svg>
   );
 }
 
