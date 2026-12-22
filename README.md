@@ -4,6 +4,27 @@
 
 Understood is a local workspace for exploring unfamiliar repositories. Ask a question, inspect the lines behind the answer, and practice what you learned. Save important rules when you need to review them across revisions.
 
+## At a glance
+
+- **Ask** questions about a repository and follow citations back to source.
+- **Explore** features, files, dependencies and entry points.
+- **Learn** through source-backed lessons and practice.
+- **Changes** compares snapshots and tracks rules across revisions.
+
+### Screenshots and design
+
+The architecture explorer below shows an earlier version of the application. The current interface has since changed.
+
+![Earlier Understood architecture explorer showing files and their relationships](docs/screenshots/explorer.png)
+
+The following images are design mockups for the field guide experience, not screenshots of the running application.
+
+| Feature atlas concept | Follow the request concept |
+| --- | --- |
+| ![Feature atlas design mockup](design/new-design/Understood%20-%20Feature%20Atlas.png) | ![Follow the request design mockup](design/new-design/Understood%20-%20Follow%20the%20Request.png) |
+
+See also the [journey map](design/new-design/Understood%20-%20Journey%20Map.png), [prediction lab](design/new-design/Understood%20-%20Prediction%20Lab.png), and [compare outcomes](design/new-design/Understood%20-%20Compare%20Outcomes.png) mockups.
+
 **New here?** Start the local stack below, then click **Open booking rules demo**. You can compare two real indexed sample snapshots in the app without a GitHub login, repository permissions, or a model key. Follow the [developer beta guide](docs/DEVELOPER_BETA.md).
 
 ## Run locally
@@ -92,6 +113,17 @@ Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executin
 Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
 
 To use Groq for generation while keeping a different embedding provider, set `UNDERSTOOD_CHAT_BASE_URL=https://api.groq.com/openai/v1`, `UNDERSTOOD_CHAT_MODEL=openai/gpt-oss-120b`, and `UNDERSTOOD_CHAT_API_KEY` in the local `.env`. Keep the key private and leave the existing `UNDERSTOOD_MODEL_*` and embedding settings unchanged. The source-sharing opt-in applies to both providers.
+
+### Connect a ChatGPT plan for Ask
+
+The optional ChatGPT provider requires a separate local sign-in and permission to share selected source excerpts. In the root `.env`, set `UNDERSTOOD_V3_GENERATION_PROVIDER=chatgpt`, `UNDERSTOOD_ALLOW_SOURCE_SHARING=true`, and `UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING=true`. Set `UNDERSTOOD_CHATGPT_MODEL` to a model available to your account. Then run from `apps/api`:
+
+```shell
+uv run --locked python -m app.intelligence.chatgpt sign-in
+uv run --locked python -m app.intelligence.chatgpt models
+```
+
+Complete the browser authorization, then restart the API after changing `.env`. The sign-in is separate from other ChatGPT sessions. If Ask reports that sign-in is required, run the sign-in command again. Use `uv run --locked python -m app.intelligence.chatgpt sign-out` to disconnect locally.
 
 ## Inspect a commit
 
