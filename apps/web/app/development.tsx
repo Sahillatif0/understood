@@ -940,8 +940,18 @@ function GroupDetail({
           {Object.keys(group.diffs).length > 0 && (
             <details className="fg-full-diff">
               <summary>
-                See full diff{" "}
-                <code>{Object.keys(group.diffs)[0]?.split("/").at(-1)}</code>
+                {(() => {
+                  const diffPaths = Object.keys(group.diffs);
+                  const first = diffPaths[0]?.split("/").at(-1);
+                  return (
+                    <>
+                      See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
+                      <code>{first}</code>
+                      {diffPaths.length > 1 &&
+                        ` +${diffPaths.length - 1} more`}
+                    </>
+                  );
+                })()}
               </summary>
               {Object.entries(group.diffs).map(([path, diff]) => (
                 <div className="my-2" key={path}>
@@ -949,10 +959,7 @@ function GroupDetail({
                     {path}
                     {diff.truncated ? " · truncated" : ""}
                   </p>
-                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff */}
-                  <pre tabIndex={0} className="max-h-80 overflow-auto text-xs">
-                    {diff.text}
-                  </pre>
+                  <DiffBlock text={diff.text} />
                 </div>
               ))}
             </details>
@@ -1025,6 +1032,36 @@ function GroupDetail({
   );
 }
 
+function DiffBlock({ text }: { text: string }) {
+  const lines = text.trimEnd().split("\n");
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff
+    <pre tabIndex={0} className="fg-diff-lines max-h-80 overflow-auto text-xs">
+      {lines.map((line, index) => {
+        const kind =
+          line.startsWith("+") && !line.startsWith("+++")
+            ? "add"
+            : line.startsWith("-") && !line.startsWith("---")
+              ? "del"
+              : line.startsWith("@@")
+                ? "hunk"
+                : line.startsWith("+++") || line.startsWith("---")
+                  ? "meta"
+                  : "ctx";
+        return (
+          <span
+            key={`${index}:${line.slice(0, 16)}`}
+            className="fg-diff-line"
+            data-kind={kind}
+          >
+            {line || " "}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
 function CodeEvidence({
   citation,
   diff,
@@ -1034,6 +1071,7 @@ function CodeEvidence({
   diff?: string;
   wrap: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const markers = new Set<number>();
   let oldLine = 0;
   let newLine = 0;
@@ -1057,20 +1095,41 @@ function CodeEvidence({
   const first = rows.findIndex((_, index) =>
     markers.has(index + citation.start_line),
   );
-  const start = Math.max(0, first - 1);
+  const hasDiffOverlap = !diff || first >= 0;
+  const start = expanded ? 0 : Math.max(0, first - 1);
+  const visibleRows = expanded ? rows : rows.slice(start, start + 7);
+  const canExpand = rows.length > 7;
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt
-    <pre className="fg-excerpt" data-wrap={wrap} tabIndex={0}>
-      {rows.slice(start, start + 7).map((text, index) => {
-        const line = citation.start_line + start + index;
-        return (
-          <span key={line} data-changed={markers.has(line)}>
-            <span aria-hidden="true">{line}</span>
-            <code>{text || " "}</code>
-          </span>
-        );
-      })}
-    </pre>
+    <div>
+      {!hasDiffOverlap && (
+        <p className="text-xs text-muted">
+          No diff hunk overlaps this excerpt; showing top of citation.
+        </p>
+      )}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt */}
+      <pre className="fg-excerpt" data-wrap={wrap} tabIndex={0}>
+        {visibleRows.map((text, index) => {
+          const line = citation.start_line + start + index;
+          return (
+            <span key={line} data-changed={markers.has(line)}>
+              <span aria-hidden="true">{line}</span>
+              <code>{text || " "}</code>
+            </span>
+          );
+        })}
+      </pre>
+      {canExpand && (
+        <button
+          type="button"
+          className="fg-source-link"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded
+            ? "Show compact excerpt (7 lines)"
+            : `Show full excerpt (${rows.length} lines)`}
+        </button>
+      )}
+    </div>
   );
 }
 
