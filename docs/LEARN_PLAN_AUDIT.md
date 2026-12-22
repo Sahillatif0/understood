@@ -46,11 +46,9 @@ individual test suite does not establish that the whole plan is complete.
   ternary-return (`a if cond else b` / `not cond` with literal branches), and
   length-return (`len(name)` with shadowing and star-import guards) patterns in
   both backend and frontend. Phone (390px) and desktop (1280px) browser checks
-  cover `comprehension_filter`, `sum_return`, `membership_return`, and
-  `ternary_return` (`apps/web/tests/execution_fact_browser.py`). Browser checks
-  for `len_return` and broader languages/patterns remain outstanding. The UI
-  declines floating point sum starts and integers outside its exact arithmetic
-  range until it can grade them accurately.
+  cover all five patterns (`apps/web/tests/execution_fact_browser.py`).
+  Broader languages and floating-point / out-of-range integer sum grading remain
+  deferred until parser-based grading can handle them accurately.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. Phone and desktop browser checks cover the
@@ -65,13 +63,12 @@ individual test suite does not establish that the whole plan is complete.
   fallback, wrong-type, and edge-case lenses) without claiming project runtime
   execution. Further topic-specific visual explanations and interaction remain
   to be assessed against the plan.
-- Offline lessons now provide different general explanations at each depth for
-  all 18 indexed concepts, with general misconceptions and trade-offs. Offline
-  reflection prompts, hints, and grading criteria now also vary across
-  `simple`, `detailed`, and `technical` depths (`_offline_reflection` in
-  `apps/api/app/learning/contextual.py`, tested in
-  `apps/api/tests/test_offline_guidance.py`). Offline `example` strings remain
-  shared across depths until depth-specific examples are authored.
+- Offline lessons now provide distinct general explanations, examples,
+  walkthroughs, reflection prompts, hints, and grading criteria at `simple`,
+  `detailed`, and `technical` depths for all 18 indexed concepts, plus general
+  misconceptions and trade-offs (`apps/api/app/learning/offline_guidance.py` and
+  `_offline_reflection` in `apps/api/app/learning/contextual.py`, tested in
+  `apps/api/tests/test_offline_guidance.py`).
 - Requirement-by-requirement verification summary:
   - Learning modes & project path: verified via curriculum/path tests and
     evidence-tier metadata (`5d2a498`).
@@ -84,8 +81,8 @@ individual test suite does not establish that the whole plan is complete.
     category (`lesson-evidence-visual.test.mjs`).
   - AST execution practice: Python `comprehension_filter`, `sum_return`,
     `membership_return`, `ternary_return`, and `len_return` verified by unit
-    tests; first 4 verified on phone & desktop in Playwright. Other languages
-    and `len_return` browser check remain open.
+    tests and on phone & desktop in Playwright (`execution_fact_browser.py`).
+    Other languages and float/out-of-range integer sum grading remain deferred.
   - Contextual Ask & change questions: verified by phone/desktop browser checks
     noted above.
   - Progress & reflection hint tracking: verified with PostgreSQL snapshot
