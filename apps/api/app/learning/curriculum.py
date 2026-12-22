@@ -76,7 +76,13 @@ def build_curriculum(concepts, states):
         seen_paths = set()
         for item in ranked:
             if item.path not in seen_paths:
-                examples.append({"path": item.path, "line": item.start_line})
+                examples.append(
+                    {
+                        "path": item.path,
+                        "line": item.start_line,
+                        "explanation": getattr(item, "explanation", ""),
+                    }
+                )
                 seen_paths.add(item.path)
             if len(examples) == 3:
                 break
