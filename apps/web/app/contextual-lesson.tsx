@@ -9,6 +9,10 @@ import {
   MembershipPrediction,
 } from "./field-experiments";
 import {
+  buildLessonEvidenceModel,
+  LessonEvidenceVisual,
+} from "./lesson-evidence-visual";
+import {
   deriveLessonFillCodeExercise,
   fillCodeExerciseKey,
   LessonFillCodeExercise,
@@ -315,6 +319,17 @@ export function LessonPanel({
         conceptId: lesson.concept.id,
       })
     : undefined;
+  const evidenceVisualModel = lesson
+    ? buildLessonEvidenceModel({
+        conceptId: lesson.concept.id,
+        conceptName: lesson.concept.name,
+        evidence: lesson.evidence,
+        observations: detail?.observations,
+        focusPath: focus.path,
+        focusLine: focus.line,
+        mode: detail ? "generated" : lesson.outline ? "outline" : "indexed",
+      })
+    : undefined;
   function cite(id: string) {
     const evidence = lesson?.evidence.find((item) => item.id === id);
     return (
@@ -469,6 +484,13 @@ export function LessonPanel({
                 </p>
               )}
             </section>
+          )}
+          {evidenceVisualModel && (
+            <LessonEvidenceVisual
+              key={evidenceVisualModel.lessonKey}
+              model={evidenceVisualModel}
+              onOpen={open}
+            />
           )}
           {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
           {detail && (
