@@ -1,4 +1,11 @@
-export type ExecutionFactKind = "comprehension_filter" | "sum_return";
+export type ExecutionFactKind =
+  | "comprehension_filter"
+  | "sum_return"
+  | "membership_return";
+
+export type MembershipContainerKind = "tuple" | "list" | "set";
+
+export type MembershipOperator = "in" | "not in";
 
 export type ComparisonOperator = "==" | "!=" | "<" | "<=" | ">" | ">=";
 
@@ -37,6 +44,18 @@ export type SumReturnData = {
   access: TargetAccess;
 };
 
+export type MembershipLiteral = boolean | number | string | null;
+
+export type MembershipReturnData = {
+  function_name: string;
+  parameters: string[];
+  target: string;
+  operator: MembershipOperator;
+  negated: boolean;
+  container_kind: MembershipContainerKind;
+  values: MembershipLiteral[];
+};
+
 type ExecutionFactBase = {
   language: "python";
   path: string;
@@ -59,6 +78,13 @@ export type SumReturnFact = ExecutionFactBase & {
   concept_id: "functions";
   enclosing_scope: string;
   data: SumReturnData;
+};
+
+export type MembershipReturnFact = ExecutionFactBase & {
+  kind: "membership_return";
+  concept_id: "functions";
+  enclosing_scope: string;
+  data: MembershipReturnData;
 };
 
 export type ExecutionFact = ComprehensionFilterFact | SumReturnFact;
@@ -111,6 +137,18 @@ export type SumPracticeScenario = {
   explanation: string;
   trace: PracticeTraceStep[];
   result: number;
+};
+
+export type MembershipPracticeScenario = {
+  id: string;
+  label: string;
+  candidateLabel: string;
+  prompt: string;
+  options: PracticeOption[];
+  correctId: string;
+  explanation: string;
+  trace: PracticeTraceStep[];
+  result: boolean;
 };
 
 export type ExecutionFactPracticeModel =
