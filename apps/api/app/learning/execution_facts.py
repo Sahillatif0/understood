@@ -12,17 +12,23 @@ import ast
 import math
 from typing import Any, Literal
 
-ExecutionFactKind = Literal["comprehension_filter", "sum_return", "membership_return"]
+ExecutionFactKind = Literal[
+    "comprehension_filter",
+    "sum_return",
+    "membership_return",
+    "ternary_return",
+]
 
 CONCEPT_PATTERNS: dict[str, tuple[ExecutionFactKind, ...]] = {
     "comprehensions": ("comprehension_filter",),
-    "functions": ("sum_return", "membership_return"),
+    "functions": ("sum_return", "membership_return", "ternary_return"),
 }
 
 SUPPORTED_PATTERNS: tuple[ExecutionFactKind, ...] = (
     "comprehension_filter",
     "sum_return",
     "membership_return",
+    "ternary_return",
 )
 
 _COMPARISON_OPS: dict[type[ast.cmpop], str] = {
