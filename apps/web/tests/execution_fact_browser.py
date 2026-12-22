@@ -515,38 +515,6 @@ def verify(browser, url, width):
     practice.get_by_role("radio", name="10", exact=True).check()
     expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
 
-    # 3b. membership_return practice renders, checks wrong/right, and meets touch targets
-    mode["functions"] = "membership"
-    page.get_by_label("Lesson depth").select_option("detailed")
-    expect(practice).to_be_visible()
-    expect(practice).to_have_attribute("data-fact-kind", "membership_return")
-    expect(practice.get_by_text("Operator:", exact=False)).to_be_visible()
-    _assert_responsive_and_accessible(page)
-    practice.get_by_role("radio", name="Present value").check()
-    practice.get_by_role("radio", name="False", exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
-    practice.get_by_role("radio", name="True", exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
-    practice.get_by_role("radio", name="Absent value").check()
-    practice.get_by_role("radio", name="False", exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
-
-    # 3c. ternary_return practice renders, checks wrong/right, and meets touch targets
-    mode["functions"] = "ternary"
-    page.get_by_label("Lesson depth").select_option("technical")
-    expect(practice).to_be_visible()
-    expect(practice).to_have_attribute("data-fact-kind", "ternary_return")
-    expect(practice.get_by_text("Condition:", exact=False)).to_be_visible()
-    _assert_responsive_and_accessible(page)
-    practice.get_by_role("radio", name="Truthy input").check()
-    practice.get_by_role("radio", name='"off"', exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
-    practice.get_by_role("radio", name='"on"', exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
-    practice.get_by_role("radio", name="Falsy input").check()
-    practice.get_by_role("radio", name='"off"', exact=True).check()
-    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
-
     # 4. Unsupported/malformed facts fail closed safely
     mode["comp"] = "unsupported"
     mode["functions"] = "malformed"
@@ -772,6 +740,139 @@ def verify_reflection_hints(browser, url, width):
     blocked_page.close()
 
 
+def verify_membership_and_ternary_facts(browser, url, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    active_fact = {"current": MEMBERSHIP_FACT}
+    topics = [
+        {
+            "id": "functions",
+            "name": "Functions",
+            "description": "Return computed values.",
+            "category": "Programming",
+            "aliases": [],
+            "prerequisites": [],
+            "evidence": [
+                {
+                    "id": SUM_EVIDENCE["id"],
+                    "path": SUM_FILE["path"],
+                    "start_line": 2,
+                    "end_line": 2,
+                }
+            ],
+        },
+    ]
+    fixtures = {
+        "/api/v1/repositories": [
+            {
+                "id": "fixture-repository",
+                "name": "Fixture",
+                "source_kind": "github",
+                "source_key": "test/fixture",
+                "latest_version": VERS,
+            }
+        ],
+        "/api/v1/repositories/fixture-repository/versions": [VERS],
+        "/api/v1/experience/settings": {"source_sharing": False},
+        BASE + "/learning": {
+            "states": {"functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [{"id": "functions", "name": "Functions"}],
+        },
+        BASE + "/learning/functions/activity": {
+            "states": {"functions": "explored"},
+            "reviews": [],
+            "attempts": [],
+            "recent": [{"id": "functions", "name": "Functions"}],
+        },
+        BASE + "/concepts": {"concepts": topics},
+        BASE + "/curriculum": {"tracks": [], "project_sections": []},
+        BASE + "/curriculum/project": {
+            "project": None,
+            "features": [],
+            "architecture": None,
+            "limitations": [],
+        },
+        BASE + "/knowledge-map": {"nodes": [], "edges": [], "related": []},
+        BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
+        BASE + "/intelligence/capability-map": {
+            "entries": {
+                k: [] for k in ("screen", "api", "worker", "command", "function")
+            },
+        },
+        BASE + "/visual-decisions": {"examples": []},
+        BASE + "/files/" + SUM_FILE["id"]: _file_payload(SUM_FILE, SUM_TEXT),
+        "/api/v1/progress": {"items": []},
+        "/api/v1/reviews": {"items": []},
+    }
+
+    def replay(route):
+        request = route.request
+        if not request.url.startswith(url + "/"):
+            return route.abort()
+        path = urlsplit(request.url).path
+        if not path.startswith("/api/"):
+            return route.continue_()
+        if path == BASE + "/learning/functions":
+            return route.fulfill(
+                json=_lesson(
+                    "functions",
+                    "Functions",
+                    "Return computed values.",
+                    SUM_EVIDENCE,
+                    active_fact["current"],
+                    [],
+                )
+            )
+        if path in fixtures:
+            return route.fulfill(json=fixtures[path])
+        return route.fulfill(status=404, json={"message": f"No fixture: {path}"})
+
+    page.route("**/*", replay)
+
+    # membership_return on fresh lesson load
+    page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Concepts", exact=True).click()
+    page.get_by_role("button", name="Functions", exact=True).first.click()
+    expect(page.get_by_role("heading", name="Functions", exact=True)).to_be_visible()
+    practice = page.locator("section.fg-fact-practice")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "membership_return")
+    expect(practice.get_by_text("Operator:", exact=False)).to_be_visible()
+    _assert_responsive_and_accessible(page)
+    practice.get_by_role("radio", name="Present value").check()
+    practice.get_by_role("radio", name="False", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name="True", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+    practice.get_by_role("radio", name="Absent value").check()
+    practice.get_by_role("radio", name="False", exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    # ternary_return on uncached depth ("detailed")
+    active_fact["current"] = TERNARY_FACT
+    page.get_by_label("Lesson depth").select_option("detailed")
+    expect(practice).to_be_visible()
+    expect(practice).to_have_attribute("data-fact-kind", "ternary_return")
+    expect(practice.get_by_text("Condition:", exact=False)).to_be_visible()
+    _assert_responsive_and_accessible(page)
+    practice.get_by_role("radio", name="Truthy input").check()
+    practice.get_by_role("radio", name='"off"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "false")
+    practice.get_by_role("radio", name='"on"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+    practice.get_by_role("radio", name="Falsy input").check()
+    practice.get_by_role("radio", name='"off"', exact=True).check()
+    expect(practice.locator(".fg-fact-feedback")).to_have_attribute("data-correct", "true")
+
+    assert not errors, errors
+    page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=3000)
@@ -781,6 +882,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=args.chromium)
         for width in (390, 1280):
             verify(browser, f"http://127.0.0.1:{args.port}", width)
+            verify_membership_and_ternary_facts(browser, f"http://127.0.0.1:{args.port}", width)
             verify_reflection_hints(browser, f"http://127.0.0.1:{args.port}", width)
         browser.close()
     print("Execution fact and reflection hint Learn UI checks passed on phone and desktop.")
