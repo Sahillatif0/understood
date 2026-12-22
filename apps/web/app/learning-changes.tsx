@@ -67,9 +67,18 @@ type StudyFilter = "all" | "lessons" | "concepts" | "behavior" | "tests";
 
 export function askableChangeEvidence(
   evidence: Citation[],
-  activeVersionId: string,
-): Citation | undefined {
-  return evidence.find((item) => item.version_id === activeVersionId);
+  baselineId: string | null | undefined,
+  targetId: string,
+  availableVersions: ReadonlySet<string>,
+): Citation[] {
+  return (["before", "after"] as const).flatMap((side) => {
+    const version = side === "before" ? baselineId : targetId;
+    if (!version || !availableVersions.has(version)) return [];
+    const item = evidence.find(
+      (entry) => entry.side === side && entry.version_id === version,
+    );
+    return item ? [item] : [];
+  });
 }
 
 export type LearningChangesProps = {
@@ -102,6 +111,7 @@ export type LearningChangesProps = {
     question: string,
     depth: Depth,
     source: { path: string; line: number },
+    versionId: string,
   ) => void;
   /** Open a guided filter-reversal lesson from the comparison. */
   teach?: (lesson: FilterLesson) => void;
@@ -969,7 +979,9 @@ export function LearningChanges({
                 const citations = group.evidence.slice(0, 4);
                 const askEvidence = askableChangeEvidence(
                   group.evidence,
-                  current.id,
+                  data.baseline_id,
+                  data.target_id,
+                  new Set(revisionById.keys()),
                 );
                 const files = presentation.files.slice(0, 4);
 
@@ -1235,24 +1247,27 @@ export function LearningChanges({
                       <div className="learn-changes-link-group">
                         <h4>Source evidence</h4>
                         <div className="learn-changes-chip-list">
-                          {askSource && askEvidence && (
-                            <button
-                              type="button"
-                              className="learn-changes-link-btn"
-                              onClick={() =>
-                                askSource(
-                                  `Explain the ${askEvidence.side} source for ${title} in this snapshot. What can it establish?`,
-                                  activeDepth,
-                                  {
-                                    path: askEvidence.path,
-                                    line: askEvidence.start_line,
-                                  },
-                                )
-                              }
-                            >
-                              Ask about {askEvidence.side} source
-                            </button>
-                          )}
+                          {askSource &&
+                            askEvidence.map((item) => (
+                              <button
+                                key={`ask:${item.side}:${item.id}`}
+                                type="button"
+                                className="learn-changes-link-btn"
+                                onClick={() =>
+                                  askSource(
+                                    `Explain the ${item.side} source for ${title} in this snapshot. What can it establish?`,
+                                    activeDepth,
+                                    {
+                                      path: item.path,
+                                      line: item.start_line,
+                                    },
+                                    item.version_id,
+                                  )
+                                }
+                              >
+                                Ask about {item.side} source
+                              </button>
+                            ))}
                           {citations.length > 0
                             ? citations.map((citation) => (
                                 <button

@@ -169,6 +169,7 @@ function Explorer() {
     capability?: string;
     lesson?: LessonFocus;
     source?: SourceLocation;
+    question?: LessonQuestion;
   }>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -1068,6 +1069,21 @@ function Explorer() {
                     ? selectedSnapshot.source
                     : undefined
                 }
+                initialQuestion={
+                  selectedSnapshot?.repositoryId === repository.id &&
+                  selectedSnapshot.versionId === version.id
+                    ? selectedSnapshot.question
+                    : undefined
+                }
+                clearInitialQuestion={() => {
+                  selectSnapshot((current) =>
+                    current?.repositoryId === repository.id &&
+                    current.versionId === version.id &&
+                    current.question
+                      ? { ...current, question: undefined }
+                      : current,
+                  );
+                }}
                 clearInitialSource={() => {
                   selectSnapshot((current) =>
                     current?.repositoryId === repository.id &&
@@ -1110,6 +1126,19 @@ function Explorer() {
                     source,
                   });
                 }}
+                openSnapshotQuestion={(versionId, question) => {
+                  const indexed =
+                    versionId === latestVersion?.id ||
+                    snapshots.data?.some((item) => item.id === versionId);
+                  if (!indexed) return;
+                  setAtlasView("ask");
+                  setTab("Today");
+                  selectSnapshot({
+                    repositoryId: repository.id,
+                    versionId,
+                    question,
+                  });
+                }}
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
@@ -1142,10 +1171,13 @@ function ProjectExperience({
   initialCapability,
   initialLesson,
   initialSource,
+  initialQuestion,
   clearInitialSource,
+  clearInitialQuestion,
   openSnapshotLesson,
   openSnapshotCapability,
   openSnapshotSource,
+  openSnapshotQuestion,
 }: {
   repository: Repository;
   version: Version;
@@ -1165,10 +1197,13 @@ function ProjectExperience({
   initialCapability?: string;
   initialLesson?: LessonFocus;
   initialSource?: SourceLocation;
+  initialQuestion?: LessonQuestion;
   clearInitialSource: () => void;
+  clearInitialQuestion: () => void;
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability?: string) => void;
   openSnapshotSource: (version: string, source: SourceLocation) => void;
+  openSnapshotQuestion: (version: string, question: LessonQuestion) => void;
 }) {
   const showIntent = atlasView !== "briefing";
   const [feature, setFeature] = useState(initialCapability);
@@ -1178,7 +1213,8 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
-  const [lessonQuestion, setLessonQuestion] = useState<LessonQuestion>();
+  const [lessonQuestion, setLessonQuestion] =
+    useState<LessonQuestion | undefined>(initialQuestion);
   const [lessonReturn, setLessonReturn] = useState<LessonReturn>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
@@ -1570,7 +1606,10 @@ function ProjectExperience({
               )}
               <CodebaseQA
                 lessonQuestion={lessonQuestion}
-                clearLessonQuestion={() => setLessonQuestion(undefined)}
+                clearLessonQuestion={() => {
+                  setLessonQuestion(undefined);
+                  clearInitialQuestion();
+                }}
                 lessonReturn={lessonReturn}
                 onBackToLesson={() => {
                   if (!lessonReturn) return;
@@ -1762,7 +1801,15 @@ function ProjectExperience({
                   else openSnapshotCapability(revision, id);
                 }}
                 studyConcept={study}
-                askSource={(question, depth, source) => {
+                askSource={(question, depth, source, sourceVersion) => {
+                  if (sourceVersion !== version.id) {
+                    openSnapshotQuestion(sourceVersion, {
+                      question,
+                      depth,
+                      source,
+                    });
+                    return;
+                  }
                   setLessonReturn(undefined);
                   setLessonQuestion({ question, depth, source });
                   setAtlasView("ask");
