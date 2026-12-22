@@ -1067,15 +1067,26 @@ def _event_focus(event):
 
 
 def knowledge_activity(db, version):
-    events = list(
-        db.scalars(
+    from app.mastery.evidence import snapshot_boundary
+
+    if version.published_at is not None:
+        _, next_published_at = snapshot_boundary(db, version)
+        event_query = (
             select(LearningEvent)
             .join(RepositoryVersion)
             .where(
                 RepositoryVersion.repository_id == version.repository_id,
+                RepositoryVersion.published_at.is_not(None),
                 RepositoryVersion.published_at <= version.published_at,
             )
-            .order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
+        )
+        if next_published_at is not None:
+            event_query = event_query.where(LearningEvent.created_at < next_published_at)
+    else:
+        event_query = select(LearningEvent).where(LearningEvent.version_id == version.id)
+    events = list(
+        db.scalars(
+            event_query.order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
         )
     )
     concepts = {item.concept_id for item in events}
@@ -1178,6 +1189,15 @@ def knowledge_activity(db, version):
                     "last_action": action.kind if action else None,
                 }
             )
+    seen_filter = (
+        (
+            RepositoryVersion.repository_id == version.repository_id,
+            RepositoryVersion.published_at.is_not(None),
+            RepositoryVersion.published_at <= version.published_at,
+        )
+        if version.published_at is not None
+        else (RepositoryVersion.id == version.id,)
+    )
     seen = list(
         db.execute(
             select(
@@ -1187,10 +1207,7 @@ def knowledge_activity(db, version):
             )
             .join(ConceptEvidence, ConceptEvidence.concept_id == Concept.id)
             .join(RepositoryVersion, RepositoryVersion.id == ConceptEvidence.version_id)
-            .where(
-                RepositoryVersion.repository_id == version.repository_id,
-                RepositoryVersion.published_at <= version.published_at,
-            )
+            .where(*seen_filter)
             .group_by(Concept.id, Concept.name)
             .order_by(func.min(RepositoryVersion.published_at).desc(), Concept.name)
             .limit(10)

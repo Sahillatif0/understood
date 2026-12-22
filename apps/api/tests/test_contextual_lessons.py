@@ -362,6 +362,186 @@ def test_rank_lesson_relations_orders_prerequisites_next_topics_and_preserves_fi
     assert all(r["relationship"] == "related" and r["state"] == "not_started" for r in ranked[4:])
 
 
+def test_knowledge_activity_excludes_events_after_newer_snapshot_and_handles_unpublished(
+    monkeypatch,
+):
+    from datetime import timedelta
+
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.ext.compiler import compiles
+
+    from app.learning.models import Concept, LearningEvent
+    from app.repositories.models import RepositoryVersion
+
+    class _NaiveNow:
+        @staticmethod
+        def now(_tz=None):
+            return datetime(2026, 2, 1)
+
+    monkeypatch.setattr(contextual, "datetime", _NaiveNow)
+
+    @compiles(JSONB, "sqlite")
+    def _compile_jsonb_sqlite(_type, _compiler, **_kw):
+        return "JSON"
+
+    engine = create_engine("sqlite:///:memory:")
+    RepositoryVersion.__table__.create(engine)
+    Concept.__table__.create(engine)
+    ConceptEvidence.__table__.create(engine)
+    LearningEvent.__table__.create(engine)
+
+    repo_id = uuid4()
+    t0 = datetime(2025, 12, 30, tzinfo=UTC)
+    t1 = datetime(2026, 1, 1, tzinfo=UTC)
+    t2 = t1 + timedelta(days=5)
+    v0_id, v1_id, v2_id, v_draft_id = uuid4(), uuid4(), uuid4(), uuid4()
+
+    with Session(engine) as db:
+        db.execute(
+            insert(Concept).values(
+                id="functions",
+                name="Functions",
+                description="Group a callable unit of behavior.",
+                category="Programming",
+                aliases=[],
+            )
+        )
+        db.execute(
+            insert(RepositoryVersion).values(
+                [
+                    {
+                        "id": v0_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "0" * 40,
+                        "published_at": t0,
+                    },
+                    {
+                        "id": v1_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "1" * 40,
+                        "published_at": t1,
+                    },
+                    {
+                        "id": v2_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "2" * 40,
+                        "published_at": t2,
+                    },
+                    {
+                        "id": v_draft_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "3" * 40,
+                        "published_at": None,
+                    },
+                ]
+            )
+        )
+        db.execute(
+            insert(ConceptEvidence).values(
+                [
+                    {
+                        "id": uuid4(),
+                        "version_id": v1_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                    {
+                        "id": uuid4(),
+                        "version_id": v2_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                    {
+                        "id": uuid4(),
+                        "version_id": v_draft_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                ]
+            )
+        )
+        # Event recorded against v0 BEFORE v2 was published (visible in v1 and v2).
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v0_id,
+                concept_id="functions",
+                kind="practiced",
+                created_at=t1 + timedelta(days=1),
+                details={
+                    "exercise": {"id": "e1", "prompt": "p"},
+                    "criteria": {},
+                    "evidence": [],
+                    "answer": "a1",
+                    "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+                },
+            )
+        )
+        # Event recorded against v1 AFTER v2 was published (must NOT leak into v1!).
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v1_id,
+                concept_id="functions",
+                kind="practiced",
+                created_at=t2 + timedelta(hours=1),
+                details={
+                    "exercise": {"id": "e1", "prompt": "p"},
+                    "criteria": {},
+                    "evidence": [],
+                    "answer": "a2",
+                    "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                },
+            )
+        )
+        # Event recorded only on unpublished draft version.
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v_draft_id,
+                concept_id="functions",
+                kind="explored",
+                created_at=t2 + timedelta(days=1),
+                details={},
+            )
+        )
+        db.commit()
+
+        v1 = db.get(RepositoryVersion, v1_id)
+        v2 = db.get(RepositoryVersion, v2_id)
+        v_draft = db.get(RepositoryVersion, v_draft_id)
+
+        old_activity = contextual.knowledge_activity(db, v1)
+        assert old_activity["states"]["functions"] == "practiced"
+        assert len(old_activity["attempts"]) == 1
+
+        new_activity = contextual.knowledge_activity(db, v2)
+        assert new_activity["states"]["functions"] == "demonstrated"
+        assert len(new_activity["attempts"]) == 2
+
+        draft_activity = contextual.knowledge_activity(db, v_draft)
+        assert draft_activity["states"]["functions"] == "explored"
+        assert draft_activity["attempts"] == []
+
+
 @pytest.mark.parametrize(
     "outcomes,expected_state",
     [
