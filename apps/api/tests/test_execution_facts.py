@@ -1,17 +1,19 @@
 """Adversarial unit and integration tests for AST-grounded Python execution facts."""
 
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, insert
+from sqlalchemy import create_engine, event, insert
 from sqlalchemy.orm import Session
 
 from app.learning import contextual
 from app.learning.execution_facts import (
     CONCEPT_PATTERNS,
     SUPPORTED_PATTERNS,
+    ast_lines,
     extract_execution_fact,
 )
 from app.learning.models import Concept, ConceptEvidence
@@ -716,3 +718,325 @@ def test_lesson_context_uses_full_source_and_rejects_wrong_focus_or_shadow(monke
             db, version, "comprehensions", "src/other.py", 2
         )
         assert "execution_fact" not in wrong_path_exercise
+
+
+@pytest.mark.parametrize(
+    "source,concept_id,start_line,end_line",
+    [
+        # BoolOp and/or short-circuit conditionals wrapping comprehension.
+        (
+            "def active(items, enabled):\n"
+            "    return enabled and [i for i in items if i.active]\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+        (
+            "def active(items, fallback):\n"
+            "    return [i for i in items if i.active] or fallback\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+        # Ternary IfExp wrapping comprehension.
+        (
+            "def active(items, enabled):\n"
+            "    return [i for i in items if i.active] if enabled else []\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+        # Earlier control flow or rebinding before comprehension (function scope).
+        (
+            "def active(items):\n"
+            "    if not items:\n"
+            "        return []\n"
+            "    return [i for i in items if i.active]\n",
+            "comprehensions",
+            4,
+            4,
+        ),
+        (
+            "def active(items, other):\n"
+            "    items = other\n"
+            "    return [i for i in items if i.active]\n",
+            "comprehensions",
+            3,
+            3,
+        ),
+        (
+            "def active(items):\n"
+            '    status = "ready"\n'
+            "    return [i for i in items if i.active]\n",
+            "comprehensions",
+            3,
+            3,
+        ),
+        # Earlier control flow, call, or rebinding before comprehension (module scope).
+        (
+            "if flag:\n"
+            "    rows = []\n"
+            "active = [r for r in rows if r.ok]\n",
+            "comprehensions",
+            3,
+            3,
+        ),
+        (
+            "rows = other\n"
+            "active = [r for r in rows if r.ok]\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+        (
+            "setup()\n"
+            "active = [r for r in rows if r.ok]\n",
+            "comprehensions",
+            2,
+            2,
+        ),
+    ],
+)
+def test_rejects_boolop_ifexp_and_earlier_control_or_rebinding(
+    source, concept_id, start_line, end_line
+):
+    assert (
+        extract_execution_fact(
+            source,
+            path="src/comp_edge.py",
+            concept_id=concept_id,
+            start_line=start_line,
+            end_line=end_line,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "source,start_line,end_line",
+    [
+        # Walrus shadow in decorator.
+        ("@(sum := wrap)\ndef total(items):\n    return sum(items)\n", 3, 3),
+        # Walrus shadow in positional default.
+        ("def total(items, _=(sum := fake)):\n    return sum(items)\n", 2, 2),
+        # Walrus shadow in keyword-only default.
+        ("def total(items, *, _=(sum := fake)):\n    return sum(items)\n", 2, 2),
+        # Walrus shadow in parameter annotation.
+        ("def total(items: (sum := list)):\n    return sum(items)\n", 2, 2),
+        # Walrus shadow in return annotation.
+        ("def total(items) -> (sum := int):\n    return sum(items)\n", 2, 2),
+        # Walrus shadow in lambda default.
+        ("fn = lambda x=(sum := fake): x\ndef total(items):\n    return sum(items)\n", 3, 3),
+        # Walrus shadow in class base.
+        ("class Box(sum := object):\n    pass\ndef total(items):\n    return sum(items)\n", 4, 4),
+        # PEP 695 type alias shadowing sum.
+        ("type sum = int\ndef total(items):\n    return sum(items)\n", 3, 3),
+        # Dynamic namespace / code mutation shadows.
+        ('globals()["sum"] = fake\ndef total(items):\n    return sum(items)\n', 3, 3),
+        ('exec("sum = lambda x: 0")\ndef total(items):\n    return sum(items)\n', 3, 3),
+        ("del sum\ndef total(items):\n    return sum(items)\n", 3, 3),
+        ("builtins.sum = fake\ndef total(items):\n    return sum(items)\n", 3, 3),
+        ('__builtins__["sum"] = fake\ndef total(items):\n    return sum(items)\n', 3, 3),
+    ],
+)
+def test_rejects_walrus_outer_expression_and_dynamic_sum_shadows(source, start_line, end_line):
+    assert (
+        extract_execution_fact(
+            source,
+            path="src/sum_shadow.py",
+            concept_id="functions",
+            start_line=start_line,
+            end_line=end_line,
+        )
+        is None
+    )
+
+
+def test_comprehensions_in_defaults_and_annotations_not_assigned_to_function_scope():
+    default_source = "def f(x=[i for i in items if i.active]):\n    return x\n"
+    ann_source = "def f() -> [i for i in items if i.active]:\n    return []\n"
+    assert (
+        extract_execution_fact(
+            default_source, path="src/sig.py", concept_id="comprehensions", start_line=1, end_line=1
+        )
+        is None
+    )
+    assert (
+        extract_execution_fact(
+            ann_source, path="src/sig.py", concept_id="comprehensions", start_line=1, end_line=1
+        )
+        is None
+    )
+
+
+def test_rejects_nonfinite_floats_and_valid_facts_are_strict_json():
+    assert (
+        extract_execution_fact(
+            "def f(items):\n    return sum(items, start=1e309)\n",
+            path="src/nf.py",
+            concept_id="functions",
+            start_line=2,
+            end_line=2,
+        )
+        is None
+    )
+    assert (
+        extract_execution_fact(
+            "def f(items):\n    return sum(items, -1e309)\n",
+            path="src/nf.py",
+            concept_id="functions",
+            start_line=2,
+            end_line=2,
+        )
+        is None
+    )
+    assert (
+        extract_execution_fact(
+            "def f(items):\n    return [i for i in items if i.score < 1e309]\n",
+            path="src/nf.py",
+            concept_id="comprehensions",
+            start_line=2,
+            end_line=2,
+        )
+        is None
+    )
+    valid = extract_execution_fact(
+        "def f(items):\n    return sum(items, start=1.5)\n",
+        path="src/ok.py",
+        concept_id="functions",
+        start_line=2,
+        end_line=2,
+    )
+    assert valid is not None
+    json.dumps(valid, allow_nan=False)
+
+
+def test_ast_line_splitting_and_single_source_query_in_lesson_context(monkeypatch):
+    # \u2028 is split by str.splitlines() but NOT by Python's AST parser.
+    unicode_sep = "def total(items):  # a\u2028b\n    return sum(items)\n"
+    assert len(unicode_sep.splitlines()) == 3
+    assert len(ast_lines(unicode_sep)) == 2
+    fact = extract_execution_fact(
+        unicode_sep,
+        path="src/ls.py",
+        concept_id="functions",
+        start_line=2,
+        end_line=2,
+    )
+    assert fact is not None
+    assert fact["start_line"] == 2
+
+    engine = _make_lesson_db()
+    version_id = uuid4()
+    version = SimpleNamespace(id=version_id, repository_id=uuid4(), published_at=datetime.now(UTC))
+    monkeypatch.setattr(
+        contextual,
+        "structured_learning",
+        lambda *_args, **_kwargs: {
+            "status": "disabled",
+            "data": None,
+            "cached": False,
+            "usage": {"requests": 0},
+        },
+    )
+
+    with Session(engine) as db:
+        db.execute(
+            insert(Concept).values(
+                [
+                    {
+                        "id": "functions",
+                        "name": "Functions",
+                        "description": "Group a callable unit of behavior.",
+                        "category": "Programming",
+                        "aliases": [],
+                    },
+                    {
+                        "id": "comprehensions",
+                        "name": "Comprehensions",
+                        "description": (
+                            "Construct a collection from iteration and optional filtering."
+                        ),
+                        "category": "Programming",
+                        "aliases": [],
+                    },
+                ]
+            )
+        )
+        db.execute(
+            insert(SourceFile).values(
+                [
+                    {
+                        "version_id": version_id,
+                        "path": "src/clean.py",
+                        "language": "python",
+                        "content_hash": "a" * 64,
+                        "text": (
+                            "def active(items):\n"
+                            "    return [item for item in items if item.active]\n"
+                        ),
+                    },
+                    {
+                        "version_id": version_id,
+                        "path": "src/unicode.py",
+                        "language": "python",
+                        "content_hash": "b" * 64,
+                        "text": unicode_sep,
+                    },
+                ]
+            )
+        )
+        db.execute(
+            insert(ConceptEvidence).values(
+                [
+                    {
+                        "id": uuid4(),
+                        "version_id": version_id,
+                        "concept_id": "comprehensions",
+                        "path": "src/clean.py",
+                        "start_line": 2,
+                        "end_line": 2,
+                        "explanation": "Filters items.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                    {
+                        "id": uuid4(),
+                        "version_id": version_id,
+                        "concept_id": "functions",
+                        "path": "src/unicode.py",
+                        "start_line": 2,
+                        "end_line": 2,
+                        "explanation": "Returns sum.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                ]
+            )
+        )
+        db.commit()
+
+        # Verify lesson_context queries source_files only once (no duplicate SourceFile query).
+        source_queries = []
+
+        def _record_query(_conn, _cursor, statement, _params, _ctx, _executemany):
+            if "source_files" in statement.lower():
+                source_queries.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _record_query)
+        try:
+            _, _, _, _, clean_exercise, _, _ = contextual.lesson_context(
+                db, version, "comprehensions", "src/clean.py", 2
+            )
+            assert "execution_fact" in clean_exercise
+            assert len(source_queries) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", _record_query)
+
+        # Line split mismatch between splitlines() and ast_lines() fails closed in lesson_context.
+        _, _, _, _, unicode_exercise, _, _ = contextual.lesson_context(
+            db, version, "functions", "src/unicode.py", 2
+        )
+        assert "execution_fact" not in unicode_exercise
