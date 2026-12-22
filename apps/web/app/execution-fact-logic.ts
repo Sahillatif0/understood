@@ -122,7 +122,8 @@ export type ExecutionFact =
   | ComprehensionFilterFact
   | SumReturnFact
   | MembershipReturnFact
-  | TernaryReturnFact;
+  | TernaryReturnFact
+  | LenReturnFact;
 
 export type LessonExecutionFactContext = {
   conceptId: string;
@@ -246,6 +247,15 @@ export type ExecutionFactPracticeModel =
       citationLabel: string;
       hint: string;
       scenarios: TernaryPracticeScenario[];
+      boundaryNote: string;
+    }
+  | {
+      kind: "len_return";
+      fact: LenReturnFact;
+      title: string;
+      citationLabel: string;
+      hint: string;
+      scenarios: LenPracticeScenario[];
       boundaryNote: string;
     };
 
@@ -653,6 +663,32 @@ export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
         negated: data.negated,
         true_value: data.true_value,
         false_value: data.false_value,
+      },
+    };
+  }
+
+  if (raw.kind === "len_return") {
+    if (raw.concept_id !== "functions") return undefined;
+    if (!isNonEmptyString(raw.enclosing_scope)) return undefined;
+    const data = raw.data;
+    if (
+      !isNonEmptyString(data.function_name) ||
+      data.function_name !== raw.enclosing_scope ||
+      !Array.isArray(data.parameters) ||
+      !data.parameters.every((p) => typeof p === "string") ||
+      !isNonEmptyString(data.target)
+    ) {
+      return undefined;
+    }
+    return {
+      ...base,
+      kind: "len_return",
+      concept_id: "functions",
+      enclosing_scope: raw.enclosing_scope,
+      data: {
+        function_name: data.function_name,
+        parameters: data.parameters as string[],
+        target: data.target,
       },
     };
   }
@@ -1221,6 +1257,55 @@ function buildTernaryPractice(
   };
 }
 
+function buildLenPractice(
+  fact: LenReturnFact,
+): Extract<ExecutionFactPracticeModel, { kind: "len_return" }> {
+  const { data } = fact;
+  const sampleSets: { id: string; label: string; items: string[] }[] = [
+    { id: "empty", label: "Empty list", items: [] },
+    { id: "two", label: "Two items", items: ['"a"', '"b"'] },
+    { id: "three", label: "Three items", items: ['"x"', '"y"', '"z"'] },
+  ];
+
+  const scenarios: LenPracticeScenario[] = sampleSets.map((set) => {
+    const result = set.items.length;
+    const itemsLabel = `[${set.items.join(", ")}]`;
+    const choices = Array.from(
+      new Set([result, result + 1, Math.max(0, result - 1), result === 0 ? 2 : 0]),
+    )
+      .slice(0, 3)
+      .sort((a, b) => a - b);
+
+    return {
+      id: set.id,
+      label: set.label,
+      itemsLabel,
+      prompt: `With illustrative ${data.target} = ${itemsLabel}, what does ${data.function_name}(...) return?`,
+      options: choices.map((n) => ({ id: String(n), label: String(n) })),
+      correctId: String(result),
+      explanation: `Python's len() counts elements in ${itemsLabel} (0-based indexing does not change the count), returning ${result}.`,
+      trace: [
+        { label: `Sample ${data.target}`, value: itemsLabel },
+        {
+          label: "Count elements",
+          value: `len(${itemsLabel}) -> ${result}`,
+        },
+      ],
+      result,
+    };
+  });
+
+  return {
+    kind: "len_return",
+    fact,
+    title: "Predict the length return",
+    citationLabel: formatExecutionFactCitation(fact),
+    hint: "len() returns the total number of elements, not the last index (an empty list has length 0).",
+    scenarios,
+    boundaryNote: STATIC_BOUNDARY_NOTE,
+  };
+}
+
 export function buildExecutionFactPractice(
   raw: unknown,
   context?: LessonExecutionFactContext,
@@ -1238,6 +1323,9 @@ export function buildExecutionFactPractice(
   }
   if (fact.kind === "ternary_return") {
     return buildTernaryPractice(fact);
+  }
+  if (fact.kind === "len_return") {
+    return buildLenPractice(fact);
   }
   return buildSumPractice(fact);
 }

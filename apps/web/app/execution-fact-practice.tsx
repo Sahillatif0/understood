@@ -136,7 +136,9 @@ function PracticeBody({
               ? `Illustrative input for ${model.fact.data.target}`
               : model.kind === "ternary_return"
                 ? `Illustrative input for ${model.fact.data.condition}`
-                : `Illustrative input for ${model.fact.data.iterable}`
+                : model.kind === "len_return"
+                  ? `Illustrative input for ${model.fact.data.target}`
+                  : `Illustrative input for ${model.fact.data.iterable}`
         }
         options={model.scenarios.map((item, index) => ({
           value: String(index),
@@ -149,6 +151,12 @@ function PracticeBody({
         }}
       />
 
+      {model.kind === "len_return" && "itemsLabel" in scenario && (
+        <p className="fg-fact-sample-preview">
+          Sample <code>{model.fact.data.target}</code>:{" "}
+          <code>{scenario.itemsLabel}</code>
+        </p>
+      )}
       {model.kind === "sum_return" && "itemsLabel" in scenario && (
         <p className="fg-fact-sample-preview">
           Sample <code>{model.fact.data.iterable}</code>:{" "}
