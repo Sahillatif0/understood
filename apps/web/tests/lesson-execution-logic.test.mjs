@@ -27,6 +27,52 @@ function ev(id, path, content, start_line = 10) {
   return { id, path, start_line, content };
 }
 
+test("exercise citations point to the matching rule within a multiline excerpt", () => {
+  const cases = [
+    [
+      "filter.py",
+      '# heading\r\ndef f():\r\n    return [x for x in XS if x["active"]]',
+      12,
+    ],
+    ["total.py", "# heading\ndef total(xs):\n    return sum(xs)", 12],
+    [
+      "label.ts",
+      "// heading\nfunction label(value) {\n  return value.trim().toLowerCase();\n}",
+      12,
+    ],
+    [
+      "guard.ts",
+      '// heading\nfunction f() {\n  if (typeof name !== "string") return res.sendStatus(400);\n}',
+      12,
+    ],
+    [
+      "lookup.ts",
+      "// heading\nfunction f() {\n  if (!item) return res.status(404).json({});\n  return res.json(item);\n}",
+      12,
+    ],
+    [
+      "jobs.py",
+      '# heading\n@router.post("/run", status_code=202)\ndef run():\n    return Handle(job_id=job.id)',
+      11,
+    ],
+    [
+      "worker.py",
+      '# heading\ndef claim(query):\n    job = query.with_for_update().first()\n    job.status = "running"',
+      12,
+    ],
+    [
+      "send.ts",
+      '// heading\nconst { A, B } = process.env;\nif (!A || !B) {\n  return { status: "error" };\n}\ntry {\n  await fetch(url);\n}',
+      12,
+    ],
+  ];
+  for (const [path, source, expected] of cases) {
+    const exercise = buildExecutionExercise(ev(path, path, source), parsers);
+    assert.ok(exercise, `expected an exercise for ${path}`);
+    assert.equal(exercise.startLine, expected, path);
+  }
+});
+
 test("collection filter exercise resolves positive and negated predicates accurately", () => {
   const positive = buildExecutionExercise(
     ev("e1", "items.py", '    return [row for row in ITEMS if row["enabled"]]'),

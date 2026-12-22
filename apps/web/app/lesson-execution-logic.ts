@@ -386,7 +386,7 @@ function findMatchingBrace(masked: string, openBraceIndex: number): number {
 function verifiedSettingsGate(
   source: string,
   masked: string,
-): { settings: string[]; expression: string } | undefined {
+): { settings: string[]; expression: string; lineIndex: number } | undefined {
   const headerRe =
     /^[ \t]*const\s*\{\s*(\w+(?:\s*,\s*\w+){1,4})\s*\}\s*=\s*process\.env\s*;\s*(if\s*\((!\w+(?:\s*\|\|\s*!\w+)+)\)\s*\{\s*return\s*\{\s*status:\s*(?:" *"|' *')[^}]*\}\s*;\s*\})\s*(?:const [^\n]+\n\s*)?try\s*\{/m;
   const match = headerRe.exec(masked);
@@ -421,13 +421,14 @@ function verifiedSettingsGate(
   return {
     settings: checked,
     expression: originalGuard.replace(/\s+/g, " ").trim(),
+    lineIndex: lineIndexFromOffset(masked, guardStart),
   };
 }
 
 function verifiedPythonJob202(
   originalLines: string[],
   maskedLines: string[],
-): string | undefined {
+): { expression: string; lineIndex: number } | undefined {
   const defRe = /^([ \t]*)(?:async\s+)?def\s+\w+\s*\(/;
   const route202Re = /\bstatus_code\s*=\s*202\b/;
   const returnJobRe = /\breturn\s+\w+\([^\n]*\bjob_id\s*=/;
@@ -455,10 +456,13 @@ function verifiedPythonJob202(
       const line = maskedLines[b];
       if (line.trim() && line.search(/\S/) <= defIndent) break;
       if (returnJobRe.test(line)) {
-        return [
-          originalLines[decoratorLine].trim(),
-          originalLines[b].trim(),
-        ].join("\n");
+        return {
+          expression: [
+            originalLines[decoratorLine].trim(),
+            originalLines[b].trim(),
+          ].join("\n"),
+          lineIndex: decoratorLine,
+        };
       }
     }
   }
@@ -468,13 +472,16 @@ function verifiedPythonJob202(
 function verifiedPythonClaimWork(
   originalLines: string[],
   maskedLines: string[],
-): string | undefined {
+): { expression: string; lineIndex: number } | undefined {
   const defRe = /^([ \t]*)(?:async\s+)?def\s+\w+\s*\(/;
   const lockRe = /\.with_for_update\(/;
   const statusRe = /\.status\s*=\s*(?:" *"|' *')/;
   const runningOriginalRe = /\.status\s*=\s*["']running["']/;
 
-  const findPairInRange = (start: number, end: number): string | undefined => {
+  const findPairInRange = (
+    start: number,
+    end: number,
+  ): { expression: string; lineIndex: number } | undefined => {
     let lockLine: number | undefined;
     for (let i = start; i < end; i++) {
       if (lockLine === undefined && lockRe.test(maskedLines[i])) {
@@ -486,9 +493,13 @@ function verifiedPythonClaimWork(
         statusRe.test(maskedLines[i]) &&
         runningOriginalRe.test(originalLines[i])
       ) {
-        return [originalLines[lockLine].trim(), originalLines[i].trim()].join(
-          "\n",
-        );
+        return {
+          expression: [
+            originalLines[lockLine].trim(),
+            originalLines[i].trim(),
+          ].join("\n"),
+          lineIndex: lockLine,
+        };
       }
     }
     return undefined;
@@ -521,7 +532,7 @@ function verifiedPythonClaimWork(
 function verifiedJsNotFound404(
   masked: string,
   originalLines: string[],
-): { expression: string; guardVar: string } | undefined {
+): { expression: string; guardVar: string; lineIndex: number } | undefined {
   const guardRe = /if\s*\(!(\w+)\)\s*return\s+\w+\.status\(404\)\.json\(/;
   const match = guardRe.exec(masked);
   if (!match) return undefined;
@@ -549,6 +560,7 @@ function verifiedJsNotFound404(
   return {
     expression: originalLines[lineIdx]?.trim() ?? match[0].trim(),
     guardVar: match[1],
+    lineIndex: lineIdx,
   };
 }
 
@@ -582,7 +594,7 @@ export function buildExecutionExercise(
           title: "Predict the filter result",
           evidenceId: item.id,
           path: item.path,
-          startLine: item.start_line,
+          startLine: item.start_line + filterLineIdx,
           expression: originalLine.trim(),
           prompt: `For the sample entry below, does it stay in the returned list?`,
           hint: predicate.negated
@@ -611,7 +623,7 @@ export function buildExecutionExercise(
         title: "Trace the settings guard",
         evidenceId: item.id,
         path: item.path,
-        startLine: item.start_line,
+        startLine: item.start_line + verifiedGate.lineIndex,
         expression: verifiedGate.expression,
         prompt:
           "With the settings toggled above, what does this guard do next?",
@@ -652,13 +664,21 @@ export function buildExecutionExercise(
       typeGuardIdx !== undefined &&
       /!==\s*['"]string['"]/.test(originalLines[typeGuardIdx])
     ) {
-      return buildTypeGuardExercise(item, originalLines[typeGuardIdx].trim());
+      return buildTypeGuardExercise(
+        item,
+        originalLines[typeGuardIdx].trim(),
+        typeGuardIdx,
+      );
     }
   }
   if (lang === "py") {
     const claimExpr = verifiedPythonClaimWork(originalLines, maskedLines);
     if (claimExpr) {
-      return buildClaimWorkExercise(item, claimExpr);
+      return buildClaimWorkExercise(
+        item,
+        claimExpr.expression,
+        claimExpr.lineIndex,
+      );
     }
   }
   return undefined;
@@ -667,6 +687,7 @@ export function buildExecutionExercise(
 function buildTypeGuardExercise(
   item: LessonEvidenceInput,
   expr: string,
+  lineIndex: number,
 ): ExecutionExercise {
   return {
     kind: "choice-scenario",
@@ -674,7 +695,7 @@ function buildTypeGuardExercise(
     title: "Trace the type check",
     evidenceId: item.id,
     path: item.path,
-    startLine: item.start_line,
+    startLine: item.start_line + lineIndex,
     expression: expr,
     prompt: "What happens when the handler receives this value?",
     hint: 'Check whether typeof matches "string". Only non-string values trigger the early HTTP 400 return.',
@@ -727,6 +748,7 @@ function buildTypeGuardExercise(
 function buildClaimWorkExercise(
   item: LessonEvidenceInput,
   expr: string,
+  lineIndex: number,
 ): ExecutionExercise {
   return {
     kind: "choice-scenario",
@@ -734,7 +756,7 @@ function buildClaimWorkExercise(
     title: "Trace the job claim",
     evidenceId: item.id,
     path: item.path,
-    startLine: item.start_line,
+    startLine: item.start_line + lineIndex,
     expression: expr,
     prompt: "In this row-locking snippet, what status value is assigned?",
     hint: "Look at the status assignment paired with the with_for_update() lock in the cited lines.",
@@ -787,7 +809,7 @@ function buildObservationExercise(
       title: "Predict the cleaned label",
       evidenceId: item.id,
       path: item.path,
-      startLine: item.start_line,
+      startLine: item.start_line + idx,
       expression: expr,
       prompt: "What string is returned for the selected sample input?",
       hint: "Apply .trim() first (removes outer whitespace only, keeping interior spaces), then .toLowerCase().",
@@ -849,7 +871,7 @@ function buildObservationExercise(
       title: "Predict the total",
       evidenceId: item.id,
       path: item.path,
-      startLine: item.start_line,
+      startLine: item.start_line + idx,
       expression: expr,
       prompt:
         "With ordinary whole numbers and standard addition, what does this return?",
@@ -907,7 +929,7 @@ function buildObservationExercise(
     if (idx === undefined || !/!==\s*['"]string['"]/.test(originalLines[idx])) {
       return undefined;
     }
-    return buildTypeGuardExercise(item, originalLines[idx].trim());
+    return buildTypeGuardExercise(item, originalLines[idx].trim(), idx);
   }
 
   if (observation.kind === "not-found-404" && lang === "js") {
@@ -920,7 +942,7 @@ function buildObservationExercise(
       title: "Trace the lookup response",
       evidenceId: item.id,
       path: item.path,
-      startLine: item.start_line,
+      startLine: item.start_line + verified.lineIndex,
       expression: expr,
       prompt: "What does this guard do for the selected lookup result?",
       hint: "An early return sends HTTP 404 when the lookup value is falsy (missing).",
@@ -974,8 +996,8 @@ function buildObservationExercise(
       title: "Interpret the HTTP 202 response",
       evidenceId: item.id,
       path: item.path,
-      startLine: item.start_line,
-      expression: expr,
+      startLine: item.start_line + expr.lineIndex,
+      expression: expr.expression,
       prompt:
         "When this endpoint returns HTTP 202 with a job_id, what has been established?",
       hint: "HTTP 202 signals acceptance for later processing, not a finished result.",
