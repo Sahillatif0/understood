@@ -87,7 +87,10 @@ export type MembershipReturnFact = ExecutionFactBase & {
   data: MembershipReturnData;
 };
 
-export type ExecutionFact = ComprehensionFilterFact | SumReturnFact;
+export type ExecutionFact =
+  | ComprehensionFilterFact
+  | SumReturnFact
+  | MembershipReturnFact;
 
 export type LessonExecutionFactContext = {
   conceptId: string;
@@ -169,6 +172,15 @@ export type ExecutionFactPracticeModel =
       citationLabel: string;
       hint: string;
       scenarios: SumPracticeScenario[];
+      boundaryNote: string;
+    }
+  | {
+      kind: "membership_return";
+      fact: MembershipReturnFact;
+      title: string;
+      citationLabel: string;
+      hint: string;
+      scenarios: MembershipPracticeScenario[];
       boundaryNote: string;
     };
 
@@ -505,6 +517,45 @@ export function parseExecutionFact(raw: unknown): ExecutionFact | undefined {
         value_expression: data.value_expression,
         predicate_expression: null,
         access,
+      },
+    };
+  }
+
+  if (raw.kind === "membership_return") {
+    if (raw.concept_id !== "functions") return undefined;
+    if (!isNonEmptyString(raw.enclosing_scope)) return undefined;
+    const data = raw.data;
+    if (
+      !isNonEmptyString(data.function_name) ||
+      data.function_name !== raw.enclosing_scope ||
+      !Array.isArray(data.parameters) ||
+      !data.parameters.every((p) => typeof p === "string") ||
+      !isNonEmptyString(data.target) ||
+      typeof data.negated !== "boolean" ||
+      (data.operator !== "in" && data.operator !== "not in") ||
+      (data.operator === "not in") !== data.negated ||
+      typeof data.container_kind !== "string" ||
+      !MEMBERSHIP_CONTAINER_KINDS.has(
+        data.container_kind as MembershipContainerKind,
+      )
+    ) {
+      return undefined;
+    }
+    const values = parseMembershipValues(data.values);
+    if (!values) return undefined;
+    return {
+      ...base,
+      kind: "membership_return",
+      concept_id: "functions",
+      enclosing_scope: raw.enclosing_scope,
+      data: {
+        function_name: data.function_name,
+        parameters: data.parameters as string[],
+        target: data.target,
+        operator: data.operator,
+        negated: data.negated,
+        container_kind: data.container_kind as MembershipContainerKind,
+        values,
       },
     };
   }
@@ -934,6 +985,78 @@ function buildSumPractice(
   };
 }
 
+function buildMembershipPractice(
+  fact: MembershipReturnFact,
+): Extract<ExecutionFactPracticeModel, { kind: "membership_return" }> {
+  const { data } = fact;
+  const containerLabel = formatMembershipContainer(
+    data.container_kind,
+    data.values,
+  );
+  const memberValue = data.values[0];
+  const missingValue = pickMissingMembershipCandidate(data.values);
+
+  const sampleCases: {
+    id: string;
+    label: string;
+    candidate: MembershipLiteral;
+  }[] = [
+    { id: "member", label: "Present value", candidate: memberValue },
+    { id: "missing", label: "Absent value", candidate: missingValue },
+  ];
+
+  const scenarios: MembershipPracticeScenario[] = sampleCases.map((item) => {
+    const isPresent = data.values.some((v) => pythonEqual(v, item.candidate));
+    const result = data.negated ? !isPresent : isPresent;
+    const candidateLabel = formatPythonLiteral(item.candidate);
+    const resultLabel = result ? "True" : "False";
+
+    return {
+      id: item.id,
+      label: item.label,
+      candidateLabel,
+      prompt: `With illustrative ${data.target} = ${candidateLabel}, what does ${data.function_name}(...) return?`,
+      options: [
+        { id: "True", label: "True" },
+        { id: "False", label: "False" },
+      ],
+      correctId: resultLabel,
+      explanation: `${candidateLabel} is ${isPresent ? "present in" : "absent from"} ${containerLabel}, so '${data.target} ${data.operator} ${containerLabel}' evaluates to ${resultLabel}.`,
+      trace: [
+        { label: `Sample ${data.target}`, value: candidateLabel },
+        { label: "Container literal", value: containerLabel },
+        {
+          label: "Membership check",
+          value: `${candidateLabel} in ${containerLabel} -> ${isPresent ? "True" : "False"}`,
+        },
+        ...(data.negated
+          ? [
+              {
+                label: "Negation ('not in')",
+                value: `not ${isPresent ? "True" : "False"} -> ${resultLabel}`,
+              },
+            ]
+          : []),
+      ],
+      result,
+    };
+  });
+
+  const hint = data.negated
+    ? "Notice the 'not in' operator: it returns True when the value is absent from the literal container and False when present."
+    : "The 'in' operator returns True when the value equals any element in the literal container, and False otherwise.";
+
+  return {
+    kind: "membership_return",
+    fact,
+    title: "Predict the membership return",
+    citationLabel: formatExecutionFactCitation(fact),
+    hint,
+    scenarios,
+    boundaryNote: STATIC_BOUNDARY_NOTE,
+  };
+}
+
 export function buildExecutionFactPractice(
   raw: unknown,
   context?: LessonExecutionFactContext,
@@ -945,6 +1068,9 @@ export function buildExecutionFactPractice(
 
   if (fact.kind === "comprehension_filter") {
     return buildComprehensionPractice(fact);
+  }
+  if (fact.kind === "membership_return") {
+    return buildMembershipPractice(fact);
   }
   return buildSumPractice(fact);
 }

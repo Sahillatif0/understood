@@ -109,6 +109,11 @@ function PracticeBody({
             Start value: <code>{model.fact.data.start_value}</code>
           </span>
         )}
+        {model.kind === "membership_return" && (
+          <span>
+            Operator: <code>{model.fact.data.operator}</code>
+          </span>
+        )}
       </div>
 
       <code className="fg-fact-code">{model.fact.expression}</code>
@@ -117,7 +122,9 @@ function PracticeBody({
         legend={
           model.kind === "comprehension_filter"
             ? `Illustrative sample for ${model.fact.data.target}`
-            : `Illustrative input for ${model.fact.data.iterable}`
+            : model.kind === "membership_return"
+              ? `Illustrative input for ${model.fact.data.target}`
+              : `Illustrative input for ${model.fact.data.iterable}`
         }
         options={model.scenarios.map((item, index) => ({
           value: String(index),
@@ -134,6 +141,12 @@ function PracticeBody({
         <p className="fg-fact-sample-preview">
           Sample <code>{model.fact.data.iterable}</code>:{" "}
           <code>{scenario.itemsLabel}</code>
+        </p>
+      )}
+      {model.kind === "membership_return" && "candidateLabel" in scenario && (
+        <p className="fg-fact-sample-preview">
+          Sample <code>{model.fact.data.target}</code>:{" "}
+          <code>{scenario.candidateLabel}</code>
         </p>
       )}
 
