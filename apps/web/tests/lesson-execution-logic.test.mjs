@@ -188,6 +188,8 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   );
   assert.equal(guard?.kind, "choice-scenario");
   assert.equal(guard.variant, "type-guard-400");
+  assert.match(guard.prompt, /execution reaches this guard with name set/);
+  assert.match(guard.note, /Assumes sendStatus/);
   assert.equal(guard.scenarios[0].resolution.correctId, "status-400");
   assert.equal(guard.scenarios[1].resolution.correctId, "continue");
 

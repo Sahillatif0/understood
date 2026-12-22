@@ -689,6 +689,7 @@ function buildTypeGuardExercise(
   expr: string,
   lineIndex: number,
 ): ExecutionExercise {
+  const checkedVariable = /\btypeof\s+([\w$]+)\s*!==/.exec(expr)?.[1];
   return {
     kind: "choice-scenario",
     variant: "type-guard-400",
@@ -697,10 +698,10 @@ function buildTypeGuardExercise(
     path: item.path,
     startLine: item.start_line + lineIndex,
     expression: expr,
-    prompt: "What happens when the handler receives this value?",
+    prompt: `If execution reaches this guard with ${checkedVariable} set to the selected value, which branch runs?`,
     hint: 'Check whether typeof matches "string". Only non-string values trigger the early HTTP 400 return.',
-    note: BASE_NOTE,
-    sampleLabel: "Incoming value",
+    note: `${BASE_NOTE} Assumes sendStatus behaves as an HTTP response method.`,
+    sampleLabel: `Value of ${checkedVariable}`,
     scenarios: [
       {
         id: "number",
@@ -712,7 +713,7 @@ function buildTypeGuardExercise(
           ],
           correctId: "status-400",
           explanation:
-            'typeof 42 is "number", which is not "string", so the early return sends HTTP 400 and skips the remaining handler code.',
+            'typeof 42 is "number", which is not "string", so this line calls sendStatus(400) and returns its result.',
           trace: [
             { label: "Incoming value", value: '42 (typeof === "number")' },
             { label: 'Compare !== "string"', value: "true" },
@@ -811,7 +812,8 @@ function buildObservationExercise(
       path: item.path,
       startLine: item.start_line + idx,
       expression: expr,
-      prompt: "What string is returned for the selected sample input?",
+      prompt:
+        "If execution reaches this return with the variable set to the selected string, what string results?",
       hint: "Apply .trim() first (removes outer whitespace only, keeping interior spaces), then .toLowerCase().",
       note: BASE_NOTE,
       sampleLabel: "Sample input",
