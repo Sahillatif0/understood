@@ -33,10 +33,12 @@ export function LearningProject({
   base,
   open,
   openCapability,
+  ask,
 }: {
   base: string;
   open: (path: string, line: number) => void;
   openCapability: (id: string) => void;
+  ask: (question: string, source?: { path: string; line: number }) => void;
 }) {
   const query = useQuery({
     queryKey: [base, "learning-project"],
@@ -81,6 +83,18 @@ export function LearningProject({
             onClick={() => open(purpose.evidence.path, purpose.evidence.start)}
           >
             Read the project documentation
+          </button>
+          <button
+            type="button"
+            className="action"
+            onClick={() =>
+              ask(
+                "What does this project do, and how does the source support that description?",
+                { path: purpose.evidence.path, line: purpose.evidence.start },
+              )
+            }
+          >
+            Ask about the project
           </button>
         </section>
       )}
@@ -159,6 +173,7 @@ export function LearningProject({
           facts={facts}
           evidence={evidence}
           open={open}
+          ask={ask}
         />
       )}
       {!!mergedLimitations.length && (

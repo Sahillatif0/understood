@@ -1690,6 +1690,16 @@ function ProjectExperience({
         )}
         {tab === "Knowledge" && (
           <Knowledge
+            askProject={(question, depth, source) => {
+              setLessonReturn(undefined);
+              setLessonQuestion({
+                question,
+                depth,
+                ...(source ? { source } : {}),
+              });
+              setAtlasView("ask");
+              setTab("Today");
+            }}
             askLesson={(question, depth) => {
               const source = resolveLessonSource(question, lesson);
               setLessonQuestion({

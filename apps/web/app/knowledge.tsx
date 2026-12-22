@@ -11,6 +11,7 @@ import {
   LessonPanel,
   useLearningActivity,
 } from "./contextual-lesson";
+import { useDepth } from "./depth-context";
 import { CacheExperiment, QueueExperiment } from "./field-experiments";
 import { GuideIcon } from "./field-guide";
 import { LearnHomeProgress } from "./learn-home-progress";
@@ -74,6 +75,7 @@ export function Knowledge({
   openChanges,
   openHistoricalLesson,
   askLesson,
+  askProject,
   changesContent,
 }: {
   base: string;
@@ -86,11 +88,17 @@ export function Knowledge({
   openChanges: () => void;
   openHistoricalLesson: (version: string, focus: LessonFocus) => void;
   askLesson: (question: string, depth: Depth) => void;
+  askProject: (
+    question: string,
+    depth: Depth,
+    source?: { path: string; line: number },
+  ) => void;
   changesContent?: (back: () => void) => ReactNode;
 }) {
   const [mode, setMode] = useState<
     "path" | "concepts" | "practice" | "changes"
   >("path");
+  const { depth } = useDepth();
   const concepts = useConcepts(base);
   const activity = useLearningActivity(base);
   const evidence = useMasteryEvidence(base);
@@ -201,6 +209,7 @@ export function Knowledge({
               base={base}
               open={open}
               openCapability={openCapability}
+              ask={(question, source) => askProject(question, depth, source)}
             />
           )}
           {mode === "path" && (
