@@ -88,6 +88,8 @@ export function DevelopmentBrief({
   studyConcept,
   teach,
   depth,
+  openSource,
+  askSource,
 }: {
   repositoryId: string;
   current: Version;
@@ -104,10 +106,19 @@ export function DevelopmentBrief({
   studyConcept: (version: string, focus: LessonFocus) => void;
   teach: (lesson: FilterLesson) => void;
   depth: Depth;
+  openSource?: (path: string, line: number, versionId?: string) => void;
+  askSource?: (
+    question: string,
+    depth: Depth,
+    source: { path: string; line: number },
+    versionId: string,
+  ) => void;
 }) {
   const client = useQueryClient();
   const [citation, setCitation] = useState<Citation>();
   const [localDepth, setLocalDepth] = useState<Depth>();
+  const [studyFilter, setStudyFilter] = useState<StudyFilter>("all");
+  const activeDepth = localDepth ?? depth;
   const comparison = useDevelopment(repositoryId, target, baseline);
   const { root, key, url } = comparison;
   const generate = useMutation({
@@ -129,13 +140,41 @@ export function DevelopmentBrief({
     [data.baseline_id, data.target_id].includes(citation.version_id)
       ? citation
       : undefined;
-  const highlights =
-    data?.groups.filter((group) =>
-      ["new", "modified", "removed", "architecture"].includes(group.kind),
-    ) ?? [];
+  const allGroups = data?.groups ?? [];
+  const highlights = allGroups.filter((group) =>
+    ["new", "modified", "removed", "architecture"].includes(group.kind),
+  );
+  const filterCounts: Record<StudyFilter, number> = {
+    all: allGroups.length,
+    lessons: allGroups.filter((group) => matchesStudyFilter(group, "lessons"))
+      .length,
+    concepts: allGroups.filter((group) => matchesStudyFilter(group, "concepts"))
+      .length,
+    behavior: allGroups.filter((group) => matchesStudyFilter(group, "behavior"))
+      .length,
+    tests: allGroups.filter((group) => matchesStudyFilter(group, "tests"))
+      .length,
+  };
+  const effectiveFilter = resolveEffectiveStudyFilter(
+    studyFilter,
+    filterCounts,
+  );
+  const visibleDetailedGroups = allGroups.filter((group) =>
+    matchesStudyFilter(group, effectiveFilter),
+  );
   const groups = detailed
-    ? (data?.groups ?? [])
-    : (highlights.length ? highlights : (data?.groups ?? [])).slice(0, 3);
+    ? visibleDetailedGroups
+    : (highlights.length ? highlights : allGroups).slice(0, 3);
+  const changedFileCount = new Set(
+    allGroups.flatMap((group) => Object.keys(group.paths)),
+  ).size;
+  const lessonCount = filterCounts.lessons;
+  const testGroupCount = allGroups.filter(
+    (group) => group.kind === "tests",
+  ).length;
+  const totalConceptCount = new Set(
+    allGroups.flatMap((group) => group.concepts.map((c) => c.id)),
+  ).size;
   const conceptById = new Map<string, Group["concepts"][number]>();
   const currentEvidence = new Set(
     data?.groups.flatMap((group) =>
@@ -428,6 +467,75 @@ export function DevelopmentBrief({
       )}
       {data?.state === "changes" && (
         <>
+          {detailed && (
+            <div className="fg-change-overview">
+              <ul
+                className="fg-change-metrics"
+                aria-label="Comparison overview"
+              >
+                <li>
+                  <strong>{allGroups.length}</strong>
+                  <span>Groups</span>
+                </li>
+                <li>
+                  <strong>{changedFileCount}</strong>
+                  <span>Files</span>
+                </li>
+                <li>
+                  <strong>{totalConceptCount}</strong>
+                  <span>Concepts</span>
+                </li>
+                <li>
+                  <strong>{lessonCount}</strong>
+                  <span>Lessons</span>
+                </li>
+                <li>
+                  <strong>{testGroupCount}</strong>
+                  <span>Tests</span>
+                </li>
+              </ul>
+              <div className="fg-change-toolbar">
+                <fieldset
+                  className="fg-change-filters"
+                  aria-label="Filter changes"
+                >
+                  <legend className="sr-only">Filter changes</legend>
+                  {(
+                    [
+                      ["all", "All"],
+                      ["behavior", "Behavior"],
+                      ["lessons", "Lessons"],
+                      ["concepts", "Concepts"],
+                      ["tests", "Tests & support"],
+                    ] as const
+                  )
+                    .filter(
+                      ([value]) => value === "all" || filterCounts[value] > 0,
+                    )
+                    .map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={
+                          effectiveFilter === value
+                            ? "action fg-primary"
+                            : "action"
+                        }
+                        aria-pressed={effectiveFilter === value}
+                        onClick={() => setStudyFilter(value)}
+                      >
+                        {label} ({filterCounts[value]})
+                      </button>
+                    ))}
+                </fieldset>
+                <DepthSelect
+                  label="Depth"
+                  value={activeDepth}
+                  change={setLocalDepth}
+                />
+              </div>
+            </div>
+          )}
           <div className="fg-generation-row">
             <h2 className="sr-only">
               {detailed ? "Functional changes" : "Worth understanding today"}
@@ -513,6 +621,9 @@ export function DevelopmentBrief({
                               : data.target_id;
                           if (version) openCapability(version, item.id);
                         }}
+                        openSource={openSource}
+                        askSource={askSource}
+                        activeDepth={activeDepth}
                       />
                     </section>
                   );
@@ -816,6 +927,9 @@ function GroupDetail({
   afterRevision,
   onCitation,
   openCapability,
+  openSource,
+  askSource,
+  activeDepth,
 }: {
   group: Group;
   annotation?: Annotation;
@@ -824,6 +938,14 @@ function GroupDetail({
   afterRevision?: Version;
   onCitation: (citation: Citation) => void;
   openCapability: (capability: Capability) => void;
+  openSource?: (path: string, line: number, versionId?: string) => void;
+  askSource?: (
+    question: string,
+    depth: Depth,
+    source: { path: string; line: number },
+    versionId: string,
+  ) => void;
+  activeDepth: Depth;
 }) {
   const behavior = changeBehavior(group);
   const [wrapSource, setWrapSource] = useState(true);
@@ -885,16 +1007,59 @@ function GroupDetail({
                       {item.path}:{item.start_line}
                     </button>
                   ))}
+                  {excerpt && (openSource || askSource) && (
+                    <div className="fg-code-note-actions">
+                      {openSource && (
+                        <button
+                          type="button"
+                          className="fg-source-link"
+                          onClick={() =>
+                            openSource(
+                              excerpt.path,
+                              excerpt.start_line,
+                              excerpt.version_id,
+                            )
+                          }
+                        >
+                          Open in source ↗
+                        </button>
+                      )}
+                      {askSource && (
+                        <button
+                          type="button"
+                          className="fg-source-link"
+                          onClick={() =>
+                            askSource(
+                              `Explain the ${side} source for ${changeTitle(group)} in this snapshot. What can it establish?`,
+                              activeDepth,
+                              {
+                                path: excerpt.path,
+                                line: excerpt.start_line,
+                              },
+                              excerpt.version_id,
+                            )
+                          }
+                        >
+                          Ask about {side} source
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               );
             })}
           </div>
           {Object.keys(group.diffs).length > 0 && (
-            <details className="fg-full-diff">
+            <details
+              className="fg-full-diff"
+              open={activeDepth === "technical"}
+            >
               <summary>
                 {(() => {
                   const diffPaths = Object.keys(group.diffs);
-                  const first = diffPaths[0]?.split("/").at(-1);
+                  const first = diffPaths[0]
+                    ? fileBasename(diffPaths[0])
+                    : undefined;
                   return (
                     <>
                       See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
