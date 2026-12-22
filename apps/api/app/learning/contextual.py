@@ -607,6 +607,49 @@ def _selected_execution_fact(full_source, concept_id, evidence, rows, path, line
     return fact
 
 
+def _offline_reflection(concept_name: str, path: str, start_line: int, depth: str):
+    """Return depth-specific offline reflection prompt, hint, and grading criteria."""
+    lower = concept_name.lower()
+    if depth == "technical":
+        return (
+            (
+                f"Using {path}:{start_line}, identify the execution boundary, assumptions, "
+                f"and failure or edge cases where {lower} applies. What invariant would break "
+                "if this operation were removed or reordered?"
+            ),
+            "Cite concrete lines, name the assumption or boundary, and describe one edge case.",
+            [
+                "Identify a concrete operation and execution boundary in the cited source.",
+                "Describe one assumption, trade-off, or edge case grounded in the source.",
+            ],
+        )
+    if depth == "detailed":
+        return (
+            (
+                f"Using {path}:{start_line}, trace the inputs, condition or operation, and "
+                f"resulting output for {lower}. How would downstream behavior change if it "
+                "were altered?"
+            ),
+            "Follow each input to its result and cite the line where the value changes.",
+            [
+                "Trace the relevant inputs and output through the cited source.",
+                "Explain one downstream consequence of altering the cited operation.",
+            ],
+        )
+    return (
+        (
+            f"Using {path}:{start_line}, explain how "
+            f"{lower} appears here. What would change if the shown operation "
+            "were removed or replaced?"
+        ),
+        "Trace the shown inputs and output. Cite a concrete line.",
+        [
+            "Identify a concrete operation in the source that illustrates the concept.",
+            "Use source to explain one consequence of changing the operation.",
+        ],
+    )
+
+
 def lesson_context(
     db, version, concept_id, path=None, line=None, *, generate=False, generator=None, depth="simple"
 ):
@@ -639,26 +682,16 @@ def lesson_context(
         generator=generator,
     )
     data = result["data"]
+    fallback_prompt, fallback_hint, fallback_criteria = _offline_reflection(
+        concept.name, evidence[0]["path"], evidence[0]["start_line"], depth
+    )
     reflection = {
-        "prompt": data["exercise"]
-        if data
-        else (
-            f"Using {evidence[0]['path']}:{evidence[0]['start_line']}, explain how "
-            f"{concept.name.lower()} appears here. What would change if the shown operation "
-            "were removed or replaced?"
-        ),
-        "hint": data["hint"]
-        if data
-        else "Trace the shown inputs and output. Cite a concrete line.",
+        "prompt": data["exercise"] if data else fallback_prompt,
+        "hint": data["hint"] if data else fallback_hint,
     }
     criteria = dict(
         enumerate(
-            data["criteria"]
-            if data
-            else [
-                "Identify a concrete operation in the source that illustrates the concept.",
-                "Use source to explain one consequence of changing the operation.",
-            ],
+            data["criteria"] if data else fallback_criteria,
             1,
         )
     )
