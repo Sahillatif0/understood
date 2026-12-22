@@ -102,3 +102,20 @@ test("related concepts distinguish prerequisites, recommended next, and other in
   assert.match(source, /aria-label="Related concepts"/);
   assert.match(source, /onClick=\{\(\) => choose\(\{ id: item\.id \}\)\}/);
 });
+
+test("depth changes preserve active section, open disclosures, and reading position with reduced motion support", () => {
+  assert.match(source, /onChangeCapture=\{captureDepthAnchor\}/);
+  assert.match(source, /pendingDepthAnchorRef\.current\s*=\s*\{/);
+  assert.match(source, /prefers-reduced-motion:\s*reduce/);
+  assert.match(source, /window\.cancelAnimationFrame\(frame\)/);
+  assert.match(source, /data-lesson-section="walkthrough"/);
+  assert.match(source, /data-lesson-section="selected-source"/);
+  assert.match(source, /data-lesson-section="concept-depth"/);
+  assert.match(source, /data-lesson-section="implementation"/);
+  assert.match(source, /data-lesson-section="all-excerpts"/);
+  assert.match(source, /data-lesson-section="reflection"/);
+  assert.match(source, /open=\{openDetails\["concept-depth"\] \?\? false\}/);
+  assert.match(source, /open=\{openDetails\["all-excerpts"\] \?\? false\}/);
+  assert.match(source, /setOpenDetails\(\{\}\);/);
+  assert.match(source, /pendingDepthAnchorRef\.current = null;/);
+});

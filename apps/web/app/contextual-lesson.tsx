@@ -361,6 +361,46 @@ export function LessonPanel({
   const { reset: resetSubmit } = submit;
   const focusKey = `${root}|${focus.path ?? ""}|${focus.line ?? ""}`;
   const lastFocusKey = useRef(focusKey);
+  const lessonRootRef = useRef<HTMLDivElement | null>(null);
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const pendingDepthAnchorRef = useRef<{
+    sectionId: string | null;
+    offsetTop: number;
+    scrollY: number;
+  } | null>(null);
+  const captureDepthAnchor = () => {
+    const container = lessonRootRef.current;
+    if (!container || typeof window === "undefined") return;
+    const sections = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-lesson-section]"),
+    );
+    const active = document.activeElement;
+    const focusedSection =
+      active instanceof HTMLElement
+        ? active.closest<HTMLElement>("[data-lesson-section]")
+        : null;
+    let target =
+      focusedSection && container.contains(focusedSection)
+        ? focusedSection
+        : null;
+    if (!target) {
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (const section of sections) {
+        const rect = section.getBoundingClientRect();
+        if (rect.height === 0) continue;
+        const distance = Math.abs(rect.top);
+        if (rect.bottom >= 0 && distance < bestDistance) {
+          bestDistance = distance;
+          target = section;
+        }
+      }
+    }
+    pendingDepthAnchorRef.current = {
+      sectionId: target?.dataset.lessonSection ?? null,
+      offsetTop: target ? target.getBoundingClientRect().top : 0,
+      scrollY: window.scrollY,
+    };
+  };
   useEffect(() => {
     if (lastFocusKey.current === focusKey) return;
     lastFocusKey.current = focusKey;
@@ -369,7 +409,42 @@ export function LessonPanel({
     setShare(false);
     resetGenerate();
     resetSubmit();
+    setOpenDetails({});
+    pendingDepthAnchorRef.current = null;
   }, [focusKey, resetGenerate, resetSubmit]);
+  useEffect(() => {
+    const anchor = pendingDepthAnchorRef.current;
+    if (!query.data || !anchor || typeof window === "undefined") return;
+    const frame = window.requestAnimationFrame(() => {
+      const container = lessonRootRef.current;
+      const target = anchor.sectionId
+        ? container?.querySelector<HTMLElement>(
+            `[data-lesson-section="${anchor.sectionId}"]`,
+          )
+        : null;
+      const reducedMotion =
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
+        false;
+      const behavior: ScrollBehavior = reducedMotion ? "auto" : "instant";
+      if (target) {
+        const delta = target.getBoundingClientRect().top - anchor.offsetTop;
+        if (Math.abs(delta) > 1) {
+          window.scrollBy({ top: delta, behavior });
+        }
+      } else {
+        const maxScroll = Math.max(
+          0,
+          document.documentElement.scrollHeight - window.innerHeight,
+        );
+        window.scrollTo({
+          top: Math.min(anchor.scrollY, maxScroll),
+          behavior,
+        });
+      }
+      pendingDepthAnchorRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [query.data]);
   const lesson = query.data;
   const detail = lesson?.generation.data;
   const fillCodeExercise = lesson
@@ -414,7 +489,7 @@ export function LessonPanel({
   }
   const error = query.error ?? generate.error ?? submit.error;
   return (
-    <div className="fg-lesson space-y-4">
+    <div ref={lessonRootRef} className="fg-lesson space-y-4">
       {query.isPending && <p role="status">Loading indexed lesson…</p>}
       {error && (
         <p role="alert" className="text-warn">
@@ -439,7 +514,10 @@ export function LessonPanel({
             >
               Ask about this lesson
             </button>
-            <fieldset disabled={generate.isPending || submit.isPending}>
+            <fieldset
+              disabled={generate.isPending || submit.isPending}
+              onChangeCapture={captureDepthAnchor}
+            >
               <legend className="sr-only">Learning preference</legend>
               <DepthSelect
                 label="Lesson depth"
@@ -488,6 +566,7 @@ export function LessonPanel({
             <section
               className="fg-lesson-section space-y-3"
               aria-label="Source walkthrough"
+              data-lesson-section="walkthrough"
             >
               <h3>Explore the source</h3>
               <p className="text-sm text-muted">
@@ -563,6 +642,7 @@ export function LessonPanel({
             <section
               className="fg-lesson-section space-y-2"
               aria-label="Selected source excerpt"
+              data-lesson-section="selected-source"
             >
               <h3>Selected source</h3>
               {cite(lesson.evidence[0].id)}
@@ -586,7 +666,19 @@ export function LessonPanel({
           )}
           {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
           {detail && (
-            <details className="fg-lesson-reading">
+            <details
+              className="fg-lesson-reading"
+              data-lesson-section="concept-depth"
+              open={openDetails["concept-depth"] ?? false}
+              onToggle={(event) => {
+                const isOpen = event.currentTarget.open;
+                setOpenDetails((current) =>
+                  current["concept-depth"] === isOpen
+                    ? current
+                    : { ...current, "concept-depth": isOpen },
+                );
+              }}
+            >
               <summary>The concept in depth</summary>
               {detail && (
                 <>
@@ -611,7 +703,10 @@ export function LessonPanel({
               )}
             </details>
           )}
-          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
+          <section
+            className="fg-lesson-section space-y-3 border-t border-line pt-4"
+            data-lesson-section="implementation"
+          >
             <h3 className="font-semibold">In this implementation</h3>
             {detail?.observations.map((item) => (
               <div key={item.text}>
@@ -639,7 +734,18 @@ export function LessonPanel({
               </div>
             )}
             {lesson.evidence.length > (detail ? 0 : 1) && (
-              <details>
+              <details
+                data-lesson-section="all-excerpts"
+                open={openDetails["all-excerpts"] ?? false}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open;
+                  setOpenDetails((current) =>
+                    current["all-excerpts"] === isOpen
+                      ? current
+                      : { ...current, "all-excerpts": isOpen },
+                  );
+                }}
+              >
                 <summary className="cursor-pointer">
                   {detail ? "All source excerpts" : "More source excerpts"}
                 </summary>
@@ -735,7 +841,10 @@ export function LessonPanel({
               onOpen={open}
             />
           )}
-          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
+          <section
+            className="fg-lesson-section space-y-3 border-t border-line pt-4"
+            data-lesson-section="reflection"
+          >
             <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>
             <button
