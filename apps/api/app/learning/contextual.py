@@ -14,6 +14,7 @@ from app.intelligence.context_compiler import compile_context
 from app.intelligence.generation import _object
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.repository_facts import build_repository_facts
+from app.learning.execution_facts import extract_execution_fact
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
@@ -563,6 +564,41 @@ def _evidence(db, version, concept_id, path, line):
     return evidence, rows
 
 
+def _selected_execution_fact(db, version, concept_id, evidence, rows, path, line):
+    selected = rows[0]
+    first_evidence = evidence[0]
+    if path is not None and path != selected.path:
+        return None
+    if line is not None and not (selected.start_line <= line <= selected.end_line):
+        return None
+    if first_evidence.get("partial"):
+        return None
+    full_source = db.scalar(
+        select(SourceFile.text).where(
+            SourceFile.version_id == version.id,
+            SourceFile.path == selected.path,
+        )
+    )
+    fact = extract_execution_fact(
+        full_source,
+        path=selected.path,
+        concept_id=concept_id,
+        start_line=selected.start_line,
+        end_line=selected.end_line,
+        evidence_id=first_evidence["id"],
+        focus_line=line,
+        partial=bool(first_evidence.get("partial")),
+    )
+    if fact is None:
+        return None
+    if not (
+        first_evidence["start_line"] <= fact["start_line"]
+        and fact["end_line"] <= first_evidence["end_line"]
+    ):
+        return None
+    return fact
+
+
 def lesson_context(
     db, version, concept_id, path=None, line=None, *, generate=False, generator=None, depth="simple"
 ):
@@ -570,6 +606,7 @@ def lesson_context(
     if not concept:
         raise fail(404, "concept_not_found", "This concept does not exist.")
     evidence, rows = _evidence(db, version, concept_id, path, line)
+    execution_fact = _selected_execution_fact(db, version, concept_id, evidence, rows, path, line)
     payload = {
         "concept": {"name": concept.name, "description": concept.description},
         "depth": depth,
@@ -622,6 +659,8 @@ def lesson_context(
     reflection["id"] = digest(
         [concept_id, str(version.id), reference, reflection["prompt"], criteria]
     )
+    if execution_fact is not None:
+        reflection["execution_fact"] = execution_fact
     return concept, evidence, rows, result, reflection, criteria, reference
 
 
@@ -629,6 +668,7 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     concept, evidence, rows, outcome, exercise, _, _ = lesson_context(
         db, version, concept_id, path, line, generate=generate, depth=depth
     )
+    execution_fact = exercise.get("execution_fact")
     detail = outcome["data"]
     if detail:
         outcome = outcome | {
@@ -760,6 +800,7 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
         "generation": outcome,
         "outline": outline,
         "exercise": exercise,
+        "execution_fact": execution_fact,
         "evidence": evidence,
         "capabilities": capabilities[:6],
         "changed_paths": sorted(changed),
