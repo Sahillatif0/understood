@@ -160,13 +160,13 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   assert.equal(missingScenario.correctId, "status-404");
   assert.match(missingScenario.trace[1].label, /!item/);
   assert.match(missingScenario.trace[0].value, /null or undefined/);
-  assert.equal(foundScenario.correctId, "json");
+  assert.equal(foundScenario.correctId, "continue");
   assert.match(foundScenario.trace[1].label, /!item/);
   assert.doesNotMatch(
     foundScenario.options[1].label,
     /Returns the found JSON result/,
   );
-  assert.match(foundScenario.explanation, /exact response payload depends/);
+  assert.match(foundScenario.explanation, /Later branches or errors/);
 
   const accepted = buildExecutionExercise(
     ev(
@@ -201,6 +201,30 @@ test("type guard, not-found, 202 acceptance, and row claim exercises preserve ev
   assert.doesNotMatch(claim.prompt, /After locking/i);
   assert.equal(claim.scenarios[0].resolution.correctId, "running");
   assert.match(claim.note, /cannot confirm.*any particular job ran/i);
+});
+
+test("a later conditional return does not make a truthy lookup guarantee JSON", () => {
+  const exercise = buildExecutionExercise(
+    ev(
+      "branch",
+      "lookup.ts",
+      [
+        "function get(req, res) {",
+        "  if (!item) return res.status(404).json({});",
+        "  if (blocked) return res.sendStatus(403);",
+        "  return res.json(item);",
+        "}",
+      ].join("\n"),
+    ),
+    parsers,
+  );
+  assert.equal(exercise?.variant, "not-found-404");
+  const found = exercise.scenarios[1].resolution;
+  assert.equal(found.correctId, "continue");
+  assert.match(found.explanation, /Later branches or errors/);
+  assert.ok(
+    found.options.every((option) => !/follow-up JSON/i.test(option.label)),
+  );
 });
 
 test("returns undefined gracefully for unsupported source or empty content", () => {

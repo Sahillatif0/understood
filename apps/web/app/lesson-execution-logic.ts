@@ -922,7 +922,7 @@ function buildObservationExercise(
       path: item.path,
       startLine: item.start_line,
       expression: expr,
-      prompt: "Which response path runs for this lookup result?",
+      prompt: "What does this guard do for the selected lookup result?",
       hint: "An early return sends HTTP 404 when the lookup value is falsy (missing).",
       note: BASE_NOTE,
       sampleLabel: "Lookup result",
@@ -933,7 +933,7 @@ function buildObservationExercise(
           resolution: {
             options: [
               { id: "status-404", label: "Returns HTTP 404 JSON" },
-              { id: "json", label: "Takes the follow-up JSON response path" },
+              { id: "continue", label: "Skips this 404 return" },
             ],
             correctId: "status-404",
             explanation: `When ${guardVar} is falsy, !${guardVar} is true and the handler returns HTTP 404 immediately.`,
@@ -950,14 +950,14 @@ function buildObservationExercise(
           resolution: {
             options: [
               { id: "status-404", label: "Returns HTTP 404 JSON" },
-              { id: "json", label: "Takes the follow-up JSON response path" },
+              { id: "continue", label: "Skips this 404 return" },
             ],
-            correctId: "json",
-            explanation: `When ${guardVar} is truthy, the 404 guard is skipped. This snippet also contains a JSON return, though the exact response payload depends on surrounding code.`,
+            correctId: "continue",
+            explanation: `When ${guardVar} is truthy, this 404 guard is skipped. Later branches or errors can still determine a different response.`,
             trace: [
               { label: "Lookup result", value: "{ id: 1 } (truthy)" },
               { label: `Guard check (!${guardVar})`, value: "false" },
-              { label: "Response", value: "Follow-up JSON response path" },
+              { label: "Guard outcome", value: "Continues past this guard" },
             ],
           },
         },
