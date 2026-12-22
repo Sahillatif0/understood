@@ -17,11 +17,12 @@ ExecutionFactKind = Literal[
     "sum_return",
     "membership_return",
     "ternary_return",
+    "len_return",
 ]
 
 CONCEPT_PATTERNS: dict[str, tuple[ExecutionFactKind, ...]] = {
     "comprehensions": ("comprehension_filter",),
-    "functions": ("sum_return", "membership_return", "ternary_return"),
+    "functions": ("sum_return", "membership_return", "ternary_return", "len_return"),
 }
 
 SUPPORTED_PATTERNS: tuple[ExecutionFactKind, ...] = (
@@ -29,6 +30,7 @@ SUPPORTED_PATTERNS: tuple[ExecutionFactKind, ...] = (
     "sum_return",
     "membership_return",
     "ternary_return",
+    "len_return",
 )
 
 _COMPARISON_OPS: dict[type[ast.cmpop], str] = {
