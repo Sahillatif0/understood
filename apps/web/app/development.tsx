@@ -3,9 +3,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
+import {
+  type Annotation,
+  type Capability,
+  type ChangeGroup as Group,
+  type Citation,
+  changeGroupTitle,
+  detectChangeBehavior,
+  fileBasename,
+  formatCommitDate,
+  KIND_LABELS as kinds,
+  matchesStudyFilter,
+  type Patch,
+  resolveEffectiveStudyFilter,
+  type StudyFilter,
+} from "./change-helpers";
 import type { LessonFocus } from "./contextual-lesson";
 import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
-import { filterChange } from "./source-behavior";
 import { SourcePreview } from "./source-preview";
 import {
   type Depth,
@@ -16,48 +30,6 @@ import {
   hasProgress,
   lessonFinished,
 } from "./teaching";
-
-type Citation = {
-  id: string;
-  side: "before" | "after";
-  path: string;
-  version_id: string;
-  start_line: number;
-  end_line: number;
-  content: string;
-};
-type Capability = {
-  id: string;
-  side: "before" | "after";
-  responsibility: string;
-};
-type Annotation = {
-  what_changed: string;
-  before: string;
-  after: string;
-  implementation: string;
-  significance: string;
-  uncertainty: string;
-  before_ids: string[];
-  after_ids: string[];
-};
-type Patch = { path: string; text: string; truncated: boolean };
-type Group = {
-  teaching?: FilterLesson;
-  id: string;
-  title: string;
-  kind: string;
-  paths: Record<string, string>;
-  symbols: Record<string, [string, string][]>;
-  routes: Record<string, [string, string, string][]>;
-  capability_changes?: string[];
-  dependency_changes: number;
-  capabilities: Capability[];
-  concepts: { id: string; name: string; evidence_id: string; line?: number }[];
-  diffs: Record<string, { text: string; truncated: boolean }>;
-  evidence: Citation[];
-  limitations: string[];
-};
 type Comparison = {
   baseline_id: string | null;
   target_id: string;
@@ -74,33 +46,13 @@ type Comparison = {
   };
 };
 
-const kinds: Record<string, string> = {
-  new: "New interface",
-  modified: "Modified implementation",
-  removed: "Removed interface",
-  refactor: "Source cleanup",
-  architecture: "Architecture and dependencies",
-  tests: "Tests",
-  support: "Supporting changes",
-  unmapped: "Implementation changes",
-};
-
 function changeTitle(group: Group) {
   const behavior = changeBehavior(group);
-  if (behavior) return behavior.title;
-  if (group.title !== "Other implementation changes") return group.title;
-  const files = Object.keys(group.paths);
-  return files.length === 1
-    ? `${files[0].split("/").at(-1)} changes`
-    : "Source changes";
+  return changeGroupTitle(group, behavior);
 }
 
 function changeBehavior(group: Group) {
-  for (const [path, diff] of Object.entries(group.diffs)) {
-    if (diff.truncated || !path.endsWith(".py")) continue;
-    const behavior = filterChange(diff.text);
-    if (behavior) return { ...behavior, path };
-  }
+  return detectChangeBehavior(group);
 }
 export function useDevelopment(
   repositoryId: string,
@@ -1176,9 +1128,9 @@ function FirstUseCommitHistory({
               <code className="mr-2 text-accent">{rev.sha.slice(0, 8)}</code>
               <span>{rev.title}</span>
             </span>
-            {rev.date && (
+            {rev.date && formatCommitDate(rev.date) && (
               <time className="text-muted" dateTime={rev.date}>
-                {new Date(rev.date).toLocaleDateString()}
+                {formatCommitDate(rev.date)}
               </time>
             )}
           </li>
