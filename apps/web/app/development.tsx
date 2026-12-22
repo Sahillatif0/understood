@@ -593,15 +593,47 @@ export function DevelopmentBrief({
                 )}
               </div>
               <aside className="fg-evidence" aria-label="Change evidence">
-                <section>
-                  <h2>
-                    <GuideIcon name="Understand" />{" "}
-                    {lead?.capabilities.length
-                      ? "Affected capabilities"
-                      : "Changed files"}
-                  </h2>
-                  {lead?.capabilities.length
-                    ? lead.capabilities.map((item) => (
+                {groups.length > 1 && (
+                  <section aria-label="Jump to change group">
+                    <h2>
+                      <GuideIcon name="Changes" /> On this page
+                    </h2>
+                    <div className="fg-rail-outline">
+                      {groups.map((item) => (
+                        <a
+                          key={item.id}
+                          className="fg-rail-link"
+                          href={`#change-group-${item.id}`}
+                        >
+                          {changeTitle(item)}
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {(() => {
+                  const allCapabilities = Array.from(
+                    new Map(
+                      groups
+                        .flatMap((group) => group.capabilities)
+                        .map((item) => [`${item.side}-${item.id}`, item]),
+                    ).values(),
+                  );
+                  const allFiles = Array.from(
+                    new Map(
+                      groups.flatMap((group) => Object.entries(group.paths)),
+                    ).entries(),
+                  );
+                  const hiddenFiles = Math.max(0, allFiles.length - 8);
+                  return (
+                    <section>
+                      <h2>
+                        <GuideIcon name="Understand" />{" "}
+                        {allCapabilities.length
+                          ? "Affected capabilities"
+                          : "Changed files"}
+                      </h2>
+                      {allCapabilities.map((item) => (
                         <button
                           className="fg-rail-link"
                           type="button"
@@ -616,17 +648,22 @@ export function DevelopmentBrief({
                         >
                           {item.responsibility}
                         </button>
-                      ))
-                    : null}
-                  {Object.entries(lead?.paths ?? {})
-                    .slice(0, 5)
-                    .map(([path, status]) => (
-                      <div className="fg-rail-file" key={path}>
-                        <code>{path}</code>
-                        <span>{status}</span>
-                      </div>
-                    ))}
-                </section>
+                      ))}
+                      {allFiles.slice(0, 8).map(([path, status]) => (
+                        <div className="fg-rail-file" key={path}>
+                          <code>{path}</code>
+                          <span>{status}</span>
+                        </div>
+                      ))}
+                      {hiddenFiles > 0 && (
+                        <p className="text-xs text-muted">
+                          +{hiddenFiles} more changed{" "}
+                          {hiddenFiles === 1 ? "file" : "files"}
+                        </p>
+                      )}
+                    </section>
+                  );
+                })()}
                 <section>
                   <h2>
                     <GuideIcon name="Knowledge" /> Engineering concepts
