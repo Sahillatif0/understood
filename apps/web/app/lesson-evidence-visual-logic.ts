@@ -482,6 +482,14 @@ const GENERAL_EXAMPLES: Record<
           "Open the clickable citation to verify surrounding logic in full.",
         outcome: "Reading tip: check the full file",
       },
+      {
+        id: "change",
+        label: "What if it changed?",
+        summary: "Ask which callers or outputs depend on the lines shown.",
+        detail:
+          "Use the cited symbol names to trace impact before editing behavior.",
+        outcome: "Reading tip: identify dependents first",
+      },
     ],
   },
 };
