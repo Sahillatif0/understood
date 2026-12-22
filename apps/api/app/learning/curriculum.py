@@ -65,6 +65,8 @@ def build_curriculum(concepts, states):
                     part in PurePosixPath(item.path.lower().replace("\\", "/")).parts
                     for part in ("migrations", "alembic", "tests", "test", "generated")
                 ),
+                getattr(item, "confidence", "direct") != "direct",
+                getattr(item, "symbol_id", None) is None,
                 item.path,
                 item.start_line,
             ),

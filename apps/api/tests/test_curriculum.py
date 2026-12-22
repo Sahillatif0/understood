@@ -3,6 +3,20 @@ from types import SimpleNamespace
 from app.learning.curriculum import build_curriculum
 
 
+def test_curriculum_prioritizes_direct_symbol_evidence_within_application_code():
+    topic = concept("functions", "Functions", [])
+    topic.evidence = [
+        SimpleNamespace(path="app/a.py", start_line=1, confidence="inferred", symbol_id="a"),
+        SimpleNamespace(path="app/b.py", start_line=2, confidence="direct", symbol_id=None),
+        SimpleNamespace(path="app/z.py", start_line=3, confidence="direct", symbol_id="z"),
+        SimpleNamespace(path="tests/test_a.py", start_line=1, confidence="direct", symbol_id="t"),
+    ]
+    result = build_curriculum([topic], {})
+    lesson = result["tracks"][0]["topics"][0]
+    assert lesson["source"] == {"path": "app/z.py", "line": 3}
+    assert [item["path"] for item in lesson["examples"]] == ["app/z.py", "app/b.py", "app/a.py"]
+
+
 def concept(identifier, name, paths, prerequisites=()):
     return SimpleNamespace(
         id=identifier,
