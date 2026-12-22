@@ -1,0 +1,439 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  buildExecutionFactPractice,
+  executionFactKey,
+  formatExecutionFactCitation,
+  parseExecutionFact,
+  selectLessonExecutionFact,
+} from "../app/execution-fact-logic.ts";
+
+function makeCompFact(overrides = {}) {
+  return {
+    kind: "comprehension_filter",
+    language: "python",
+    concept_id: "comprehensions",
+    path: "src/filters.py",
+    start_line: 10,
+    end_line: 10,
+    expression: '[item for item in items if item["active"]]',
+    enclosing_scope: "active_items",
+    evidence_id: "ev-1",
+    assumptions: [
+      {
+        id: "pure_iterable",
+        description:
+          "Assumes 'items' is an iterable producing values without side effects.",
+      },
+      {
+        id: "no_side_effects",
+        description:
+          "Static AST fact only; does not execute repository code or verify runtime types or exceptions.",
+      },
+    ],
+    data: {
+      collection: "items",
+      target: "item",
+      output_expression: "item",
+      output_access: { kind: "name" },
+      predicate_expression: 'item["active"]',
+      predicate_kind: "subscript",
+      access: { kind: "subscript", key: "active" },
+      negated: false,
+      operator: null,
+      literal_value: null,
+    },
+    ...overrides,
+  };
+}
+
+function makeSumFact(overrides = {}) {
+  return {
+    kind: "sum_return",
+    language: "python",
+    concept_id: "functions",
+    path: "src/totals.py",
+    start_line: 4,
+    end_line: 4,
+    expression: "return sum(scores, 10)",
+    enclosing_scope: "total_score",
+    evidence_id: "ev-sum-1",
+    assumptions: [
+      {
+        id: "builtin_sum",
+        description:
+          "Assumes 'sum' refers to Python's built-in sum() function.",
+      },
+      {
+        id: "no_side_effects",
+        description: "Static AST fact only; does not execute repository code.",
+      },
+    ],
+    data: {
+      function_name: "total_score",
+      parameters: ["scores"],
+      argument_expression: "scores",
+      start_value: 10,
+      iterable: "scores",
+      target: null,
+      value_expression: "scores",
+      predicate_expression: null,
+      access: { kind: "name" },
+    },
+    ...overrides,
+  };
+}
+
+test("parses valid comprehension_filter and builds accurate truthy/negated predictions", () => {
+  const positive = buildExecutionFactPractice(makeCompFact());
+  assert.equal(positive?.kind, "comprehension_filter");
+  assert.equal(positive.citationLabel, "src/filters.py:10");
+  assert.equal(positive.scenarios.length, 2);
+  assert.equal(positive.scenarios[0].correctId, "kept");
+  assert.equal(positive.scenarios[1].correctId, "excluded");
+  assert.match(positive.boundaryNote, /never executes repository code/i);
+
+  const negated = buildExecutionFactPractice(
+    makeCompFact({
+      expression: "[u for u in users if not u.disabled]",
+      data: {
+        collection: "users",
+        target: "u",
+        output_expression: "u",
+        output_access: { kind: "name" },
+        predicate_expression: "not u.disabled",
+        predicate_kind: "attribute",
+        access: { kind: "attribute", field: "disabled" },
+        negated: true,
+        operator: null,
+        literal_value: null,
+      },
+    }),
+  );
+  assert.equal(negated?.kind, "comprehension_filter");
+  assert.equal(negated.scenarios[0].correctId, "excluded");
+  assert.equal(negated.scenarios[1].correctId, "kept");
+  assert.match(negated.hint, /not/i);
+});
+
+test("supports comprehension_filter comparison predicates for numeric, string, bool, and None", () => {
+  const numeric = buildExecutionFactPractice(
+    makeCompFact({
+      expression: "[n for n in nums if n >= 5]",
+      data: {
+        collection: "nums",
+        target: "n",
+        output_expression: "n",
+        output_access: { kind: "name" },
+        predicate_expression: "n >= 5",
+        predicate_kind: "comparison",
+        access: { kind: "name" },
+        negated: false,
+        operator: ">=",
+        literal_value: 5,
+      },
+    }),
+  );
+  assert.equal(numeric?.kind, "comprehension_filter");
+  assert.deepEqual(
+    numeric.scenarios.map((s) => s.correctId),
+    ["excluded", "kept", "kept"],
+  );
+
+  const strEq = buildExecutionFactPractice(
+    makeCompFact({
+      expression: '[row for row in rows if row["status"] == "open"]',
+      data: {
+        collection: "rows",
+        target: "row",
+        output_expression: 'row["id"]',
+        output_access: { kind: "subscript", key: "id" },
+        predicate_expression: 'row["status"] == "open"',
+        predicate_kind: "comparison",
+        access: { kind: "subscript", key: "status" },
+        negated: false,
+        operator: "==",
+        literal_value: "open",
+      },
+    }),
+  );
+  assert.equal(strEq?.kind, "comprehension_filter");
+  assert.deepEqual(
+    strEq.scenarios.map((s) => s.correctId),
+    ["kept", "excluded"],
+  );
+
+  const noneNeq = buildExecutionFactPractice(
+    makeCompFact({
+      expression: "[x for x in vals if x != None]",
+      data: {
+        collection: "vals",
+        target: "x",
+        output_expression: "x",
+        output_access: { kind: "name" },
+        predicate_expression: "x != None",
+        predicate_kind: "comparison",
+        access: { kind: "name" },
+        negated: false,
+        operator: "!=",
+        literal_value: null,
+      },
+    }),
+  );
+  assert.equal(noneNeq?.kind, "comprehension_filter");
+  assert.deepEqual(
+    noneNeq.scenarios.map((s) => s.correctId),
+    ["excluded", "kept"],
+  );
+});
+
+test("parses valid sum_return with custom start value and empty iterable case", () => {
+  const model = buildExecutionFactPractice(makeSumFact());
+  assert.equal(model?.kind, "sum_return");
+  assert.equal(model.citationLabel, "src/totals.py:4");
+  assert.equal(model.scenarios.length, 3);
+  assert.equal(model.scenarios[0].correctId, "17"); // 10 + 2 + 5
+  assert.equal(model.scenarios[1].correctId, "18"); // 10 + 1 + 4 + 3
+  assert.equal(model.scenarios[2].correctId, "10"); // empty -> start_value
+  assert.match(model.hint, /start value of 10/i);
+
+  const attrSum = buildExecutionFactPractice(
+    makeSumFact({
+      expression: "return sum(x.amount for x in orders)",
+      data: {
+        function_name: "total_score",
+        parameters: ["orders"],
+        argument_expression: "x.amount for x in orders",
+        start_value: 0,
+        iterable: "orders",
+        target: "x",
+        value_expression: "x.amount",
+        predicate_expression: null,
+        access: { kind: "attribute", field: "amount" },
+      },
+    }),
+  );
+  assert.equal(attrSum?.kind, "sum_return");
+  assert.equal(attrSum.scenarios[0].correctId, "7");
+  assert.equal(attrSum.scenarios[2].correctId, "0");
+  assert.match(attrSum.scenarios[0].itemsLabel, /item\(amount=2\)/);
+});
+
+test("fails closed for unsupported, malformed, or ungrounded execution_fact shapes", () => {
+  assert.equal(parseExecutionFact(null), undefined);
+  assert.equal(parseExecutionFact({}), undefined);
+  assert.equal(
+    parseExecutionFact(makeCompFact({ kind: "regex_match" })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(makeCompFact({ language: "javascript" })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(makeCompFact({ path: "src/filters.ts" })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(makeCompFact({ start_line: 10, end_line: 5 })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(makeCompFact({ assumptions: [] })),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(makeCompFact({ concept_id: "functions" })),
+    undefined,
+  );
+  // Ordering comparison against None or bool is rejected.
+  assert.equal(
+    parseExecutionFact(
+      makeCompFact({
+        data: {
+          ...makeCompFact().data,
+          predicate_kind: "comparison",
+          access: { kind: "name" },
+          negated: false,
+          operator: "<",
+          literal_value: null,
+        },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeCompFact({
+        data: {
+          ...makeCompFact().data,
+          predicate_kind: "comparison",
+          access: { kind: "name" },
+          negated: false,
+          operator: ">",
+          literal_value: true,
+        },
+      }),
+    ),
+    undefined,
+  );
+  // sum_return with non-null predicate_expression lacks structured predicate fields -> reject.
+  assert.equal(
+    parseExecutionFact(
+      makeSumFact({
+        data: {
+          ...makeSumFact().data,
+          target: "x",
+          predicate_expression: "x > 0",
+        },
+      }),
+    ),
+    undefined,
+  );
+  // Boolean, NaN, or Infinity start_value -> reject.
+  assert.equal(
+    parseExecutionFact(
+      makeSumFact({ data: { ...makeSumFact().data, start_value: true } }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeSumFact({ data: { ...makeSumFact().data, start_value: Number.NaN } }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeSumFact({
+        data: {
+          ...makeSumFact().data,
+          start_value: Number.POSITIVE_INFINITY,
+        },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeSumFact({
+        data: {
+          ...makeSumFact().data,
+          start_value: Number.NEGATIVE_INFINITY,
+        },
+      }),
+    ),
+    undefined,
+  );
+  // Non-finite comprehension literal_value -> reject.
+  assert.equal(
+    parseExecutionFact(
+      makeCompFact({
+        data: {
+          ...makeCompFact().data,
+          predicate_kind: "comparison",
+          access: { kind: "name" },
+          negated: false,
+          operator: "<",
+          literal_value: Number.POSITIVE_INFINITY,
+        },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseExecutionFact(
+      makeCompFact({
+        data: {
+          ...makeCompFact().data,
+          predicate_kind: "comparison",
+          access: { kind: "name" },
+          negated: false,
+          operator: ">",
+          literal_value: Number.NaN,
+        },
+      }),
+    ),
+    undefined,
+  );
+  // Enclosing scope mismatch for sum_return -> reject.
+  assert.equal(
+    parseExecutionFact(makeSumFact({ enclosing_scope: "other_fn" })),
+    undefined,
+  );
+});
+
+test("selectLessonExecutionFact enforces concept, focus path/line, and evidence id alignment", () => {
+  const fact = makeCompFact({ start_line: 10, end_line: 12 });
+  assert.ok(
+    selectLessonExecutionFact(fact, {
+      conceptId: "comprehensions",
+      focusPath: "src/filters.py",
+      focusLine: 11,
+      evidenceIds: ["ev-1"],
+    }),
+  );
+  assert.equal(
+    selectLessonExecutionFact(fact, { conceptId: "functions" }),
+    undefined,
+  );
+  assert.equal(
+    selectLessonExecutionFact(fact, {
+      conceptId: "comprehensions",
+      focusPath: "src/other.py",
+    }),
+    undefined,
+  );
+  assert.equal(
+    selectLessonExecutionFact(fact, {
+      conceptId: "comprehensions",
+      focusLine: 99,
+    }),
+    undefined,
+  );
+  assert.equal(
+    selectLessonExecutionFact(fact, {
+      conceptId: "comprehensions",
+      evidenceIds: ["ev-other"],
+    }),
+    undefined,
+  );
+  assert.equal(
+    formatExecutionFactCitation(parseExecutionFact(fact)),
+    "src/filters.py:10-12",
+  );
+});
+
+test("executionFactKey changes when fact, depth, or focus changes", () => {
+  const parsed = parseExecutionFact(makeCompFact());
+  const base = executionFactKey(parsed, { depth: "simple", focusLine: 10 });
+  assert.notEqual(
+    base,
+    executionFactKey(parsed, { depth: "deep", focusLine: 10 }),
+  );
+  assert.notEqual(
+    base,
+    executionFactKey(parsed, { depth: "simple", focusLine: 11 }),
+  );
+  assert.notEqual(
+    base,
+    executionFactKey(
+      parseExecutionFact(makeCompFact({ start_line: 20, end_line: 20 })),
+      { depth: "simple", focusLine: 10 },
+    ),
+  );
+});
+
+test("contextual-lesson integrates ExecutionFactPractice without disabled regex exercise", () => {
+  const lessonSource = readFileSync(
+    new URL("../app/contextual-lesson.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(lessonSource, /ExecutionFactPractice/);
+  assert.match(lessonSource, /execution_fact\?: unknown/);
+  assert.doesNotMatch(lessonSource, /lesson-execution-exercise/);
+  assert.doesNotMatch(lessonSource, /LessonExecutionExercise/);
+  assert.match(lessonSource, /LessonEvidenceVisual/);
+  assert.match(lessonSource, /LessonFillCodeExercise/);
+});

@@ -5,6 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useDepth } from "./depth-context";
 import {
+  ExecutionFactPractice,
+  executionFactKey,
+  selectLessonExecutionFact,
+} from "./execution-fact-practice";
+import {
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
@@ -108,6 +113,7 @@ type Lesson = {
     what_if?: string;
   }>;
   exercise: { id: string; prompt: string; hint: string };
+  execution_fact?: unknown;
   capabilities: { id: string; name: string }[];
   changed_paths: string[];
   projects: { id: string; name: string }[];
@@ -328,6 +334,14 @@ export function LessonPanel({
         focusPath: focus.path,
         focusLine: focus.line,
         mode: detail ? "generated" : lesson.outline ? "outline" : "indexed",
+      })
+    : undefined;
+  const executionFact = lesson
+    ? selectLessonExecutionFact(lesson.execution_fact, {
+        conceptId: lesson.concept.id,
+        focusPath: focus.path,
+        focusLine: focus.line,
+        evidenceIds: lesson.evidence.map((item) => item.id),
       })
     : undefined;
   function cite(id: string) {
@@ -622,7 +636,20 @@ export function LessonPanel({
               {lesson.evidence[0] && cite(lesson.evidence[0].id)}
             </section>
           )}
-          {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
+          {executionFact && (
+            <ExecutionFactPractice
+              key={executionFactKey(executionFact, {
+                depth,
+                focusPath: focus.path,
+                focusLine: focus.line,
+              })}
+              fact={executionFact}
+              onOpen={open}
+            />
+          )}
+          {lesson.concept.id === "comprehensions" && !executionFact && (
+            <MembershipPrediction />
+          )}
           {fillCodeExercise && (
             <LessonFillCodeExercise
               key={fillCodeExerciseKey(fillCodeExercise)}
