@@ -318,6 +318,21 @@ export function DevelopmentBrief({
           </small>
         )}
       </label>
+      {data?.baseline_id && data.baseline_id !== target && (
+        <button
+          type="button"
+          className="action fg-swap-snapshots"
+          title="Swap baseline and target snapshots"
+          onClick={() => {
+            const previousBaseline = data.baseline_id;
+            if (!previousBaseline) return;
+            chooseBaseline(target);
+            chooseTarget(previousBaseline);
+          }}
+        >
+          ⇄ Swap
+        </button>
+      )}
     </div>
   );
   return (
