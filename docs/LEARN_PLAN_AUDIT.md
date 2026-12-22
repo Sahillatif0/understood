@@ -42,13 +42,15 @@ individual test suite does not establish that the whole plan is complete.
   f-strings, and multiple functions in the same excerpt. A parser-based path
   is needed before the exercise can be enabled; the regex path remains off.
   A separate Python AST-based practice now supports selected comprehension,
-  sum, membership-return (`in`/`not in` against literal tuple/list/set), and
-  ternary-return (`a if cond else b` / `not cond` with literal branches)
-  patterns in both backend and frontend. Its browser workflow has been checked
-  on phone and desktop for comprehension and sum patterns; browser checks for
-  the new membership and ternary patterns and broader languages remain
-  outstanding. The UI declines floating point sum starts and integers outside
-  its exact arithmetic range until it can grade them accurately.
+  sum, membership-return (`in`/`not in` against literal tuple/list/set),
+  ternary-return (`a if cond else b` / `not cond` with literal branches), and
+  length-return (`len(name)` with shadowing and star-import guards) patterns in
+  both backend and frontend. Phone (390px) and desktop (1280px) browser checks
+  cover `comprehension_filter`, `sum_return`, `membership_return`, and
+  `ternary_return` (`apps/web/tests/execution_fact_browser.py`). Browser checks
+  for `len_return` and broader languages/patterns remain outstanding. The UI
+  declines floating point sum starts and integers outside its exact arithmetic
+  range until it can grade them accurately.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. Phone and desktop browser checks cover the
@@ -64,13 +66,33 @@ individual test suite does not establish that the whole plan is complete.
   execution. Further topic-specific visual explanations and interaction remain
   to be assessed against the plan.
 - Offline lessons now provide different general explanations at each depth for
-  all 18 indexed concepts, with general misconceptions and trade-offs. Focused
-  tests cover concept coverage and fallback, and the lesson browser workflow
-  checks their display on phone and desktop. The rest of the lesson content,
-  including exercises and examples, still needs a depth-by-depth audit.
-- A requirement-by-requirement audit of the complete plan has not yet been
-  performed. Earlier passing tests and browser checks cover selected flows,
-  not every item above.
+  all 18 indexed concepts, with general misconceptions and trade-offs. Offline
+  reflection prompts, hints, and grading criteria now also vary across
+  `simple`, `detailed`, and `technical` depths (`_offline_reflection` in
+  `apps/api/app/learning/contextual.py`, tested in
+  `apps/api/tests/test_offline_guidance.py`). Offline `example` strings remain
+  shared across depths until depth-specific examples are authored.
+- Requirement-by-requirement verification summary:
+  - Learning modes & project path: verified via curriculum/path tests and
+    evidence-tier metadata (`5d2a498`).
+  - Lesson sections & general vs project separation: verified in
+    `contextual-lesson.test.mjs`, `execution_fact_browser.py`, and
+    `lesson-evidence-visual.test.mjs`.
+  - Depth switching & reading position retention: verified in
+    `contextual-lesson.test.mjs` (`4ba1fbf`).
+  - Interactive evidence visual: verified with 3+ comparison options per topic
+    category (`lesson-evidence-visual.test.mjs`).
+  - AST execution practice: Python `comprehension_filter`, `sum_return`,
+    `membership_return`, `ternary_return`, and `len_return` verified by unit
+    tests; first 4 verified on phone & desktop in Playwright. Other languages
+    and `len_return` browser check remain open.
+  - Contextual Ask & change questions: verified by phone/desktop browser checks
+    noted above.
+  - Progress & reflection hint tracking: verified with PostgreSQL snapshot
+    isolation test (`ddf49c8`) and phone/desktop hint persistence test
+    (`0b31062`).
+  - Offline lessons & caching: verified via `test_contextual_lessons.py` and
+    `test_offline_guidance.py`.
 - Existing snapshots may need to be refreshed or reindexed to use improved
   example selection.
 
