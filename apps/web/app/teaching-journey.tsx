@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Depth,
   DepthSelect,
@@ -49,14 +49,20 @@ export function GuidedJourney({
   const [depth, setDepth] = useState<Depth>();
   const [active, setActive] = useState(0);
   const [completed, setCompleted] = useState(false);
+  const onVisitRef = useRef(onVisit);
+  onVisitRef.current = onVisit;
+  const maxIndex = Math.max(0, steps.length - 1);
   useEffect(() => {
     const saved = readTeaching(key);
     const restored = saved === "complete" ? 0 : Number(saved);
-    const index = Number.isInteger(restored) && restored >= 0 ? restored : 0;
+    const index =
+      Number.isInteger(restored) && restored >= 0
+        ? Math.min(restored, maxIndex)
+        : 0;
     setActive(index);
-    onVisit?.(index);
+    onVisitRef.current?.(index);
     setCompleted(saved === "complete");
-  }, [key, onVisit]);
+  }, [key, maxIndex]);
   if (!steps.length) return null;
   const cursor = Math.min(Math.max(0, active), steps.length - 1);
   const step = steps[cursor];
