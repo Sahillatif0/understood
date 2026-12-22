@@ -41,11 +41,14 @@ individual test suite does not establish that the whole plan is complete.
   different receivers, nested JavaScript callbacks, template literals, JSX,
   f-strings, and multiple functions in the same excerpt. A parser-based path
   is needed before the exercise can be enabled; the regex path remains off.
-  A separate Python AST-based practice now supports selected comprehension and
-  sum patterns. Its browser workflow has been checked on phone and desktop;
-  broader languages and patterns remain outstanding. The UI declines floating
-  point sum starts and integers outside its exact arithmetic range until it can
-  grade them accurately.
+  A separate Python AST-based practice now supports selected comprehension,
+  sum, membership-return (`in`/`not in` against literal tuple/list/set), and
+  ternary-return (`a if cond else b` / `not cond` with literal branches)
+  patterns in both backend and frontend. Its browser workflow has been checked
+  on phone and desktop for comprehension and sum patterns; browser checks for
+  the new membership and ternary patterns and broader languages remain
+  outstanding. The UI declines floating point sum starts and integers outside
+  its exact arithmetic range until it can grade them accurately.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. Phone and desktop browser checks cover the
@@ -55,8 +58,11 @@ individual test suite does not establish that the whole plan is complete.
   phone and desktop browser check confirms that before-source questions open on
   the earlier snapshot and preserve an existing draft until explicitly replaced.
 - The lesson evidence visual allows learners to inspect source excerpts and
-  distinguishes them from an execution sequence. Further topic-specific visual
-  explanations and interaction remain to be assessed against the plan.
+  distinguishes them from an execution sequence. All topic categories now offer
+  at least three clearly labeled general comparison options (including what-if,
+  fallback, wrong-type, and edge-case lenses) without claiming project runtime
+  execution. Further topic-specific visual explanations and interaction remain
+  to be assessed against the plan.
 - Offline lessons now provide different general explanations at each depth for
   all 18 indexed concepts, with general misconceptions and trade-offs. Focused
   tests cover concept coverage and fallback, and the lesson browser workflow
