@@ -645,10 +645,7 @@ function FunctionTrace({
             <span className="function-trace__meta-count">
               Step {selected + 1} of {ordered.length}
             </span>
-            <span
-              className="function-trace__badge"
-              data-kind={currentKind.key}
-            >
+            <span className="function-trace__badge" data-kind={currentKind.key}>
               {currentKind.label}
             </span>
           </div>

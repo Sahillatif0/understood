@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: scoped overrides for header, outline, stage, and footer controls */
 /* Clean editorial 2-pane Step Inspector for "Follow the implementation" */
 
 .function-trace {
@@ -19,7 +20,8 @@
   --ft-accent: var(--violet, var(--fg-rust, #9b3c15));
   --ft-accent-ink: #ffffff;
   --ft-radius: 16px;
-  --ft-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ft-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
   display: flex;
   flex-direction: column;
@@ -32,7 +34,9 @@
   font-family: var(--ft-font);
   overflow: hidden;
   min-width: 0;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px -16px rgb(0 0 0 / 16%);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 8px 24px -16px rgb(0 0 0 / 16%);
 }
 
 [data-theme="dark"] .function-trace {
@@ -44,7 +48,9 @@
     var(--ft-surface)
   );
   --ft-accent-ink: #121a16;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 28%), 0 12px 28px -18px rgb(0 0 0 / 55%);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 28%),
+    0 12px 28px -18px rgb(0 0 0 / 55%);
 }
 
 /* Header */
@@ -127,7 +133,9 @@
   font-size: 0.78rem;
   font-weight: 550;
   line-height: 1;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .function-trace > header .journey-depth button:hover {
@@ -163,7 +171,9 @@
   border-radius: 999px;
   background: var(--ft-border-subtle);
   cursor: pointer;
-  transition: background-color 160ms ease, transform 160ms ease;
+  transition:
+    background-color 160ms ease,
+    transform 160ms ease;
 }
 
 .function-trace__progress button[data-visited="true"] {
@@ -220,7 +230,10 @@
   font-family: var(--ft-font);
   font-size: 0.8rem;
   font-weight: 550;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .function-trace__landmarks button:hover {
@@ -243,7 +256,9 @@
   flex: none;
 }
 
-.function-trace__landmarks button[aria-current="step"] .function-trace__landmark-dot {
+.function-trace__landmarks
+  button[aria-current="step"]
+  .function-trace__landmark-dot {
   background: var(--ft-accent);
 }
 
@@ -305,7 +320,10 @@
   font-size: 0.82rem;
   line-height: 1.38;
   overflow-wrap: anywhere;
-  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+  transition:
+    background-color 130ms ease,
+    color 130ms ease,
+    border-color 130ms ease;
 }
 
 .function-trace__outline button:hover,
@@ -343,7 +361,9 @@
 }
 
 .function-trace__outline button[aria-current="step"] .function-trace__step-num,
-.function-trace__mobile-outline button[aria-current="step"] .function-trace__step-num {
+.function-trace__mobile-outline
+  button[aria-current="step"]
+  .function-trace__step-num {
   border-color: var(--ft-accent);
   background: var(--ft-accent);
   color: var(--ft-accent-ink);
