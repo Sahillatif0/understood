@@ -35,8 +35,12 @@ individual test suite does not establish that the whole plan is complete.
   could misread comments or unrelated code. It needs evidence-based handling
   and regression coverage before it can be enabled safely. Its selection no
   longer falls back to a different excerpt when the focused line is absent,
-  and the lookup guard feedback no longer promises a later response. Multiple
-  functions within one excerpt and the remaining patterns still need review.
+  and the lookup guard feedback no longer promises a later response. Exercise
+  citations now identify matched lines. An independent review found remaining
+  false positives from nested Python functions, mutually exclusive branches,
+  different receivers, nested JavaScript callbacks, template literals, JSX,
+  f-strings, and multiple functions in the same excerpt. A parser-based path
+  is needed before the exercise can be enabled; the regex path remains off.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. Phone and desktop browser checks cover the
