@@ -129,6 +129,17 @@ export function LessonMap({
                 setPlaying(false);
                 select(index);
               }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowRight" && index < stops.length - 1) {
+                  event.preventDefault();
+                  setPlaying(false);
+                  select(index + 1);
+                } else if (event.key === "ArrowLeft" && index > 0) {
+                  event.preventDefault();
+                  setPlaying(false);
+                  select(index - 1);
+                }
+              }}
             >
               <LessonEmblem kind={stop.object} />
               <span>
@@ -139,7 +150,7 @@ export function LessonMap({
           </li>
         ))}
       </ol>
-      {allowPlayback && stops.length > 1 && (
+      {allowPlayback && !prefersReducedMotion && stops.length > 1 && (
         <button
           type="button"
           className="fg-source-link fg-lesson-play"
