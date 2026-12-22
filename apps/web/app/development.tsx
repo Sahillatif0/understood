@@ -300,10 +300,14 @@ export function DevelopmentBrief({
           className="action"
           aria-label="Target snapshot"
           value={target}
-          onChange={(event) => chooseTarget(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === baseline) chooseBaseline("");
+            chooseTarget(next);
+          }}
         >
           {options.map((item) => (
-            <option key={item.id} value={item.id} disabled={item.id === target}>
+            <option key={item.id} value={item.id}>
               {revisionLabel(item, true)}
             </option>
           ))}
