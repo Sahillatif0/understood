@@ -542,6 +542,159 @@ def test_knowledge_activity_excludes_events_after_newer_snapshot_and_handles_unp
         assert draft_activity["attempts"] == []
 
 
+def test_knowledge_activity_snapshot_isolation_postgres():
+    import os
+    from datetime import timedelta
+
+    if not os.getenv("UNDERSTOOD_TEST_DATABASE"):
+        pytest.skip("requires PostgreSQL integration database")
+
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.schema import CreateSchema, DropSchema
+
+    from app.core.database import Base, get_engine
+    from app.learning.models import Concept, ConceptEvidence, LearningEvent
+    from app.repositories.models import Repository, RepositoryVersion, Workspace
+
+    engine = get_engine()
+    schema = f"test_snapshot_{uuid4().hex}"
+    isolated = engine.execution_options(schema_translate_map={None: schema})
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(schema))
+    try:
+        Base.metadata.create_all(isolated)
+        factory = sessionmaker(isolated, expire_on_commit=False)
+        t1 = datetime(2026, 1, 1, tzinfo=UTC)
+        t2 = t1 + timedelta(days=5)
+        with factory.begin() as db:
+            workspace = Workspace(slug=f"snap-{uuid4().hex}")
+            db.add(workspace)
+            db.flush()
+            repo = Repository(
+                workspace_id=workspace.id,
+                source_kind="local",
+                source_key=f"test:{uuid4()}",
+                name="Snapshot isolation fixture",
+            )
+            db.add(repo)
+            db.flush()
+            concept = Concept(
+                id="functions",
+                name="Functions",
+                description="Group a callable unit of behavior.",
+                category="Programming",
+                aliases=[],
+            )
+            db.add(concept)
+            v1 = RepositoryVersion(repository_id=repo.id, commit_sha="1" * 40, published_at=t1)
+            v1_same = RepositoryVersion(
+                repository_id=repo.id, commit_sha="a" * 40, published_at=t1
+            )
+            v2 = RepositoryVersion(repository_id=repo.id, commit_sha="2" * 40, published_at=t2)
+            v_draft = RepositoryVersion(
+                repository_id=repo.id, commit_sha="3" * 40, published_at=None
+            )
+            db.add_all([v1, v1_same, v2, v_draft])
+            db.flush()
+            for ver in (v1, v2, v_draft):
+                db.add(
+                    ConceptEvidence(
+                        id=uuid4(),
+                        version_id=ver.id,
+                        concept_id="functions",
+                        path="src/app.py",
+                        start_line=1,
+                        end_line=2,
+                        explanation="Defines a function.",
+                        detection_method="syntax",
+                        confidence="direct",
+                    )
+                )
+            # Before v2 boundary: visible in v1 and v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t1 + timedelta(days=1),
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "before",
+                        "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+                    },
+                )
+            )
+            # Exact v2 published_at boundary: excluded from v1 (< next_published_at), visible in v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t2,
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "at-boundary",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                )
+            )
+            # After v2 boundary: excluded from v1, visible in v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t2 + timedelta(hours=1),
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "after",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                )
+            )
+            # Draft-only event.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v_draft.id,
+                    concept_id="functions",
+                    kind="explored",
+                    created_at=t2 + timedelta(days=1),
+                    details={},
+                )
+            )
+            db.flush()
+
+            old_act = contextual.knowledge_activity(db, v1)
+            assert old_act["states"]["functions"] == "practiced"
+            assert [a["details"]["answer"] for a in old_act["attempts"]] == ["before"]
+
+            cur_act = contextual.knowledge_activity(db, v2)
+            assert cur_act["states"]["functions"] == "demonstrated"
+            assert {a["details"]["answer"] for a in cur_act["attempts"]} == {
+                "before",
+                "at-boundary",
+                "after",
+            }
+
+            draft_act = contextual.knowledge_activity(db, v_draft)
+            assert draft_act["states"]["functions"] == "explored"
+            assert draft_act["attempts"] == []
+            assert [item["id"] for item in draft_act["recent"]] == ["functions"]
+    finally:
+        with engine.begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True, if_exists=True))
+
+
 @pytest.mark.parametrize(
     "outcomes,expected_state",
     [
