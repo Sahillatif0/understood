@@ -345,6 +345,14 @@ export function maskNonCodeLines(
         }
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
+          if (isFString && (escaped === "{" || escaped === "}")) {
+            // In Python f-strings, `\` does not escape `{` or `}`; do not swallow the brace.
+            pushChar(" ");
+            continue;
+          }
+          if (isFString && escaped === "N" && normalized[i + 2] === "{") {
+            ambiguous = true;
+          }
           pushChar(" ");
           if (escaped === "\n") {
             pushNewline();
@@ -429,6 +437,14 @@ export function maskNonCodeLines(
         }
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
+          if (isFString && (escaped === "{" || escaped === "}")) {
+            // In Python f-strings, `\` does not escape `{` or `}`; do not swallow the brace.
+            pushChar(ch, " ");
+            continue;
+          }
+          if (isFString && escaped === "N" && normalized[i + 2] === "{") {
+            ambiguous = true;
+          }
           pushChar(ch, " ");
           if (escaped === "\n") {
             // Line continuation inside Python string is ambiguous for single-line patterns.
@@ -525,6 +541,9 @@ export function maskNonCodeLines(
     let prevSigChar = "";
     let prevWord = "";
     let currentWord = "";
+    let lastClosedControlParen = false;
+    const parenIsControl: boolean[] = [];
+    const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
 
     const isWordChar = (c: string) => /[A-Za-z0-9_$]/.test(c);
     const flushWord = () => {
@@ -532,6 +551,7 @@ export function maskNonCodeLines(
         prevWord = currentWord;
         prevSigChar = currentWord[currentWord.length - 1];
         currentWord = "";
+        lastClosedControlParen = false;
       }
     };
     const isRegexStart = () => {
@@ -539,8 +559,11 @@ export function maskNonCodeLines(
       if (isWordChar(prevSigChar)) {
         return JS_REGEX_PREFIX_KEYWORDS.has(prevWord);
       }
+      if (prevSigChar === ")") {
+        // After `if (cond)`, `while (cond)`, `for (...)`, `with (...)`, `/` starts a regex.
+        return lastClosedControlParen;
+      }
       if (
-        prevSigChar === ")" ||
         prevSigChar === "]" ||
         prevSigChar === '"' ||
         prevSigChar === "'" ||
@@ -677,6 +700,27 @@ export function maskNonCodeLines(
           ambiguous = true;
         }
       }
+      if (ch === "<") {
+        flushWord();
+        if (next === ">") {
+          // JSX fragment open (<>).
+          ambiguous = true;
+        } else if (
+          /[A-Za-z_]/.test(next ?? "") &&
+          isRegexStart() &&
+          /^<[A-Za-z_][A-Za-z0-9_.-]*(?:\s|>|\/?>)/.test(
+            normalized.slice(i, i + 64),
+          )
+        ) {
+          // JSX opening tag in expression position (including unclosed open tags like `<div>It's don't`).
+          ambiguous = true;
+        }
+        prevSigChar = ch;
+        prevWord = "";
+        lastClosedControlParen = false;
+        pushChar(ch);
+        continue;
+      }
       if (ch === "/" && next === ">") {
         // JSX self-closing tag (e.g. <Input />).
         ambiguous = true;
@@ -689,6 +733,7 @@ export function maskNonCodeLines(
         }
         prevSigChar = "/";
         prevWord = "";
+        lastClosedControlParen = false;
         pushChar(ch);
         continue;
       }
@@ -720,6 +765,14 @@ export function maskNonCodeLines(
       } else {
         if (!/\s/.test(ch)) {
           flushWord();
+          if (ch === "(") {
+            parenIsControl.push(CONTROL_PAREN_KEYWORDS.has(prevWord));
+            lastClosedControlParen = false;
+          } else if (ch === ")") {
+            lastClosedControlParen = parenIsControl.pop() ?? false;
+          } else {
+            lastClosedControlParen = false;
+          }
           prevSigChar = ch;
           prevWord = "";
         } else {
@@ -848,13 +901,54 @@ function rebindsPythonVar(line: string, varName: string): boolean {
   const identRe = new RegExp(`(?<!\\.)\\b${escaped}\\b`);
   const targetIdentRe = new RegExp(`(?<!\\.)\\b${escaped}\\b(?!\\s*[.\\[])`);
 
-  // del job / del (job, other)
-  if (/^\s*del\s+/.test(line) && targetIdentRe.test(line)) {
+  // Walrus operator anywhere in statement/header: (job := ...)
+  if (new RegExp(`(?<!\\.)\\b${escaped}\\s*:=`).test(line)) {
     return true;
   }
 
+  // Strip compound-statement headers like `if job: count = 1` or `elif job: ...` or `while job: ...`
+  // so the condition variable is not confused with an assignment target or type annotation.
+  let stmt = line;
+  const headerMatch = /^\s*(?:if|elif|while)\b[^:]*:(.*)$/.exec(stmt);
+  if (headerMatch) {
+    stmt = headerMatch[1];
+    if (!stmt.trim()) return false;
+  }
+
+  // del job / del (job, other)
+  if (/^\s*del\s+/.test(stmt) && targetIdentRe.test(stmt)) {
+    return true;
+  }
+
+  // import job / import foo as job / from pkg import job / from pkg import foo as job
+  const importMatch = /^\s*(?:from\s+[\w.]+\s+)?import\s+(.+)$/.exec(stmt);
+  if (importMatch) {
+    for (const part of importMatch[1].split(",")) {
+      const cleaned = part.trim();
+      if (!cleaned) continue;
+      const asParts = cleaned.split(/\s+as\s+/);
+      const boundName = (asParts[1] ?? asParts[0]).trim();
+      if (boundName === varName || (!asParts[1] && boundName.split(".")[0] === varName)) {
+        return true;
+      }
+    }
+  }
+
+  // match/case pattern binding: `case job:`, `case [a, job]:`, `case {"k": job}:`, `case Foo(x=job):`, `case _ as job:`
+  const caseMatch = /^\s*case\s+(.+?)(?:\s+if\b[^:]*)?:/.exec(stmt);
+  if (caseMatch) {
+    const pattern = caseMatch[1];
+    // Remove class names before `(` and keyword arg names before `=`, then check bound identifiers.
+    const stripped = pattern
+      .replace(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*(?=\()/g, "")
+      .replace(/[A-Za-z_]\w*\s*(?==(?!=))/g, "");
+    if (targetIdentRe.test(stripped)) {
+      return true;
+    }
+  }
+
   // for job in ... / async for a, job in ...
-  const forMatch = /^\s*(?:async\s+)?for\s+(.+?)\s+in\b/.exec(line);
+  const forMatch = /^\s*(?:async\s+)?for\s+(.+?)\s+in\b/.exec(stmt);
   if (forMatch && targetIdentRe.test(forMatch[1])) {
     return true;
   }
@@ -862,12 +956,12 @@ function rebindsPythonVar(line: string, varName: string): boolean {
   // with ... as job: / except ... as job:
   const asRe = /\bas\s+([^:]+?)(?:,|:|$)/g;
   let asMatch: RegExpExecArray | null;
-  while ((asMatch = asRe.exec(line)) !== null) {
+  while ((asMatch = asRe.exec(stmt)) !== null) {
     if (targetIdentRe.test(asMatch[1])) return true;
   }
 
   // Walrus operator: (job := ...)
-  if (new RegExp(`(?<!\\.)\\b${escaped}\\s*:=`).test(line)) {
+  if (new RegExp(`(?<!\\.)\\b${escaped}\\s*:=`).test(stmt)) {
     return true;
   }
 
@@ -875,8 +969,8 @@ function rebindsPythonVar(line: string, varName: string): boolean {
   // while skipping keyword arguments inside (...) and comparisons (==, !=, <=, >=, :=).
   let parenDepth = 0;
   let segmentStart = 0;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
+  for (let i = 0; i < stmt.length; i++) {
+    const ch = stmt[i];
     if (ch === "(") {
       parenDepth++;
       continue;
@@ -891,8 +985,8 @@ function rebindsPythonVar(line: string, varName: string): boolean {
     }
     if (ch !== "=" || parenDepth !== 0) continue;
 
-    const prev = line[i - 1] ?? "";
-    const next = line[i + 1] ?? "";
+    const prev = stmt[i - 1] ?? "";
+    const next = stmt[i + 1] ?? "";
     if (next === "=") {
       i++;
       continue;
@@ -901,7 +995,7 @@ function rebindsPythonVar(line: string, varName: string): boolean {
       continue;
     }
 
-    let lhs = line.slice(segmentStart, i).trim();
+    let lhs = stmt.slice(segmentStart, i).trim();
     // Handle augmented assignment operators (+=, -=, *=, etc.)
     lhs = lhs.replace(/(?:\*\*|\/\/|>>|<<|[+\-*/%&|^])$/, "").trim();
     // Handle type annotation (job: Job = ...)
@@ -916,6 +1010,40 @@ function rebindsPythonVar(line: string, varName: string): boolean {
   }
 
   return false;
+}
+
+function joinPythonLogicalStatements(lines: string[]): string[] {
+  const statements: string[] = [];
+  let buffer = "";
+  let depth = 0;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const continues = buffer.length > 0;
+    buffer = continues ? `${buffer} ${trimmed}` : trimmed;
+
+    for (const ch of trimmed) {
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") {
+        depth = Math.max(0, depth - 1);
+      }
+    }
+
+    const trailingBackslash = /\\$/.test(trimmed);
+    if (trailingBackslash) {
+      buffer = buffer.slice(0, -1).trimEnd();
+      continue;
+    }
+
+    if (depth === 0) {
+      statements.push(buffer);
+      buffer = "";
+    }
+  }
+  if (buffer) statements.push(buffer);
+  return statements;
 }
 
 function buildSettingsGateFill(
@@ -1006,6 +1134,11 @@ function buildSettingsGateFill(
     let enteredNestedOnLine = false;
     if (i > tryLineIndex && nestedFuncDepth === undefined && JS_FUNC_BOUNDARY_RE.test(line)) {
       enteredNestedOnLine = true;
+    }
+    // Multiline implicit arrow (e.g. `const run = async () =>\n  await fetch(API_URL)`):
+    // decline conservatively rather than attributing the arrow body's fetch to the try block.
+    if (i > tryLineIndex && nestedFuncDepth === undefined && /=>\s*$/.test(line)) {
+      return undefined;
     }
 
     const fetchMatch =
@@ -1348,8 +1481,8 @@ function buildJob202Fill(
   if (
     JOB_ANY_STATUS_RE.test(beforeBlank) ||
     JOB_ANY_STATUS_RE.test(afterBlank) ||
-    /\b202\b/.test(beforeBlank) ||
-    /\b202\b/.test(afterBlank)
+    /202/.test(beforeBlank) ||
+    /202/.test(afterBlank)
   ) {
     return undefined;
   }
@@ -1480,12 +1613,17 @@ function buildClaimWorkFill(
   if (statusIndent !== lockIndent) {
     return undefined;
   }
+  const interveningLines: string[] = [];
   for (let i = lockHit.index + 1; i < statusHit.index; i++) {
     const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
     if (lineIndent(line) < lockIndent) return undefined;
     if (PY_DEF_RE.test(line) || PY_CLASS_RE.test(line)) return undefined;
     if (rebindsPythonVar(line, lockedVar)) return undefined;
+    interveningLines.push(line);
+  }
+  for (const stmt of joinPythonLogicalStatements(interveningLines)) {
+    if (rebindsPythonVar(stmt, lockedVar)) return undefined;
   }
 
   const spanStartLine = item.start_line + lockHit.index;

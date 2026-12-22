@@ -1118,3 +1118,104 @@ test("JS/TS lexer rejects ambiguous regex literals and JSX tags while allowing d
   assert.equal(ok?.variant, "string-normalization");
   assert.equal(ok?.startLine, 11);
 });
+
+test("re-review regressions: f-string backslash brace, claim-work multiline/match/import, if job: count = 1, implicit arrow, if-regex, unclosed JSX, HTTP202", () => {
+  // 1. Python f-string backslash before `{` must NOT swallow `{` and expose nested quoted code.
+  const fstringBackslashBrace = 'msg = f"\\{d["return sum(values)"]}"';
+  assert.equal(maskNonCodeLines(fstringBackslashBrace, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_fs1", "a.py", fstringBackslashBrace), parsers),
+    undefined,
+  );
+  const fstringTripleBackslash = 'msg = f"""\\{d["status_code=202"]}"""\ndef run():\n    return Handle(job_id=job.id)';
+  assert.equal(maskNonCodeLines(fstringTripleBackslash, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_fs2", "jobs.py", fstringTripleBackslash), parsers),
+    undefined,
+  );
+
+  // 2. claim-work rejects multiline unpacking, match/case bindings, and import rebinding.
+  const rebindCases = [
+    // Multiline tuple unpacking
+    'job = query.with_for_update().first()\n(\n    a,\n    job,\n) = get_pair()\njob.status = "running"',
+    // Backslash continuation unpacking
+    'job = query.with_for_update().first()\na, \\\n    job = get_pair()\njob.status = "running"',
+    // match / case simple binding
+    'job = query.with_for_update().first()\nmatch state:\n    case job:\n        pass\njob.status = "running"',
+    // match / case class pattern binding
+    'job = query.with_for_update().first()\nmatch state:\n    case Wrapper(item=job):\n        pass\njob.status = "running"',
+    // import / from import rebinding
+    'job = query.with_for_update().first()\nimport job\njob.status = "running"',
+    'job = query.with_for_update().first()\nfrom models import other as job\njob.status = "running"',
+  ];
+  for (let i = 0; i < rebindCases.length; i++) {
+    assert.equal(
+      buildFillCodeExercise(ev(`rr_cw_bad_${i}`, "worker.py", rebindCases[i]), parsers),
+      undefined,
+      `Expected claim-work case ${i} to be rejected:\n${rebindCases[i]}`,
+    );
+  }
+
+  // And must NOT falsely reject `if job: count = 1`.
+  const validIfJobCount = [
+    "job = query.with_for_update().first()",
+    "if job: count = 1",
+    'job.status = "running"',
+  ].join("\n");
+  const okClaim = buildFillCodeExercise(
+    ev("rr_cw_ok", "worker.py", validIfJobCount, 50, 52),
+    parsers,
+  );
+  assert.equal(okClaim?.variant, "claim-work");
+  assert.equal(okClaim?.startLine, 52);
+
+  // 3. settings-gate rejects multiline implicit arrow inside try block.
+  const multilineImplicitArrow = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    "  const run = async () =>",
+    "    await fetch(API_URL);",
+    "  return run;",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("rr_sg1", "send.ts", multilineImplicitArrow), parsers),
+    undefined,
+  );
+
+  // 4. JS regex literal after if-condition `)` is marked ambiguous.
+  const ifRegex = [
+    "if (cond) /foo/.test(x);",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(ifRegex, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_rx1", "a.ts", ifRegex), parsers),
+    undefined,
+  );
+
+  // 5. Unclosed JSX open tag with paired apostrophes is marked ambiguous.
+  const unclosedJsx = [
+    "const el = <div title=\"a\">It's fine and don't worry",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(unclosedJsx, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_jsx1", "a.tsx", unclosedJsx), parsers),
+    undefined,
+  );
+
+  // 6. job-202 summary `HTTP202` leaks answer and must be rejected.
+  const http202Summary = [
+    '@router.post("/run", status_code=202, summary="HTTP202")',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("rr_j1", "jobs.py", http202Summary), parsers),
+    undefined,
+  );
+});
