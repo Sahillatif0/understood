@@ -37,8 +37,11 @@ individual test suite does not establish that the whole plan is complete.
 - Project purpose and selected architecture components now offer contextual
   Ask entry points. They carry the current depth and a source preference when
   relevant evidence is available. The existing Ask bridge preserves drafts;
-  browser verification of the new entry points remains outstanding. Check the
-  change view and complete its contextual Ask flow as well.
+  browser verification of the new entry points remains outstanding. Change
+  cards can now prepare a question about evidence in the active snapshot, with
+  the chosen depth and source preference. A unit check verifies that evidence
+  from a different snapshot is not selected. Asking directly from evidence in
+  a different snapshot and browser verification remain outstanding.
 - Prior work identified missing topic-specific interactive visuals. Check the
   current implementation and complete the missing lesson-specific flows.
 - A requirement-by-requirement audit of the complete plan has not yet been
