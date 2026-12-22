@@ -722,7 +722,11 @@ function FunctionTrace({
           <span aria-hidden="true">← </span>Previous
         </button>
         <span>
-          Source step {selected + 1} of {ordered.length}
+          <span className="sr-only">Source step </span>
+          {selected + 1}
+          <span className="sr-only"> of </span>
+          <span aria-hidden="true"> / </span>
+          {ordered.length}
         </span>
         <button
           type="button"
