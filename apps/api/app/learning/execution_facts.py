@@ -9,6 +9,7 @@ scope rules.
 from __future__ import annotations
 
 import ast
+import math
 from typing import Any, Literal
 
 ExecutionFactKind = Literal["comprehension_filter", "sum_return"]
@@ -44,6 +45,11 @@ _CONTROL_NODES = (
     ast.Match,
 )
 
+_CONDITIONAL_EXPR_NODES = (
+    ast.BoolOp,
+    ast.IfExp,
+)
+
 _COMPREHENSION_NODES = (
     ast.ListComp,
     ast.SetComp,
@@ -63,6 +69,19 @@ _DISALLOWED_EXPR_NODES = (
     ast.DictComp,
     ast.GeneratorExp,
 )
+
+_DYNAMIC_SHADOW_CALLS = frozenset(
+    {"exec", "eval", "globals", "locals", "vars", "setattr", "delattr", "__import__"}
+)
+
+
+def ast_lines(source_text: str) -> list[str]:
+    """Split source text using only Python AST line terminators (CRLF, LF, CR)."""
+    normalized = source_text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _is_valid_line_number(value: object) -> bool:
@@ -144,17 +163,46 @@ def _all_param_names_ordered(args: ast.arguments) -> list[str]:
     return names
 
 
+def _outer_arg_expressions(args: ast.arguments) -> list[ast.AST]:
+    """Return AST subtrees of function/lambda arguments evaluated in the enclosing scope."""
+    items: list[ast.AST] = []
+    items.extend(args.defaults)
+    items.extend(default for default in args.kw_defaults if default is not None)
+    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+        if arg.annotation is not None:
+            items.append(arg.annotation)
+    if args.vararg is not None and args.vararg.annotation is not None:
+        items.append(args.vararg.annotation)
+    if args.kwarg is not None and args.kwarg.annotation is not None:
+        items.append(args.kwarg.annotation)
+    return items
+
+
 def _collect_bound_names_in_statements(statements: list[ast.stmt]) -> set[str]:
-    """Collect names bound directly within a scope's statements (without descending into defs)."""
+    """Collect names bound directly in a scope, including walrus targets in outer expressions."""
     names: set[str] = set()
     stack: list[ast.AST] = list(statements)
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             names.add(node.name)
-            # Do not descend into child function/class bodies when checking this scope's bindings.
+            # Decorators, defaults, and annotations execute in the enclosing scope.
+            stack.extend(node.decorator_list)
+            stack.extend(_outer_arg_expressions(node.args))
+            if node.returns is not None:
+                stack.append(node.returns)
+            continue
+        if isinstance(node, ast.ClassDef):
+            names.add(node.name)
+            # Decorators, bases, and metaclass keywords execute in the enclosing scope.
+            stack.extend(node.decorator_list)
+            stack.extend(node.bases)
+            stack.extend(node.keywords)
             continue
         if isinstance(node, ast.Lambda):
+            # Lambda defaults execute in the enclosing scope; lambda body does not.
+            stack.extend(node.args.defaults)
+            stack.extend(default for default in node.args.kw_defaults if default is not None)
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
@@ -162,6 +210,9 @@ def _collect_bound_names_in_statements(statements: list[ast.stmt]) -> set[str]:
                     continue
                 bound = alias.asname or alias.name.split(".", 1)[0]
                 names.add(bound)
+            continue
+        if isinstance(node, ast.TypeAlias):
+            names.add(node.name.id)
             continue
         if isinstance(node, ast.Assign):
             for target in node.targets:
@@ -191,6 +242,60 @@ def _collect_bound_names_in_statements(statements: list[ast.stmt]) -> set[str]:
     return names
 
 
+def _has_dynamic_sum_shadow(statements: list[ast.stmt]) -> bool:
+    """Detect constructs that may dynamically shadow or remove built-in ``sum``."""
+    stack: list[ast.AST] = list(statements)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack.extend(node.decorator_list)
+            stack.extend(_outer_arg_expressions(node.args))
+            if node.returns is not None:
+                stack.append(node.returns)
+            continue
+        if isinstance(node, ast.ClassDef):
+            stack.extend(node.decorator_list)
+            stack.extend(node.bases)
+            stack.extend(node.keywords)
+            continue
+        if isinstance(node, ast.Lambda):
+            stack.extend(node.args.defaults)
+            stack.extend(default for default in node.args.kw_defaults if default is not None)
+            continue
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _DYNAMIC_SHADOW_CALLS:
+                return True
+        if isinstance(node, ast.Delete):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "sum":
+                    return True
+                if (
+                    isinstance(target, ast.Attribute)
+                    and target.attr == "sum"
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id in {"builtins", "__builtins__"}
+                ):
+                    return True
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if (
+                    isinstance(target, ast.Attribute)
+                    and target.attr == "sum"
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id in {"builtins", "__builtins__"}
+                ):
+                    return True
+                if (
+                    isinstance(target, ast.Subscript)
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id == "__builtins__"
+                ):
+                    return True
+        stack.extend(ast.iter_child_nodes(node))
+    return False
+
+
 def _contains_disallowed_expr(node: ast.AST) -> bool:
     for child in ast.walk(node):
         if isinstance(child, _DISALLOWED_EXPR_NODES):
@@ -200,27 +305,38 @@ def _contains_disallowed_expr(node: ast.AST) -> bool:
 
 def _is_numeric_literal(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant):
-        return isinstance(node.value, (int, float)) and not isinstance(node.value, bool)
+        return (
+            isinstance(node.value, (int, float))
+            and not isinstance(node.value, bool)
+            and math.isfinite(node.value)
+        )
     if (
         isinstance(node, ast.UnaryOp)
         and isinstance(node.op, (ast.UAdd, ast.USub))
         and isinstance(node.operand, ast.Constant)
     ):
-        return isinstance(node.operand.value, (int, float)) and not isinstance(
-            node.operand.value, bool
+        return (
+            isinstance(node.operand.value, (int, float))
+            and not isinstance(node.operand.value, bool)
+            and math.isfinite(node.operand.value)
         )
     return False
 
 
 def _numeric_literal_value(node: ast.AST) -> int | float:
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        if not math.isfinite(node.value):
+            raise ValueError("Non-finite numeric literal")
         return node.value
     if (
         isinstance(node, ast.UnaryOp)
         and isinstance(node.operand, ast.Constant)
         and isinstance(node.operand.value, (int, float))
     ):
-        return -node.operand.value if isinstance(node.op, ast.USub) else node.operand.value
+        value = -node.operand.value if isinstance(node.op, ast.USub) else node.operand.value
+        if not math.isfinite(value):
+            raise ValueError("Non-finite numeric literal")
+        return value
     raise ValueError("Not a numeric literal")
 
 
@@ -228,6 +344,8 @@ def _parse_safe_literal(node: ast.AST) -> tuple[bool, bool | int | float | str |
     if isinstance(node, ast.Constant) and (
         node.value is None or isinstance(node.value, (bool, int, float, str))
     ):
+        if isinstance(node.value, float) and not math.isfinite(node.value):
+            return False, None
         return True, node.value
     if _is_numeric_literal(node):
         return True, _numeric_literal_value(node)
@@ -295,10 +413,8 @@ def _parse_simple_predicate(node: ast.AST, target_name: str) -> dict[str, Any] |
     return None
 
 
-def _walk_scopes(
-    module: ast.Module,
-):
-    """Yield AST nodes with enclosing scope and control-flow depth metadata."""
+def _walk_scopes(module: ast.Module):
+    """Yield AST nodes with accurate Python enclosing scope and control-flow depth metadata."""
 
     def _visit(
         node: ast.AST,
@@ -310,39 +426,65 @@ def _walk_scopes(
     ):
         yield node, functions, classes, control_depth, comp_depth, lambda_depth
 
-        next_functions = functions
-        next_classes = classes
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # Decorators, defaults, and annotations execute in the enclosing scope.
+            outer_nodes = [
+                *node.decorator_list,
+                *_outer_arg_expressions(node.args),
+                *((node.returns,) if node.returns is not None else ()),
+                *getattr(node, "type_params", ()),
+            ]
+            for child in outer_nodes:
+                yield from _visit(
+                    child, functions, classes, control_depth, comp_depth, lambda_depth
+                )
+            # Only the body executes inside the function scope.
+            next_functions = (*functions, node)
+            for stmt in node.body:
+                yield from _visit(stmt, next_functions, classes, 0, 0, 0)
+            return
+
+        if isinstance(node, ast.ClassDef):
+            # Decorators, bases, and keywords execute in the enclosing scope.
+            outer_nodes = [
+                *node.decorator_list,
+                *node.bases,
+                *node.keywords,
+                *getattr(node, "type_params", ()),
+            ]
+            for child in outer_nodes:
+                yield from _visit(
+                    child, functions, classes, control_depth, comp_depth, lambda_depth
+                )
+            next_classes = (*classes, node)
+            for stmt in node.body:
+                yield from _visit(stmt, functions, next_classes, 0, 0, 0)
+            return
+
+        if isinstance(node, ast.Lambda):
+            # Defaults execute in the enclosing scope; body executes inside the lambda.
+            outer_nodes = [
+                *node.args.defaults,
+                *(d for d in node.args.kw_defaults if d is not None),
+            ]
+            for child in outer_nodes:
+                yield from _visit(
+                    child, functions, classes, control_depth, comp_depth, lambda_depth
+                )
+            yield from _visit(
+                node.body, functions, classes, control_depth, comp_depth, lambda_depth + 1
+            )
+            return
+
         next_control = control_depth
         next_comp = comp_depth
-        next_lambda = lambda_depth
-
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            next_functions = (*functions, node)
-            # Function body resets control/comp/lambda depth relative to outer scope.
-            next_control = 0
-            next_comp = 0
-            next_lambda = 0
-        elif isinstance(node, ast.ClassDef):
-            next_classes = (*classes, node)
-            next_control = 0
-            next_comp = 0
-            next_lambda = 0
-        elif isinstance(node, _CONTROL_NODES):
+        if isinstance(node, (*_CONTROL_NODES, *_CONDITIONAL_EXPR_NODES)):
             next_control += 1
         elif isinstance(node, _COMPREHENSION_NODES):
             next_comp += 1
-        elif isinstance(node, ast.Lambda):
-            next_lambda += 1
 
         for child in ast.iter_child_nodes(node):
-            yield from _visit(
-                child,
-                next_functions,
-                next_classes,
-                next_control,
-                next_comp,
-                next_lambda,
-            )
+            yield from _visit(child, functions, classes, next_control, next_comp, lambda_depth)
 
     yield from _visit(module, (), (), 0, 0, 0)
 
@@ -352,6 +494,56 @@ def _function_has_scope_escape(func: ast.FunctionDef) -> bool:
         if isinstance(node, (ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFrom)):
             return True
     return False
+
+
+def _direct_comp_statement(statements: list[ast.stmt], comp: ast.ListComp) -> ast.stmt | None:
+    """Return the statement directly returning or assigning ``comp``, if any."""
+    for stmt in statements:
+        if isinstance(stmt, ast.Return) and stmt.value is comp:
+            return stmt
+        if (
+            isinstance(stmt, ast.Assign)
+            and stmt.value is comp
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+        ):
+            return stmt
+        if (
+            isinstance(stmt, ast.AnnAssign)
+            and stmt.value is comp
+            and isinstance(stmt.target, ast.Name)
+        ):
+            return stmt
+    return None
+
+
+def _preceding_statements_are_clean(statements: list[ast.stmt], target_name: str) -> bool:
+    """Reject module-level preceding control flow, calls, or rebinding of ``target_name``."""
+    for stmt in statements:
+        if _is_docstring_stmt(stmt):
+            continue
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            if any(alias.name == "*" for alias in stmt.names):
+                return False
+            for alias in stmt.names:
+                bound = alias.asname or alias.name.split(".", 1)[0]
+                if bound == target_name:
+                    return False
+            continue
+        if isinstance(stmt, _CONTROL_NODES):
+            return False
+        if isinstance(stmt, ast.Delete):
+            return False
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if stmt.name == target_name:
+                return False
+            continue
+        if isinstance(stmt, ast.Expr):
+            # Reject arbitrary preceding expression statements (e.g. mutating calls).
+            return False
+        if target_name in _collect_bound_names_in_statements([stmt]):
+            return False
+    return True
 
 
 def _match_comprehension_filter(
@@ -406,6 +598,23 @@ def _match_comprehension_filter(
         return None
     if not isinstance(gen.iter, ast.Name) or gen.iter.id == gen.target.id:
         return None
+
+    # Require the comprehension to be a direct unconditional return or simple assignment,
+    # with no earlier control flow, side-effecting statements, or iterable rebinding.
+    if enclosing_fn is not None:
+        containing = _direct_comp_statement(enclosing_fn.body, node)
+        if containing is None:
+            return None
+        non_doc_stmts = [stmt for stmt in enclosing_fn.body if not _is_docstring_stmt(stmt)]
+        if non_doc_stmts != [containing]:
+            return None
+    else:
+        containing = _direct_comp_statement(module.body, node)
+        if containing is None:
+            return None
+        idx = module.body.index(containing)
+        if not _preceding_statements_are_clean(module.body[:idx], gen.iter.id):
+            return None
 
     target_name = gen.target.id
     if _contains_disallowed_expr(node.elt):
@@ -526,6 +735,8 @@ def _match_sum_return(
         return None
     if "sum" in _collect_bound_names_in_statements(module.body):
         return None
+    if _has_dynamic_sum_shadow(module.body):
+        return None
 
     matches: list[tuple[ast.Return, ast.FunctionDef]] = []
 
@@ -560,6 +771,8 @@ def _match_sum_return(
     if "sum" in _param_names(fn.args):
         return None
     if "sum" in _collect_bound_names_in_statements(fn.body):
+        return None
+    if _has_dynamic_sum_shadow(fn.body):
         return None
 
     # Reject conditional paths or side-effecting statements before/alongside the return.
@@ -704,7 +917,7 @@ def extract_execution_fact(
         return None
     if start_line > end_line:
         return None
-    total_lines = len(source_text.splitlines())
+    total_lines = len(ast_lines(source_text))
     if end_line > total_lines:
         return None
     if focus_line is not None:
