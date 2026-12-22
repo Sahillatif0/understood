@@ -14,7 +14,7 @@ from app.intelligence.context_compiler import compile_context
 from app.intelligence.generation import _object
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.repository_facts import build_repository_facts
-from app.learning.execution_facts import extract_execution_fact
+from app.learning.execution_facts import ast_lines, extract_execution_fact
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
@@ -421,6 +421,11 @@ def validate_feedback(raw, criteria, evidence):
 
 
 def _evidence(db, version, concept_id, path, line):
+    evidence, rows, _ = _evidence_with_sources(db, version, concept_id, path, line)
+    return evidence, rows
+
+
+def _evidence_with_sources(db, version, concept_id, path, line):
     start = select(ConceptEvidence).where(
         ConceptEvidence.version_id == version.id, ConceptEvidence.concept_id == concept_id
     )
@@ -561,24 +566,20 @@ def _evidence(db, version, concept_id, path, line):
         raise fail(
             404, "concept_evidence_missing", "Indexed source for this concept is unavailable."
         )
-    return evidence, rows
+    return evidence, rows, source_by_path
 
 
-def _selected_execution_fact(db, version, concept_id, evidence, rows, path, line):
+def _selected_execution_fact(full_source, concept_id, evidence, rows, path, line):
     selected = rows[0]
     first_evidence = evidence[0]
     if path is not None and path != selected.path:
         return None
     if line is not None and not (selected.start_line <= line <= selected.end_line):
         return None
-    if first_evidence.get("partial"):
+    if first_evidence.get("partial") or not isinstance(full_source, str):
         return None
-    full_source = db.scalar(
-        select(SourceFile.text).where(
-            SourceFile.version_id == version.id,
-            SourceFile.path == selected.path,
-        )
-    )
+    if len(full_source.splitlines()) != len(ast_lines(full_source)):
+        return None
     fact = extract_execution_fact(
         full_source,
         path=selected.path,
@@ -605,8 +606,10 @@ def lesson_context(
     concept = db.get(Concept, concept_id)
     if not concept:
         raise fail(404, "concept_not_found", "This concept does not exist.")
-    evidence, rows = _evidence(db, version, concept_id, path, line)
-    execution_fact = _selected_execution_fact(db, version, concept_id, evidence, rows, path, line)
+    evidence, rows, source_by_path = _evidence_with_sources(db, version, concept_id, path, line)
+    execution_fact = _selected_execution_fact(
+        source_by_path.get(rows[0].path), concept_id, evidence, rows, path, line
+    )
     payload = {
         "concept": {"name": concept.name, "description": concept.description},
         "depth": depth,
