@@ -17,6 +17,7 @@ from app.intelligence.repository_facts import build_repository_facts
 from app.learning.execution_facts import ast_lines, extract_execution_fact
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
+from app.learning.offline_guidance import offline_guidance
 from app.learning.taxonomy import ALIASES
 from app.mastery.scheduling import review_interval
 from app.repositories.models import Repository, RepositoryVersion, SourceFile
@@ -765,9 +766,14 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     outline_why, outline_alternatives, outline_what_if = _outline_extras(
         concept.id, evidence[0]["path"], evidence[0]["start_line"]
     )
+    general = offline_guidance(
+        concept.id, depth, CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[0]
+    )
     outline = {
         "definition": concept.description,
-        "explanation": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[0],
+        "explanation": general["explanation"],
+        "misconceptions": general["misconceptions"],
+        "tradeoffs": general["tradeoffs"],
         "why": outline_why,
         "example": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[1],
         "observation": evidence[0]["observation"],
