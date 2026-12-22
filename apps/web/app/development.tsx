@@ -519,15 +519,19 @@ export function DevelopmentBrief({
                 {groups.map((group, index) => {
                   const annotation = model?.annotations[group.id];
                   return (
-                    <section className="fg-change-group" key={group.id}>
+                    <section
+                      className="fg-change-group"
+                      id={`change-group-${group.id}`}
+                      key={group.id}
+                    >
                       {index === 0 && indexedDay && (
                         <time className="fg-change-date">{indexedDay}</time>
                       )}
-                      <p className="fg-kicker">{kinds[group.kind]}</p>
-                      {index > 0 && <h3>{group.title}</h3>}
-                      {index > 0 && (
-                        <p>{annotation?.what_changed ?? metadata(group)}</p>
-                      )}
+                      <p className="fg-kicker">
+                        {kinds[group.kind] ?? "Implementation changes"}
+                      </p>
+                      <h3>{changeTitle(group)}</h3>
+                      <p>{annotation?.what_changed ?? metadata(group)}</p>
                       <GroupDetail
                         group={group}
                         annotation={annotation}
