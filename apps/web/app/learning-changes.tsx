@@ -90,6 +90,12 @@ export type LearningChangesProps = {
   openCapability?: (versionId: string, capabilityId: string) => void;
   /** Open a concept lesson grounded in a specific snapshot evidence location. */
   studyConcept?: (versionId: string, focus: LessonFocus) => void;
+  /** Prepare an Ask question against the active snapshot's source evidence. */
+  askSource?: (
+    question: string,
+    depth: Depth,
+    source: { path: string; line: number },
+  ) => void;
   /** Open a guided filter-reversal lesson from the comparison. */
   teach?: (lesson: FilterLesson) => void;
   /** Optional navigation to the full Changes diff view. */
@@ -426,6 +432,7 @@ export function LearningChanges({
   openSource,
   openCapability,
   studyConcept,
+  askSource,
   teach,
   openChanges,
   openLearningPath,
@@ -953,6 +960,9 @@ export function LearningChanges({
                 );
                 const hasGroundedAnnotation = Boolean(annotation);
                 const citations = group.evidence.slice(0, 4);
+                const askEvidence = group.evidence.find(
+                  (item) => item.version_id === current.id,
+                );
                 const files = presentation.files.slice(0, 4);
 
                 return (
@@ -1217,6 +1227,24 @@ export function LearningChanges({
                       <div className="learn-changes-link-group">
                         <h4>Source evidence</h4>
                         <div className="learn-changes-chip-list">
+                          {askSource && askEvidence && (
+                            <button
+                              type="button"
+                              className="learn-changes-link-btn"
+                              onClick={() =>
+                                askSource(
+                                  `Explain the ${askEvidence.side} source for ${title} in this snapshot. What can it establish?`,
+                                  activeDepth,
+                                  {
+                                    path: askEvidence.path,
+                                    line: askEvidence.start_line,
+                                  },
+                                )
+                              }
+                            >
+                              Ask about {askEvidence.side} source
+                            </button>
+                          )}
                           {citations.length > 0
                             ? citations.map((citation) => (
                                 <button

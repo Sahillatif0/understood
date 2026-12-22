@@ -1762,6 +1762,12 @@ function ProjectExperience({
                   else openSnapshotCapability(revision, id);
                 }}
                 studyConcept={study}
+                askSource={(question, depth, source) => {
+                  setLessonReturn(undefined);
+                  setLessonQuestion({ question, depth, source });
+                  setAtlasView("ask");
+                  setTab("Today");
+                }}
                 teach={teach}
                 openChanges={() => setTab("Changes")}
                 openLearningPath={back}
