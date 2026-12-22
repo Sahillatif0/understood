@@ -552,21 +552,27 @@ export function DevelopmentBrief({
                 })}
                 {options.filter((item) => item.id !== target).length > 0 && (
                   <section className="fg-related">
-                    <h3>Related snapshots</h3>
+                    <h3>Compare with another baseline</h3>
                     <div>
                       {options
                         .filter((item) => item.id !== target)
                         .slice(0, 3)
-                        .map((item) => (
-                          <button
-                            type="button"
-                            className="action"
-                            key={item.id}
-                            onClick={() => chooseBaseline(item.id)}
-                          >
-                            {revisionLabel(item, true)}
-                          </button>
-                        ))}
+                        .map((item) => {
+                          const isActive = item.id === data.baseline_id;
+                          return (
+                            <button
+                              type="button"
+                              className={
+                                isActive ? "action fg-primary" : "action"
+                              }
+                              aria-pressed={isActive}
+                              key={item.id}
+                              onClick={() => chooseBaseline(item.id)}
+                            >
+                              {revisionLabel(item, true)}
+                            </button>
+                          );
+                        })}
                     </div>
                   </section>
                 )}
