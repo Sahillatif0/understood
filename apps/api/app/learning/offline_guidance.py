@@ -181,3 +181,89 @@ def offline_guidance(concept_id: str, depth: str, description: str) -> dict:
         "misconceptions": [misconception],
         "tradeoffs": [tradeoff],
     }
+
+
+# Detailed example, technical example (simple falls back to CONCEPT_GUIDANCE).
+DEPTH_EXAMPLES: dict[str, tuple[str, str]] = {
+    "functions": (
+        "def total(prices): return sum(prices) takes a list argument and returns its sum.",
+        "Compare pure functions that depend only on inputs with ones that mutate shared state or raise.",
+    ),
+    "modules": (
+        "from dates import format_iso imports a single name from another module file.",
+        "Inspect top-level code in an imported module to distinguish declarations from import-time side effects.",
+    ),
+    "classes": (
+        "class Cart stores self.items per instance and exposes add() and total() methods.",
+        "Check __init__, attribute mutations, and method dispatch to verify instance invariants.",
+    ),
+    "async": (
+        "row = await db.fetch(query) suspends the coroutine until the database call completes.",
+        "Distinguish nonblocking awaits from CPU-bound or synchronous I/O that blocks the event loop.",
+    ),
+    "closures": (
+        "def make_limit(n): return lambda x: x > n returns a function retaining n.",
+        "Late binding captures the cell reference, not a snapshot of the variable's earlier value.",
+    ),
+    "exceptions": (
+        "try: open(path) except FileNotFoundError: return None handles a specific missing-file error.",
+        "Verify handler ordering, finally cleanup, and whether re-raising preserves the original traceback.",
+    ),
+    "type-annotations": (
+        "def greet(name: str) -> str documents input and return types for readers and checkers.",
+        "Separate static type-checker guarantees from runtime validation layers such as Pydantic.",
+    ),
+    "inheritance": (
+        "class EmailNotice(Notice) inherits send() and overrides format_body() for email output.",
+        "Trace method resolution order (MRO) and super() calls to see which implementation runs.",
+    ),
+    "comprehensions": (
+        "[n for n in nums if n > 0] iterates nums, keeps positive values, and returns a new list.",
+        "Compare eager list allocation against generator expressions that yield items lazily.",
+    ),
+    "context-managers": (
+        "with open(path) as handle: data = handle.read() guarantees close() runs when leaving the block.",
+        "Check __exit__ return values: returning a truthy value suppresses the raised exception.",
+    ),
+    "generators": (
+        "def rows(stream): for line in stream: yield parse(line) produces one parsed item per next().",
+        "Inspect StopIteration exhaustion, generator cleanup on close(), and deferred exception timing.",
+    ),
+    "decorators": (
+        "@log_calls above def save(): passes save to log_calls and binds the returned callable.",
+        "Stacked decorators evaluate bottom-up at definition time; check functools.wraps for metadata.",
+    ),
+    "http-routing": (
+        "@app.get('/items') maps HTTP GET requests for /items to the list_items handler.",
+        "Check path precedence, parameter parsing, and middleware wrapping around the route handler.",
+    ),
+    "dependency-injection": (
+        "def list_users(db=Depends(get_db)) receives a session supplied by the framework.",
+        "Verify dependency lifetime (per-request vs singleton) and teardown order after responses.",
+    ),
+    "component-composition": (
+        "<Page><SearchForm /><ResultList items={items} /></Page> passes data downward via props.",
+        "Check key stability, prop identity, and re-render boundaries when parent state updates.",
+    ),
+    "state-management": (
+        "const [query, setQuery] = useState('') preserves input text across renders.",
+        "Batched updates apply on the next render; derived values rarely need duplicated state.",
+    ),
+    "react-effects": (
+        "useEffect(() => { const id = setInterval(tick, 1000); return () => clearInterval(id); }, []).",
+        "Check dependency completeness, stale closures, and idempotent cleanup under strict replay.",
+    ),
+    "dependency-management": (
+        "A lockfile pins exact versions matching ranges declared in pyproject.toml or package.json.",
+        "Trace transitive dependencies, version conflicts, and platform markers during resolution.",
+    ),
+}
+
+
+def offline_example(concept_id: str, depth: str, fallback: str) -> str:
+    """Return a depth-specific general example without claiming project execution."""
+    entry = DEPTH_EXAMPLES.get(concept_id)
+    if not entry:
+        return fallback
+    detailed, technical = entry
+    return {"simple": fallback, "detailed": detailed, "technical": technical}.get(depth, fallback)
