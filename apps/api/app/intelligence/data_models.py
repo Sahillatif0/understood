@@ -250,8 +250,10 @@ _JS_FIELD = re.compile(
 _JS_REF = re.compile(r"\bref\s*:\s*['\"`](?P<target>[A-Za-z_][\w.-]*)['\"`]")
 
 
-def _extract_brace_fields(lines: list[str], start_line: int, limit: int = 12) -> tuple[list[dict], list[str]]:
-    """Collect field names/types and ref targets inside an object literal starting near start_line."""
+def _extract_brace_fields(
+    lines: list[str], start_line: int, limit: int = 12
+) -> tuple[list[dict], list[str]]:
+    """Collect field names, types, and ref targets in an object literal near start_line."""
     fields: list[dict] = []
     relations: list[str] = []
     depth = 0
@@ -265,7 +267,15 @@ def _extract_brace_fields(lines: list[str], start_line: int, limit: int = 12) ->
             if fm and len(fields) < limit:
                 name = fm.group("name")
                 ftype = (fm.group("objtype") or fm.group("val") or "any").strip(" (,")[:60]
-                if name not in {"type", "required", "default", "unique", "index", "timestamps", "versionKey"}:
+                if name not in {
+                    "type",
+                    "required",
+                    "default",
+                    "unique",
+                    "index",
+                    "timestamps",
+                    "versionKey",
+                }:
                     fields.append({"name": name, "type": ftype})
         if started:
             for rm in _JS_REF.finditer(raw):
@@ -280,7 +290,7 @@ def _extract_brace_fields(lines: list[str], start_line: int, limit: int = 12) ->
 
 
 def _js_models(path: str, source: str) -> list[dict]:
-    """Extract schema/model definitions across JS/TS ORMs (Mongoose, Sequelize, TypeORM, Drizzle)."""
+    """Extract schema/model definitions across JS/TS ORMs."""
     models: list[dict] = []
     seen: set[tuple[str, int]] = set()
     lines = source.splitlines()
@@ -304,10 +314,17 @@ def _js_models(path: str, source: str) -> list[dict]:
 
     for match in _JS_SCHEMA_DEF.finditer(source):
         snippet = match.group(0)
-        # Skip plain React/UI `.define(...)` calls unless the file looks like a model/schema or uses ORM tokens.
+        # Skip plain React/UI `.define(...)` calls unless ORM tokens or model context appear.
         is_explicit_orm = any(
             token in snippet
-            for token in ("Schema(", "EntitySchema(", "pgTable(", "mysqlTable(", "sqliteTable(", ".model(")
+            for token in (
+                "Schema(",
+                "EntitySchema(",
+                "pgTable(",
+                "mysqlTable(",
+                "sqliteTable(",
+                ".model(",
+            )
         )
         if not is_explicit_orm and not re.search(
             r"(?:sequelize|model|schema|entity|table)", source[:6000], re.IGNORECASE
@@ -316,7 +333,7 @@ def _js_models(path: str, source: str) -> list[dict]:
         raw_name = match.group("named") or match.group("table") or match.group("var")
         if not raw_name:
             continue
-        # Normalize variable names like `userSchema` -> `userSchema` (keep original for citation clarity).
+        # Keep original variable name (e.g. `userSchema`) for citation clarity.
         line = source.count("\n", 0, match.start()) + 1
         if (raw_name, line) in seen:
             continue
