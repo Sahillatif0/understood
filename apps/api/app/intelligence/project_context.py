@@ -17,37 +17,88 @@ EXCLUDE = re.compile(
 )
 
 
+_STATIC_ASSET = re.compile(r"(^|/)(static|public|assets|media)(/|$)", re.I)
+_ENTRY_NAMES = {
+    "main.py",
+    "app.py",
+    "server.py",
+    "wsgi.py",
+    "asgi.py",
+    "__main__.py",
+    "__init__.py",
+    "main.ts",
+    "index.ts",
+    "server.ts",
+    "app.ts",
+    "main.js",
+    "index.js",
+    "server.js",
+    "app.js",
+    "main.mjs",
+    "index.mjs",
+    "server.mjs",
+    "app.mjs",
+    "main.cjs",
+    "index.cjs",
+    "server.cjs",
+    "app.cjs",
+    "app.tsx",
+    "page.tsx",
+    "layout.tsx",
+    "app.jsx",
+    "main.jsx",
+    "index.jsx",
+    "main.go",
+    "main.rs",
+    "program.cs",
+    "application.java",
+}
+_PERSISTENCE_PATTERN = re.compile(
+    r"\b(?:sqlalchemy|sqlmodel|django\.db|tortoise|peewee|sqlite|postgres|postgresql|"
+    r"psycopg|asyncpg|mysql|mariadb|mssql|oracle|cockroach|duckdb|clickhouse|"
+    r"prisma|mongoose|mongodb|mongoclient|sequelize|typeorm|drizzle|knex|objection|"
+    r"mikroorm|redis|ioredis|dynamodb|firestore|supabase|cassandra|neo4j|elasticsearch|"
+    r"opensearch|surrealdb|convex|firebase|database|datastore|db\.collection|"
+    r"create_table|create\s+table|entityschema|pgtable|mysqltable|sqlitetable|"
+    r"declarative_base|new\s+(?:mongoose\.)?schema)\b",
+    re.I,
+)
+_MIDDLEWARE_PATTERN = re.compile(
+    r"(^|/)(middleware|middlewares|auth|guards|interceptors|policies)(/|$)",
+    re.I,
+)
+_MODEL_PATH_PATTERN = re.compile(
+    r"(^|/)(models?|schemas?|entities|migrations?|db|database|repositories|dao)(/|$)",
+    re.I,
+)
+
+
 def _roles(file: SourceFile) -> set[str]:
     path, content = file.path.lower(), file.text[:12000]
     name = path.rsplit("/", 1)[-1]
     roles = set()
-    if name in {
-        "main.py",
-        "app.py",
-        "__main__.py",
-        "main.ts",
-        "index.ts",
-        "server.ts",
-        "app.tsx",
-        "page.tsx",
-        "__init__.py",
-    }:
+    if name in _ENTRY_NAMES:
         roles.add("entry")
     if re.search(
-        r"@\w+\.(get|post|put|delete|patch)\(|\b(?:router|app)\.(get|post|put|delete|patch)\(",
+        r"@\w+\.(get|post|put|delete|patch|route)\("
+        r"|\b(?:router|app|server|fastify|api|blueprint|bp|mux|gin)\."
+        r"(get|post|put|delete|patch|all|use|route)\(",
         content,
         re.I,
     ):
         roles.add("interface")
+    if _MIDDLEWARE_PATTERN.search(path):
+        roles.add("middleware")
     if _kind(file.path) == "source" and re.search(
         r"\bfetch\s*\(|\b(?:axios|httpRequest|request)\s*\(|<\w+", content
     ):
         roles.add("frontend")
-    if re.search(r"\b(?:class|def|function|export function)\b", content):
-        roles.add("implementation")
     if re.search(
-        r"\b(?:sqlalchemy|sqlite|postgres|prisma|mongoose|database|store)\b", content, re.I
+        r"\b(?:class|def|function|export\s+(?:default\s+)?function|module\.exports)\b",
+        content,
     ):
+        roles.add("implementation")
+    if _MODEL_PATH_PATTERN.search(path) or _PERSISTENCE_PATTERN.search(content):
         roles.add("persistence")
     kind = _kind(file.path)
     if kind in {"manifest", "configuration", "test", "documentation"}:
@@ -100,28 +151,38 @@ def compile_project_context(
     for role in (
         "entry",
         "interface",
-        "frontend",
+        "middleware",
+        "persistence",
         "public_module",
         "implementation",
-        "persistence",
+        "frontend",
         "manifest",
         "test",
         "configuration",
         "documentation",
     ):
         matches = [f for f in files if role in roles[f.path] and f not in ordered]
-        # Distribute representative files across directories rather than repeating one layer.
-        matches.sort(key=lambda f: (f.path.count("/"), f.path))
+        # Distribute representative files across directories and keep static assets last.
+        matches.sort(
+            key=lambda f: (bool(_STATIC_ASSET.search(f.path)), f.path.count("/"), f.path)
+        )
         ordered.extend(
             matches[
                 : 4
                 if role == "public_module"
+                else 3
+                if role == "persistence"
                 else 2
-                if role in {"interface", "frontend", "implementation"}
+                if role in {"interface", "middleware", "frontend", "implementation"}
                 else 1
             ]
         )
-    ordered.extend(f for f in files if f not in ordered and _kind(f.path) == "source")
+    ordered.extend(
+        sorted(
+            (f for f in files if f not in ordered and _kind(f.path) == "source"),
+            key=lambda f: (bool(_STATIC_ASSET.search(f.path)), f.path.count("/"), f.path),
+        )
+    )
     evidence = []
     remaining = 8500
     for f in ordered[:14]:
