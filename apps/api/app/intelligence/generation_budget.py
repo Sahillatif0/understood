@@ -35,12 +35,19 @@ def reserve_daily_budget(
 ) -> bool:
     """Check and reserve daily generation budget. Returns False when limit is reached."""
     day = today or datetime.now(UTC).date().isoformat()
-    # Count all matching usage rows for today without silently truncating at 10,000.
-    rows = db.scalars(select(Briefing.document).where(Briefing.key.like(f"{USAGE_KEY_PREFIX}%")))
-    daily = [row for row in rows if isinstance(row, dict) and row.get("date") == day]
-    if len(daily) >= daily_requests or (
-        sum(row.get("reserved_tokens", 0) for row in daily) + estimate > daily_tokens
-    ):
+    # Scope the scan to today's key prefix instead of loading all historical usage rows.
+    rows = db.scalars(
+        select(Briefing.document).where(Briefing.key.like(f"{USAGE_KEY_PREFIX}{day}:%"))
+    )
+    count = 0
+    reserved = 0
+    for row in rows:
+        if isinstance(row, dict) and row.get("date") == day:
+            count += 1
+            tokens = row.get("reserved_tokens", 0)
+            if isinstance(tokens, int):
+                reserved += tokens
+    if count >= daily_requests or reserved + estimate > daily_tokens:
         return False
     ledger = Briefing(
         version_id=version_id,

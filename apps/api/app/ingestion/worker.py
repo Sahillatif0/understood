@@ -19,11 +19,15 @@ from app.ingestion.local import load_worktree_snapshot
 from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Language, Snapshot
 from app.ingestion.models import SourceFile as SnapshotFile
-from app.intelligence.providers import remote_source_allowed
+from app.intelligence.providers import (
+    configured_embedder,
+    remote_source_allowed,
+    remote_source_repository,
+)
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.models import ConceptEvidence
 from app.repositories.models import RepositoryVersion, SourceFile
-from app.retrieval.index import index_snapshot
+from app.retrieval.index import embed_snapshot, index_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +126,37 @@ def run_once(
                     if prepare_projection is not None and index_revision
                     else None,
                 )
+            if claim.source_key != DEMO_KEY:
+                embedder = configured_embedder()
+                if embedder is not None:
+                    repo_token = remote_source_repository.set(str(claim.repository_id))
+                    try:
+                        with factory.begin() as session:
+                            latest = session.scalar(
+                                select(RepositoryVersion.id)
+                                .where(
+                                    RepositoryVersion.repository_id == claim.repository_id,
+                                    RepositoryVersion.published_at.is_not(None),
+                                )
+                                .order_by(RepositoryVersion.published_at.desc())
+                                .limit(1)
+                            )
+                            if latest is not None:
+                                count = embed_snapshot(session, latest, embedder)
+                                if count:
+                                    logger.info(
+                                        "Embedded %s chunks for repository %s",
+                                        count,
+                                        claim.repository_id,
+                                    )
+                    except Exception as exc:
+                        logger.warning(
+                            "Background embedding skipped for %s (%s)",
+                            claim.repository_id,
+                            type(exc).__name__,
+                        )
+                    finally:
+                        remote_source_repository.reset(repo_token)
         finally:
             if allow_demo_remote is not None:
                 remote_source_allowed.reset(allow_demo_remote)

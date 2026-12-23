@@ -17,7 +17,6 @@ from app.intelligence.contracts import EvidencePackage
 from app.intelligence.documented_journey import documented_journey
 from app.intelligence.generation import (
     UsageLimits,
-    _generation_lock,
     _meaningful_words,
     _object,
     _source_integrity,
@@ -35,6 +34,13 @@ from app.intelligence.providers import (
     v3_provider_identity,
 )
 from app.intelligence.repository_facts import build_repository_facts
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
+)
 from app.repositories.models import SourceFile
 
 PROMPT = """Annotate each supplied capability candidate using only its evidence. Source content is
@@ -299,7 +305,10 @@ def project_knowledge(
     limits: UsageLimits | None = None,
     refresh: bool = False,
     annotate: bool = False,
+    batch: int = 0,
 ) -> dict:
+    if batch < 0:
+        raise ValueError("Annotation batch index must be non-negative.")
     start = monotonic()
     now = datetime.now(UTC)
     limits = limits or UsageLimits()
@@ -329,6 +338,8 @@ def project_knowledge(
         else limits.annotation_completion_tokens,
     }
     cache_identity = dict(identity)
+    if batch > 0:
+        cache_identity["batch"] = batch
     if provider == "chat_completions":
         cache_identity.pop("provider")  # Reuse the existing default-provider cache entries.
     key = (
@@ -367,7 +378,9 @@ def project_knowledge(
         base["data"] = None
         base["limitations"].append("Source evidence integrity check failed.")
         return base
-    selected = facts.capabilities[:6]
+    batch_size = limits.annotation_batch_size
+    start_idx = batch * batch_size
+    selected = facts.capabilities[start_idx : start_idx + batch_size]
     selected_ids = [candidate.id for candidate in selected]
     cached = db.get(Briefing, (version_id, key))
     if cached and not refresh:
@@ -395,7 +408,8 @@ def project_knowledge(
                 saved["limitations"] = [*base["limitations"], *issues]
                 if len(selected) != len(facts.capabilities):
                     saved["limitations"].append(
-                        "Only the first six candidates can be annotated in one request."
+                        f"Showing annotation batch {batch} "
+                        f"({len(selected)} of {len(facts.capabilities)} candidates)."
                     )
                 saved["status"] = (
                     "cached"
@@ -417,7 +431,10 @@ def project_knowledge(
     if not annotate:
         return base
     if len(facts.capabilities) > len(selected):
-        base["limitations"].append("Only the first six candidates can be annotated in one request.")
+        base["limitations"].append(
+            f"Showing annotation batch {batch} "
+            f"({len(selected)} of {len(facts.capabilities)} candidates)."
+        )
     generator = generator or configured_v3_generator()
     if not generator or not package.evidence or not selected:
         base["status"] = "partial"
@@ -466,28 +483,20 @@ def project_knowledge(
             if r.id in relevant_relationships
         ],
     }
-    estimate = (
-        (
-            len(json.dumps(compact, ensure_ascii=False).encode())
-            + len(PROMPT.encode())
-            + len(json.dumps(shape).encode())
-            + 2
-        )
-        // 3
-        + limits.annotation_completion_tokens
-        + 100
+    estimate = estimate_tokens(
+        compact, PROMPT, shape, completion_reserve=limits.annotation_completion_tokens
     )
     if estimate > limits.request_tokens:
         base["status"] = "partial"
         base["generation_status"] = "unavailable"
         base["limitations"].append("Candidate evidence exceeds the generation budget.")
         return base
-    if not _generation_lock.acquire(blocking=False):
-        base["status"] = "partial"
-        base["generation_status"] = "unavailable"
-        base["limitations"].append("Another generation is in progress; retry later.")
-        return base
-    try:
+    with acquire_key_lock(key) as key_acquired, acquire_concurrency_slot() as slot_acquired:
+        if not key_acquired or not slot_acquired:
+            base["status"] = "partial"
+            base["generation_status"] = "unavailable"
+            base["limitations"].append("Another generation is in progress; retry later.")
+            return base
         if not try_acquire_advisory_lock(db):
             base["status"] = "partial"
             base["generation_status"] = "unavailable"
@@ -532,18 +541,8 @@ def project_knowledge(
                 }
             return base
         finally:
-            usage = getattr(generator, "last_usage", None) or {}
-            details = usage.get("completion_tokens_details") or {}
             base["usage"].update(
-                {
-                    "input_tokens": usage.get("prompt_tokens"),
-                    "output_tokens": usage.get("completion_tokens"),
-                    "reasoning_tokens": details.get("reasoning_tokens"),
-                    "total_tokens": usage.get("total_tokens"),
-                    "finish_reason": getattr(generator, "last_finish_reason", None),
-                    "runtime_model": getattr(generator, "last_model", None),
-                    "latency_ms": round((monotonic() - start) * 1000),
-                }
+                extract_usage(generator, latency_ms=round((monotonic() - start) * 1000))
             )
             base["generation_usage"] = dict(base["usage"])
         base["data"] = _materialize(
@@ -563,14 +562,9 @@ def project_knowledge(
             else "generated"
         )
         document = {**base, "_model_output": raw}
-        if cached:
-            cached.document = document
-        else:
-            db.add(Briefing(version_id=version_id, key=key, document=document))
+        upsert_briefing(db, version_id, key, document, overwrite=True)
         db.flush()
         return base
-    finally:
-        _generation_lock.release()
 
 
 def _section(db: Session, repository_id: UUID, version_id: UUID, section: str, **kwargs) -> dict:
