@@ -43,11 +43,20 @@ SIMPLE_NAMES = {"identifier", "property_identifier", "private_property_identifie
 
 
 class JavaScriptParser:
+    def __init__(self) -> None:
+        self._parsers: dict[Language, Parser] = {}
+
+    def _parser(self, language: Language) -> Parser:
+        parser = self._parsers.get(language)
+        if parser is None:
+            parser = Parser(GRAMMARS[language])
+            self._parsers[language] = parser
+        return parser
+
     def parse(self, source: SourceFile) -> FileAnalysis:
         data = source.text.encode("utf-8")
-        grammar = GRAMMARS[source.language]
         parser_id = f"tree-sitter-{source.language.value}-v1"
-        root = Parser(grammar).parse(data).root_node
+        root = self._parser(source.language).parse(data).root_node
         if root.has_error:
             problem = root
             while not (problem.is_error or problem.is_missing):
