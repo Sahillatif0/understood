@@ -49,6 +49,11 @@ class ImportRequest(BaseModel):
     branch: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class ReindexRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ref: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class LocalImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=1024)
@@ -298,11 +303,17 @@ def delete_repository(repository_id: UUID, db: Database) -> None:
 
 
 @router.post("/repositories/{repository_id}/reindex", status_code=202)
-def reindex(repository_id: UUID, db: Database) -> JobHandle:
+def reindex(
+    repository_id: UUID,
+    db: Database,
+    body: ReindexRequest | None = None,
+) -> JobHandle:
     try:
-        job = enqueue_reindex(db, repository_id)
+        job = enqueue_reindex(db, repository_id, ref=body.ref if body else None)
     except IngestionConflict as exc:
         raise fail(409, "ingestion_in_progress", str(exc)) from exc
+    except IngestionError as exc:
+        raise fail(422, "invalid_ref", str(exc)) from exc
     if job is None:
         raise fail(404, "repository_not_found", "Repository was not found.")
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
