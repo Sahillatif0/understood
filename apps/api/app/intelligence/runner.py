@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from typing import Iterator
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -103,9 +102,7 @@ def upsert_briefing(
             stmt = stmt.on_conflict_do_nothing()
         db.execute(stmt)
         return
-    existing = db.scalar(
-        select(Briefing).where(Briefing.version_id == version_id, Briefing.key == key)
-    )
+    existing = db.get(Briefing, (version_id, key))
     if existing is None:
         db.add(Briefing(version_id=version_id, key=key, document=document))
     elif overwrite:
