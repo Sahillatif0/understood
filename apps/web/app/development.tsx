@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
 import {
   type Annotation,
@@ -395,6 +395,22 @@ export function DevelopmentBrief({
             )}
           </div>
           {selectors}
+          {data?.state !== "first_use" && (
+            <details className="fg-commit-picker-details">
+              <summary>Index another commit to compare</summary>
+              <FirstUseCommitHistory
+                repositoryId={repositoryId}
+                base={root}
+                versionId={target}
+                indexedShas={new Set(options.map((item) => item.commit_sha))}
+                onIndexed={(versionId) => {
+                  if (versionId && versionId !== target) {
+                    chooseBaseline(versionId);
+                  }
+                }}
+              />
+            </details>
+          )}
         </>
       ) : (
         <details className="fg-brief-compare">
@@ -430,10 +446,22 @@ export function DevelopmentBrief({
       {data?.state === "first_use" && (
         <div className="space-y-3">
           <p>
-            There is no earlier indexed snapshot. Explore recent commits below,
-            or refresh after making a change to compare snapshots.
+            Only one snapshot is indexed so far. Choose a previous commit below
+            to index and compare against your current snapshot.
           </p>
-          {detailed && <FirstUseCommitHistory base={root} versionId={target} />}
+          {detailed && (
+            <FirstUseCommitHistory
+              repositoryId={repositoryId}
+              base={root}
+              versionId={target}
+              indexedShas={new Set(options.map((item) => item.commit_sha))}
+              onIndexed={(versionId) => {
+                if (versionId && versionId !== target) {
+                  chooseBaseline(versionId);
+                }
+              }}
+            />
+          )}
         </div>
       )}
       {data?.state === "no_change" && (
@@ -1253,12 +1281,24 @@ function CodeEvidence({
 }
 
 function FirstUseCommitHistory({
+  repositoryId,
   base,
   versionId,
+  indexedShas,
+  onIndexed,
 }: {
+  repositoryId: string;
   base: string;
   versionId: string;
+  indexedShas: ReadonlySet<string>;
+  onIndexed?: (newVersionId: string | null) => void;
 }) {
+  const client = useQueryClient();
+  const [manualSha, setManualSha] = useState("");
+  const [activeSha, setActiveSha] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobMessage, setJobMessage] = useState<string | null>(null);
+
   const history = useQuery({
     queryKey: [`${base}/${versionId}/history`],
     queryFn: () =>
@@ -1269,40 +1309,166 @@ function FirstUseCommitHistory({
     staleTime: 60_000,
   });
 
-  if (history.isPending) {
-    return (
-      <p className="text-xs text-muted" role="status">
-        Loading recent Git commits…
-      </p>
-    );
-  }
-  if (history.isError || !history.data?.revisions.length) {
-    return null;
-  }
+  const jobQuery = useQuery({
+    queryKey: ["ingestion-job", jobId],
+    queryFn: () =>
+      api<{
+        id: string;
+        status: string;
+        stage: string;
+        version_id: string | null;
+        error_message: string | null;
+      }>(`/ingestion-jobs/${jobId}`),
+    enabled: Boolean(jobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === "succeeded" || status === "failed") return false;
+      return 1500;
+    },
+  });
+
+  const indexCommit = useMutation({
+    mutationFn: (sha: string) =>
+      api<{ repository_id: string; job_id: string }>(
+        `/repositories/${repositoryId}/reindex`,
+        {
+          method: "POST",
+          body: JSON.stringify({ ref: sha }),
+        },
+      ),
+    onMutate: (sha) => {
+      setActiveSha(sha);
+      setJobMessage(null);
+    },
+    onSuccess: (result) => {
+      setJobId(result.job_id);
+      setManualSha("");
+    },
+    onError: (err) => {
+      setActiveSha(null);
+      setJobMessage(
+        err instanceof Error ? err.message : "Could not queue commit indexing.",
+      );
+    },
+  });
+
+  const jobStatus = jobQuery.data?.status;
+  useEffect(() => {
+    if (!jobId) return;
+    if (jobStatus === "succeeded") {
+      const newVersionId = jobQuery.data?.version_id ?? null;
+      setJobId(null);
+      setActiveSha(null);
+      setJobMessage("Commit indexed. Refreshing snapshots…");
+      void client.invalidateQueries();
+      onIndexed?.(newVersionId);
+    } else if (jobStatus === "failed") {
+      const errorText = jobQuery.data?.error_message ?? "Indexing failed.";
+      setJobId(null);
+      setActiveSha(null);
+      setJobMessage(errorText);
+    }
+  }, [
+    client,
+    jobId,
+    jobQuery.data?.error_message,
+    jobQuery.data?.version_id,
+    jobStatus,
+    onIndexed,
+  ]);
+
+  const busy = indexCommit.isPending || Boolean(jobId);
+
   return (
     <section
-      className="space-y-2 rounded-lg border border-line bg-panel/60 p-4"
-      aria-label="Recent Git commits"
+      className="fg-commit-picker"
+      aria-label="Choose a commit to index"
     >
-      <h2 className="text-sm font-semibold">Recent Git Commit History</h2>
-      <ul className="divide-y divide-line text-xs">
-        {history.data.revisions.map((rev) => (
-          <li
-            key={rev.sha}
-            className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+      <div className="fg-commit-picker-head">
+        <h2 className="text-sm font-semibold">Choose a commit to index</h2>
+        <form
+          className="fg-commit-sha-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = manualSha.trim().toLowerCase();
+            if (/^[0-9a-f]{40}$/.test(trimmed)) {
+              indexCommit.mutate(trimmed);
+            } else {
+              setJobMessage("Enter a full 40-character commit SHA.");
+            }
+          }}
+        >
+          <input
+            type="text"
+            className="action"
+            value={manualSha}
+            onChange={(event) => setManualSha(event.target.value)}
+            placeholder="Paste 40-char commit SHA…"
+            aria-label="Commit SHA to index"
+            maxLength={40}
+            disabled={busy}
+          />
+          <button
+            type="submit"
+            className="action"
+            disabled={busy || !manualSha.trim()}
           >
-            <span>
-              <code className="mr-2 text-accent">{rev.sha.slice(0, 8)}</code>
-              <span>{rev.title}</span>
-            </span>
-            {rev.date && formatCommitDate(rev.date) && (
-              <time className="text-muted" dateTime={rev.date}>
-                {formatCommitDate(rev.date)}
-              </time>
-            )}
-          </li>
-        ))}
-      </ul>
+            Index SHA
+          </button>
+        </form>
+      </div>
+      {(busy || jobMessage) && (
+        <p className="text-xs text-muted" role="status">
+          {busy
+            ? `Indexing commit ${activeSha ? activeSha.slice(0, 7) : ""} (${jobQuery.data?.stage ?? "queued"})…`
+            : jobMessage}
+        </p>
+      )}
+      {history.isPending && (
+        <p className="text-xs text-muted" role="status">
+          Loading recent Git commits…
+        </p>
+      )}
+      {history.isError && (
+        <p className="text-xs text-muted">
+          Could not load recent commits automatically. You can still paste a
+          40-character SHA above.
+        </p>
+      )}
+      {history.data?.revisions.length ? (
+        <ul className="fg-commit-list">
+          {history.data.revisions.map((rev) => {
+            const alreadyIndexed = indexedShas.has(rev.sha);
+            return (
+              <li key={rev.sha} className="fg-commit-row">
+                <span className="fg-commit-meta">
+                  <code className="text-accent">{rev.sha.slice(0, 8)}</code>
+                  <span>{rev.title}</span>
+                  {rev.date && formatCommitDate(rev.date) && (
+                    <time className="text-muted" dateTime={rev.date}>
+                      {formatCommitDate(rev.date)}
+                    </time>
+                  )}
+                </span>
+                {alreadyIndexed ? (
+                  <span className="fg-commit-indexed">Indexed</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="action"
+                    disabled={busy}
+                    onClick={() => indexCommit.mutate(rev.sha)}
+                  >
+                    {busy && activeSha === rev.sha
+                      ? "Indexing…"
+                      : "Index commit"}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </section>
   );
 }
