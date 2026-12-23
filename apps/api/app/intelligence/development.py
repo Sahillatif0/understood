@@ -4,20 +4,21 @@ import ast
 import difflib
 import json
 from collections import defaultdict
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import PurePosixPath
 from time import monotonic
-from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_session_factory
 from app.experience.models import Briefing
 from app.ingestion.inventory import snapshot_inventory
 from app.intelligence.generation import UsageLimits, _generation_lock, _object, _validate_schema
+from app.intelligence.generation_budget import (
+    reserve_daily_budget,
+    try_acquire_advisory_lock,
+)
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
@@ -499,35 +500,21 @@ def explain_changes(db, target, comparison, *, generate=False, generator=None):
         answer["limitations"].append("Another generation is in progress.")
         return comparison
     try:
-        postgres = db.get_bind().dialect.name == "postgresql"
-        if postgres and not db.scalar(
-            text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": 0x554E445633}
-        ):
+        if not try_acquire_advisory_lock(db):
             answer["limitations"].append("Another generation is in progress.")
             return comparison
         if use_saved():
             return comparison
-        date = datetime.now(UTC).date().isoformat()
         estimate = _request_estimate(payload, schema)
-        rows = db.scalars(
-            select(Briefing.document).where(Briefing.key.like("v3-usage:%")).limit(10000)
-        )
-        daily = [row for row in rows if row.get("date") == date]
-        if len(daily) >= limits.daily_requests or (
-            sum(row.get("reserved_tokens", 0) for row in daily) + estimate > limits.daily_tokens
+        if not reserve_daily_budget(
+            db,
+            version_id=target.id,
+            estimate=estimate,
+            daily_requests=limits.daily_requests,
+            daily_tokens=limits.daily_tokens,
         ):
             answer["limitations"].append("Daily generation budget reached.")
             return comparison
-        ledger = Briefing(
-            version_id=target.id,
-            key="v3-usage:" + str(uuid4()),
-            document={"date": date, "reserved_tokens": estimate},
-        )
-        if postgres:
-            with get_session_factory().begin() as tracker:
-                tracker.add(ledger)
-        else:
-            db.add(ledger)
         started = monotonic()
         answer["usage"].update(requests=1, estimated_tokens=estimate)
         try:

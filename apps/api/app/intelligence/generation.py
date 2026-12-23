@@ -5,18 +5,21 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from time import monotonic
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import ROOT
-from app.core.database import get_session_factory
 from app.experience.models import Briefing
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.contracts import EvidencePackage, GroundedClaim
+from app.intelligence.generation_budget import (
+    reserve_daily_budget,
+    try_acquire_advisory_lock,
+)
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
@@ -517,36 +520,20 @@ def trace_feature(
         base["limitations"].append("Another generation is in progress; retry later.")
         return base
     try:
-        if db.get_bind().dialect.name == "postgresql":
-            locked = db.scalar(
-                text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": 0x554E445633}
-            )
-            if not locked:
-                base["limitations"].append("Another generation is in progress; retry later.")
-                return base
+        if not try_acquire_advisory_lock(db):
+            base["limitations"].append("Another generation is in progress; retry later.")
+            return base
         today = now.date().isoformat()
-        usage_records = db.scalars(
-            select(Briefing.document).where(Briefing.key.like("v3-usage:%")).limit(10000)
-        )
-        daily = [row for row in usage_records if row.get("date") == today]
-        if (
-            len(daily) >= limits.daily_requests
-            or sum(r.get("reserved_tokens", 0) for r in daily) + estimate > limits.daily_tokens
+        if not reserve_daily_budget(
+            db,
+            version_id=version_id,
+            estimate=estimate,
+            daily_requests=limits.daily_requests,
+            daily_tokens=limits.daily_tokens,
+            today=today,
         ):
             base["limitations"].append("Daily generation budget reached.")
             return base
-        ledger = Briefing(
-            version_id=version_id,
-            key="v3-usage:" + str(uuid4()),
-            document={"date": today, "reserved_tokens": estimate},
-        )
-        if db.get_bind().dialect.name == "postgresql":
-            # Reserve usage in its own committed transaction, even if the caller later rolls back.
-            with get_session_factory().begin() as tracker:
-                tracker.add(ledger)
-        else:
-            db.add(ledger)
-            db.flush()
         base["usage"]["requests"] = 1
         try:
             raw = generator.generate_json_schema(

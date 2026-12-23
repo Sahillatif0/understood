@@ -1,17 +1,18 @@
 """Structured learning generation on the shared V3 provider, cache and request budget."""
 
 import json
-from datetime import UTC, datetime
 from hashlib import sha256
 from time import monotonic
-from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import select
 
-from app.core.database import get_session_factory
 from app.experience.models import Briefing
 from app.intelligence.generation import UsageLimits, _generation_lock, _validate_schema
+from app.intelligence.generation_budget import (
+    reserve_daily_budget,
+    try_acquire_advisory_lock,
+)
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
@@ -103,35 +104,21 @@ def structured_learning(
     if not _generation_lock.acquire(blocking=False):
         return result | {"status": "unavailable", "message": "Another generation is in progress."}
     try:
-        postgres = db.get_bind().dialect.name == "postgresql"
-        if postgres and not db.scalar(
-            text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": 0x554E445633}
-        ):
+        if not try_acquire_advisory_lock(db):
             return result | {
                 "status": "unavailable",
                 "message": "Another generation is in progress.",
             }
         if load():
             return result
-        day = datetime.now(UTC).date().isoformat()
-        records = db.scalars(
-            select(Briefing.document).where(Briefing.key.like("v3-usage:%")).limit(10000)
-        )
-        daily = [item for item in records if item.get("date") == day]
-        if len(daily) >= limits.daily_requests or (
-            sum(item.get("reserved_tokens", 0) for item in daily) + estimate > limits.daily_tokens
+        if not reserve_daily_budget(
+            db,
+            version_id=version_id,
+            estimate=estimate,
+            daily_requests=limits.daily_requests,
+            daily_tokens=limits.daily_tokens,
         ):
             return result | {"status": "unavailable", "message": "Daily generation budget reached."}
-        ledger = Briefing(
-            version_id=version_id,
-            key="v3-usage:" + str(uuid4()),
-            document={"date": day, "reserved_tokens": estimate},
-        )
-        if postgres:
-            with get_session_factory().begin() as tracker:
-                tracker.add(ledger)
-        else:
-            db.add(ledger)
         start = monotonic()
         result["usage"].update(requests=1, estimated_tokens=estimate)
         try:
