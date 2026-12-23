@@ -123,7 +123,7 @@ export function Knowledge({
     return Number(bStarted) - Number(aStarted) || a.name.localeCompare(b.name);
   });
   const categories = [...new Set(topics.map((topic) => topic.category))].sort();
-  const error = concepts.error ?? activity.error;
+  const error = concepts.error ?? activity.error ?? evidence.error;
   return (
     <div className="learn-library space-y-7">
       {error && (
