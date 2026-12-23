@@ -1360,7 +1360,10 @@ function FirstUseCommitHistory({
       setJobId(null);
       setActiveSha(null);
       setJobMessage("Commit indexed. Refreshing snapshots…");
-      void client.invalidateQueries();
+      void client.invalidateQueries({ queryKey: ["repositories"] });
+      void client.invalidateQueries({
+        queryKey: [`/repositories/${repositoryId}`],
+      });
       onIndexed?.(newVersionId);
     } else if (jobStatus === "failed") {
       const errorText = jobQuery.data?.error_message ?? "Indexing failed.";
