@@ -307,7 +307,10 @@ def project_knowledge(
     limits: UsageLimits | None = None,
     refresh: bool = False,
     annotate: bool = False,
+    batch: int = 0,
 ) -> dict:
+    if batch < 0:
+        raise ValueError("Annotation batch index must be non-negative.")
     start = monotonic()
     now = datetime.now(UTC)
     limits = limits or UsageLimits()
@@ -337,6 +340,8 @@ def project_knowledge(
         else limits.annotation_completion_tokens,
     }
     cache_identity = dict(identity)
+    if batch > 0:
+        cache_identity["batch"] = batch
     if provider == "chat_completions":
         cache_identity.pop("provider")  # Reuse the existing default-provider cache entries.
     key = (
@@ -375,7 +380,9 @@ def project_knowledge(
         base["data"] = None
         base["limitations"].append("Source evidence integrity check failed.")
         return base
-    selected = facts.capabilities[:6]
+    batch_size = limits.annotation_batch_size
+    start_idx = batch * batch_size
+    selected = facts.capabilities[start_idx : start_idx + batch_size]
     selected_ids = [candidate.id for candidate in selected]
     cached = db.get(Briefing, (version_id, key))
     if cached and not refresh:
@@ -403,7 +410,8 @@ def project_knowledge(
                 saved["limitations"] = [*base["limitations"], *issues]
                 if len(selected) != len(facts.capabilities):
                     saved["limitations"].append(
-                        "Only the first six candidates can be annotated in one request."
+                        f"Showing annotation batch {batch} "
+                        f"({len(selected)} of {len(facts.capabilities)} candidates)."
                     )
                 saved["status"] = (
                     "cached"
@@ -425,7 +433,10 @@ def project_knowledge(
     if not annotate:
         return base
     if len(facts.capabilities) > len(selected):
-        base["limitations"].append("Only the first six candidates can be annotated in one request.")
+        base["limitations"].append(
+            f"Showing annotation batch {batch} "
+            f"({len(selected)} of {len(facts.capabilities)} candidates)."
+        )
     generator = generator or configured_v3_generator()
     if not generator or not package.evidence or not selected:
         base["status"] = "partial"
