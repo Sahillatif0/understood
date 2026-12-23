@@ -101,11 +101,11 @@
   content: "";
   width: 9px;
   height: 9px;
-  background: #8566cf;
+  background: var(--violet);
   border-radius: 50%;
 }
 .studio .dash-numbers div + div small:before {
-  background: #b6a4ec;
+  background: color-mix(in srgb, var(--violet) 55%, var(--solid));
 }
 .studio .dash-numbers strong {
   font-size: 27px;
@@ -156,7 +156,7 @@
   width: 100%;
   background:
     repeating-linear-gradient(-25deg, #fff2 0 3px, transparent 3px 7px),
-    #b199e859;
+    color-mix(in srgb, var(--violet) 38%, transparent);
   border-radius: 9px;
   min-height: 2px;
 }
@@ -164,10 +164,10 @@
   opacity: 0.65;
 }
 .studio .dash-bars button[aria-pressed="true"] span {
-  background-color: #886bd6;
+  background-color: var(--violet);
 }
 .studio .dash-bars button[aria-pressed="true"] span + span {
-  background-color: #baa5ee;
+  background-color: color-mix(in srgb, var(--violet) 62%, var(--solid));
   opacity: 1;
 }
 .studio .dash-bars small {
@@ -228,7 +228,8 @@
 }
 .studio .dash-progress i[data-current="true"] {
   background:
-    repeating-linear-gradient(-30deg, #fff2 0 3px, transparent 3px 7px), #9d84e7;
+    repeating-linear-gradient(-30deg, #fff2 0 3px, transparent 3px 7px),
+    color-mix(in srgb, var(--violet) 82%, var(--solid));
 }
 
 .studio .dash-learning {
