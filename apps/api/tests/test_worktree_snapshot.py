@@ -161,7 +161,7 @@ def test_local_refresh_does_not_trigger_legacy_automatic_generation(monkeypatch)
     def forbidden():
         pytest.fail("Automatic generation must not access a provider for local source.")
 
-    monkeypatch.setattr(routes, "configured_generator", forbidden)
+    monkeypatch.setattr(routes, "configured_v3_generator", forbidden)
     token = automatic_generation_allowed.set(False)
     try:
         assert routes._mode() == "source"

@@ -47,8 +47,9 @@ def record_generation_usage(
         error_code=error_code[:64] if isinstance(error_code, str) and error_code else None,
     )
     try:
-        db.add(row)
-        db.flush()
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
         return True
     except SQLAlchemyError as exc:
         logger.debug("Telemetry write skipped (%s)", type(exc).__name__)

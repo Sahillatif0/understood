@@ -320,9 +320,7 @@ def test_lesson_prompt_includes_required_sections():
 
 
 def test_rank_lesson_relations_orders_prerequisites_next_topics_and_preserves_fields():
-    items = [
-        SimpleNamespace(id=f"rel-{i}", name=f"Alpha Related {i}") for i in range(9)
-    ] + [
+    items = [SimpleNamespace(id=f"rel-{i}", name=f"Alpha Related {i}") for i in range(9)] + [
         SimpleNamespace(id="z-prereq-due", name="Zebra Prereq"),
         SimpleNamespace(id="m-prereq-missing", name="Middle Unindexed Prereq"),
         SimpleNamespace(id="a-prereq-done", name="Aardvark Done Prereq"),
@@ -587,9 +585,7 @@ def test_knowledge_activity_snapshot_isolation_postgres():
             )
             db.add(concept)
             v1 = RepositoryVersion(repository_id=repo.id, commit_sha="1" * 40, published_at=t1)
-            v1_same = RepositoryVersion(
-                repository_id=repo.id, commit_sha="a" * 40, published_at=t1
-            )
+            v1_same = RepositoryVersion(repository_id=repo.id, commit_sha="a" * 40, published_at=t1)
             v2 = RepositoryVersion(repository_id=repo.id, commit_sha="2" * 40, published_at=t2)
             v_draft = RepositoryVersion(
                 repository_id=repo.id, commit_sha="3" * 40, published_at=None

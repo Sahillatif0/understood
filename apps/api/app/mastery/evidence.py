@@ -256,9 +256,7 @@ def evaluate_concept_progress(
     latest_assessment = sorted_assessments[-1] if sorted_assessments else None
     latest_attempt_at = _iso(latest_assessment.created_at) if latest_assessment else None
     latest_attempt_correct = latest_assessment.correct if latest_assessment else None
-    latest_attempt_independent = (
-        (latest_assessment.hints_used == 0) if latest_assessment else None
-    )
+    latest_attempt_independent = (latest_assessment.hints_used == 0) if latest_assessment else None
 
     # Never attach current workspace-wide ConceptMastery summary to historical snapshots.
     effective_summary = None if is_historical_snapshot else mastery_summary
@@ -340,10 +338,7 @@ def evaluate_concept_progress(
             "ConceptMastery summary exists without matching assessment attempt rows; "
             "aggregate counters alone cannot verify distinct exercises or spacing."
         )
-    elif (
-        effective_summary is not None
-        and effective_summary.attempts > len(sorted_assessments)
-    ):
+    elif effective_summary is not None and effective_summary.attempts > len(sorted_assessments):
         limitations.append(
             "ConceptMastery summary is workspace-scoped and includes attempts outside "
             "this repository snapshot history."
@@ -427,9 +422,7 @@ def _extract_assessment_evidence_paths(raw_evidence: Any) -> tuple[str, ...]:
     )
 
 
-def snapshot_boundary(
-    session: Session, version: RepositoryVersion
-) -> tuple[bool, datetime | None]:
+def snapshot_boundary(session: Session, version: RepositoryVersion) -> tuple[bool, datetime | None]:
     """Return ``(is_historical_snapshot, next_published_at)`` for a version.
 
     If a newer published version exists in the same repository, this version is
@@ -531,9 +524,7 @@ def concept_progress_for_version(
     else:
         assessment_query = assessment_query.where(Assessment.version_id == version.id)
     if next_published_at is not None:
-        assessment_query = assessment_query.where(
-            AssessmentAttempt.created_at < next_published_at
-        )
+        assessment_query = assessment_query.where(AssessmentAttempt.created_at < next_published_at)
     assessment_rows = session.execute(
         assessment_query.order_by(AssessmentAttempt.created_at, AssessmentAttempt.id)
     ).all()
@@ -599,9 +590,7 @@ def concept_progress_for_version(
                 created_at=event.created_at,
                 exercise_id=exercise.get("id") if isinstance(exercise.get("id"), str) else None,
                 outcome=(
-                    eval_data.get("outcome")
-                    if isinstance(eval_data.get("outcome"), str)
-                    else None
+                    eval_data.get("outcome") if isinstance(eval_data.get("outcome"), str) else None
                 ),
                 hints_used=hints_used,
                 evidence_paths=_extract_event_evidence_paths(details),

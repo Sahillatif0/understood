@@ -78,7 +78,7 @@ def test_development_generation_is_explicit_and_shared(factory, monkeypatch):
 
     from app.intelligence import development
 
-    monkeypatch.setattr(development, "get_session_factory", lambda: factory)
+    monkeypatch.setattr("app.intelligence.generation_budget.get_session_factory", lambda: factory)
     with factory.begin() as db:
         job = enqueue_import(db, URL)
         version = models.RepositoryVersion(repository_id=job.repository_id, commit_sha="a" * 40)
@@ -196,13 +196,13 @@ def test_contextual_practice_persists_and_detects_changed_evidence(factory, monk
             }
 
     model = Model()
-    monkeypatch.setattr(grounded, "get_session_factory", lambda: factory)
+    monkeypatch.setattr("app.intelligence.generation_budget.get_session_factory", lambda: factory)
     monkeypatch.setattr(grounded, "configured_v3_generator", lambda: model)
     with factory.begin() as db:
         job = enqueue_import(db, URL)
         repo_id = job.repository_id
-        versions = []
-        for index, op in enumerate((">", "<"), 1):
+
+        def add_version(index, op, published_at):
             source = f"def keep(values):\n    return [n for n in values if n {op} 0]\n"
             file = SourceFile(
                 "filter.py", Language.PYTHON, source, sha256(source.encode()).hexdigest()
@@ -210,7 +210,7 @@ def test_contextual_practice_persists_and_detects_changed_evidence(factory, monk
             version = models.RepositoryVersion(
                 repository_id=repo_id,
                 commit_sha=str(index) * 40,
-                published_at=datetime.now(UTC) - timedelta(minutes=10 - index),
+                published_at=published_at,
             )
             db.add(version)
             db.flush()
@@ -230,8 +230,9 @@ def test_contextual_practice_persists_and_detects_changed_evidence(factory, monk
                 db,
                 version.id,
             )
-            versions.append(version)
-    old, new = versions
+            return version
+
+        old = add_version(1, ">", datetime.now(UTC) - timedelta(minutes=10))
     with factory.begin() as db:
         lesson = contextual.lesson_view(db, old, "comprehensions", "filter.py", 2)
         assert model.calls == 0 and lesson["evidence"][0]["version_id"] == str(old.id)
@@ -255,6 +256,7 @@ def test_contextual_practice_persists_and_detects_changed_evidence(factory, monk
         result = contextual.submit_reflection(db, old, "comprehensions", attempt)
         assert result["details"]["evaluation"]["data"]["outcome"] == "correct"
     with factory.begin() as db:
+        new = add_version(2, "<", datetime.now(UTC))
         repeated = contextual.submit_reflection(db, old, "comprehensions", attempt)
         assert repeated["details"]["evaluation"]["usage"]["requests"] == 0 and model.calls == 2
         state = contextual.knowledge_activity(db, new)
@@ -444,7 +446,7 @@ def test_unrelated_worktree_change_reuses_source_validated_walkthrough(
     root = tmp_path.resolve()
     monkeypatch.setattr("app.ingestion.jobs.authorized_local_root", lambda _: root)
     monkeypatch.setattr("app.ingestion.worker.authorized_local_root", lambda _: root)
-    monkeypatch.setattr("app.intelligence.generation.get_session_factory", lambda: factory)
+    monkeypatch.setattr("app.intelligence.generation_budget.get_session_factory", lambda: factory)
     with factory.begin() as db:
         job = enqueue_local_import(db, str(root))
         key = db.get(models.Repository, job.repository_id).source_key

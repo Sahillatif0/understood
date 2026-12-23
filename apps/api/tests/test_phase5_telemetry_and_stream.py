@@ -1,6 +1,7 @@
 """Unit tests for Phase 5 telemetry helper and SSE event formatting."""
 
 import json
+from contextlib import nullcontext
 
 from sqlalchemy.exc import OperationalError
 
@@ -12,6 +13,9 @@ class RecordingDB:
     def __init__(self, *, fail: bool = False):
         self.rows = []
         self.fail = fail
+
+    def begin_nested(self):
+        return nullcontext()
 
     def add(self, row):
         self.rows.append(row)

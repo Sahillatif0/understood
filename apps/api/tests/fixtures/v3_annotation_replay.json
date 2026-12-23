@@ -12,7 +12,7 @@
           "Static analysis could not resolve ValueError; runtime execution is not established.",
           "The supplied test does not establish that the exception is raised."
         ],
-        "evidence_ids": ["E001", "E002", "E003", "E005"]
+        "evidence_ids": ["E001", "E004", "E002", "E005"]
       },
       {
         "candidate_id": "CAPde5189ae77c8d5",
@@ -24,7 +24,7 @@
           "The user check does not verify credentials.",
           "Static analysis could not resolve sqlite3.connect; runtime execution and a database connection are not established."
         ],
-        "evidence_ids": ["E001", "E002", "E003", "E004"]
+        "evidence_ids": ["E001", "E004", "E002", "E003"]
       }
     ]
   },
@@ -42,7 +42,7 @@
         ],
         "evidence_ids": [
           "E001",
-          "E003",
+          "E002",
           "E005"
         ]
       },
@@ -58,8 +58,8 @@
         ],
         "evidence_ids": [
           "E001",
-          "E003",
-          "E004"
+          "E002",
+          "E003"
         ]
       }
     ]
@@ -78,10 +78,10 @@
         "candidate_id": "CAPe648649d648e0a",
         "evidence_ids": [
           "E001",
-          "E003",
+          "E002",
           "E005"
         ],
-        "technical_explanation": "Source `E001` defines a FastAPI route `/api/account/login` that calls `authenticate`. Source `E003` implements `authenticate` with a check for an empty `user` argument and raises `ValueError` on failure, otherwise returning the argument. Test `E005` confirms that calling `authenticate` with an empty string raises `ValueError`. Thus the candidate implements basic credential validation (presence check only) without any cryptographic verification or external credential store."
+        "technical_explanation": "Source `E001` defines a FastAPI route `/api/account/login` that calls `authenticate`. Source `E002` implements `authenticate` with a check for an empty `user` argument and raises `ValueError` on failure, otherwise returning the argument. Test `E005` confirms that calling `authenticate` with an empty string raises `ValueError`. Thus the candidate implements basic credential validation (presence check only) without any cryptographic verification or external credential store."
       },
       {
         "name": "User Notes Retrieval Endpoint",
@@ -95,10 +95,10 @@
         "candidate_id": "CAPde5189ae77c8d5",
         "evidence_ids": [
           "E001",
-          "E003",
-          "E004"
+          "E002",
+          "E003"
         ],
-        "technical_explanation": "Source `E001` defines the FastAPI route `/api/notes` with a dependency on `authenticate`. Source `E003` shows `list_notes` delegating to `get_notes`. Source `E004` implements `get_notes` using `sqlite3.connect` to open `notes.db` and execute a parameterised SELECT query for rows where `owner = ?`. This demonstrates data retrieval from persistent storage based on the supplied user identifier."
+        "technical_explanation": "Source `E001` defines the FastAPI route `/api/notes` with a dependency on `authenticate`. Source `E002` shows `list_notes` delegating to `get_notes`. Source `E003` implements `get_notes` using `sqlite3.connect` to open `notes.db` and execute a parameterised SELECT query for rows where `owner = ?`. This demonstrates data retrieval from persistent storage based on the supplied user identifier."
       }
     ]
   }

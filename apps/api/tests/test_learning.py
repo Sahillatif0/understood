@@ -545,7 +545,7 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
                     version_id=older.id,
                     concept_id="classes",
                     kind="explored",
-                    created_at=base - timedelta(minutes=50),
+                    created_at=base - timedelta(minutes=90),
                     details={},
                 ),
                 # Latest explored event for classes with focus/depth
@@ -590,7 +590,7 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
                     version_id=older.id,
                     concept_id="exceptions",
                     kind="explored",
-                    created_at=base - timedelta(minutes=2),
+                    created_at=base - timedelta(minutes=70),
                     details={},
                 ),
                 # decorators was explored in a future snapshot

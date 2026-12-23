@@ -825,8 +825,7 @@ def _js_generator_question(path: str, node: Node, category: Category) -> Draft |
                 "`for await...of`.",
                 (
                     "An array containing every yielded value computed synchronously upfront.",
-                    "A plain synchronous iterator whose `.next()` returns values without "
-                    "Promises.",
+                    "A plain synchronous iterator whose `.next()` returns values without Promises.",
                     "Only the first yielded value directly, discarding the rest.",
                 ),
                 "Calling an `async function*` returns an `AsyncGenerator` object that yields "
@@ -1155,12 +1154,8 @@ def _js_hook_or_route_question(
         args = node.child_by_field_name("arguments")
         arg_nodes = list(args.named_children) if args is not None else []
         receiver = obj.rsplit(".", 1)[-1]
-        is_router_receiver = (
-            receiver.lower() not in HTTP_CLIENT_NAMES
-            and (
-                receiver in JS_ROUTER_NAMES
-                or receiver.endswith(("Router", "router", "App", "app"))
-            )
+        is_router_receiver = receiver.lower() not in HTTP_CLIENT_NAMES and (
+            receiver in JS_ROUTER_NAMES or receiver.endswith(("Router", "router", "App", "app"))
         )
         has_handler = len(arg_nodes) >= 2 and (
             any(arg.type in {"arrow_function", "function_expression"} for arg in arg_nodes[1:])
@@ -1375,9 +1370,7 @@ def _enclosing_js_function(node: Node) -> Node | None:
     return None
 
 
-def _js_bound_identifiers(
-    fn_node: Node, data: bytes, *, include_nested: bool = False
-) -> set[str]:
+def _js_bound_identifiers(fn_node: Node, data: bytes, *, include_nested: bool = False) -> set[str]:
     names: set[str] = set()
     params = fn_node.child_by_field_name("parameters")
     if params is not None:
@@ -1756,9 +1749,9 @@ def _manifest_drafts(
     pkg = unique_packages[0]
     line = _find_manifest_package_line(source.text, name, pkg)
     present_lower = {item.lower() for item in unique_packages}
-    distractors = tuple(
-        item for item in MANIFEST_DISTRACTORS if item.lower() not in present_lower
-    )[:3]
+    distractors = tuple(item for item in MANIFEST_DISTRACTORS if item.lower() not in present_lower)[
+        :3
+    ]
     if len(distractors) < 3:
         return []
 
@@ -1838,8 +1831,10 @@ def _function_question(
     path: str, node: ast.FunctionDef | ast.AsyncFunctionDef, category: Category
 ) -> Draft | None:
     subject = f"`{node.name}` in `{path}`"
-    if isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list and not _contains_yield(
-        node
+    if (
+        isinstance(node, ast.AsyncFunctionDef)
+        and not node.decorator_list
+        and not _contains_yield(node)
     ):
         if category == "explain":
             return Draft(
@@ -2084,9 +2079,7 @@ def _python_param_annotation_question(
     )
 
 
-def _python_ann_assign_question(
-    path: str, node: ast.AnnAssign, category: Category
-) -> Draft | None:
+def _python_ann_assign_question(path: str, node: ast.AnnAssign, category: Category) -> Draft | None:
     target = _short_snippet(ast.unparse(node.target), 32)
     annotation = _short_snippet(ast.unparse(node.annotation))
     if target is None or annotation is None:
@@ -2224,9 +2217,7 @@ def _python_class_question(path: str, node: ast.ClassDef, category: Category) ->
     )
 
 
-def _python_inheritance_question(
-    path: str, node: ast.ClassDef, category: Category
-) -> Draft | None:
+def _python_inheritance_question(path: str, node: ast.ClassDef, category: Category) -> Draft | None:
     if not node.bases:
         return None
     bases = _short_snippet(", ".join(ast.unparse(base) for base in node.bases))
@@ -2667,9 +2658,7 @@ def _python_http_route_question(
             continue
         start, end = _line_range(decorator)
         method_desc = (
-            f"HTTP `{method.upper()}` requests"
-            if method != "route"
-            else "matching HTTP requests"
+            f"HTTP `{method.upper()}` requests" if method != "route" else "matching HTTP requests"
         )
         if category == "explain":
             return Draft(
@@ -2690,8 +2679,7 @@ def _python_http_route_question(
                 "easy",
             )
         return Draft(
-            f"What tradeoff follows from registering `{node.name}` with `@{dec_text}` in "
-            f"`{path}`?",
+            f"What tradeoff follows from registering `{node.name}` with `@{dec_text}` in `{path}`?",
             "The route binding stays colocated with the handler, while coupling the module "
             "to the router object.",
             (

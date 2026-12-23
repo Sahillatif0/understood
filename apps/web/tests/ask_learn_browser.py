@@ -141,7 +141,7 @@ def verify(browser, url, width):
     page.get_by_role("button", name="Functions", exact=True).and_(
         page.locator("[aria-pressed]")
     ).click()
-    page.get_by_label("Difficulty").select_option("hard")
+    page.get_by_label("Difficulty").first.select_option("hard")
     page.get_by_role("button", name="Generate assessment").click()
     question = page.get_by_text("What does the function return?")
     expect(question).to_be_visible()
