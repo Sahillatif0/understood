@@ -1,10 +1,11 @@
 import json
 import math
+import random
 import re
 from contextvars import ContextVar
 from functools import cache
 from hashlib import sha256
-from time import monotonic
+from time import monotonic, sleep
 from typing import Literal, Protocol
 
 import httpx
@@ -149,12 +150,28 @@ class Generator(Protocol):
     def generate_structured(self, system: str, payload: dict) -> object: ...
 
 
+TRANSIENT_STATUSES = frozenset({429, 502, 503, 504})
+MAX_TRANSIENT_RETRIES = 2
+
+
 class OpenAICompatible:
     def __init__(self, settings: ProviderSettings) -> None:
         self.settings = settings
         self.request_deadline: float | None = None
         self.last_usage: dict | None = None
         self.last_finish_reason: str | None = None
+        self.last_retry_count: int = 0
+        self._client: httpx.Client | None = None
+
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+    def _get_client(self, headers: dict[str, str], timeout: float) -> httpx.Client:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.Client(headers=headers, trust_env=False, timeout=timeout)
+        return self._client
 
     @property
     def key(self) -> str:
@@ -175,15 +192,23 @@ class OpenAICompatible:
         if settings.model_api_key is not None:
             headers["Authorization"] = f"Bearer {settings.model_api_key.get_secret_value()}"
         endpoint = str(settings.model_base_url).rstrip("/") + "/" + path
-        remaining = 45.0 if self.request_deadline is None else self.request_deadline - monotonic()
-        if remaining <= 0:
-            raise ProviderUnavailable("Investigation time limit reached.")
-        deadline = monotonic() + min(45.0, remaining)
-        try:
-            with httpx.Client(
-                headers=headers, trust_env=False, timeout=min(30.0, remaining)
-            ) as client:
-                with client.stream("POST", endpoint, json=payload) as response:
+        self.last_retry_count = 0
+        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+            remaining = (
+                45.0 if self.request_deadline is None else self.request_deadline - monotonic()
+            )
+            if remaining <= 0:
+                raise ProviderUnavailable("Investigation time limit reached.")
+            deadline = monotonic() + min(45.0, remaining)
+            try:
+                client = self._get_client(headers, min(30.0, remaining))
+                with client.stream(
+                    "POST",
+                    endpoint,
+                    json=payload,
+                    headers=headers,
+                    timeout=min(30.0, remaining),
+                ) as response:
                     body = bytearray()
                     encoding = response.headers.get("Content-Encoding", "identity").lower()
                     if encoding != "identity":
@@ -195,12 +220,34 @@ class OpenAICompatible:
                             raise ProviderUnavailable("Model response exceeded the size limit.")
                         body.extend(chunk)
                     if response.is_error:
+                        if (
+                            response.status_code in TRANSIENT_STATUSES
+                            and attempt < MAX_TRANSIENT_RETRIES
+                        ):
+                            delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
+                            if self.request_deadline is None or (
+                                monotonic() + delay < self.request_deadline - 1.0
+                            ):
+                                self.last_retry_count += 1
+                                sleep(delay)
+                                continue
                         raise _provider_error(response.status_code, body)
-            output = json.loads(body)
-        except httpx.TimeoutException as exc:
-            raise ProviderUnavailable("Model request timed out. Try again.") from exc
-        except (httpx.HTTPError, ValueError, RecursionError) as exc:
-            raise ProviderUnavailable("Could not read the model provider response.") from exc
+                output = json.loads(body)
+                break
+            except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                if attempt < MAX_TRANSIENT_RETRIES:
+                    delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
+                    if self.request_deadline is None or (
+                        monotonic() + delay < self.request_deadline - 1.0
+                    ):
+                        self.last_retry_count += 1
+                        sleep(delay)
+                        continue
+                raise ProviderUnavailable("Could not read the model provider response.") from exc
+            except httpx.TimeoutException as exc:
+                raise ProviderUnavailable("Model request timed out. Try again.") from exc
+            except (httpx.HTTPError, ValueError, RecursionError) as exc:
+                raise ProviderUnavailable("Could not read the model provider response.") from exc
         if not isinstance(output, dict):
             raise ProviderUnavailable("Model output was invalid.")
         return output
