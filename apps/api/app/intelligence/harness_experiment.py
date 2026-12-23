@@ -511,6 +511,32 @@ def deep_walkthrough(
     return final
 
 
+def configured_openai_model():
+    """Return a Pydantic AI model for any configured OpenAI-compatible endpoint."""
+    from openai import AsyncOpenAI
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    settings = provider_settings()
+    url = str(settings.chat_base_url or settings.model_base_url or "")
+    key = settings.chat_api_key or settings.model_api_key
+    endpoint = urlsplit(url)
+    if (
+        endpoint.scheme != "https"
+        and endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}
+    ) or not settings.chat_model:
+        raise ProviderUnavailable("No OpenAI-compatible model is configured for experiments.")
+    api_key = key.get_secret_value() if key else "local"
+    client = AsyncOpenAI(
+        api_key=api_key,
+        base_url=url.rstrip("/"),
+        max_retries=0,
+        timeout=20,
+        http_client=httpx.AsyncClient(trust_env=False),
+    )
+    return OpenAIChatModel(settings.chat_model, provider=OpenAIProvider(openai_client=client))
+
+
 def configured_groq_model():
     """Use only the configured public Groq endpoint; never fall back across providers."""
     from groq import AsyncGroq

@@ -56,9 +56,11 @@ class UsageLimits(BaseSettings):
     )
     daily_requests: int = Field(default=20, ge=0, le=10000)
     daily_tokens: int = Field(default=100000, ge=0, le=10000000)
-    request_tokens: int = Field(default=6500, ge=1000, le=6500)
+    request_tokens: int = Field(default=6500, ge=1000, le=32000)
     project_reasoning_effort: Literal["low", "medium"] = "low"
-    annotation_completion_tokens: int = Field(default=1200, ge=300, le=1800)
+    annotation_completion_tokens: int = Field(default=1200, ge=300, le=4096)
+    walkthrough_completion_tokens: int = Field(default=1800, ge=600, le=4096)
+    annotation_batch_size: int = Field(default=6, ge=1, le=20)
 
 
 class Step(BaseModel):
@@ -347,7 +349,9 @@ def trace_feature(
         "model": model,
         "endpoint": endpoint,
         "reasoning": "low",
-        "completion": None if provider == "chatgpt_responses" else 1800,
+        "completion": (
+            None if provider == "chatgpt_responses" else limits.walkthrough_completion_tokens
+        ),
     }
     cache_identity = dict(identity)
     if provider == "chat_completions":
@@ -508,7 +512,9 @@ def trace_feature(
         "aspects": [aspect.model_dump() for aspect in package.aspects],
         "missing_evidence": package.missing_evidence,
     }
-    estimate = estimate_tokens(compact, PROMPT, schema, completion_reserve=1800)
+    estimate = estimate_tokens(
+        compact, PROMPT, schema, completion_reserve=limits.walkthrough_completion_tokens
+    )
     if estimate > limits.request_tokens:
         base["status"] = "partial"
         base["limitations"].append("Compiled evidence exceeds the generation request budget.")
@@ -534,7 +540,10 @@ def trace_feature(
         base["usage"]["requests"] = 1
         try:
             raw = generator.generate_json_schema(
-                PROMPT, compact, schema, max_completion_tokens=1800
+                PROMPT,
+                compact,
+                schema,
+                max_completion_tokens=limits.walkthrough_completion_tokens,
             )
             parsed = _validate_walkthrough(raw, package)
         except (ProviderUnavailable, ValidationError, ValueError) as exc:
