@@ -955,8 +955,7 @@ function rebindsPythonVar(line: string, varName: string): boolean {
 
   // with ... as job: / except ... as job:
   const asRe = /\bas\s+([^:]+?)(?:,|:|$)/g;
-  let asMatch: RegExpExecArray | null;
-  while ((asMatch = asRe.exec(stmt)) !== null) {
+  for (const asMatch of stmt.matchAll(asRe)) {
     if (targetIdentRe.test(asMatch[1])) return true;
   }
 
