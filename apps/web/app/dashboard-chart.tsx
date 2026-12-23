@@ -8,6 +8,7 @@ export function snapshotChanges(versions: Version[]) {
     .map((v) => {
       const files = v.change_inventory?.files;
       return {
+        id: v.id,
         label: (v.snapshot_hash || v.commit_sha).slice(0, 6),
         primary: files?.modified.length ?? 0,
         secondary: (files?.added.length ?? 0) + (files?.removed.length ?? 0),
@@ -34,13 +35,18 @@ export function ActivityChart({
     : Object.entries(languages)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 7)
-        .map(([label, primary]) => ({ label, primary, secondary: 0 }));
+        .map(([label, primary]) => ({
+          id: `lang:${label}`,
+          label,
+          primary,
+          secondary: 0,
+        }));
   const max =
     Math.max(
       1,
       Math.ceil(Math.max(0, ...rows.map((r) => r.primary + r.secondary)) / 4),
     ) * 4;
-  const selected = rows.find((r) => r.label === active) ?? rows.at(-1);
+  const selected = rows.find((r) => r.id === active) ?? rows.at(-1);
   return (
     <section className="dashboard-tile activity">
       <div className="dash-between">
@@ -100,7 +106,7 @@ export function ActivityChart({
             {rows.map((row) => (
               <button
                 type="button"
-                key={row.label}
+                key={row.id}
                 aria-label={
                   row.label +
                   " " +
@@ -110,9 +116,9 @@ export function ActivityChart({
                     : " files")
                 }
                 aria-pressed={row === selected}
-                onPointerEnter={() => setActive(row.label)}
-                onFocus={() => setActive(row.label)}
-                onClick={() => setActive(row.label)}
+                onPointerEnter={() => setActive(row.id)}
+                onFocus={() => setActive(row.id)}
+                onClick={() => setActive(row.id)}
               >
                 <span style={{ height: (100 * row.primary) / max + "%" }} />
                 {row.secondary > 0 && (
