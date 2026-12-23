@@ -98,7 +98,9 @@ function PracticeBody({
       </div>
 
       <div className="fg-fact-meta">
-        <span className="fg-fact-badge">AST · {model.kind}</span>
+        <span className="fg-fact-badge">
+          {FACT_KIND_LABELS[model.kind] ?? model.kind.replaceAll("_", " ")}
+        </span>
         {model.fact.enclosing_scope && (
           <span>
             Scope: <code>{model.fact.enclosing_scope}</code>
@@ -232,7 +234,7 @@ function PracticeBody({
         )}
       </div>
 
-      <details className="fg-fact-assumptions" open>
+      <details className="fg-fact-assumptions">
         <summary>Assumptions ({model.fact.assumptions.length})</summary>
         <ul>
           {model.fact.assumptions.map((assumption) => (
@@ -245,6 +247,14 @@ function PracticeBody({
     </section>
   );
 }
+
+const FACT_KIND_LABELS: Record<string, string> = {
+  comprehension_filter: "Filter comprehension",
+  len_return: "Length check",
+  sum_return: "Sum calculation",
+  membership_return: "Membership check",
+  ternary_return: "Conditional expression",
+};
 
 export function ExecutionFactPractice({
   fact,
