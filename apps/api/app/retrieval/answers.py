@@ -137,6 +137,51 @@ class Answer(BaseModel):
     visual: dict | None = None
 
 
+def generated_answer_schema(*, short_references: bool = False) -> dict:
+    """Strict JSON Schema for core GeneratedAnswer (additionalProperties: false, all required)."""
+    string = {"type": "string"}
+    nullable_string = {"anyOf": [string, {"type": "null"}]}
+    claim = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "text": string,
+            "citation_ids": {"type": "array", "items": string},
+            "support": {"type": "string", "enum": ["direct", "inferred", "unresolved"]},
+            "simple": nullable_string,
+        },
+        "required": ["text", "citation_ids", "support", "simple"],
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "insufficient_evidence": {"type": "boolean"},
+            "claims": {"type": "array", "items": claim},
+            "limitation": nullable_string,
+        },
+        "required": ["insufficient_evidence", "claims", "limitation"],
+    }
+
+
+def _call_generator(
+    generator: Generator,
+    instructions: str,
+    payload: dict,
+    *,
+    director: bool,
+    short_references: bool,
+) -> object:
+    if not director and hasattr(generator, "generate_json_schema"):
+        return generator.generate_json_schema(
+            instructions,
+            payload,
+            generated_answer_schema(short_references=short_references),
+            max_completion_tokens=1200,
+        )
+    return generator.generate_structured(instructions, payload)
+
+
 def answer_cache_schema() -> dict:
     schema = Answer.model_json_schema()
     # The frozen experiment and existing non-director artifacts retain their original identity.
@@ -328,67 +373,109 @@ def answer_question(
                 payload["string_predicates"] = [
                     candidate.put(key) for key, candidate in comparisons.items()
                 ]
-            raw = generator.generate_structured(instructions, payload)
-            optional = raw.get("teaching", []) if isinstance(raw, dict) else []
-            optional_fields = DIRECTED_VISUAL_FIELDS if director else frozenset()
-            misplaced_parts = (
-                len((raw.keys() & optional_fields) - {"visual"}) if isinstance(raw, dict) else 0
+            raw = _call_generator(
+                generator,
+                instructions,
+                payload,
+                director=director,
+                short_references=short_references,
             )
-            core = (
-                {k: v for k, v in raw.items() if k != "teaching" and k not in optional_fields}
-                if isinstance(raw, dict)
-                else raw
-            )
-            if short_references and isinstance(core, dict) and isinstance(core.get("claims"), list):
-                for claim in core["claims"]:
-                    if not isinstance(claim, dict):
-                        continue
-                    if "comparison" in claim:
-                        proposal = claim.pop("comparison")
-                        explanation = None
-                        try:
-                            example = ExampleComparison.model_validate(proposal)
-                        except ValidationError:
-                            pass
-                        else:
-                            candidate = comparisons.get(example.candidate)
-                            links = claim.get("citation_ids")
-                            if (
-                                candidate is not None
-                                and example.part <= len(question_parts)
-                                and isinstance(links, list)
-                                and candidate.evidence in links
-                            ):
-                                explanation = candidate.explain(
-                                    example, question_parts[example.part - 1]
+            def _extract_core(response_obj):
+                opt = response_obj.get("teaching", []) if isinstance(response_obj, dict) else []
+                opt_fields = DIRECTED_VISUAL_FIELDS if director else frozenset()
+                misplaced = (
+                    len((response_obj.keys() & opt_fields) - {"visual"})
+                    if isinstance(response_obj, dict)
+                    else 0
+                )
+                extracted = (
+                    {k: v for k, v in response_obj.items() if k != "teaching" and k not in opt_fields}
+                    if isinstance(response_obj, dict)
+                    else response_obj
+                )
+                if (
+                    short_references
+                    and isinstance(extracted, dict)
+                    and isinstance(extracted.get("claims"), list)
+                ):
+                    for claim in extracted["claims"]:
+                        if not isinstance(claim, dict):
+                            continue
+                        if "comparison" in claim:
+                            proposal = claim.pop("comparison")
+                            explanation = None
+                            try:
+                                example = ExampleComparison.model_validate(proposal)
+                            except ValidationError:
+                                pass
+                            else:
+                                candidate = comparisons.get(example.candidate)
+                                links = claim.get("citation_ids")
+                                if (
+                                    candidate is not None
+                                    and example.part <= len(question_parts)
+                                    and isinstance(links, list)
+                                    and candidate.evidence in links
+                                ):
+                                    explanation = candidate.explain(
+                                        example, question_parts[example.part - 1]
+                                    )
+                            if explanation is not None:
+                                claim.update(
+                                    text=explanation,
+                                    support="inferred",
+                                    citation_ids=[candidate.evidence],
                                 )
-                        if explanation is not None:
-                            claim.update(
-                                text=explanation,
-                                support="inferred",
-                                citation_ids=[candidate.evidence],
-                            )
-                            claim.pop("simple", None)
-                            diagnostics["checked_comparisons"] = (
-                                diagnostics.get("checked_comparisons", 0) + 1
-                            )
-                        else:
-                            claim.update(
-                                text="The evidence does not establish this example comparison.",
-                                support="unresolved",
-                                citation_ids=[],
-                            )
-                            claim.pop("simple", None)
-                            diagnostics["withheld_comparisons"] = (
-                                diagnostics.get("withheld_comparisons", 0) + 1
-                            )
-                    if isinstance(claim.get("citation_ids"), list):
-                        # Exact, request-local aliases only. Never guess what a bad citation meant.
-                        claim["citation_ids"] = [
-                            references.get(alias) if isinstance(alias, str) else None
-                            for alias in claim["citation_ids"]
-                        ]
-            generated = GeneratedAnswer.model_validate(core)
+                                claim.pop("simple", None)
+                                diagnostics["checked_comparisons"] = (
+                                    diagnostics.get("checked_comparisons", 0) + 1
+                                )
+                            else:
+                                claim.update(
+                                    text="The evidence does not establish this example comparison.",
+                                    support="unresolved",
+                                    citation_ids=[],
+                                )
+                                claim.pop("simple", None)
+                                diagnostics["withheld_comparisons"] = (
+                                    diagnostics.get("withheld_comparisons", 0) + 1
+                                )
+                        if isinstance(claim.get("citation_ids"), list):
+                            # Exact, request-local aliases only. Never guess what a bad citation meant.
+                            claim["citation_ids"] = [
+                                references.get(alias) if isinstance(alias, str) else None
+                                for alias in claim["citation_ids"]
+                            ]
+                return opt, misplaced, extracted
+
+            optional, misplaced_parts, core = _extract_core(raw)
+            try:
+                generated = GeneratedAnswer.model_validate(core)
+            except ValidationError as first_error:
+                # One bounded repair attempt using sanitized schema positions only.
+                diagnostics["repair_attempts"] = 1
+                repair_note = {
+                    "previous_schema_issues": _safe_schema_issues(first_error),
+                    "instruction": (
+                        "Return a valid JSON object matching the required schema. "
+                        "Use only provided citation_ids."
+                    ),
+                }
+                repair_payload = {**payload, "validation_repair": repair_note}
+                try:
+                    raw = _call_generator(
+                        generator,
+                        instructions,
+                        repair_payload,
+                        director=director,
+                        short_references=short_references,
+                    )
+                    optional, misplaced_parts, core = _extract_core(raw)
+                    generated = GeneratedAnswer.model_validate(core)
+                    diagnostics["repair_succeeded"] = True
+                except (ProviderUnavailable, ValidationError):
+                    diagnostics["repair_succeeded"] = False
+                    raise first_error from None
             dropped = 0
             if isinstance(optional, list):
                 dropped = max(0, len(optional) - 4)

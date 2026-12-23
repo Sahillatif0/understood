@@ -39,7 +39,10 @@ def test_schema_diagnostics_redact_unknown_keys_and_values_and_keep_fallback():
     answer = answer_question(
         "What returns?", [excerpt], SimpleNamespace(generate_structured=respond)
     )
-    assert len(calls) == 1
+    assert len(calls) == 2
+    assert answer.diagnostics["repair_attempts"] == 1
+    assert answer.diagnostics["repair_succeeded"] is False
+    assert "PRIVATE-" not in json.dumps(calls[1])
     assert answer.mode == "extractive" and answer.insufficient_evidence
     assert answer.citations[0].id == excerpt.id
     assert answer.diagnostics["validation"] == "schema_invalid"
