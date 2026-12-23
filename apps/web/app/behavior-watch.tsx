@@ -521,8 +521,7 @@ function WatchCard({
             <SourceExcerpt title={entry.outcome} source={entry.evidence} />
             {entry !== approved && (
               <p className="text-sm whitespace-pre-wrap">
-                {entry.expected}
-                {entry.example}
+                {[entry.expected, entry.example].filter(Boolean).join(" — ")}
               </p>
             )}
           </div>
@@ -656,7 +655,7 @@ function WatchCard({
           className="action"
           onClick={() => setRemove(!remove)}
         >
-          Remove rule
+          {remove ? "Cancel" : "Remove rule"}
         </button>
         {remove && (
           <button type="button" className="action" onClick={onRemove}>
