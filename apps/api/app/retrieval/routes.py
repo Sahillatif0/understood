@@ -1,8 +1,10 @@
+import json
 import re
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, text
 
@@ -18,6 +20,7 @@ from app.intelligence.providers import (
     v3_provider_identity,
 )
 from app.intelligence.runner import upsert_briefing
+from app.intelligence.telemetry import record_generation_usage
 from app.investigation.service import Investigation, investigate
 from app.learning.grounded import digest
 from app.repositories.routes import get_version
@@ -301,7 +304,54 @@ def ask_source(
     answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
     if key and answer.mode == "generated" and answer.claims:
         upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
+    provider, model, _endpoint = v3_provider_identity(provider_settings())
+    raw_usage = answer.diagnostics.get("usage") or {}
+    record_generation_usage(
+        db,
+        task_type="question",
+        provider=provider,
+        model=model,
+        status=answer.mode,
+        repository_id=repository_id,
+        version_id=version_id,
+        cache_hit=answer.cached,
+        usage={
+            "input_tokens": raw_usage.get("prompt_tokens"),
+            "output_tokens": raw_usage.get("completion_tokens"),
+            "total_tokens": raw_usage.get("total_tokens"),
+        },
+        repair_attempts=answer.diagnostics.get("repair_attempts", 0),
+        error_code=(answer.diagnostics.get("provider_error") or {}).get("code"),
+    )
     return answer
+
+
+def _sse(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.post("/questions/stream")
+def ask_question_stream(
+    db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
+) -> StreamingResponse:
+    """Stream structured progress stages and the final grounded Answer over SSE."""
+    get_version(db, repository_id, version_id)
+
+    def events():
+        yield _sse("stage", {"stage": "retrieving"})
+        try:
+            answer = ask_source(db, repository_id, version_id, request)
+        except Exception as exc:
+            yield _sse("error", {"code": "stream_failed", "message": type(exc).__name__})
+            return
+        yield _sse("stage", {"stage": "complete", "mode": answer.mode, "cached": answer.cached})
+        yield _sse("complete", answer.model_dump(mode="json"))
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/investigations")
