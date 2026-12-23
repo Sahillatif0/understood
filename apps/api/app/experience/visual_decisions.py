@@ -211,19 +211,6 @@ def examples_in_python(path: str, text: str) -> list[dict]:
                                 f"At least one is marked “{status}”",
                                 f"None are marked “{status}”",
                             )
-                            if (
-                                isinstance(expression, ast.Compare)
-                                and isinstance(expression.left, ast.Attribute)
-                                and expression.left.attr == "verify_status"
-                                and status.lower() == "needs retake"
-                                and "photograph" in message.lower()
-                            ):
-                                presentation = "document-retake"
-                                title = "Check the document photo"
-                                choices = (
-                                    "Photo flagged for retake",
-                                    "No photo flagged for retake",
-                                )
             if not code or len(code) > 90:
                 continue
             if isinstance(following, ast.Return) and isinstance(following.value, ast.Name):
