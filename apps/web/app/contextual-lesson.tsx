@@ -504,8 +504,10 @@ export function LessonPanel({
             <button
               type="button"
               className="action"
+              disabled={!lesson.evidence.length}
               onClick={() => {
                 const source = lesson.evidence[0];
+                if (!source) return;
                 askLesson(
                   `Explain ${lesson.concept.name} in ${source.path}:${source.start_line} at ${depth} depth. How does it work in this project?`,
                   depth,
