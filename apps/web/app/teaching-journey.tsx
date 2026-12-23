@@ -114,12 +114,14 @@ export function GuidedJourney({
       <div className="fg-journey-description fg-lesson-reading" key={step.id}>
         <small>{step.basis}</small>
         {step.excerpt && (
-          <pre
+          <figure
             className="fg-journey-excerpt"
             aria-label="Cited source excerpt"
           >
-            <code>{step.excerpt.split(/\r?\n/).slice(0, 6).join("\n")}</code>
-          </pre>
+            <pre>
+              <code>{step.excerpt.split(/\r?\n/).slice(0, 6).join("\n")}</code>
+            </pre>
+          </figure>
         )}
         {step.experiment === "string-normalization" && <NormalizeExperiment />}
         {step.experiment === "number-total" && <TotalExperiment />}
