@@ -513,8 +513,8 @@ body:has(.studio[data-theme="dark"]) {
   .studio .studio-tools > button,
   .studio .studio-tools .fg-command-trigger,
   .studio .studio-tools > details > summary {
-    width: 33px;
-    height: 33px;
+    width: 40px;
+    height: 40px;
   }
 }
 
