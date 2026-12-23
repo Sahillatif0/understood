@@ -62,7 +62,10 @@ def enqueue_import(session: Session, url: str, branch: str | None = None) -> Ing
             source_key=source_key,
             name=origin.name,
         )
-        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .on_conflict_do_update(
+            constraint="uq_repository_source",
+            set_={"source_key": source_key, "name": origin.name},
+        )
         .returning(Repository.id)
     ).scalar_one()
     return _enqueue(session, repository_id, branch)
@@ -106,7 +109,10 @@ def enqueue_local_import(session: Session, path: str) -> IngestionJob:
             local_path=str(root),
             name=root.name,
         )
-        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .on_conflict_do_update(
+            constraint="uq_repository_source",
+            set_={"source_key": source_key, "local_path": str(root), "name": root.name},
+        )
         .returning(Repository.id)
     ).scalar_one()
     return _enqueue(session, repository_id, None)
