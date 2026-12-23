@@ -95,6 +95,13 @@ def run_once(
             else:
                 writer = prepare_projection(snapshot)
         with factory.begin() as session:
+            elapsed = monotonic() - started
+            if elapsed > 240:
+                logger.warning(
+                    "Ingestion job %s took %.1fs before publishing (near 5m lease limit)",
+                    claim.id,
+                    elapsed,
+                )
             if not advance_stage(session, claim, "publishing"):
                 return True
         allow_demo_remote = (
