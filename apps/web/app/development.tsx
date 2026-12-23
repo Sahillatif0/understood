@@ -1378,6 +1378,7 @@ function FirstUseCommitHistory({
     jobQuery.data?.version_id,
     jobStatus,
     onIndexed,
+    repositoryId,
   ]);
 
   const busy = indexCommit.isPending || Boolean(jobId);
