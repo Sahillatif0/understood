@@ -82,13 +82,18 @@ export function Dashboard({
           loading={overview.isPending}
         />
         {overview.isError && (
-          <button
-            className="action"
-            type="button"
-            onClick={() => overview.refetch()}
-          >
-            Retry file counts
-          </button>
+          <div className="flex items-center gap-2 text-sm text-warn">
+            <span role="alert">
+              Could not load file counts for this revision.
+            </span>
+            <button
+              className="action"
+              type="button"
+              onClick={() => overview.refetch()}
+            >
+              Retry file counts
+            </button>
+          </div>
         )}
         <h2 className="dash-section">Recent questions</h2>
         <div className="dashboard-tile dash-entries">
