@@ -48,7 +48,9 @@ export function DashboardLearning({
                 height="34"
                 rx="5.5"
                 transform={"rotate(" + angle + " 130 130)"}
-                fill={i < Math.round(24 * ratio) ? "#a28ae9" : "var(--solid)"}
+                fill={
+                  i < Math.round(24 * ratio) ? "var(--violet)" : "var(--solid)"
+                }
               />
             );
           })}
