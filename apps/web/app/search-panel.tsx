@@ -706,14 +706,14 @@ function FunctionTrace({
                 Show indexed source
               </button>
             )}
-            <div hidden={depth !== "technical"}>
+            {depth === "technical" && (
               <IndexedStepSource
                 base={base}
                 path={path}
                 line={current.step.line}
                 open={open}
               />
-            </div>
+            )}
             {!requestLandmarks && formFields.length > 0 && (
               <p className="function-trace__subtitle">
                 Form fields read in this function: {formFields.join(", ")}.

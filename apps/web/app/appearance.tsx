@@ -8,13 +8,14 @@ export function useAppearance() {
       try {
         choice = localStorage.getItem("understood:theme");
       } catch {}
-      setMode(
+      const resolved =
         choice === "light" || choice === "dark"
           ? choice
           : media.matches
             ? "dark"
-            : "light",
-      );
+            : "light";
+      setMode(resolved);
+      document.documentElement.dataset.theme = resolved;
     }
     sync();
     media.addEventListener("change", sync);
@@ -29,6 +30,7 @@ export function useAppearance() {
     toggle: () => {
       const next = mode === "dark" ? "light" : "dark";
       setMode(next);
+      document.documentElement.dataset.theme = next;
       try {
         localStorage.setItem("understood:theme", next);
       } catch {

@@ -578,7 +578,7 @@ export function CodebaseQA({
                   <CitationButton
                     key={cite.id}
                     cite={cite}
-                    selected={selected?.citation === cite}
+                    selected={selected?.citation.id === cite.id}
                     onOpen={(opener) => inspect(cite, opener)}
                   />
                 ))}
