@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
 import { BytePredictionLab } from "./byte-prediction";
@@ -180,7 +180,7 @@ export function SearchPanel({
             <input
               className={question ? "fg-question-input" : undefined}
               required
-              maxLength={500}
+              maxLength={800}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -350,9 +350,13 @@ export function FunctionWalkthrough({
   item: Pick<Excerpt, "path" | "start_line">;
   open?: (path: string, line: number) => void;
 }) {
-  const result = useMutation({
+  const [opened, setOpened] = useState(false);
+  const result = useQuery({
+    queryKey: [base, "function-lesson", item.path, item.start_line],
+    enabled: opened,
     retry: false,
-    mutationFn: () => {
+    staleTime: 60_000,
+    queryFn: () => {
       const params = new URLSearchParams({
         path: item.path,
         line: String(item.start_line),
@@ -367,7 +371,7 @@ export function FunctionWalkthrough({
     <details
       className="border-b border-line px-4 py-3"
       onToggle={(event) => {
-        if (event.currentTarget.open && result.isIdle) result.mutate();
+        if (event.currentTarget.open && !opened) setOpened(true);
       }}
     >
       <summary className="fg-source-link cursor-pointer">
@@ -375,9 +379,16 @@ export function FunctionWalkthrough({
       </summary>
       {result.isPending && <p role="status">Reading the function…</p>}
       {result.isError && (
-        <p role="alert">
-          The walkthrough didn’t load. You can still open the source.
-        </p>
+        <div role="alert" className="space-y-2">
+          <p>The walkthrough didn’t load. You can still open the source.</p>
+          <button
+            type="button"
+            className="action"
+            onClick={() => result.refetch()}
+          >
+            Retry
+          </button>
+        </div>
       )}
       {result.isSuccess && !lesson && (
         <p role="status">
