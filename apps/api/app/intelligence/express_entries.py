@@ -11,6 +11,8 @@ from app.parsing.javascript import GRAMMARS
 
 _METHODS = {b"get", b"post", b"put", b"patch", b"delete", b"options", b"head", b"all"}
 _PATH = re.compile(r"/[\w./~:{}-]{0,180}", re.ASCII)
+_SERVER_PACKAGES = {"express", "fastify", "hono", "koa", "@koa/router", "koa-router"}
+_ROUTER_CLASS_NAMES = {b"Router", b"Hono", b"Koa"}
 
 
 def _text(node: Node | None) -> bytes:
@@ -32,10 +34,20 @@ def _member(node: Node | None) -> tuple[bytes, bytes]:
     return _text(receiver), _text(node.child_by_field_name("property"))
 
 
+def _is_require_of(node: Node | None, packages: set[str]) -> str | None:
+    if node is None or node.type != "call_expression":
+        return None
+    callee = node.child_by_field_name("function")
+    args = node.child_by_field_name("arguments")
+    if _text(callee) == b"require" and args is not None and args.named_child_count == 1:
+        pkg = _string(args.named_children[0])
+        if pkg in packages:
+            return pkg
+    return None
+
+
 def express_entries(version: UUID, path: str, source: str, language: Language) -> list[dict]:
     root = Parser(GRAMMARS[language]).parse(source.encode()).root_node
-    if root.has_error:
-        return []
     lines = source.splitlines()
     factories: set[bytes] = set()
     router_factories: set[bytes] = set()
@@ -44,7 +56,8 @@ def express_entries(version: UUID, path: str, source: str, language: Language) -
 
     for statement in root.named_children:
         if statement.type == "import_statement":
-            if _string(statement.child_by_field_name("source")) != "express":
+            pkg = _string(statement.child_by_field_name("source"))
+            if pkg not in _SERVER_PACKAGES:
                 continue
             clause = next(
                 (node for node in statement.children if node.type == "import_clause"), None
@@ -57,7 +70,7 @@ def express_entries(version: UUID, path: str, source: str, language: Language) -
                 elif binding.type == "named_imports":
                     for specifier in binding.named_children:
                         name = specifier.child_by_field_name("name")
-                        if _text(name) == b"Router":
+                        if _text(name) in _ROUTER_CLASS_NAMES:
                             router_factories.add(
                                 _text(specifier.child_by_field_name("alias") or name)
                             )
@@ -65,24 +78,27 @@ def express_entries(version: UUID, path: str, source: str, language: Language) -
 
         if statement.type == "export_statement":
             statement = statement.child_by_field_name("declaration") or statement
-        if statement.type == "lexical_declaration" and statement.children[0].type == "const":
+        if statement.type in {"lexical_declaration", "variable_declaration"}:
             for binding in statement.named_children:
+                if binding.type != "variable_declarator":
+                    continue
                 name = binding.child_by_field_name("name")
                 value = binding.child_by_field_name("value")
                 if name is None or name.type != "identifier" or value is None:
                     continue
+                if value.type == "new_expression":
+                    ctor = value.child_by_field_name("constructor")
+                    if _text(ctor) in factories or _text(ctor) in router_factories:
+                        routers.add(_text(name))
+                    continue
                 if value.type != "call_expression":
                     continue
                 callee = value.child_by_field_name("function")
-                args = value.child_by_field_name("arguments")
                 receiver, member = _member(callee)
-                if (
-                    _text(callee) == b"require"
-                    and args is not None
-                    and args.named_child_count == 1
-                    and _string(args.named_children[0]) == "express"
-                ):
+                if _is_require_of(value, _SERVER_PACKAGES):
                     factories.add(_text(name))
+                elif _is_require_of(callee, _SERVER_PACKAGES):
+                    routers.add(_text(name))
                 elif (
                     _text(callee) in factories
                     or _text(callee) in router_factories
@@ -112,7 +128,7 @@ def express_entries(version: UUID, path: str, source: str, language: Language) -
                 lines[line - 1],
                 line,
                 label=f"{method.decode().upper()} {route}",
-                description="A route declared in Express. Mounting it can add a prefix.",
+                description="An HTTP route handler declared in this module.",
             )
         )
         if len(entries) > ENTRY_LIMIT:
