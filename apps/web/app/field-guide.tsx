@@ -45,53 +45,6 @@ export function InkArrow() {
   );
 }
 
-export function GuideScenery() {
-  const scene = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = scene.current;
-    const pointer = matchMedia(
-      "(hover: hover) and (pointer: fine) and (min-width: 1000px) and (prefers-reduced-motion: no-preference)",
-    );
-    let frame = 0;
-    const move = (event: PointerEvent) => {
-      if (
-        !element ||
-        !pointer.matches ||
-        document.hidden ||
-        scrollY > innerHeight
-      )
-        return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        element.style.setProperty(
-          "--scene-x",
-          `${(event.clientX / innerWidth - 0.5) * 10}px`,
-        );
-        element.style.setProperty(
-          "--scene-y",
-          `${(event.clientY / innerHeight - 0.5) * 6}px`,
-        );
-      });
-    };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("pointermove", move);
-    };
-  }, []);
-  return (
-    <div className="fg-scene" aria-hidden="true" ref={scene}>
-      <div className="fg-mountain" />
-      <div className="fg-left-forest" />
-      <div className="fg-paper" />
-      <div className="fg-canopy" />
-      <div className="fg-fox" />
-      <div className="fg-foliage" />
-      <div className="fg-ledge" />
-    </div>
-  );
-}
-
 export function FolderDiagram({
   paths,
   label,
