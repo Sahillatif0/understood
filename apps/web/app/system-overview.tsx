@@ -156,29 +156,53 @@ export function SystemOverview({
           className="flex flex-wrap gap-2"
           role="tablist"
           aria-label="System overview sections"
+          onKeyDown={(event) => {
+            const tabs = ["architecture", "data", "runtime"] as const;
+            const current = tabs.indexOf(section);
+            let next = -1;
+            if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
+            else if (event.key === "ArrowLeft")
+              next = (current + tabs.length - 1) % tabs.length;
+            else if (event.key === "Home") next = 0;
+            else if (event.key === "End") next = tabs.length - 1;
+            if (next < 0) return;
+            event.preventDefault();
+            const target = tabs[next];
+            setSection(target);
+            document.getElementById(`system-tab-${target}`)?.focus();
+          }}
         >
           <button
+            id="system-tab-architecture"
             type="button"
             role="tab"
+            aria-controls="system-panel-architecture"
             aria-selected={section === "architecture"}
+            tabIndex={section === "architecture" ? 0 : -1}
             className={`action ${section === "architecture" ? "fg-primary" : ""}`}
             onClick={() => setSection("architecture")}
           >
             Architecture ({architecture.subsystems.length})
           </button>
           <button
+            id="system-tab-data"
             type="button"
             role="tab"
+            aria-controls="system-panel-data"
             aria-selected={section === "data"}
+            tabIndex={section === "data" ? 0 : -1}
             className={`action ${section === "data" ? "fg-primary" : ""}`}
             onClick={() => setSection("data")}
           >
             Data Models ({data_models.total_detected})
           </button>
           <button
+            id="system-tab-runtime"
             type="button"
             role="tab"
+            aria-controls="system-panel-runtime"
             aria-selected={section === "runtime"}
+            tabIndex={section === "runtime" ? 0 : -1}
             className={`action ${section === "runtime" ? "fg-primary" : ""}`}
             onClick={() => setSection("runtime")}
           >
@@ -445,10 +469,20 @@ export function SystemOverview({
                           <span className="text-muted">: {f.type}</span>
                         </li>
                       ))}
+                      {model.fields.length > 10 && (
+                        <li className="col-span-2 text-muted">
+                          +{model.fields.length - 10} more fields
+                        </li>
+                      )}
                     </ul>
                   )}
                 </div>
               ))}
+              {data_models.models.length > 16 && (
+                <p className="text-xs text-muted col-span-full">
+                  Showing 16 of {data_models.models.length} detected models.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -461,23 +495,30 @@ export function SystemOverview({
             {runtime.scripts.length === 0 ? (
               <p className="text-muted">No package/make scripts detected.</p>
             ) : (
-              <ul className="space-y-1.5">
-                {runtime.scripts.slice(0, 14).map((s) => (
-                  <li key={`${s.source}:${s.name}`} className="space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <strong className="font-mono">{s.name}</strong>
-                      <button
-                        type="button"
-                        className="text-accent underline"
-                        onClick={() => open(s.source, s.line)}
-                      >
-                        {s.source}
-                      </button>
-                    </div>
-                    <code className="block text-muted">{s.command}</code>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="space-y-1.5">
+                  {runtime.scripts.slice(0, 14).map((s) => (
+                    <li key={`${s.source}:${s.name}`} className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="font-mono">{s.name}</strong>
+                        <button
+                          type="button"
+                          className="text-accent underline"
+                          onClick={() => open(s.source, s.line)}
+                        >
+                          {s.source}
+                        </button>
+                      </div>
+                      <code className="block text-muted">{s.command}</code>
+                    </li>
+                  ))}
+                </ul>
+                {runtime.scripts.length > 14 && (
+                  <p className="text-xs text-muted">
+                    Showing 14 of {runtime.scripts.length} scripts.
+                  </p>
+                )}
+              </>
             )}
           </div>
 
@@ -488,23 +529,31 @@ export function SystemOverview({
             {runtime.env_vars.length === 0 ? (
               <p className="text-muted">No env variables detected in source.</p>
             ) : (
-              <ul className="space-y-1">
-                {runtime.env_vars.slice(0, 18).map((v) => (
-                  <li
-                    key={v.name}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <code className="truncate">{v.name}</code>
-                    <button
-                      type="button"
-                      className="text-accent underline shrink-0"
-                      onClick={() => open(v.path, v.line)}
+              <>
+                <ul className="space-y-1">
+                  {runtime.env_vars.slice(0, 18).map((v) => (
+                    <li
+                      key={v.name}
+                      className="flex items-center justify-between gap-2"
                     >
-                      {v.path.split("/").at(-1)}:{v.line}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      <code className="truncate">{v.name}</code>
+                      <button
+                        type="button"
+                        className="text-accent underline shrink-0"
+                        onClick={() => open(v.path, v.line)}
+                      >
+                        {v.path.split("/").at(-1)}:{v.line}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {runtime.env_vars.length > 18 && (
+                  <p className="text-xs text-muted">
+                    Showing 18 of {runtime.env_vars.length} environment
+                    variables.
+                  </p>
+                )}
+              </>
             )}
           </div>
 
