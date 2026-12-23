@@ -303,7 +303,15 @@ function RuleEditor({
       <button
         type="button"
         className="action"
-        disabled={!path.trim() || !start || !end || evidence.isFetching}
+        disabled={
+          !path.trim() ||
+          !start ||
+          !end ||
+          Number(start) < 1 ||
+          Number(end) < Number(start) ||
+          Number(end) - Number(start) >= 100 ||
+          evidence.isFetching
+        }
         onClick={() => {
           if (selection) void evidence.refetch();
           else
@@ -316,6 +324,16 @@ function RuleEditor({
       >
         {evidence.isFetching ? "Loading source…" : "Preview evidence"}
       </button>
+      {start && end && Number(end) < Number(start) && (
+        <p role="alert" className="text-sm text-warn">
+          End line must be greater than or equal to start line.
+        </p>
+      )}
+      {start && end && Number(end) - Number(start) >= 100 && (
+        <p role="alert" className="text-sm text-warn">
+          Select a range of 100 lines or fewer.
+        </p>
+      )}
       {evidence.error && (
         <p role="alert" className="text-sm text-warn">
           {evidence.error.message}
