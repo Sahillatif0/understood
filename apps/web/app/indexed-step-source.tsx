@@ -42,7 +42,16 @@ export function IndexedStepSource({
       </p>
       {query.isPending && <p role="status">Loading source…</p>}
       {query.isError && (
-        <p role="alert">Source for this step is unavailable.</p>
+        <div role="alert" className="space-y-1">
+          <p>Source for this step is unavailable.</p>
+          <button
+            type="button"
+            className="action"
+            onClick={() => query.refetch()}
+          >
+            Retry
+          </button>
+        </div>
       )}
       {data && (
         <pre>
