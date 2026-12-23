@@ -79,6 +79,9 @@ class JobStatus(BaseModel):
     stage: str
     error_message: str | None
     indexing_metrics: dict | None = None
+    branch: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class Version(BaseModel):
