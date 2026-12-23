@@ -2,7 +2,7 @@
 
 from uuid import uuid5
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.http import fail
@@ -217,7 +217,11 @@ def teach_proposal(
                 .on_conflict_do_nothing()
             )
         else:
-            db.add(row)
+            existing = db.scalar(
+                select(Briefing).where(Briefing.version_id == version_id, Briefing.key == key)
+            )
+            if existing is None:
+                db.add(row)
     elif generator is None:
         answer.lesson_status = "unavailable"
     elif answer.generation_error:
