@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.experience.models import Briefing
-from app.intelligence.generation import UsageLimits, _generation_lock, _validate_schema
+from app.intelligence.generation import UsageLimits, _validate_schema
 from app.intelligence.generation_budget import (
     reserve_daily_budget,
     try_acquire_advisory_lock,
@@ -18,6 +18,13 @@ from app.intelligence.providers import (
     configured_v3_generator,
     provider_settings,
     v3_provider_identity,
+)
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
 )
 from app.repositories.models import RepositoryVersion
 
@@ -98,12 +105,15 @@ def structured_learning(
         return result
     _validate_schema(schema)
     limits = UsageLimits()
-    estimate = (len(json.dumps([prompt, payload, schema], ensure_ascii=False).encode()) // 3) + 1400
+    estimate = estimate_tokens(prompt, payload, schema, completion_reserve=1300)
     if estimate > limits.request_tokens:
         return result | {"status": "unavailable", "message": "The lesson exceeds the input budget."}
-    if not _generation_lock.acquire(blocking=False):
-        return result | {"status": "unavailable", "message": "Another generation is in progress."}
-    try:
+    with acquire_key_lock(key) as key_acquired, acquire_concurrency_slot() as slot_acquired:
+        if not key_acquired or not slot_acquired:
+            return result | {
+                "status": "unavailable",
+                "message": "Another generation is in progress.",
+            }
         if not try_acquire_advisory_lock(db):
             return result | {
                 "status": "unavailable",
@@ -138,23 +148,12 @@ def structured_learning(
                 status="failed", message="The response failed learning evidence validation."
             )
         finally:
-            usage = getattr(generator, "last_usage", None) or {}
             result["usage"].update(
-                input_tokens=usage.get("prompt_tokens"),
-                output_tokens=usage.get("completion_tokens"),
-                total_tokens=usage.get("total_tokens"),
-                reasoning_tokens=(usage.get("completion_tokens_details") or {}).get(
-                    "reasoning_tokens"
-                ),
-                runtime_model=getattr(generator, "last_model", None),
-                finish_reason=getattr(generator, "last_finish_reason", None),
-                latency_ms=round((monotonic() - start) * 1000),
+                extract_usage(generator, latency_ms=round((monotonic() - start) * 1000))
             )
         if result["data"] is not None:
-            db.add(Briefing(version_id=version_id, key=key, document=result))
+            upsert_briefing(db, version_id, key, result)
             if reuse_key:
-                db.add(Briefing(version_id=version_id, key=reuse_key, document=result))
+                upsert_briefing(db, version_id, reuse_key, result)
             db.flush()
         return result
-    finally:
-        _generation_lock.release()
