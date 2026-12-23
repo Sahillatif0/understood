@@ -858,6 +858,7 @@ def test_knowledge_activity_truthful_state_and_review_interval_with_db():
     from datetime import timedelta
 
     from app.core.database import get_session_factory
+    from app.learning.indexing import persist_concepts
     from app.learning.models import ConceptEvidence, LearningEvent
     from app.repositories.models import Repository, RepositoryVersion, Workspace
 
@@ -881,6 +882,7 @@ def test_knowledge_activity_truthful_state_and_review_interval_with_db():
         )
         db.add(version)
         db.flush()
+        persist_concepts(db, version.id, ())
         db.add(
             ConceptEvidence(
                 id=uuid4(),
@@ -976,6 +978,7 @@ def test_knowledge_activity_reviewed_action_uses_adaptive_unverified_backoff_wit
     from datetime import timedelta
 
     from app.core.database import get_session_factory
+    from app.learning.indexing import persist_concepts
     from app.learning.models import ConceptEvidence, LearningEvent
     from app.repositories.models import Repository, RepositoryVersion, Workspace
 
@@ -999,6 +1002,7 @@ def test_knowledge_activity_reviewed_action_uses_adaptive_unverified_backoff_wit
         )
         db.add(version)
         db.flush()
+        persist_concepts(db, version.id, ())
         db.add(
             ConceptEvidence(
                 id=uuid4(),
