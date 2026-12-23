@@ -82,6 +82,9 @@ def option_evidence(
     flags = cli_options(question)
     if not flags:
         return []
+    # PostgreSQL POSIX regex operator `~` is used below; skip gracefully on non-Postgres dialects.
+    if db.get_bind().dialect.name != "postgresql":
+        return []
     base = _native_scope(version_id, language, path_prefix)
     exact = [re.compile(rf"(?<![\w-]){re.escape(flag)}(?![\w-])") for flag in flags]
     bindings = [r"\b" + flag[2:].replace("-", "_") + r"\b" for flag in flags]
