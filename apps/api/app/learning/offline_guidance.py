@@ -187,11 +187,11 @@ def offline_guidance(concept_id: str, depth: str, description: str) -> dict:
 DEPTH_EXAMPLES: dict[str, tuple[str, str]] = {
     "functions": (
         "def total(prices): return sum(prices) takes a list argument and returns its sum.",
-        "Compare pure functions that depend only on inputs with ones that mutate shared state or raise.",
+        "Compare pure functions that depend only on inputs with ones that mutate state or raise.",
     ),
     "modules": (
         "from dates import format_iso imports a single name from another module file.",
-        "Inspect top-level code in an imported module to distinguish declarations from import-time side effects.",
+        "Inspect top-level code in an imported module for import-time side effects.",
     ),
     "classes": (
         "class Cart stores self.items per instance and exposes add() and total() methods.",
@@ -199,15 +199,15 @@ DEPTH_EXAMPLES: dict[str, tuple[str, str]] = {
     ),
     "async": (
         "row = await db.fetch(query) suspends the coroutine until the database call completes.",
-        "Distinguish nonblocking awaits from CPU-bound or synchronous I/O that blocks the event loop.",
+        "Distinguish nonblocking awaits from synchronous I/O that blocks the event loop.",
     ),
     "closures": (
         "def make_limit(n): return lambda x: x > n returns a function retaining n.",
         "Late binding captures the cell reference, not a snapshot of the variable's earlier value.",
     ),
     "exceptions": (
-        "try: open(path) except FileNotFoundError: return None handles a specific missing-file error.",
-        "Verify handler ordering, finally cleanup, and whether re-raising preserves the original traceback.",
+        "try: open(path) except FileNotFoundError: return None catches a missing-file error.",
+        "Verify handler ordering, finally cleanup, and whether re-raising preserves tracebacks.",
     ),
     "type-annotations": (
         "def greet(name: str) -> str documents input and return types for readers and checkers.",
@@ -222,20 +222,20 @@ DEPTH_EXAMPLES: dict[str, tuple[str, str]] = {
         "Compare eager list allocation against generator expressions that yield items lazily.",
     ),
     "context-managers": (
-        "with open(path) as handle: data = handle.read() guarantees close() runs when leaving the block.",
+        "with open(path) as f: data = f.read() guarantees close() runs when leaving the block.",
         "Check __exit__ return values: returning a truthy value suppresses the raised exception.",
     ),
     "generators": (
-        "def rows(stream): for line in stream: yield parse(line) produces one parsed item per next().",
-        "Inspect StopIteration exhaustion, generator cleanup on close(), and deferred exception timing.",
+        "def rows(stream): for line in stream: yield parse(line) yields one item per next().",
+        "Inspect StopIteration exhaustion, cleanup on close(), and deferred exception timing.",
     ),
     "decorators": (
         "@log_calls above def save(): passes save to log_calls and binds the returned callable.",
-        "Stacked decorators evaluate bottom-up at definition time; check functools.wraps for metadata.",
+        "Stacked decorators apply bottom-up at definition time; check functools.wraps.",
     ),
     "http-routing": (
         "@app.get('/items') maps HTTP GET requests for /items to the list_items handler.",
-        "Check path precedence, parameter parsing, and middleware wrapping around the route handler.",
+        "Check path precedence, parameter parsing, and middleware wrapping around the route.",
     ),
     "dependency-injection": (
         "def list_users(db=Depends(get_db)) receives a session supplied by the framework.",
@@ -250,11 +250,11 @@ DEPTH_EXAMPLES: dict[str, tuple[str, str]] = {
         "Batched updates apply on the next render; derived values rarely need duplicated state.",
     ),
     "react-effects": (
-        "useEffect(() => { const id = setInterval(tick, 1000); return () => clearInterval(id); }, []).",
-        "Check dependency completeness, stale closures, and idempotent cleanup under strict replay.",
+        "useEffect(() => { const id = setInterval(tick, 1000); return () => clearInterval(id); }).",
+        "Check dependency completeness, stale closures, and idempotent cleanup under replay.",
     ),
     "dependency-management": (
-        "A lockfile pins exact versions matching ranges declared in pyproject.toml or package.json.",
+        "A lockfile pins exact versions matching ranges in pyproject.toml or package.json.",
         "Trace transitive dependencies, version conflicts, and platform markers during resolution.",
     ),
 }
