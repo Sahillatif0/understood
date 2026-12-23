@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 from uuid import UUID
 
 from sqlalchemy.dialects.postgresql import insert
@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.experience.models import Briefing
 
-_DEFAULT_CONCURRENCY = max(1, min(32, int(os.environ.get("UNDERSTOOD_MAX_CONCURRENT_GENERATIONS", "4"))))
+_DEFAULT_CONCURRENCY = max(
+    1, min(32, int(os.environ.get("UNDERSTOOD_MAX_CONCURRENT_GENERATIONS", "4")))
+)
 _semaphore = threading.BoundedSemaphore(_DEFAULT_CONCURRENCY)
 _key_locks_guard = threading.Lock()
 _key_locks: dict[str, tuple[threading.Lock, int]] = {}

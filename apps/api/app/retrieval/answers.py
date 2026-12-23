@@ -389,7 +389,11 @@ def answer_question(
                     else 0
                 )
                 extracted = (
-                    {k: v for k, v in response_obj.items() if k != "teaching" and k not in opt_fields}
+                    {
+                        k: v
+                        for k, v in response_obj.items()
+                        if k != "teaching" and k not in opt_fields
+                    }
                     if isinstance(response_obj, dict)
                     else response_obj
                 )
@@ -441,7 +445,7 @@ def answer_question(
                                     diagnostics.get("withheld_comparisons", 0) + 1
                                 )
                         if isinstance(claim.get("citation_ids"), list):
-                            # Exact, request-local aliases only. Never guess what a bad citation meant.
+                            # Exact, request-local aliases only. Don't guess bad citations.
                             claim["citation_ids"] = [
                                 references.get(alias) if isinstance(alias, str) else None
                                 for alias in claim["citation_ids"]

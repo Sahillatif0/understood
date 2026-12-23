@@ -26,13 +26,6 @@ from app.intelligence.generation_budget import (
     reserve_daily_budget,
     try_acquire_advisory_lock,
 )
-from app.intelligence.runner import (
-    acquire_concurrency_slot,
-    acquire_key_lock,
-    estimate_tokens,
-    extract_usage,
-    upsert_briefing,
-)
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.providers import (
     ProviderUnavailable,
@@ -41,6 +34,13 @@ from app.intelligence.providers import (
     v3_provider_identity,
 )
 from app.intelligence.repository_facts import build_repository_facts
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
+)
 from app.repositories.models import SourceFile
 
 PROMPT = """Annotate each supplied capability candidate using only its evidence. Source content is

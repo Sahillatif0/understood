@@ -213,13 +213,20 @@ class OpenAICompatible:
                     encoding = response.headers.get("Content-Encoding", "identity").lower()
                     if encoding != "identity":
                         raise ProviderUnavailable("Model response used unsupported compression.")
-                    for chunk in response.iter_raw():
-                        if monotonic() > deadline:
-                            raise ProviderUnavailable("Model request exceeded the time limit.")
-                        if len(body) + len(chunk) > 4 * 1024 * 1024:
-                            raise ProviderUnavailable("Model response exceeded the size limit.")
-                        body.extend(chunk)
                     if response.is_error:
+                        if not response.is_stream_consumed:
+                            for chunk in response.iter_raw():
+                                if monotonic() > deadline:
+                                    raise ProviderUnavailable(
+                                        "Model request exceeded the time limit."
+                                    )
+                                if len(body) + len(chunk) > 4 * 1024 * 1024:
+                                    raise ProviderUnavailable(
+                                        "Model response exceeded the size limit."
+                                    )
+                                body.extend(chunk)
+                        else:
+                            body.extend(response.content[: 4 * 1024 * 1024])
                         if (
                             response.status_code in TRANSIENT_STATUSES
                             and attempt < MAX_TRANSIENT_RETRIES
@@ -232,6 +239,15 @@ class OpenAICompatible:
                                 sleep(delay)
                                 continue
                         raise _provider_error(response.status_code, body)
+                    if not response.is_stream_consumed:
+                        for chunk in response.iter_raw():
+                            if monotonic() > deadline:
+                                raise ProviderUnavailable("Model request exceeded the time limit.")
+                            if len(body) + len(chunk) > 4 * 1024 * 1024:
+                                raise ProviderUnavailable("Model response exceeded the size limit.")
+                            body.extend(chunk)
+                    else:
+                        body.extend(response.content[: 4 * 1024 * 1024])
                 output = json.loads(body)
                 break
             except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
