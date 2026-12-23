@@ -225,9 +225,8 @@ def _unsupported_assessment_detail(session: Session, body: AssessmentRequest) ->
     if body.category in {"predict", "debug"}:
         scope = f"in '{body.path}'" if body.path is not None else "in this repository version"
         return (
-            f"No deterministic '{body.category}' exercise pattern was found {scope}. "
-            f"Deterministic '{body.category}' exercises require a pure integer arithmetic "
-            "function; try 'explain' or 'defend'."
+            f"No matching '{body.category}' exercise is available {scope} yet. "
+            "Try 'explain' or 'defend' for this concept."
         )
 
     return (
