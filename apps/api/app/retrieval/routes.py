@@ -13,7 +13,6 @@ from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
     configured_embedder,
-    configured_generator,
     configured_v3_generator,
     provider_settings,
     v3_provider_identity,
@@ -310,5 +309,5 @@ def investigate_source(
 ) -> Investigation:
     get_version(db, repository_id, version_id)
     return investigate(
-        db, version_id, request.question, configured_generator(), configured_embedder()
+        db, version_id, request.question, configured_v3_generator(), configured_embedder()
     )
