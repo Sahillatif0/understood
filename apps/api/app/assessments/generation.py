@@ -81,7 +81,7 @@ HTTP_CLIENT_NAMES: frozenset[str] = frozenset(
     {"axios", "client", "http", "https", "fetch", "request", "got", "ky", "superagent", "mock"}
 )
 MANIFEST_DISTRACTORS: tuple[str, ...] = (
-    "left-pad",
+    "pytest",
     "lodash",
     "axios",
     "celery",
