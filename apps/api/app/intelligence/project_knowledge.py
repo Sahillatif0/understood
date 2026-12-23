@@ -225,8 +225,6 @@ def _documented_purpose(package):
         text = re.sub(r"^(?:>\s*)?(?:#{1,6}\s+)?", "", line.strip())
         if text.startswith(("```", "~~~")):
             return None
-        if re.match(r"(?i)(originally created|please (submit|open)|the codebase is now)", text):
-            continue
         if 20 <= len(text) <= 360 and text[0].isalpha() and text.endswith((".", "!", "?")):
             number = readme.start_line + offset
             return {
