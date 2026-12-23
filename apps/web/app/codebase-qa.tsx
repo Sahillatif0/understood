@@ -998,7 +998,7 @@ export function CodebaseQA({
               `${thread[0].response.insufficient_evidence ? "Insufficient evidence" : "Answer ready"} for ${thread[0].question}. ${thread[0].response.citations.length} citations.`}
         </span>
 
-        {view === "ask" && !thread.length && !input && !pending && (
+        {view === "ask" && !thread.length && !input.trim() && !pending && (
           <AskStarters
             base={base}
             choose={(question) => {
