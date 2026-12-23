@@ -1,5 +1,6 @@
 import json
 import math
+from heapq import nsmallest
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -234,18 +235,20 @@ class RepositoryTools:
                     & (ChunkEmbedding.provider_key == self.embedder.key),
                 )
                 .where(SourceFile.version_id == self.version_id)
-                .order_by(SourceFile.path, CodeChunk.start_line)
-                .limit(1000)
+                .execution_options(yield_per=128)
             )
-            ranked = []
-            for chunk, file, candidate in rows:
-                if len(vector) == len(candidate):
-                    score = sum(a * b for a, b in zip(vector, candidate, strict=True))
-                    if math.isfinite(score):
-                        ranked.append((score, file.path, chunk.start_line, chunk.text))
-            for _, path, start, content in sorted(ranked, reverse=True)[:4]:
+
+            def scored():
+                for chunk, file, candidate in rows:
+                    if len(vector) == len(candidate):
+                        score = sum(a * b for a, b in zip(vector, candidate, strict=True))
+                        if math.isfinite(score):
+                            yield (score, file.path, chunk.start_line, chunk.text)
+
+            top = nsmallest(4, scored(), key=lambda row: (-row[0], row[1], row[2]))
+            for _, path, start, content in top:
                 self._add_source(items, path, start, content.splitlines())
-            if not ranked:
+            if not top:
                 items.append({"notice": "No cached embeddings available for this revision."})
         result: list[dict] = []
         for item in items:
