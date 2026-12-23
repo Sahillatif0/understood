@@ -1376,7 +1376,21 @@ function RecentCommitList({
       </p>
     );
   }
-  if (history.isError || !history.data?.revisions.length) {
+  if (history.isError) {
+    return (
+      <div className="learn-changes-status-note flex items-center gap-2">
+        <span role="alert">Could not load recent Git commits.</span>
+        <button
+          type="button"
+          className="action"
+          onClick={() => history.refetch()}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  if (!history.data?.revisions.length) {
     return null;
   }
   return (
