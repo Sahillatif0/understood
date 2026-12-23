@@ -175,6 +175,21 @@ function Explorer() {
   const [importOpen, setImportOpen] = useState(false);
   const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
+  const settingsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOutside(event: MouseEvent) {
+      const panel = settingsRef.current;
+      if (
+        panel?.open &&
+        event.target instanceof Node &&
+        !panel.contains(event.target)
+      ) {
+        panel.open = false;
+      }
+    }
+    document.addEventListener("mousedown", closeOutside);
+    return () => document.removeEventListener("mousedown", closeOutside);
+  }, []);
   const [atlasView, setAtlasView] = useState<AtlasView>("ask");
   const [routeReady, setRouteReady] = useState(false);
   const [destination, setDestination] = useState<
@@ -438,6 +453,7 @@ function Explorer() {
           <button
             type="button"
             onClick={toggle}
+            aria-label={mode === "dark" ? "Use light mode" : "Use dark mode"}
             title={mode === "dark" ? "Use light mode" : "Use dark mode"}
           >
             {mode === "dark" ? (
@@ -485,6 +501,7 @@ function Explorer() {
           )}
           {repository && (
             <details
+              ref={settingsRef}
               className="studio-settings relative"
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -493,28 +510,40 @@ function Explorer() {
                 }
               }}
             >
-              <summary title="Settings">
+              <summary title="Settings" aria-label="Settings">
                 <StudioIcon name="settings" />
                 <span className="studio-settings-label">Settings</span>
               </summary>
-              <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
-                <p className="text-muted">
-                  Configure the provider in the project’s .env file and restart
-                  the API.
-                </p>
-                <Issue error={settings.error} />
+              <div className="absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <DepthSelect
                   value={defaultDepth}
                   label="Default explanation depth"
-                  change={(value) => {
-                    setDefaultDepth(value);
-                    saveTeaching("understood:default-depth", value);
-                  }}
+                  change={setDefaultDepth}
                 />
+                {settings.isPending && (
+                  <p className="text-xs text-muted" role="status">
+                    Checking provider status…
+                  </p>
+                )}
+                {settings.error && (
+                  <div className="space-y-1">
+                    <Issue error={settings.error} />
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => settings.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 {settings.data && (
                   <div className="space-y-1 break-all text-xs">
+                    <p className="text-muted">
+                      Provider settings are read from .env on API startup.
+                    </p>
                     <p>
-                      Source sharing ·{" "}
+                      Global source sharing ·{" "}
                       {settings.data.source_sharing ? "Enabled" : "Off"}
                     </p>
                     <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
