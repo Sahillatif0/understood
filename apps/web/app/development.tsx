@@ -1380,10 +1380,7 @@ function FirstUseCommitHistory({
   const busy = indexCommit.isPending || Boolean(jobId);
 
   return (
-    <section
-      className="fg-commit-picker"
-      aria-label="Choose a commit to index"
-    >
+    <section className="fg-commit-picker" aria-label="Choose a commit to index">
       <div className="fg-commit-picker-head">
         <h2 className="text-sm font-semibold">Choose a commit to index</h2>
         <form
