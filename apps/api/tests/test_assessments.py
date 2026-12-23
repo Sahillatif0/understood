@@ -653,7 +653,7 @@ def test_routes_no_predict_debug_fallback_and_report_unsupported(monkeypatch) ->
                 assert res.status_code == 422, res.text
                 detail = res.json()["detail"]
                 assert category in detail
-                assert "pure integer arithmetic" in detail
+                assert "explain" in detail and "defend" in detail
 
             # 2. Unsupported (category, concept_id) reports supported categories clearly.
             res = await client.post(
