@@ -528,7 +528,11 @@ test("rejects malformed membership_return facts", () => {
   assert.equal(
     parseExecutionFact(
       makeMembershipFact({
-        data: { ...makeMembershipFact().data, operator: "not in", negated: false },
+        data: {
+          ...makeMembershipFact().data,
+          operator: "not in",
+          negated: false,
+        },
       }),
     ),
     undefined,

@@ -772,7 +772,10 @@ test("job-202 rejects summary string leaking status_code=202 or 202 and blanks r
     "    return Handle(job_id=job.id)",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("j_leak1", "jobs.py", trailingSummaryLeak), parsers),
+    buildFillCodeExercise(
+      ev("j_leak1", "jobs.py", trailingSummaryLeak),
+      parsers,
+    ),
     undefined,
   );
 
@@ -783,7 +786,10 @@ test("job-202 rejects summary string leaking status_code=202 or 202 and blanks r
     "    return Handle(job_id=job.id)",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("j_leak2", "jobs.py", leadingSummaryLeak), parsers),
+    buildFillCodeExercise(
+      ev("j_leak2", "jobs.py", leadingSummaryLeak),
+      parsers,
+    ),
     undefined,
   );
 
@@ -794,7 +800,10 @@ test("job-202 rejects summary string leaking status_code=202 or 202 and blanks r
     "    return Handle(job_id=job.id)",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("j_leak3", "jobs.py", numericSummaryLeak), parsers),
+    buildFillCodeExercise(
+      ev("j_leak3", "jobs.py", numericSummaryLeak),
+      parsers,
+    ),
     undefined,
   );
 
@@ -804,7 +813,10 @@ test("job-202 rejects summary string leaking status_code=202 or 202 and blanks r
     "def run():",
     "    return Handle(job_id=job.id)",
   ].join("\n");
-  const ok = buildFillCodeExercise(ev("j_ok", "jobs.py", safeSummary, 10, 12), parsers);
+  const ok = buildFillCodeExercise(
+    ev("j_ok", "jobs.py", safeSummary, 10, 12),
+    parsers,
+  );
   assert.equal(ok?.variant, "job-202");
   assert.equal(ok?.beforeBlank, '@router.post("/run", status_code=');
   assert.equal(ok?.afterBlank, ', summary="Queue async job")');
@@ -828,7 +840,10 @@ test("settings-gate rejects fetch in unrelated, nested, or catch blocks while ke
     "}",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("sg_bad1", "send.ts", unrelatedFuncFetch), parsers),
+    buildFillCodeExercise(
+      ev("sg_bad1", "send.ts", unrelatedFuncFetch),
+      parsers,
+    ),
     undefined,
   );
 
@@ -896,16 +911,19 @@ test("settings-gate rejects fetch in unrelated, nested, or catch blocks while ke
     "  }",
     "}",
   ].join("\n");
-  const ok = buildFillCodeExercise(ev("sg_ok", "send.ts", validWithConst, 20, 29), parsers);
+  const ok = buildFillCodeExercise(
+    ev("sg_ok", "send.ts", validWithConst, 20, 29),
+    parsers,
+  );
   assert.equal(ok?.variant, "settings-gate");
   assert.equal(ok?.startLine, 21);
 });
 
 test("Python f-strings with nested same-quote or nested quotes are marked ambiguous while simple f-strings work", () => {
   // PEP 701 nested same-quote double-quoted f-string leaking fake code.
-  const nestedDouble = [
-    'msg = f"hello {d["return sum(values)"]} world"',
-  ].join("\n");
+  const nestedDouble = ['msg = f"hello {d["return sum(values)"]} world"'].join(
+    "\n",
+  );
   assert.equal(maskNonCodeLines(nestedDouble, "python").ambiguous, true);
   assert.equal(
     buildFillCodeExercise(ev("fs1", "a.py", nestedDouble), parsers),
@@ -950,7 +968,10 @@ test("Python f-strings with nested same-quote or nested quotes are marked ambigu
     "    return Handle(job_id=job.id)",
   ].join("\n");
   assert.equal(maskNonCodeLines(simpleFString, "python").ambiguous, false);
-  const ok = buildFillCodeExercise(ev("fs5", "jobs.py", simpleFString, 1, 4), parsers);
+  const ok = buildFillCodeExercise(
+    ev("fs5", "jobs.py", simpleFString, 1, 4),
+    parsers,
+  );
   assert.equal(ok?.variant, "job-202");
 });
 
@@ -1024,27 +1045,30 @@ test("focusLine never falls back to unrelated evidence items or unrelated statem
 test("claim-work rejects reassignment, tuple unpacking, for/with/del rebinding of locked variable", () => {
   const cases = [
     // Direct reassignment
-    "job = query.with_for_update().first()\njob = other_job\njob.status = \"running\"",
+    'job = query.with_for_update().first()\njob = other_job\njob.status = "running"',
     // Conditional reassignment
-    "job = query.with_for_update().first()\nif fallback:\n    job = other_job\njob.status = \"running\"",
+    'job = query.with_for_update().first()\nif fallback:\n    job = other_job\njob.status = "running"',
     // Tuple unpacking reassignment
-    "job = query.with_for_update().first()\na, job = get_pair()\njob.status = \"running\"",
+    'job = query.with_for_update().first()\na, job = get_pair()\njob.status = "running"',
     // Annotated reassignment
-    "job = query.with_for_update().first()\njob: Job = other_job\njob.status = \"running\"",
+    'job = query.with_for_update().first()\njob: Job = other_job\njob.status = "running"',
     // Chained reassignment
-    "job = query.with_for_update().first()\nother = job = get_next()\njob.status = \"running\"",
+    'job = query.with_for_update().first()\nother = job = get_next()\njob.status = "running"',
     // for loop rebinding
-    "job = query.with_for_update().first()\nfor job in jobs:\n    pass\njob.status = \"running\"",
+    'job = query.with_for_update().first()\nfor job in jobs:\n    pass\njob.status = "running"',
     // with ... as rebinding
-    "job = query.with_for_update().first()\nwith get_job() as job:\n    pass\njob.status = \"running\"",
+    'job = query.with_for_update().first()\nwith get_job() as job:\n    pass\njob.status = "running"',
     // del locked variable
-    "job = query.with_for_update().first()\ndel job\njob.status = \"running\"",
+    'job = query.with_for_update().first()\ndel job\njob.status = "running"',
     // walrus rebinding
-    "job = query.with_for_update().first()\nif (job := other_job):\n    pass\njob.status = \"running\"",
+    'job = query.with_for_update().first()\nif (job := other_job):\n    pass\njob.status = "running"',
   ];
   for (let i = 0; i < cases.length; i++) {
     assert.equal(
-      buildFillCodeExercise(ev(`cw_rebind_${i}`, "worker.py", cases[i]), parsers),
+      buildFillCodeExercise(
+        ev(`cw_rebind_${i}`, "worker.py", cases[i]),
+        parsers,
+      ),
       undefined,
       `Expected case ${i} to be rejected:\n${cases[i]}`,
     );
@@ -1114,7 +1138,10 @@ test("JS/TS lexer rejects ambiguous regex literals and JSX tags while allowing d
     "return label.trim().toLowerCase();",
   ].join("\n");
   assert.equal(maskNonCodeLines(division, "typescript").ambiguous, false);
-  const ok = buildFillCodeExercise(ev("div1", "a.ts", division, 10, 11), parsers);
+  const ok = buildFillCodeExercise(
+    ev("div1", "a.ts", division, 10, 11),
+    parsers,
+  );
   assert.equal(ok?.variant, "string-normalization");
   assert.equal(ok?.startLine, 11);
 });
@@ -1122,15 +1149,25 @@ test("JS/TS lexer rejects ambiguous regex literals and JSX tags while allowing d
 test("re-review regressions: f-string backslash brace, claim-work multiline/match/import, if job: count = 1, implicit arrow, if-regex, unclosed JSX, HTTP202", () => {
   // 1. Python f-string backslash before `{` must NOT swallow `{` and expose nested quoted code.
   const fstringBackslashBrace = 'msg = f"\\{d["return sum(values)"]}"';
-  assert.equal(maskNonCodeLines(fstringBackslashBrace, "python").ambiguous, true);
+  assert.equal(
+    maskNonCodeLines(fstringBackslashBrace, "python").ambiguous,
+    true,
+  );
   assert.equal(
     buildFillCodeExercise(ev("rr_fs1", "a.py", fstringBackslashBrace), parsers),
     undefined,
   );
-  const fstringTripleBackslash = 'msg = f"""\\{d["status_code=202"]}"""\ndef run():\n    return Handle(job_id=job.id)';
-  assert.equal(maskNonCodeLines(fstringTripleBackslash, "python").ambiguous, true);
+  const fstringTripleBackslash =
+    'msg = f"""\\{d["status_code=202"]}"""\ndef run():\n    return Handle(job_id=job.id)';
   assert.equal(
-    buildFillCodeExercise(ev("rr_fs2", "jobs.py", fstringTripleBackslash), parsers),
+    maskNonCodeLines(fstringTripleBackslash, "python").ambiguous,
+    true,
+  );
+  assert.equal(
+    buildFillCodeExercise(
+      ev("rr_fs2", "jobs.py", fstringTripleBackslash),
+      parsers,
+    ),
     undefined,
   );
 
@@ -1150,7 +1187,10 @@ test("re-review regressions: f-string backslash brace, claim-work multiline/matc
   ];
   for (let i = 0; i < rebindCases.length; i++) {
     assert.equal(
-      buildFillCodeExercise(ev(`rr_cw_bad_${i}`, "worker.py", rebindCases[i]), parsers),
+      buildFillCodeExercise(
+        ev(`rr_cw_bad_${i}`, "worker.py", rebindCases[i]),
+        parsers,
+      ),
       undefined,
       `Expected claim-work case ${i} to be rejected:\n${rebindCases[i]}`,
     );
@@ -1182,7 +1222,10 @@ test("re-review regressions: f-string backslash brace, claim-work multiline/matc
     "}",
   ].join("\n");
   assert.equal(
-    buildFillCodeExercise(ev("rr_sg1", "send.ts", multilineImplicitArrow), parsers),
+    buildFillCodeExercise(
+      ev("rr_sg1", "send.ts", multilineImplicitArrow),
+      parsers,
+    ),
     undefined,
   );
 

@@ -360,7 +360,9 @@ const MEMBERSHIP_CONTAINER_KINDS = new Set<MembershipContainerKind>([
   "set",
 ]);
 
-function parseMembershipValues(value: unknown): MembershipLiteral[] | undefined {
+function parseMembershipValues(
+  value: unknown,
+): MembershipLiteral[] | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > 12) {
     return undefined;
   }
@@ -1235,7 +1237,9 @@ function buildTernaryPractice(
         },
         {
           label: "Selected branch",
-          value: condResult ? `if branch -> ${trueLabel}` : `else branch -> ${falseLabel}`,
+          value: condResult
+            ? `if branch -> ${trueLabel}`
+            : `else branch -> ${falseLabel}`,
         },
       ],
       result,
@@ -1271,7 +1275,12 @@ function buildLenPractice(
     const result = set.items.length;
     const itemsLabel = `[${set.items.join(", ")}]`;
     const choices = Array.from(
-      new Set([result, result + 1, Math.max(0, result - 1), result === 0 ? 2 : 0]),
+      new Set([
+        result,
+        result + 1,
+        Math.max(0, result - 1),
+        result === 0 ? 2 : 0,
+      ]),
     )
       .slice(0, 3)
       .sort((a, b) => a - b);

@@ -103,8 +103,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    const detail =
-      typeof body?.detail === "string" ? body.detail : undefined;
+    const detail = typeof body?.detail === "string" ? body.detail : undefined;
     throw new ApiError(
       body?.message ??
         detail ??

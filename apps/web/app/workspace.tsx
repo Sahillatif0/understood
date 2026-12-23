@@ -1239,8 +1239,9 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
-  const [lessonQuestion, setLessonQuestion] =
-    useState<LessonQuestion | undefined>(initialQuestion);
+  const [lessonQuestion, setLessonQuestion] = useState<
+    LessonQuestion | undefined
+  >(initialQuestion);
   const [lessonReturn, setLessonReturn] = useState<LessonReturn>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");

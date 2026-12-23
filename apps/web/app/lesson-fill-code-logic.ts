@@ -276,7 +276,9 @@ export function maskNonCodeLines(
     let fstringBraceDepth = 0;
 
     const startsFString = (index: number) =>
-      PY_FSTRING_PREFIX_RE.test(normalized.slice(Math.max(0, index - 3), index));
+      PY_FSTRING_PREFIX_RE.test(
+        normalized.slice(Math.max(0, index - 3), index),
+      );
 
     for (let i = 0; i < normalized.length; i++) {
       const ch = normalized[i];
@@ -525,7 +527,10 @@ export function maskNonCodeLines(
       }
     }
 
-    if ((state !== "code" && state !== "lineComment") || fstringBraceDepth !== 0) {
+    if (
+      (state !== "code" && state !== "lineComment") ||
+      fstringBraceDepth !== 0
+    ) {
       ambiguous = true;
     }
   } else {
@@ -928,7 +933,10 @@ function rebindsPythonVar(line: string, varName: string): boolean {
       if (!cleaned) continue;
       const asParts = cleaned.split(/\s+as\s+/);
       const boundName = (asParts[1] ?? asParts[0]).trim();
-      if (boundName === varName || (!asParts[1] && boundName.split(".")[0] === varName)) {
+      if (
+        boundName === varName ||
+        (!asParts[1] && boundName.split(".")[0] === varName)
+      ) {
         return true;
       }
     }
@@ -1124,19 +1132,31 @@ function buildSettingsGateFill(
   let nestedFuncDepth: number | undefined;
   let fetchLineIndex = -1;
   let tryEnded = false;
-  for (let i = tryLineIndex; i < masked.codeOnlyLines.length && !tryEnded; i++) {
+  for (
+    let i = tryLineIndex;
+    i < masked.codeOnlyLines.length && !tryEnded;
+    i++
+  ) {
     const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
 
     // Update depth per brace so `} catch (e) {` and `} finally {` terminate the try block
     // instead of keeping tryDepth at 1 (opens=1, closes=1).
     let enteredNestedOnLine = false;
-    if (i > tryLineIndex && nestedFuncDepth === undefined && JS_FUNC_BOUNDARY_RE.test(line)) {
+    if (
+      i > tryLineIndex &&
+      nestedFuncDepth === undefined &&
+      JS_FUNC_BOUNDARY_RE.test(line)
+    ) {
       enteredNestedOnLine = true;
     }
     // Multiline implicit arrow (e.g. `const run = async () =>\n  await fetch(API_URL)`):
     // decline conservatively rather than attributing the arrow body's fetch to the try block.
-    if (i > tryLineIndex && nestedFuncDepth === undefined && /=>\s*$/.test(line)) {
+    if (
+      i > tryLineIndex &&
+      nestedFuncDepth === undefined &&
+      /=>\s*$/.test(line)
+    ) {
       return undefined;
     }
 
@@ -1146,7 +1166,9 @@ function buildSettingsGateFill(
         : null;
     if (fetchMatch) {
       const prefixBeforeFetch = line.slice(0, fetchMatch.index);
-      const isInlineFunc = /\b(?:async\s+)?function\b|=>/.test(prefixBeforeFetch);
+      const isInlineFunc = /\b(?:async\s+)?function\b|=>/.test(
+        prefixBeforeFetch,
+      );
       // Verify the try block has not closed before fetchMatch.index on this line.
       let depthAtFetch = tryDepth;
       let closedBeforeFetch = false;
@@ -1549,7 +1571,11 @@ function buildJob202Fill(
       acceptedAnswers: [codeStatus],
       options: [
         { id: "200", label: "200 (OK — completed)", value: "200" },
-        { id: "202", label: "202 (Accepted for later processing)", value: "202" },
+        {
+          id: "202",
+          label: "202 (Accepted for later processing)",
+          value: "202",
+        },
         { id: "404", label: "404 (Not Found)", value: "404" },
       ],
       correctOptionId: "202",
@@ -1853,7 +1879,10 @@ export function buildFillCodeExercise(
   parsers: FillCodeParsers,
   options?: SelectFillCodeOptions,
 ): FillCodeExercise | undefined {
-  if (options?.focusLine !== undefined && !containsLine(item, options.focusLine)) {
+  if (
+    options?.focusLine !== undefined &&
+    !containsLine(item, options.focusLine)
+  ) {
     return undefined;
   }
   return pickCandidate(item, collectCandidateExercises(item, parsers), options);

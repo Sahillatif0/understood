@@ -41,7 +41,10 @@ test("GuidedJourney decouples onVisit ref, clamps restored index, shows progress
   assert.match(journeySource, /incompleteCount > 0/);
   assert.match(journeySource, /className="fg-journey-excerpt"/);
   assert.match(journeySource, /Reset journey/);
-  assert.match(journeySource, /onDepthChange\?:\s*\(depth:\s*Depth\)\s*=>\s*void/);
+  assert.match(
+    journeySource,
+    /onDepthChange\?:\s*\(depth:\s*Depth\)\s*=>\s*void/,
+  );
 });
 
 test("LessonMap supports ArrowLeft/ArrowRight navigation and respects prefers-reduced-motion", () => {

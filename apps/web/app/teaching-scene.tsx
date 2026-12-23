@@ -30,7 +30,9 @@ export function objectFor(text: string): SceneObject {
     return "decision";
   if (/\b(?:rows|list|filter|label|count|items|total|collection)\b/i.test(text))
     return "collection";
-  if (/\b(?:request|response|inquiry|message|route|submit)\b|^at \//i.test(text))
+  if (
+    /\b(?:request|response|inquiry|message|route|submit)\b|^at \//i.test(text)
+  )
     return "message";
   if (/\b(?:parts|components|connections)\b/i.test(text)) return "system";
   return "source";
