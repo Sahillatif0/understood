@@ -103,9 +103,13 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    const detail = typeof body?.detail === "string" ? body.detail : undefined;
     throw new ApiError(
       body?.message ??
-        "The local API is unavailable. Check that it is running.",
+        detail ??
+        (response.status >= 500
+          ? "The local API returned an error. Check that it is running."
+          : `Request failed (${response.status}).`),
       response.status,
     );
   }

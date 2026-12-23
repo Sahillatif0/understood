@@ -5,9 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useDepth } from "./depth-context";
 import {
+  ExecutionFactPractice,
+  executionFactKey,
+  selectLessonExecutionFact,
+} from "./execution-fact-practice";
+import {
   MembershipExperiment,
   MembershipPrediction,
 } from "./field-experiments";
+import {
+  buildLessonEvidenceModel,
+  LessonEvidenceVisual,
+} from "./lesson-evidence-visual";
 import {
   deriveLessonFillCodeExercise,
   fillCodeExerciseKey,
@@ -83,6 +92,8 @@ type Lesson = {
     explanation?: string;
     why?: string;
     example?: string;
+    misconceptions?: string[];
+    tradeoffs?: string[];
     observation: string;
     evidence_id: string;
     walkthrough: string[];
@@ -104,6 +115,7 @@ type Lesson = {
     what_if?: string;
   }>;
   exercise: { id: string; prompt: string; hint: string };
+  execution_fact?: unknown;
   capabilities: { id: string; name: string }[];
   changed_paths: string[];
   projects: { id: string; name: string }[];
@@ -112,6 +124,8 @@ type Lesson = {
     name: string;
     prerequisite: boolean;
     indexed: boolean;
+    relationship?: "prerequisite" | "next_topic" | "related";
+    state?: string;
   }[];
   saved_walkthrough: { text: string; evidence_id: string } | null;
 };
@@ -223,6 +237,38 @@ export function LessonPanel({
   const hint = hints[depth] ?? false;
   const setHint = (value: boolean) =>
     setHints((current) => ({ ...current, [depth]: value }));
+  const hintOpenedRef = useRef<Set<string>>(new Set());
+  const hintStorageKey = (exerciseId: string) =>
+    `understood:reflection-hint:${exerciseId}`;
+  const readPersistedHintOpened = (
+    exerciseId: string,
+  ): { known: true; opened: boolean } | { known: false } => {
+    if (hintOpenedRef.current.has(exerciseId)) {
+      return { known: true, opened: true };
+    }
+    try {
+      const storageKey = hintStorageKey(exerciseId);
+      const value = localStorage.getItem(storageKey);
+      if (value === "1") {
+        hintOpenedRef.current.add(exerciseId);
+        return { known: true, opened: true };
+      }
+      if (value === "0") {
+        return { known: true, opened: false };
+      }
+      return { known: false };
+    } catch {
+      return { known: false };
+    }
+  };
+  const markHintOpened = (exerciseId: string) => {
+    hintOpenedRef.current.add(exerciseId);
+    try {
+      localStorage.setItem(hintStorageKey(exerciseId), "1");
+    } catch {
+      // Still tracked in memory for the current session.
+    }
+  };
   const [attempts, setAttempts] = useState<Partial<Record<Depth, Attempt>>>({});
   const attempt = attempts[depth];
   const lastMarked = useRef<string | undefined>(undefined);
@@ -276,6 +322,7 @@ export function LessonPanel({
       answer: string;
       evaluate: boolean;
       depth: Depth;
+      hints_used?: number;
     }) =>
       api<Attempt>(`${root}/reflections`, {
         method: "POST",
@@ -294,10 +341,66 @@ export function LessonPanel({
       void client.invalidateQueries({ queryKey: [base, "curriculum"] });
     },
   });
+  const activeExerciseId = query.data?.exercise.id;
+  useEffect(() => {
+    if (!activeExerciseId || hintOpenedRef.current.has(activeExerciseId))
+      return;
+    try {
+      const storageKey = `understood:reflection-hint:${activeExerciseId}`;
+      const existing = localStorage.getItem(storageKey);
+      if (existing === "1") {
+        hintOpenedRef.current.add(activeExerciseId);
+      } else if (existing === null) {
+        localStorage.setItem(storageKey, "0");
+      }
+    } catch {
+      // Storage unavailable: keep hint state unknown unless opened in session.
+    }
+  }, [activeExerciseId]);
   const { reset: resetGenerate } = generate;
   const { reset: resetSubmit } = submit;
   const focusKey = `${root}|${focus.path ?? ""}|${focus.line ?? ""}`;
   const lastFocusKey = useRef(focusKey);
+  const lessonRootRef = useRef<HTMLDivElement | null>(null);
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const pendingDepthAnchorRef = useRef<{
+    sectionId: string | null;
+    offsetTop: number;
+    scrollY: number;
+  } | null>(null);
+  const captureDepthAnchor = () => {
+    const container = lessonRootRef.current;
+    if (!container || typeof window === "undefined") return;
+    const sections = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-lesson-section]"),
+    );
+    const active = document.activeElement;
+    const focusedSection =
+      active instanceof HTMLElement
+        ? active.closest<HTMLElement>("[data-lesson-section]")
+        : null;
+    let target =
+      focusedSection && container.contains(focusedSection)
+        ? focusedSection
+        : null;
+    if (!target) {
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (const section of sections) {
+        const rect = section.getBoundingClientRect();
+        if (rect.height === 0) continue;
+        const distance = Math.abs(rect.top);
+        if (rect.bottom >= 0 && distance < bestDistance) {
+          bestDistance = distance;
+          target = section;
+        }
+      }
+    }
+    pendingDepthAnchorRef.current = {
+      sectionId: target?.dataset.lessonSection ?? null,
+      offsetTop: target ? target.getBoundingClientRect().top : 0,
+      scrollY: window.scrollY,
+    };
+  };
   useEffect(() => {
     if (lastFocusKey.current === focusKey) return;
     lastFocusKey.current = focusKey;
@@ -306,13 +409,67 @@ export function LessonPanel({
     setShare(false);
     resetGenerate();
     resetSubmit();
+    setOpenDetails({});
+    pendingDepthAnchorRef.current = null;
   }, [focusKey, resetGenerate, resetSubmit]);
+  useEffect(() => {
+    const anchor = pendingDepthAnchorRef.current;
+    if (!query.data || !anchor || typeof window === "undefined") return;
+    const frame = window.requestAnimationFrame(() => {
+      const container = lessonRootRef.current;
+      const target = anchor.sectionId
+        ? container?.querySelector<HTMLElement>(
+            `[data-lesson-section="${anchor.sectionId}"]`,
+          )
+        : null;
+      const reducedMotion =
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
+        false;
+      const behavior: ScrollBehavior = reducedMotion ? "auto" : "instant";
+      if (target) {
+        const delta = target.getBoundingClientRect().top - anchor.offsetTop;
+        if (Math.abs(delta) > 1) {
+          window.scrollBy({ top: delta, behavior });
+        }
+      } else {
+        const maxScroll = Math.max(
+          0,
+          document.documentElement.scrollHeight - window.innerHeight,
+        );
+        window.scrollTo({
+          top: Math.min(anchor.scrollY, maxScroll),
+          behavior,
+        });
+      }
+      pendingDepthAnchorRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [query.data]);
   const lesson = query.data;
   const detail = lesson?.generation.data;
   const fillCodeExercise = lesson
     ? deriveLessonFillCodeExercise(lesson.evidence, focus.path, {
         focusLine: focus.line,
         conceptId: lesson.concept.id,
+      })
+    : undefined;
+  const evidenceVisualModel = lesson
+    ? buildLessonEvidenceModel({
+        conceptId: lesson.concept.id,
+        conceptName: lesson.concept.name,
+        evidence: lesson.evidence,
+        observations: detail?.observations,
+        focusPath: focus.path,
+        focusLine: focus.line,
+        mode: detail ? "generated" : lesson.outline ? "outline" : "indexed",
+      })
+    : undefined;
+  const executionFact = lesson
+    ? selectLessonExecutionFact(lesson.execution_fact, {
+        conceptId: lesson.concept.id,
+        focusPath: focus.path,
+        focusLine: focus.line,
+        evidenceIds: lesson.evidence.map((item) => item.id),
       })
     : undefined;
   function cite(id: string) {
@@ -332,7 +489,7 @@ export function LessonPanel({
   }
   const error = query.error ?? generate.error ?? submit.error;
   return (
-    <div className="fg-lesson space-y-4">
+    <div ref={lessonRootRef} className="fg-lesson space-y-4">
       {query.isPending && <p role="status">Loading indexed lesson…</p>}
       {error && (
         <p role="alert" className="text-warn">
@@ -347,8 +504,10 @@ export function LessonPanel({
             <button
               type="button"
               className="action"
+              disabled={!lesson.evidence.length}
               onClick={() => {
                 const source = lesson.evidence[0];
+                if (!source) return;
                 askLesson(
                   `Explain ${lesson.concept.name} in ${source.path}:${source.start_line} at ${depth} depth. How does it work in this project?`,
                   depth,
@@ -357,7 +516,10 @@ export function LessonPanel({
             >
               Ask about this lesson
             </button>
-            <fieldset disabled={generate.isPending || submit.isPending}>
+            <fieldset
+              disabled={generate.isPending || submit.isPending}
+              onChangeCapture={captureDepthAnchor}
+            >
               <legend className="sr-only">Learning preference</legend>
               <DepthSelect
                 label="Lesson depth"
@@ -406,8 +568,14 @@ export function LessonPanel({
             <section
               className="fg-lesson-section space-y-3"
               aria-label="Source walkthrough"
+              data-lesson-section="walkthrough"
             >
               <h3>Explore the source</h3>
+              <p className="text-sm text-muted">
+                The explanation, example, trade-offs, and misconceptions below
+                describe general concepts. The indexed observation links to this
+                project's source.
+              </p>
               {lesson.outline.explanation && (
                 <p>{lesson.outline.explanation}</p>
               )}
@@ -420,6 +588,26 @@ export function LessonPanel({
                 <p>
                   <strong>General example</strong> · {lesson.outline.example}
                 </p>
+              )}
+              {!!lesson.outline.misconceptions?.length && (
+                <div>
+                  <h4>Common misconceptions</h4>
+                  <ul>
+                    {lesson.outline.misconceptions.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {!!lesson.outline.tradeoffs?.length && (
+                <div>
+                  <h4>Trade-offs</h4>
+                  <ul>
+                    {lesson.outline.tradeoffs.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               <p>{lesson.outline.observation}</p>
               {cite(lesson.outline.evidence_id)}
@@ -456,6 +644,7 @@ export function LessonPanel({
             <section
               className="fg-lesson-section space-y-2"
               aria-label="Selected source excerpt"
+              data-lesson-section="selected-source"
             >
               <h3>Selected source</h3>
               {cite(lesson.evidence[0].id)}
@@ -470,9 +659,28 @@ export function LessonPanel({
               )}
             </section>
           )}
+          {evidenceVisualModel && (
+            <LessonEvidenceVisual
+              key={evidenceVisualModel.lessonKey}
+              model={evidenceVisualModel}
+              onOpen={open}
+            />
+          )}
           {lesson.concept.id === "comprehensions" && <MembershipExperiment />}
           {detail && (
-            <details className="fg-lesson-reading">
+            <details
+              className="fg-lesson-reading"
+              data-lesson-section="concept-depth"
+              open={openDetails["concept-depth"] ?? false}
+              onToggle={(event) => {
+                const isOpen = event.currentTarget.open;
+                setOpenDetails((current) =>
+                  current["concept-depth"] === isOpen
+                    ? current
+                    : { ...current, "concept-depth": isOpen },
+                );
+              }}
+            >
               <summary>The concept in depth</summary>
               {detail && (
                 <>
@@ -497,7 +705,10 @@ export function LessonPanel({
               )}
             </details>
           )}
-          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
+          <section
+            className="fg-lesson-section space-y-3 border-t border-line pt-4"
+            data-lesson-section="implementation"
+          >
             <h3 className="font-semibold">In this implementation</h3>
             {detail?.observations.map((item) => (
               <div key={item.text}>
@@ -525,7 +736,18 @@ export function LessonPanel({
               </div>
             )}
             {lesson.evidence.length > (detail ? 0 : 1) && (
-              <details>
+              <details
+                data-lesson-section="all-excerpts"
+                open={openDetails["all-excerpts"] ?? false}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open;
+                  setOpenDetails((current) =>
+                    current["all-excerpts"] === isOpen
+                      ? current
+                      : { ...current, "all-excerpts": isOpen },
+                  );
+                }}
+              >
                 <summary className="cursor-pointer">
                   {detail ? "All source excerpts" : "More source excerpts"}
                 </summary>
@@ -600,7 +822,20 @@ export function LessonPanel({
               {lesson.evidence[0] && cite(lesson.evidence[0].id)}
             </section>
           )}
-          {lesson.concept.id === "comprehensions" && <MembershipPrediction />}
+          {executionFact && (
+            <ExecutionFactPractice
+              key={executionFactKey(executionFact, {
+                depth,
+                focusPath: focus.path,
+                focusLine: focus.line,
+              })}
+              fact={executionFact}
+              onOpen={open}
+            />
+          )}
+          {lesson.concept.id === "comprehensions" && !executionFact && (
+            <MembershipPrediction />
+          )}
           {fillCodeExercise && (
             <LessonFillCodeExercise
               key={fillCodeExerciseKey(fillCodeExercise)}
@@ -608,14 +843,21 @@ export function LessonPanel({
               onOpen={open}
             />
           )}
-          <section className="fg-lesson-section space-y-3 border-t border-line pt-4">
+          <section
+            className="fg-lesson-section space-y-3 border-t border-line pt-4"
+            data-lesson-section="reflection"
+          >
             <h3 className="font-semibold">Reflect in your own words</h3>
             <p>{lesson.exercise.prompt}</p>
             <button
               type="button"
               className="action"
               aria-expanded={hint}
-              onClick={() => setHint(!hint)}
+              onClick={() => {
+                const next = !hint;
+                if (next) markHintOpened(lesson.exercise.id);
+                setHint(next);
+              }}
             >
               {hint ? "Hide hint" : "Show hint"}
             </button>
@@ -627,12 +869,16 @@ export function LessonPanel({
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!answer.trim()) return;
+                const hintState = readPersistedHintOpened(lesson.exercise.id);
                 submit.mutate({
                   attempt_id: crypto.randomUUID(),
                   exercise_id: lesson.exercise.id,
                   answer: answer.trim(),
                   evaluate: share,
                   depth,
+                  ...(hintState.known
+                    ? { hints_used: hintState.opened ? 1 : 0 }
+                    : {}),
                 });
               }}
             >
@@ -675,30 +921,93 @@ export function LessonPanel({
           <button type="button" className="action" onClick={back}>
             All project concepts
           </button>
-          {lesson.related.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="font-semibold">Related concepts</h3>
-              <ul className="flex flex-wrap gap-2">
-                {lesson.related.map((item) => (
-                  <li key={item.id}>
-                    {item.indexed ? (
-                      <button
-                        type="button"
-                        className="action"
-                        onClick={() => choose({ id: item.id })}
-                      >
-                        {item.name}
-                      </button>
-                    ) : (
-                      <span className="text-sm text-muted">
-                        {item.name} · prerequisite
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {lesson.related.length > 0 &&
+            (() => {
+              const stateText = (state?: string): string | undefined => {
+                if (state === "not_started") return "not yet explored";
+                if (state === "explored") return "explored";
+                if (state === "practiced") return "practiced";
+                if (state === "demonstrated")
+                  return "demonstrated in prior exercise";
+                if (state === "review_due") return "review due";
+                return undefined;
+              };
+              const kindOf = (item: Lesson["related"][number]) =>
+                item.relationship ??
+                (item.prerequisite ? "prerequisite" : "related");
+              const groups = [
+                {
+                  key: "prerequisites",
+                  title: "Prerequisites",
+                  items: lesson.related.filter(
+                    (item) => kindOf(item) === "prerequisite",
+                  ),
+                },
+                {
+                  key: "next",
+                  title: "Recommended next",
+                  items: lesson.related.filter(
+                    (item) => kindOf(item) === "next_topic" && item.indexed,
+                  ),
+                },
+                {
+                  key: "other",
+                  title: "Other indexed topics",
+                  items: lesson.related.filter(
+                    (item) =>
+                      kindOf(item) === "related" ||
+                      (kindOf(item) === "next_topic" && !item.indexed),
+                  ),
+                },
+              ].filter((group) => group.items.length > 0);
+              return (
+                <section className="space-y-3" aria-label="Related concepts">
+                  <h3 className="font-semibold">Related concepts</h3>
+                  {groups.map((group) => (
+                    <div key={group.key} className="space-y-1">
+                      <h4 className="text-sm font-medium text-muted">
+                        {group.title}
+                      </h4>
+                      <ul className="flex flex-wrap gap-2">
+                        {group.items.map((item) => {
+                          const stateLabel = stateText(item.state);
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              {item.indexed ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="action"
+                                    onClick={() => choose({ id: item.id })}
+                                  >
+                                    {item.name}
+                                  </button>
+                                  {stateLabel && (
+                                    <span className="text-sm text-muted">
+                                      {stateLabel}
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-sm text-muted">
+                                  {item.name} ·{" "}
+                                  {kindOf(item) === "prerequisite"
+                                    ? "prerequisite (not indexed)"
+                                    : "not indexed"}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              );
+            })()}
           {lesson.projects.length > 1 && (
             <p className="text-sm text-muted">
               Also encountered across{" "}

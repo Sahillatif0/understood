@@ -330,6 +330,11 @@ def evaluate_concept_progress(
             "Reflection learning events do not record hint usage, so reflection passes "
             "cannot satisfy the unassisted exercise criterion on their own."
         )
+    elif reflection_passes:
+        limitations.append(
+            "Reflection hint usage is client-reported and cannot verify independent "
+            "mastery on its own."
+        )
     if effective_summary is not None and not sorted_assessments:
         limitations.append(
             "ConceptMastery summary exists without matching assessment attempt rows; "
@@ -584,7 +589,7 @@ def concept_progress_for_version(
         raw_hints = details.get("hints_used")
         hints_used = (
             raw_hints
-            if isinstance(raw_hints, int) and not isinstance(raw_hints, bool)
+            if isinstance(raw_hints, int) and not isinstance(raw_hints, bool) and raw_hints >= 0
             else None
         )
         events_by_concept[event.concept_id].append(

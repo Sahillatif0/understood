@@ -1,11 +1,25 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
+import {
+  type Annotation,
+  type Capability,
+  type Citation,
+  changeGroupTitle,
+  detectChangeBehavior,
+  fileBasename,
+  formatCommitDate,
+  type ChangeGroup as Group,
+  KIND_LABELS as kinds,
+  matchesStudyFilter,
+  type Patch,
+  resolveEffectiveStudyFilter,
+  type StudyFilter,
+} from "./change-helpers";
 import type { LessonFocus } from "./contextual-lesson";
 import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
-import { filterChange } from "./source-behavior";
 import { SourcePreview } from "./source-preview";
 import {
   type Depth,
@@ -17,47 +31,6 @@ import {
   lessonFinished,
 } from "./teaching";
 
-type Citation = {
-  id: string;
-  side: "before" | "after";
-  path: string;
-  version_id: string;
-  start_line: number;
-  end_line: number;
-  content: string;
-};
-type Capability = {
-  id: string;
-  side: "before" | "after";
-  responsibility: string;
-};
-type Annotation = {
-  what_changed: string;
-  before: string;
-  after: string;
-  implementation: string;
-  significance: string;
-  uncertainty: string;
-  before_ids: string[];
-  after_ids: string[];
-};
-type Patch = { path: string; text: string; truncated: boolean };
-type Group = {
-  teaching?: FilterLesson;
-  id: string;
-  title: string;
-  kind: string;
-  paths: Record<string, string>;
-  symbols: Record<string, [string, string][]>;
-  routes: Record<string, [string, string, string][]>;
-  capability_changes?: string[];
-  dependency_changes: number;
-  capabilities: Capability[];
-  concepts: { id: string; name: string; evidence_id: string; line?: number }[];
-  diffs: Record<string, { text: string; truncated: boolean }>;
-  evidence: Citation[];
-  limitations: string[];
-};
 type Comparison = {
   baseline_id: string | null;
   target_id: string;
@@ -74,33 +47,13 @@ type Comparison = {
   };
 };
 
-const kinds: Record<string, string> = {
-  new: "New interface",
-  modified: "Modified implementation",
-  removed: "Removed interface",
-  refactor: "Source cleanup",
-  architecture: "Architecture and dependencies",
-  tests: "Tests",
-  support: "Supporting changes",
-  unmapped: "Implementation changes",
-};
-
 function changeTitle(group: Group) {
   const behavior = changeBehavior(group);
-  if (behavior) return behavior.title;
-  if (group.title !== "Other implementation changes") return group.title;
-  const files = Object.keys(group.paths);
-  return files.length === 1
-    ? `${files[0].split("/").at(-1)} changes`
-    : "Source changes";
+  return changeGroupTitle(group, behavior);
 }
 
 function changeBehavior(group: Group) {
-  for (const [path, diff] of Object.entries(group.diffs)) {
-    if (diff.truncated || !path.endsWith(".py")) continue;
-    const behavior = filterChange(diff.text);
-    if (behavior) return { ...behavior, path };
-  }
+  return detectChangeBehavior(group);
 }
 export function useDevelopment(
   repositoryId: string,
@@ -136,6 +89,8 @@ export function DevelopmentBrief({
   studyConcept,
   teach,
   depth,
+  openSource,
+  askSource,
 }: {
   repositoryId: string;
   current: Version;
@@ -152,10 +107,19 @@ export function DevelopmentBrief({
   studyConcept: (version: string, focus: LessonFocus) => void;
   teach: (lesson: FilterLesson) => void;
   depth: Depth;
+  openSource?: (path: string, line: number, versionId?: string) => void;
+  askSource?: (
+    question: string,
+    depth: Depth,
+    source: { path: string; line: number },
+    versionId: string,
+  ) => void;
 }) {
   const client = useQueryClient();
   const [citation, setCitation] = useState<Citation>();
   const [localDepth, setLocalDepth] = useState<Depth>();
+  const [studyFilter, setStudyFilter] = useState<StudyFilter>("all");
+  const activeDepth = localDepth ?? depth;
   const comparison = useDevelopment(repositoryId, target, baseline);
   const { root, key, url } = comparison;
   const generate = useMutation({
@@ -177,13 +141,41 @@ export function DevelopmentBrief({
     [data.baseline_id, data.target_id].includes(citation.version_id)
       ? citation
       : undefined;
-  const highlights =
-    data?.groups.filter((group) =>
-      ["new", "modified", "removed", "architecture"].includes(group.kind),
-    ) ?? [];
+  const allGroups = data?.groups ?? [];
+  const highlights = allGroups.filter((group) =>
+    ["new", "modified", "removed", "architecture"].includes(group.kind),
+  );
+  const filterCounts: Record<StudyFilter, number> = {
+    all: allGroups.length,
+    lessons: allGroups.filter((group) => matchesStudyFilter(group, "lessons"))
+      .length,
+    concepts: allGroups.filter((group) => matchesStudyFilter(group, "concepts"))
+      .length,
+    behavior: allGroups.filter((group) => matchesStudyFilter(group, "behavior"))
+      .length,
+    tests: allGroups.filter((group) => matchesStudyFilter(group, "tests"))
+      .length,
+  };
+  const effectiveFilter = resolveEffectiveStudyFilter(
+    studyFilter,
+    filterCounts,
+  );
+  const visibleDetailedGroups = allGroups.filter((group) =>
+    matchesStudyFilter(group, effectiveFilter),
+  );
   const groups = detailed
-    ? (data?.groups ?? [])
-    : (highlights.length ? highlights : (data?.groups ?? [])).slice(0, 3);
+    ? visibleDetailedGroups
+    : (highlights.length ? highlights : allGroups).slice(0, 3);
+  const changedFileCount = new Set(
+    allGroups.flatMap((group) => Object.keys(group.paths)),
+  ).size;
+  const lessonCount = filterCounts.lessons;
+  const testGroupCount = allGroups.filter(
+    (group) => group.kind === "tests",
+  ).length;
+  const totalConceptCount = new Set(
+    allGroups.flatMap((group) => group.concepts.map((c) => c.id)),
+  ).size;
   const conceptById = new Map<string, Group["concepts"][number]>();
   const currentEvidence = new Set(
     data?.groups.flatMap((group) =>
@@ -300,10 +292,14 @@ export function DevelopmentBrief({
           className="action"
           aria-label="Target snapshot"
           value={target}
-          onChange={(event) => chooseTarget(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === baseline) chooseBaseline("");
+            chooseTarget(next);
+          }}
         >
           {options.map((item) => (
-            <option key={item.id} value={item.id} disabled={item.id === target}>
+            <option key={item.id} value={item.id}>
               {revisionLabel(item, true)}
             </option>
           ))}
@@ -314,6 +310,21 @@ export function DevelopmentBrief({
           </small>
         )}
       </label>
+      {data?.baseline_id && data.baseline_id !== target && (
+        <button
+          type="button"
+          className="action fg-swap-snapshots"
+          title="Swap baseline and target snapshots"
+          onClick={() => {
+            const previousBaseline = data.baseline_id;
+            if (!previousBaseline) return;
+            chooseBaseline(target);
+            chooseTarget(previousBaseline);
+          }}
+        >
+          ⇄ Swap
+        </button>
+      )}
     </div>
   );
   return (
@@ -351,7 +362,7 @@ export function DevelopmentBrief({
         <>
           <div className="fg-change-intro">
             <p className="fg-kicker">Changes</p>
-            <h1>{headline}</h1>
+            <h1 tabIndex={-1}>{headline}</h1>
             {lesson && (
               <>
                 <FilterContrast lesson={lesson} />
@@ -384,6 +395,22 @@ export function DevelopmentBrief({
             )}
           </div>
           {selectors}
+          {data?.state !== "first_use" && (
+            <details className="fg-commit-picker-details">
+              <summary>Index another commit to compare</summary>
+              <FirstUseCommitHistory
+                repositoryId={repositoryId}
+                base={root}
+                versionId={target}
+                indexedShas={new Set(options.map((item) => item.commit_sha))}
+                onIndexed={(versionId) => {
+                  if (versionId && versionId !== target) {
+                    chooseBaseline(versionId);
+                  }
+                }}
+              />
+            </details>
+          )}
         </>
       ) : (
         <details className="fg-brief-compare">
@@ -403,17 +430,38 @@ export function DevelopmentBrief({
         <p role="status">Comparing indexed snapshots…</p>
       )}
       {comparison.error && (
-        <p role="alert" className="text-warn">
-          {comparison.error.message}
-        </p>
+        <div role="alert" className="fg-change-error">
+          <p className="text-warn">{comparison.error.message}</p>
+          <button
+            type="button"
+            className="action mt-2"
+            onClick={() => {
+              void comparison.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
       )}
       {data?.state === "first_use" && (
         <div className="space-y-3">
           <p>
-            There is no earlier indexed snapshot. Explore recent commits below,
-            or refresh after making a change to compare snapshots.
+            Only one snapshot is indexed so far. Choose a previous commit below
+            to index and compare against your current snapshot.
           </p>
-          {detailed && <FirstUseCommitHistory base={root} versionId={target} />}
+          {detailed && (
+            <FirstUseCommitHistory
+              repositoryId={repositoryId}
+              base={root}
+              versionId={target}
+              indexedShas={new Set(options.map((item) => item.commit_sha))}
+              onIndexed={(versionId) => {
+                if (versionId && versionId !== target) {
+                  chooseBaseline(versionId);
+                }
+              }}
+            />
+          )}
         </div>
       )}
       {data?.state === "no_change" && (
@@ -448,6 +496,75 @@ export function DevelopmentBrief({
       )}
       {data?.state === "changes" && (
         <>
+          {detailed && (
+            <div className="fg-change-overview">
+              <ul
+                className="fg-change-metrics"
+                aria-label="Comparison overview"
+              >
+                <li>
+                  <strong>{allGroups.length}</strong>
+                  <span>Groups</span>
+                </li>
+                <li>
+                  <strong>{changedFileCount}</strong>
+                  <span>Files</span>
+                </li>
+                <li>
+                  <strong>{totalConceptCount}</strong>
+                  <span>Concepts</span>
+                </li>
+                <li>
+                  <strong>{lessonCount}</strong>
+                  <span>Lessons</span>
+                </li>
+                <li>
+                  <strong>{testGroupCount}</strong>
+                  <span>Tests</span>
+                </li>
+              </ul>
+              <div className="fg-change-toolbar">
+                <fieldset
+                  className="fg-change-filters"
+                  aria-label="Filter changes"
+                >
+                  <legend className="sr-only">Filter changes</legend>
+                  {(
+                    [
+                      ["all", "All"],
+                      ["behavior", "Behavior"],
+                      ["lessons", "Lessons"],
+                      ["concepts", "Concepts"],
+                      ["tests", "Tests & support"],
+                    ] as const
+                  )
+                    .filter(
+                      ([value]) => value === "all" || filterCounts[value] > 0,
+                    )
+                    .map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={
+                          effectiveFilter === value
+                            ? "action fg-primary"
+                            : "action"
+                        }
+                        aria-pressed={effectiveFilter === value}
+                        onClick={() => setStudyFilter(value)}
+                      >
+                        {label} ({filterCounts[value]})
+                      </button>
+                    ))}
+                </fieldset>
+                <DepthSelect
+                  label="Depth"
+                  value={activeDepth}
+                  change={setLocalDepth}
+                />
+              </div>
+            </div>
+          )}
           <div className="fg-generation-row">
             <h2 className="sr-only">
               {detailed ? "Functional changes" : "Worth understanding today"}
@@ -506,15 +623,19 @@ export function DevelopmentBrief({
                 {groups.map((group, index) => {
                   const annotation = model?.annotations[group.id];
                   return (
-                    <section className="fg-change-group" key={group.id}>
+                    <section
+                      className="fg-change-group"
+                      id={`change-group-${group.id}`}
+                      key={group.id}
+                    >
                       {index === 0 && indexedDay && (
                         <time className="fg-change-date">{indexedDay}</time>
                       )}
-                      <p className="fg-kicker">{kinds[group.kind]}</p>
-                      {index > 0 && <h3>{group.title}</h3>}
-                      {index > 0 && (
-                        <p>{annotation?.what_changed ?? metadata(group)}</p>
-                      )}
+                      <p className="fg-kicker">
+                        {kinds[group.kind] ?? "Implementation changes"}
+                      </p>
+                      <h3>{changeTitle(group)}</h3>
+                      <p>{annotation?.what_changed ?? metadata(group)}</p>
                       <GroupDetail
                         group={group}
                         annotation={annotation}
@@ -529,41 +650,82 @@ export function DevelopmentBrief({
                               : data.target_id;
                           if (version) openCapability(version, item.id);
                         }}
+                        openSource={openSource}
+                        askSource={askSource}
+                        activeDepth={activeDepth}
                       />
                     </section>
                   );
                 })}
                 {options.filter((item) => item.id !== target).length > 0 && (
                   <section className="fg-related">
-                    <h3>Related snapshots</h3>
+                    <h3>Compare with another baseline</h3>
                     <div>
                       {options
                         .filter((item) => item.id !== target)
                         .slice(0, 3)
-                        .map((item) => (
-                          <button
-                            type="button"
-                            className="action"
-                            key={item.id}
-                            onClick={() => chooseBaseline(item.id)}
-                          >
-                            {revisionLabel(item, true)}
-                          </button>
-                        ))}
+                        .map((item) => {
+                          const isActive = item.id === data.baseline_id;
+                          return (
+                            <button
+                              type="button"
+                              className={
+                                isActive ? "action fg-primary" : "action"
+                              }
+                              aria-pressed={isActive}
+                              key={item.id}
+                              onClick={() => chooseBaseline(item.id)}
+                            >
+                              {revisionLabel(item, true)}
+                            </button>
+                          );
+                        })}
                     </div>
                   </section>
                 )}
               </div>
               <aside className="fg-evidence" aria-label="Change evidence">
-                <section>
-                  <h2>
-                    <GuideIcon name="Understand" />{" "}
-                    {lead?.capabilities.length
-                      ? "Affected capabilities"
-                      : "Changed files"}
-                  </h2>
-                  {lead?.capabilities.length
-                    ? lead.capabilities.map((item) => (
+                {groups.length > 1 && (
+                  <section aria-label="Jump to change group">
+                    <h2>
+                      <GuideIcon name="Changes" /> On this page
+                    </h2>
+                    <div className="fg-rail-outline">
+                      {groups.map((item) => (
+                        <a
+                          key={item.id}
+                          className="fg-rail-link"
+                          href={`#change-group-${item.id}`}
+                        >
+                          {changeTitle(item)}
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {(() => {
+                  const allCapabilities = Array.from(
+                    new Map(
+                      groups
+                        .flatMap((group) => group.capabilities)
+                        .map((item) => [`${item.side}-${item.id}`, item]),
+                    ).values(),
+                  );
+                  const allFiles = Array.from(
+                    new Map(
+                      groups.flatMap((group) => Object.entries(group.paths)),
+                    ).entries(),
+                  );
+                  const hiddenFiles = Math.max(0, allFiles.length - 8);
+                  return (
+                    <section>
+                      <h2>
+                        <GuideIcon name="Understand" />{" "}
+                        {allCapabilities.length
+                          ? "Affected capabilities"
+                          : "Changed files"}
+                      </h2>
+                      {allCapabilities.map((item) => (
                         <button
                           className="fg-rail-link"
                           type="button"
@@ -578,17 +740,22 @@ export function DevelopmentBrief({
                         >
                           {item.responsibility}
                         </button>
-                      ))
-                    : null}
-                  {Object.entries(lead?.paths ?? {})
-                    .slice(0, 5)
-                    .map(([path, status]) => (
-                      <div className="fg-rail-file" key={path}>
-                        <code>{path}</code>
-                        <span>{status}</span>
-                      </div>
-                    ))}
-                </section>
+                      ))}
+                      {allFiles.slice(0, 8).map(([path, status]) => (
+                        <div className="fg-rail-file" key={path}>
+                          <code>{path}</code>
+                          <span>{status}</span>
+                        </div>
+                      ))}
+                      {hiddenFiles > 0 && (
+                        <p className="text-xs text-muted">
+                          +{hiddenFiles} more changed{" "}
+                          {hiddenFiles === 1 ? "file" : "files"}
+                        </p>
+                      )}
+                    </section>
+                  );
+                })()}
                 <section>
                   <h2>
                     <GuideIcon name="Knowledge" /> Engineering concepts
@@ -613,6 +780,15 @@ export function DevelopmentBrief({
                     </div>
                   ) : (
                     <p>No connected concept in this comparison.</p>
+                  )}
+                  {data?.target_id === current.id && concepts.length > 0 && (
+                    <button
+                      type="button"
+                      className="action mt-2"
+                      onClick={openKnowledge}
+                    >
+                      Explore concepts
+                    </button>
                   )}
                 </section>
                 <section>
@@ -759,43 +935,6 @@ export function DevelopmentBrief({
           Explore {recommendation.responsibility}
         </button>
       )}
-      {detailed && concepts.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="font-semibold">
-            Engineering concepts in these changes
-          </h3>
-          <div className="flex flex-wrap gap-2">
-            {concepts.map((item) => {
-              const evidence = data?.groups
-                .flatMap((group) => group.evidence)
-                .find((entry) => entry.id === item.evidence_id);
-              return (
-                evidence && (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="action"
-                    onClick={() =>
-                      studyConcept(evidence.version_id, {
-                        id: item.id,
-                        path: evidence.path,
-                        line: item.line ?? evidence.start_line,
-                      })
-                    }
-                  >
-                    Study {item.name}
-                  </button>
-                )
-              );
-            })}
-          </div>
-          {data?.target_id === current.id && (
-            <button type="button" className="action" onClick={openKnowledge}>
-              Explore concepts
-            </button>
-          )}
-        </div>
-      )}
       {selectedCitation && (
         <SourcePreview
           root={root}
@@ -817,6 +956,9 @@ function GroupDetail({
   afterRevision,
   onCitation,
   openCapability,
+  openSource,
+  askSource,
+  activeDepth,
 }: {
   group: Group;
   annotation?: Annotation;
@@ -825,6 +967,14 @@ function GroupDetail({
   afterRevision?: Version;
   onCitation: (citation: Citation) => void;
   openCapability: (capability: Capability) => void;
+  openSource?: (path: string, line: number, versionId?: string) => void;
+  askSource?: (
+    question: string,
+    depth: Depth,
+    source: { path: string; line: number },
+    versionId: string,
+  ) => void;
+  activeDepth: Depth;
 }) {
   const behavior = changeBehavior(group);
   const [wrapSource, setWrapSource] = useState(true);
@@ -886,15 +1036,67 @@ function GroupDetail({
                       {item.path}:{item.start_line}
                     </button>
                   ))}
+                  {excerpt && (openSource || askSource) && (
+                    <div className="fg-code-note-actions">
+                      {openSource && (
+                        <button
+                          type="button"
+                          className="fg-source-link"
+                          onClick={() =>
+                            openSource(
+                              excerpt.path,
+                              excerpt.start_line,
+                              excerpt.version_id,
+                            )
+                          }
+                        >
+                          Open in source ↗
+                        </button>
+                      )}
+                      {askSource && (
+                        <button
+                          type="button"
+                          className="fg-source-link"
+                          onClick={() =>
+                            askSource(
+                              `Explain the ${side} source for ${changeTitle(group)} in this snapshot. What can it establish?`,
+                              activeDepth,
+                              {
+                                path: excerpt.path,
+                                line: excerpt.start_line,
+                              },
+                              excerpt.version_id,
+                            )
+                          }
+                        >
+                          Ask about {side} source
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               );
             })}
           </div>
           {Object.keys(group.diffs).length > 0 && (
-            <details className="fg-full-diff">
+            <details
+              className="fg-full-diff"
+              open={activeDepth === "technical"}
+            >
               <summary>
-                See full diff{" "}
-                <code>{Object.keys(group.diffs)[0]?.split("/").at(-1)}</code>
+                {(() => {
+                  const diffPaths = Object.keys(group.diffs);
+                  const first = diffPaths[0]
+                    ? fileBasename(diffPaths[0])
+                    : undefined;
+                  return (
+                    <>
+                      See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
+                      <code>{first}</code>
+                      {diffPaths.length > 1 && ` +${diffPaths.length - 1} more`}
+                    </>
+                  );
+                })()}
               </summary>
               {Object.entries(group.diffs).map(([path, diff]) => (
                 <div className="my-2" key={path}>
@@ -902,10 +1104,7 @@ function GroupDetail({
                     {path}
                     {diff.truncated ? " · truncated" : ""}
                   </p>
-                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff */}
-                  <pre tabIndex={0} className="max-h-80 overflow-auto text-xs">
-                    {diff.text}
-                  </pre>
+                  <DiffBlock text={diff.text} />
                 </div>
               ))}
             </details>
@@ -978,6 +1177,38 @@ function GroupDetail({
   );
 }
 
+function DiffBlock({ text }: { text: string }) {
+  const seen = new Map<string, number>();
+  const lines = text
+    .trimEnd()
+    .split("\n")
+    .map((line) => {
+      const count = (seen.get(line) ?? 0) + 1;
+      seen.set(line, count);
+      const kind =
+        line.startsWith("+") && !line.startsWith("+++")
+          ? "add"
+          : line.startsWith("-") && !line.startsWith("---")
+            ? "del"
+            : line.startsWith("@@")
+              ? "hunk"
+              : line.startsWith("+++") || line.startsWith("---")
+                ? "meta"
+                : "ctx";
+      return { key: `${count}:${line}`, line, kind };
+    });
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable diff
+    <pre tabIndex={0} className="fg-diff-lines max-h-80 overflow-auto text-xs">
+      {lines.map(({ key, line, kind }) => (
+        <span key={key} className="fg-diff-line" data-kind={kind}>
+          {line || " "}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
 function CodeEvidence({
   citation,
   diff,
@@ -987,6 +1218,7 @@ function CodeEvidence({
   diff?: string;
   wrap: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const markers = new Set<number>();
   let oldLine = 0;
   let newLine = 0;
@@ -1010,30 +1242,63 @@ function CodeEvidence({
   const first = rows.findIndex((_, index) =>
     markers.has(index + citation.start_line),
   );
-  const start = Math.max(0, first - 1);
+  const hasDiffOverlap = !diff || first >= 0;
+  const start = expanded ? 0 : Math.max(0, first - 1);
+  const visibleRows = expanded ? rows : rows.slice(start, start + 7);
+  const canExpand = rows.length > 7;
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt
-    <pre className="fg-excerpt" data-wrap={wrap} tabIndex={0}>
-      {rows.slice(start, start + 7).map((text, index) => {
-        const line = citation.start_line + start + index;
-        return (
-          <span key={line} data-changed={markers.has(line)}>
-            <span aria-hidden="true">{line}</span>
-            <code>{text || " "}</code>
-          </span>
-        );
-      })}
-    </pre>
+    <div>
+      {!hasDiffOverlap && (
+        <p className="text-xs text-muted">
+          No diff hunk overlaps this excerpt; showing top of citation.
+        </p>
+      )}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access to the scrollable source excerpt */}
+      <pre className="fg-excerpt" data-wrap={wrap} tabIndex={0}>
+        {visibleRows.map((text, index) => {
+          const line = citation.start_line + start + index;
+          return (
+            <span key={line} data-changed={markers.has(line)}>
+              <span aria-hidden="true">{line}</span>
+              <code>{text || " "}</code>
+            </span>
+          );
+        })}
+      </pre>
+      {canExpand && (
+        <button
+          type="button"
+          className="fg-source-link"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded
+            ? "Show compact excerpt (7 lines)"
+            : `Show full excerpt (${rows.length} lines)`}
+        </button>
+      )}
+    </div>
   );
 }
 
 function FirstUseCommitHistory({
+  repositoryId,
   base,
   versionId,
+  indexedShas,
+  onIndexed,
 }: {
+  repositoryId: string;
   base: string;
   versionId: string;
+  indexedShas: ReadonlySet<string>;
+  onIndexed?: (newVersionId: string | null) => void;
 }) {
+  const client = useQueryClient();
+  const [manualSha, setManualSha] = useState("");
+  const [activeSha, setActiveSha] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobMessage, setJobMessage] = useState<string | null>(null);
+
   const history = useQuery({
     queryKey: [`${base}/${versionId}/history`],
     queryFn: () =>
@@ -1044,40 +1309,167 @@ function FirstUseCommitHistory({
     staleTime: 60_000,
   });
 
-  if (history.isPending) {
-    return (
-      <p className="text-xs text-muted" role="status">
-        Loading recent Git commits…
-      </p>
-    );
-  }
-  if (history.isError || !history.data?.revisions.length) {
-    return null;
-  }
+  const jobQuery = useQuery({
+    queryKey: ["ingestion-job", jobId],
+    queryFn: () =>
+      api<{
+        id: string;
+        status: string;
+        stage: string;
+        version_id: string | null;
+        error_message: string | null;
+      }>(`/ingestion-jobs/${jobId}`),
+    enabled: Boolean(jobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === "succeeded" || status === "failed") return false;
+      return 1500;
+    },
+  });
+
+  const indexCommit = useMutation({
+    mutationFn: (sha: string) =>
+      api<{ repository_id: string; job_id: string }>(
+        `/repositories/${repositoryId}/reindex`,
+        {
+          method: "POST",
+          body: JSON.stringify({ ref: sha }),
+        },
+      ),
+    onMutate: (sha) => {
+      setActiveSha(sha);
+      setJobMessage(null);
+    },
+    onSuccess: (result) => {
+      setJobId(result.job_id);
+      setManualSha("");
+    },
+    onError: (err) => {
+      setActiveSha(null);
+      setJobMessage(
+        err instanceof Error ? err.message : "Could not queue commit indexing.",
+      );
+    },
+  });
+
+  const jobStatus = jobQuery.data?.status;
+  useEffect(() => {
+    if (!jobId) return;
+    if (jobStatus === "succeeded") {
+      const newVersionId = jobQuery.data?.version_id ?? null;
+      setJobId(null);
+      setActiveSha(null);
+      setJobMessage("Commit indexed. Refreshing snapshots…");
+      void client.invalidateQueries({ queryKey: ["repositories"] });
+      void client.invalidateQueries({
+        queryKey: [`/repositories/${repositoryId}`],
+      });
+      onIndexed?.(newVersionId);
+    } else if (jobStatus === "failed") {
+      const errorText = jobQuery.data?.error_message ?? "Indexing failed.";
+      setJobId(null);
+      setActiveSha(null);
+      setJobMessage(errorText);
+    }
+  }, [
+    client,
+    jobId,
+    jobQuery.data?.error_message,
+    jobQuery.data?.version_id,
+    jobStatus,
+    onIndexed,
+    repositoryId,
+  ]);
+
+  const busy = indexCommit.isPending || Boolean(jobId);
+
   return (
-    <section
-      className="space-y-2 rounded-lg border border-line bg-panel/60 p-4"
-      aria-label="Recent Git commits"
-    >
-      <h2 className="text-sm font-semibold">Recent Git Commit History</h2>
-      <ul className="divide-y divide-line text-xs">
-        {history.data.revisions.map((rev) => (
-          <li
-            key={rev.sha}
-            className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+    <section className="fg-commit-picker" aria-label="Choose a commit to index">
+      <div className="fg-commit-picker-head">
+        <h2 className="text-sm font-semibold">Choose a commit to index</h2>
+        <form
+          className="fg-commit-sha-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = manualSha.trim().toLowerCase();
+            if (/^[0-9a-f]{40}$/.test(trimmed)) {
+              indexCommit.mutate(trimmed);
+            } else {
+              setJobMessage("Enter a full 40-character commit SHA.");
+            }
+          }}
+        >
+          <input
+            type="text"
+            className="action"
+            value={manualSha}
+            onChange={(event) => setManualSha(event.target.value)}
+            placeholder="Paste 40-char commit SHA…"
+            aria-label="Commit SHA to index"
+            maxLength={40}
+            disabled={busy}
+          />
+          <button
+            type="submit"
+            className="action"
+            disabled={busy || !manualSha.trim()}
           >
-            <span>
-              <code className="mr-2 text-accent">{rev.sha.slice(0, 8)}</code>
-              <span>{rev.title}</span>
-            </span>
-            {rev.date && (
-              <time className="text-muted" dateTime={rev.date}>
-                {new Date(rev.date).toLocaleDateString()}
-              </time>
-            )}
-          </li>
-        ))}
-      </ul>
+            Index SHA
+          </button>
+        </form>
+      </div>
+      {(busy || jobMessage) && (
+        <p className="text-xs text-muted" role="status">
+          {busy
+            ? `Indexing commit ${activeSha ? activeSha.slice(0, 7) : ""} (${jobQuery.data?.stage ?? "queued"})…`
+            : jobMessage}
+        </p>
+      )}
+      {history.isPending && (
+        <p className="text-xs text-muted" role="status">
+          Loading recent Git commits…
+        </p>
+      )}
+      {history.isError && (
+        <p className="text-xs text-muted">
+          Could not load recent commits automatically. You can still paste a
+          40-character SHA above.
+        </p>
+      )}
+      {history.data?.revisions.length ? (
+        <ul className="fg-commit-list">
+          {history.data.revisions.map((rev) => {
+            const alreadyIndexed = indexedShas.has(rev.sha);
+            return (
+              <li key={rev.sha} className="fg-commit-row">
+                <span className="fg-commit-meta">
+                  <code className="text-accent">{rev.sha.slice(0, 8)}</code>
+                  <span>{rev.title}</span>
+                  {rev.date && formatCommitDate(rev.date) && (
+                    <time className="text-muted" dateTime={rev.date}>
+                      {formatCommitDate(rev.date)}
+                    </time>
+                  )}
+                </span>
+                {alreadyIndexed ? (
+                  <span className="fg-commit-indexed">Indexed</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="action"
+                    disabled={busy}
+                    onClick={() => indexCommit.mutate(rev.sha)}
+                  >
+                    {busy && activeSha === rev.sha
+                      ? "Indexing…"
+                      : "Index commit"}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </section>
   );
 }

@@ -106,21 +106,49 @@ def _history(slug: str, sha: str) -> History:
 
 
 def _local_history(root_path: str, sha: str) -> History:
+    import os
+    import shutil
     import subprocess
     from pathlib import Path
 
     root = Path(root_path)
     if not root.is_dir():
         raise fail(409, "history_unavailable", "Local repository path is no longer accessible.")
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    env.update(
+        GIT_NO_LAZY_FETCH="1",
+        GIT_ALLOW_PROTOCOL="",
+        GIT_TERMINAL_PROMPT="0",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+    )
+    executable = shutil.which("git")
+    if executable is None:
+        raise fail(502, "history_unavailable", "Git is unavailable on this host.")
     try:
         proc = subprocess.run(
-            ["git", "-C", str(root), "log", sha, "-n", "15", "--format=%H%x1f%s%x1f%cI"],
+            [
+                executable,
+                "--no-replace-objects",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-C",
+                str(root),
+                "log",
+                sha,
+                "-n",
+                "15",
+                "--format=%H%x1f%s%x1f%cI",
+            ],
             capture_output=True,
             text=True,
+            env=env,
             timeout=6,
             check=False,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise fail(502, "history_unavailable", "Local git history is unavailable.") from exc
     if proc.returncode != 0:
         raise fail(409, "history_unavailable", "Commit history could not be read from local git.")
@@ -145,7 +173,11 @@ def history(repository_id: UUID, version_id: UUID, db: Database) -> History:
 
     def _load() -> History:
         if repo.source_key.startswith("local:"):
-            return _local_history(repo.source_key.removeprefix("local:"), version.commit_sha)
+            if not repo.local_path:
+                raise fail(
+                    409, "history_unavailable", "Local repository path is no longer available."
+                )
+            return _local_history(repo.local_path, version.commit_sha)
         return _remote(repo, lambda slug: _history(slug, version.commit_sha))
 
     return _document(db, version_id, "history:1", History, _load)

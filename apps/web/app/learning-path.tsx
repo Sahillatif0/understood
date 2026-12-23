@@ -17,7 +17,7 @@ type Topic = {
   prerequisites: string[];
   state: string;
   source: { path: string; line: number };
-  examples?: { path: string; line: number }[];
+  examples?: { path: string; line: number; explanation?: string }[];
 };
 type Track = { id: string; name: string; topics: Topic[] };
 type ProjectSection = {
@@ -167,9 +167,13 @@ export function LearningPath({
                           .join(", ")}
                       </p>
                     )}
-                    {(topic.examples?.length ?? 0) > 1 && (
+                    {(topic.examples?.length ?? 0) > 0 && (
                       <details>
-                        <summary>Choose another example</summary>
+                        <summary>
+                          {(topic.examples?.length ?? 0) > 1
+                            ? "Choose another example"
+                            : "View source example"}
+                        </summary>
                         <ul>
                           {topic.examples?.map((example) => (
                             <li key={`${example.path}:${example.line}`}>
@@ -187,6 +191,11 @@ export function LearningPath({
                               >
                                 {example.path}:{example.line}
                               </button>
+                              {example.explanation?.trim() && (
+                                <p className="text-sm text-muted">
+                                  {example.explanation.trim()}
+                                </p>
+                              )}
                             </li>
                           ))}
                         </ul>

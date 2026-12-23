@@ -14,8 +14,10 @@ from app.intelligence.context_compiler import compile_context
 from app.intelligence.generation import _object
 from app.intelligence.project_context import compile_project_context
 from app.intelligence.repository_facts import build_repository_facts
+from app.learning.execution_facts import ast_lines, extract_execution_fact
 from app.learning.grounded import digest, structured_learning
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
+from app.learning.offline_guidance import offline_example, offline_guidance
 from app.learning.taxonomy import ALIASES
 from app.mastery.scheduling import review_interval
 from app.repositories.models import Repository, RepositoryVersion, SourceFile
@@ -420,6 +422,11 @@ def validate_feedback(raw, criteria, evidence):
 
 
 def _evidence(db, version, concept_id, path, line):
+    evidence, rows, _ = _evidence_with_sources(db, version, concept_id, path, line)
+    return evidence, rows
+
+
+def _evidence_with_sources(db, version, concept_id, path, line):
     start = select(ConceptEvidence).where(
         ConceptEvidence.version_id == version.id, ConceptEvidence.concept_id == concept_id
     )
@@ -439,8 +446,12 @@ def _evidence(db, version, concept_id, path, line):
         (normalized_path.like("%/generated/%"), 1),
         else_=0,
     )
+    confidence_rank = case((ConceptEvidence.confidence == "direct", 0), else_=1)
+    symbol_rank = case((ConceptEvidence.symbol_id.is_not(None), 0), else_=1)
     order = [
         boilerplate,
+        confidence_rank,
+        symbol_rank,
         ConceptEvidence.path,
         ConceptEvidence.start_line,
         ConceptEvidence.end_line,
@@ -470,6 +481,8 @@ def _evidence(db, version, concept_id, path, line):
             .order_by(
                 boilerplate,
                 case((ConceptEvidence.path == seed.path, 1), else_=0),
+                confidence_rank,
+                symbol_rank,
                 ConceptEvidence.path,
                 ConceptEvidence.start_line,
                 ConceptEvidence.end_line,
@@ -560,7 +573,81 @@ def _evidence(db, version, concept_id, path, line):
         raise fail(
             404, "concept_evidence_missing", "Indexed source for this concept is unavailable."
         )
-    return evidence, rows
+    return evidence, rows, source_by_path
+
+
+def _selected_execution_fact(full_source, concept_id, evidence, rows, path, line):
+    selected = rows[0]
+    first_evidence = evidence[0]
+    if path is not None and path != selected.path:
+        return None
+    if line is not None and not (selected.start_line <= line <= selected.end_line):
+        return None
+    if first_evidence.get("partial") or not isinstance(full_source, str):
+        return None
+    if len(full_source.splitlines()) != len(ast_lines(full_source)):
+        return None
+    fact = extract_execution_fact(
+        full_source,
+        path=selected.path,
+        concept_id=concept_id,
+        start_line=selected.start_line,
+        end_line=selected.end_line,
+        evidence_id=first_evidence["id"],
+        focus_line=line,
+        partial=bool(first_evidence.get("partial")),
+    )
+    if fact is None:
+        return None
+    if not (
+        first_evidence["start_line"] <= fact["start_line"]
+        and fact["end_line"] <= first_evidence["end_line"]
+    ):
+        return None
+    return fact
+
+
+def _offline_reflection(concept_name: str, path: str, start_line: int, depth: str):
+    """Return depth-specific offline reflection prompt, hint, and grading criteria."""
+    lower = concept_name.lower()
+    if depth == "technical":
+        return (
+            (
+                f"Using {path}:{start_line}, identify the execution boundary, assumptions, "
+                f"and failure or edge cases where {lower} applies. What invariant would break "
+                "if this operation were removed or reordered?"
+            ),
+            "Cite concrete lines, name the assumption or boundary, and describe one edge case.",
+            [
+                "Identify a concrete operation and execution boundary in the cited source.",
+                "Describe one assumption, trade-off, or edge case grounded in the source.",
+            ],
+        )
+    if depth == "detailed":
+        return (
+            (
+                f"Using {path}:{start_line}, trace the inputs, condition or operation, and "
+                f"resulting output for {lower}. How would downstream behavior change if it "
+                "were altered?"
+            ),
+            "Follow each input to its result and cite the line where the value changes.",
+            [
+                "Trace the relevant inputs and output through the cited source.",
+                "Explain one downstream consequence of altering the cited operation.",
+            ],
+        )
+    return (
+        (
+            f"Using {path}:{start_line}, explain how "
+            f"{lower} appears here. What would change if the shown operation "
+            "were removed or replaced?"
+        ),
+        "Trace the shown inputs and output. Cite a concrete line.",
+        [
+            "Identify a concrete operation in the source that illustrates the concept.",
+            "Use source to explain one consequence of changing the operation.",
+        ],
+    )
 
 
 def lesson_context(
@@ -569,7 +656,10 @@ def lesson_context(
     concept = db.get(Concept, concept_id)
     if not concept:
         raise fail(404, "concept_not_found", "This concept does not exist.")
-    evidence, rows = _evidence(db, version, concept_id, path, line)
+    evidence, rows, source_by_path = _evidence_with_sources(db, version, concept_id, path, line)
+    execution_fact = _selected_execution_fact(
+        source_by_path.get(rows[0].path), concept_id, evidence, rows, path, line
+    )
     payload = {
         "concept": {"name": concept.name, "description": concept.description},
         "depth": depth,
@@ -592,26 +682,16 @@ def lesson_context(
         generator=generator,
     )
     data = result["data"]
+    fallback_prompt, fallback_hint, fallback_criteria = _offline_reflection(
+        concept.name, evidence[0]["path"], evidence[0]["start_line"], depth
+    )
     reflection = {
-        "prompt": data["exercise"]
-        if data
-        else (
-            f"Using {evidence[0]['path']}:{evidence[0]['start_line']}, explain how "
-            f"{concept.name.lower()} appears here. What would change if the shown operation "
-            "were removed or replaced?"
-        ),
-        "hint": data["hint"]
-        if data
-        else "Trace the shown inputs and output. Cite a concrete line.",
+        "prompt": data["exercise"] if data else fallback_prompt,
+        "hint": data["hint"] if data else fallback_hint,
     }
     criteria = dict(
         enumerate(
-            data["criteria"]
-            if data
-            else [
-                "Identify a concrete operation in the source that illustrates the concept.",
-                "Use source to explain one consequence of changing the operation.",
-            ],
+            data["criteria"] if data else fallback_criteria,
             1,
         )
     )
@@ -622,13 +702,61 @@ def lesson_context(
     reflection["id"] = digest(
         [concept_id, str(version.id), reference, reflection["prompt"], criteria]
     )
+    if execution_fact is not None:
+        reflection["execution_fact"] = execution_fact
     return concept, evidence, rows, result, reflection, criteria, reference
+
+
+def _rank_lesson_relations(
+    items,
+    parents: set[str],
+    children: set[str],
+    indexed_ids: set[str],
+    states: dict[str, str],
+) -> list[dict]:
+    """Order related lesson concepts by prerequisite need, indexed progression, and name."""
+
+    def _entry(item):
+        is_prereq = item.id in parents
+        is_indexed = item.id in indexed_ids
+        is_next = not is_prereq and item.id in children
+        state = states.get(item.id, "not_started")
+        if is_prereq:
+            relationship = "prerequisite"
+            if is_indexed and state != "demonstrated":
+                tier = 0
+            elif not is_indexed:
+                tier = 1
+            else:
+                tier = 2
+        elif is_next and is_indexed:
+            relationship = "next_topic"
+            tier = 3
+        else:
+            relationship = "related"
+            tier = 4
+        return (
+            (tier, item.name, item.id),
+            {
+                "id": item.id,
+                "name": item.name,
+                "prerequisite": is_prereq,
+                "indexed": is_indexed,
+                "relationship": relationship,
+                "state": state,
+            },
+        )
+
+    ranked = [_entry(item) for item in items if item.id in parents or item.id in indexed_ids]
+    ranked.sort(key=lambda pair: pair[0])
+    return [entry for _, entry in ranked[:8]]
 
 
 def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False, depth="simple"):
     concept, evidence, rows, outcome, exercise, _, _ = lesson_context(
         db, version, concept_id, path, line, generate=generate, depth=depth
     )
+    execution_fact = exercise.get("execution_fact")
     detail = outcome["data"]
     if detail:
         outcome = outcome | {
@@ -646,11 +774,18 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     inventory = version.change_inventory or {}
     changed_files = inventory.get("files", {})
     changed = paths.intersection(changed_files.get("added", []) + changed_files.get("modified", []))
-    parents = list(
+    parents = set(
         db.scalars(
             select(ConceptPrerequisite.prerequisite_id)
             .where(ConceptPrerequisite.concept_id == concept_id)
             .order_by(ConceptPrerequisite.prerequisite_id)
+        )
+    )
+    children = set(
+        db.scalars(
+            select(ConceptPrerequisite.concept_id)
+            .where(ConceptPrerequisite.prerequisite_id == concept_id)
+            .order_by(ConceptPrerequisite.concept_id)
         )
     )
     occurrences = db.scalars(
@@ -673,30 +808,22 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
             for e in evidence
         )
     }
+    candidate_ids = related | parents | children
     indexed_related = set(
         db.scalars(
             select(ConceptEvidence.concept_id)
             .where(
                 ConceptEvidence.version_id == version.id,
-                ConceptEvidence.concept_id.in_(related | set(parents)),
+                ConceptEvidence.concept_id.in_(candidate_ids),
             )
             .distinct()
         )
     )
-    relations = [
-        {
-            "id": item.id,
-            "name": item.name,
-            "prerequisite": item.id in parents,
-            "indexed": item.id in indexed_related,
-        }
-        for item in db.scalars(
-            select(Concept)
-            .where(Concept.id.in_(related | set(parents)))
-            .order_by(Concept.name)
-            .limit(8)
-        )
-    ]
+    activity_states = knowledge_activity(db, version)["states"]
+    relation_items = list(db.scalars(select(Concept).where(Concept.id.in_(candidate_ids))))
+    relations = _rank_lesson_relations(
+        relation_items, parents, children, indexed_related, activity_states
+    )
     workspace = db.scalar(
         select(Repository.workspace_id).where(Repository.id == version.repository_id)
     )
@@ -722,11 +849,19 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
     outline_why, outline_alternatives, outline_what_if = _outline_extras(
         concept.id, evidence[0]["path"], evidence[0]["start_line"]
     )
+    general = offline_guidance(
+        concept.id, depth, CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[0]
+    )
+    outline_example = offline_example(
+        concept.id, depth, CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[1]
+    )
     outline = {
         "definition": concept.description,
-        "explanation": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[0],
+        "explanation": general["explanation"],
+        "misconceptions": general["misconceptions"],
+        "tradeoffs": general["tradeoffs"],
         "why": outline_why,
-        "example": CONCEPT_GUIDANCE.get(concept.id, (concept.description, ""))[1],
+        "example": outline_example,
         "observation": evidence[0]["observation"],
         "evidence_id": evidence[0]["id"],
         "walkthrough": {
@@ -760,6 +895,7 @@ def lesson_view(db, version, concept_id, path=None, line=None, *, generate=False
         "generation": outcome,
         "outline": outline,
         "exercise": exercise,
+        "execution_fact": execution_fact,
         "evidence": evidence,
         "capabilities": capabilities[:6],
         "changed_paths": sorted(changed),
@@ -835,6 +971,9 @@ def submit_reflection(db, version, concept_id, body):
         "answer": body.answer,
         "focus": {"path": body.path, "line": body.line, "depth": body.depth},
     }
+    if body.hints_used is not None:
+        details["hints_used"] = body.hints_used
+        details["hints_source"] = "client_reported"
     saved = db.scalar(
         insert(LearningEvent)
         .values(
@@ -881,6 +1020,7 @@ def _existing_attempt(event, version, concept_id, body):
         or event.details["exercise"]["id"] != body.exercise_id
         or event.details["answer"] != body.answer
         or event.details.get("focus", {}).get("depth", "simple") != body.depth
+        or _reflection_hints_used(event) != body.hints_used
     ):
         raise fail(409, "attempt_conflict", "This attempt key belongs to another response.")
     result = event_view(event)
@@ -963,15 +1103,26 @@ def _event_focus(event):
 
 
 def knowledge_activity(db, version):
-    events = list(
-        db.scalars(
+    from app.mastery.evidence import snapshot_boundary
+
+    if version.published_at is not None:
+        _, next_published_at = snapshot_boundary(db, version)
+        event_query = (
             select(LearningEvent)
             .join(RepositoryVersion)
             .where(
                 RepositoryVersion.repository_id == version.repository_id,
+                RepositoryVersion.published_at.is_not(None),
                 RepositoryVersion.published_at <= version.published_at,
             )
-            .order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
+        )
+        if next_published_at is not None:
+            event_query = event_query.where(LearningEvent.created_at < next_published_at)
+    else:
+        event_query = select(LearningEvent).where(LearningEvent.version_id == version.id)
+    events = list(
+        db.scalars(
+            event_query.order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
         )
     )
     concepts = {item.concept_id for item in events}
@@ -1074,6 +1225,15 @@ def knowledge_activity(db, version):
                     "last_action": action.kind if action else None,
                 }
             )
+    seen_filter = (
+        (
+            RepositoryVersion.repository_id == version.repository_id,
+            RepositoryVersion.published_at.is_not(None),
+            RepositoryVersion.published_at <= version.published_at,
+        )
+        if version.published_at is not None
+        else (RepositoryVersion.id == version.id,)
+    )
     seen = list(
         db.execute(
             select(
@@ -1083,10 +1243,7 @@ def knowledge_activity(db, version):
             )
             .join(ConceptEvidence, ConceptEvidence.concept_id == Concept.id)
             .join(RepositoryVersion, RepositoryVersion.id == ConceptEvidence.version_id)
-            .where(
-                RepositoryVersion.repository_id == version.repository_id,
-                RepositoryVersion.published_at <= version.published_at,
-            )
+            .where(*seen_filter)
             .group_by(Concept.id, Concept.name)
             .order_by(func.min(RepositoryVersion.published_at).desc(), Concept.name)
             .limit(10)

@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.architecture.routes import router as architecture_router
 from app.assessments.routes import router as assessments_router
+from app.core.config import get_settings
 from app.core.database import get_engine
 from app.experience import changes as experience_changes  # noqa: F401
 from app.experience.routes import router as experience_router
@@ -24,8 +25,9 @@ from app.mastery.routes import router as mastery_router
 from app.repositories.routes import router
 from app.retrieval.routes import router as retrieval_router
 
+_settings = get_settings()
 app = FastAPI(title="Understood", version="0.1.0")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_settings.allowed_hosts))
 app.include_router(router)
 app.include_router(architecture_router)
 app.include_router(retrieval_router)
@@ -43,7 +45,7 @@ async def restrict_mutations(request: Request, call_next):
             parsed = urlsplit(origin) if origin else None
             allowed = parsed is None or (
                 parsed.scheme in {"http", "https"}
-                and parsed.hostname in {"localhost", "127.0.0.1"}
+                and parsed.hostname in set(_settings.allowed_origin_hosts)
                 and not parsed.username
                 and not parsed.path
                 and not parsed.query

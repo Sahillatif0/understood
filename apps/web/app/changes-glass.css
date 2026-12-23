@@ -140,6 +140,169 @@
   color: var(--ink);
   border-radius: 14px;
 }
+.studio .fg-diff-lines {
+  display: grid;
+  padding: 10px 0;
+  font: 12.5px / 1.6 var(--fg-mono);
+}
+.studio .fg-diff-line {
+  display: block;
+  padding: 0 12px;
+  white-space: pre;
+}
+.studio .fg-diff-line[data-kind="add"] {
+  background: #39bf8624;
+  box-shadow: inset 3px 0 #39b37b;
+}
+.studio .fg-diff-line[data-kind="del"] {
+  background: #ed686824;
+  box-shadow: inset 3px 0 #df7378;
+}
+.studio .fg-diff-line[data-kind="hunk"] {
+  background: var(--wash);
+  color: var(--violet);
+  font-weight: 600;
+}
+.studio .fg-diff-line[data-kind="meta"] {
+  color: var(--quiet);
+}
+.studio .fg-rail-outline {
+  display: grid;
+  gap: 2px;
+}
+.studio .fg-swap-snapshots {
+  align-self: center;
+  white-space: nowrap;
+}
+.studio .fg-change-error {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--glass);
+}
+.studio .fg-change-overview {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 8px;
+}
+.studio .fg-change-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio .fg-change-metrics li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+}
+.studio .fg-change-metrics strong {
+  font: 660 20px / 1.15 var(--fg-sans);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.studio .fg-change-metrics li > span {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.studio .fg-change-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.studio .fg-change-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.studio .fg-code-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 6px;
+}
+.studio .fg-commit-picker-details {
+  margin-top: 10px;
+}
+.studio .fg-commit-picker-details > summary {
+  cursor: pointer;
+  color: var(--violet);
+  font-size: 13px;
+  font-weight: 560;
+}
+.studio .fg-commit-picker {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--glass);
+  box-shadow: var(--shadow);
+}
+.studio .fg-commit-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.studio .fg-commit-sha-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.studio .fg-commit-sha-form input {
+  min-width: 240px;
+  font: 12.5px / 1.4 var(--fg-mono);
+}
+.studio .fg-commit-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio .fg-commit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--fg-rule);
+  font-size: 13px;
+}
+.studio .fg-commit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.studio .fg-commit-indexed {
+  padding: 3px 10px;
+  border: 1px solid var(--fg-rule);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--quiet);
+}
 
 .studio .watch-page {
   --watch-plum: var(--ink);

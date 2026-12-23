@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Depth,
   DepthSelect,
@@ -21,6 +21,7 @@ export type JourneyStep = {
     | "Evidence incomplete"
     | "Documented workflow · not verified at runtime";
   source?: { path: string; start_line: number };
+  excerpt?: string;
   target?: string;
   experiment?: "string-normalization" | "number-total";
   settings?: string[];
@@ -35,6 +36,7 @@ export function GuidedJourney({
   investigate,
   choose,
   onVisit,
+  onDepthChange,
 }: {
   title: string;
   id: string;
@@ -44,19 +46,26 @@ export function GuidedJourney({
   investigate: () => void;
   choose?: (id: string) => void;
   onVisit?: (index: number) => void;
+  onDepthChange?: (depth: Depth) => void;
 }) {
   const key = `understood:journey:1:${id}`;
   const [depth, setDepth] = useState<Depth>();
   const [active, setActive] = useState(0);
   const [completed, setCompleted] = useState(false);
+  const onVisitRef = useRef(onVisit);
+  onVisitRef.current = onVisit;
+  const maxIndex = Math.max(0, steps.length - 1);
   useEffect(() => {
     const saved = readTeaching(key);
     const restored = saved === "complete" ? 0 : Number(saved);
-    const index = Number.isInteger(restored) && restored >= 0 ? restored : 0;
+    const index =
+      Number.isInteger(restored) && restored >= 0
+        ? Math.min(restored, maxIndex)
+        : 0;
     setActive(index);
-    onVisit?.(index);
+    onVisitRef.current?.(index);
     setCompleted(saved === "complete");
-  }, [key, onVisit]);
+  }, [key, maxIndex]);
   if (!steps.length) return null;
   const cursor = Math.min(Math.max(0, active), steps.length - 1);
   const step = steps[cursor];
@@ -65,16 +74,30 @@ export function GuidedJourney({
     onVisit?.(index);
     if (!completed) saveTeaching(key, String(index));
   }
+  const incompleteCount = steps.filter(
+    (item) => item.basis === "Evidence incomplete",
+  ).length;
+  function changeDepth(next: Depth) {
+    setDepth(next);
+    onDepthChange?.(next);
+  }
   return (
     <section className="fg-journey fg-visual-lesson" aria-label={title}>
       <div className="fg-teaching-bar">
         <h2>{title}</h2>
         <DepthSelect
           value={depth ?? defaultDepth}
-          change={setDepth}
+          change={changeDepth}
           label="Journey explanation depth"
         />
       </div>
+      <p className="fg-journey-progress text-sm text-muted">
+        Stop {cursor + 1} of {steps.length}
+        {incompleteCount > 0
+          ? ` · ${incompleteCount} incomplete ${incompleteCount === 1 ? "stop" : "stops"}`
+          : ""}
+        {completed ? " · Finished" : ""}
+      </p>
       <p className="fg-lesson-current" aria-live="polite">
         {step[depth ?? defaultDepth]}
       </p>
@@ -90,6 +113,16 @@ export function GuidedJourney({
       />
       <div className="fg-journey-description fg-lesson-reading" key={step.id}>
         <small>{step.basis}</small>
+        {step.excerpt && (
+          <figure
+            className="fg-journey-excerpt"
+            aria-label="Cited source excerpt"
+          >
+            <pre>
+              <code>{step.excerpt.split(/\r?\n/).slice(0, 6).join("\n")}</code>
+            </pre>
+          </figure>
+        )}
         {step.experiment === "string-normalization" && <NormalizeExperiment />}
         {step.experiment === "number-total" && <TotalExperiment />}
         {step.settings && <SettingsExperiment keys={step.settings} />}
@@ -154,6 +187,20 @@ export function GuidedJourney({
         <button type="button" className="fg-source-link" onClick={investigate}>
           Investigate technically
         </button>
+        {(completed || cursor > 0) && (
+          <button
+            type="button"
+            className="fg-source-link"
+            onClick={() => {
+              setCompleted(false);
+              setActive(0);
+              onVisitRef.current?.(0);
+              saveTeaching(key, "0");
+            }}
+          >
+            Reset journey
+          </button>
+        )}
       </div>
     </section>
   );

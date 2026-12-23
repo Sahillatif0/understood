@@ -84,6 +84,9 @@ export function SourceExplorer({
     },
   });
 
+  const resolveRef = useRef(resolve);
+  resolveRef.current = resolve;
+
   useEffect(() => {
     function navigate(event: Event) {
       const detail = (
@@ -109,11 +112,11 @@ export function SourceExplorer({
         return;
       }
       const { path, line } = detail;
-      resolve.mutate({ path, line });
+      resolveRef.current.mutate({ path, line });
     }
     window.addEventListener("understood:source", navigate);
     return () => window.removeEventListener("understood:source", navigate);
-  }, [resolve]);
+  }, []);
 
   useEffect(() => {
     if (!focusSearch || !enabled || view !== "search") return;

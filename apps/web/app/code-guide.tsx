@@ -1405,6 +1405,7 @@ function FeatureDetail({
   defaultDepth: Depth;
 }) {
   const [technical, setTechnical] = useState(false);
+  const [journeyDepth, setJourneyDepth] = useState<Depth>(defaultDepth);
   const [focus, setFocus] = useState("");
   const [teachingStop, setTeachingStop] = useState(0);
   const client = useQueryClient();
@@ -1542,6 +1543,8 @@ function FeatureDetail({
       id: step.id,
       title:
         observation?.title ??
+        source?.symbol_name ??
+        step.title ??
         (index === 0
           ? "Start with the entry point"
           : `Inspect implementation ${index + 1}`),
@@ -1563,6 +1566,7 @@ function FeatureDetail({
           ? "Indexed source"
           : "Evidence incomplete",
       source,
+      excerpt: source?.content,
       experiment:
         observation && "experiment" in observation
           ? observation.experiment
@@ -1598,14 +1602,18 @@ function FeatureDetail({
         defaultDepth={defaultDepth}
         open={open}
         onVisit={setTeachingStop}
-        investigate={() =>
-          document.getElementById("feature-technical")?.focus()
-        }
+        onDepthChange={setJourneyDepth}
+        investigate={() => {
+          setTechnical(true);
+          const el = document.getElementById("feature-technical");
+          el?.scrollIntoView({ behavior: "smooth", block: "start" });
+          el?.focus();
+        }}
       />
       <PersonalTeacher
         key={`${base}:${feature.id}:${focus}`}
         base={base}
-        initialDepth={technical ? "technical" : defaultDepth}
+        initialDepth={technical ? "technical" : journeyDepth}
         subject={focus || feature.trace_target || feature.name}
         source={
           selectedSource
@@ -1613,7 +1621,7 @@ function FeatureDetail({
             : undefined
         }
         open={open}
-        explanation={selectedStop.simple}
+        explanation={selectedStop[journeyDepth]}
         contextLabel={
           sourceRanges.length
             ? "Indexed capability"

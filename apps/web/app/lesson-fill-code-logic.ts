@@ -115,6 +115,28 @@ const JOB_202_DECORATOR_RE =
 
 const JOB_ANY_STATUS_RE = /\bstatus_code\s*=\s*\d+/;
 
+const JOB_ANY_STATUS_GLOBAL_RE = /\bstatus_code\s*=\s*\d+/g;
+
+const PY_FSTRING_PREFIX_RE =
+  /(?:^|[^A-Za-z0-9_])[rR]?[fF]$|(?:^|[^A-Za-z0-9_])[fF][rR]$/;
+
+const JS_REGEX_PREFIX_KEYWORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "await",
+  "yield",
+  "else",
+  "do",
+]);
+
 const JOB_202_RETURN_RE = /\breturn\s+[A-Za-z_]\w*\([^\n]*\bjob_id\s*=/;
 
 const PY_DEF_RE = /^([ \t]*)(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(/;
@@ -250,6 +272,13 @@ export function maskNonCodeLines(
       | "tripleSingle"
       | "tripleDouble";
     let state: PyState = "code";
+    let isFString = false;
+    let fstringBraceDepth = 0;
+
+    const startsFString = (index: number) =>
+      PY_FSTRING_PREFIX_RE.test(
+        normalized.slice(Math.max(0, index - 3), index),
+      );
 
     for (let i = 0; i < normalized.length; i++) {
       const ch = normalized[i];
@@ -267,8 +296,65 @@ export function maskNonCodeLines(
 
       if (state === "tripleDouble" || state === "tripleSingle") {
         const delim = state === "tripleDouble" ? '"""' : "'''";
+        if (isFString) {
+          if (fstringBraceDepth === 0) {
+            if (ch === "{" && normalized[i + 1] === "{") {
+              pushChar(" ");
+              pushChar(" ");
+              i++;
+              continue;
+            }
+            if (ch === "}" && normalized[i + 1] === "}") {
+              pushChar(" ");
+              pushChar(" ");
+              i++;
+              continue;
+            }
+            if (ch === "{") {
+              fstringBraceDepth = 1;
+              pushChar(" ");
+              continue;
+            }
+            if (ch === "}") {
+              ambiguous = true;
+              pushChar(" ");
+              continue;
+            }
+          } else {
+            if (ch === "'" || ch === '"') {
+              // Nested quotes inside f-string expressions (including PEP 701 same-quote nesting) are ambiguous.
+              ambiguous = true;
+              pushChar(" ");
+              continue;
+            }
+            if (ch === "{") {
+              fstringBraceDepth++;
+              pushChar(" ");
+              continue;
+            }
+            if (ch === "}") {
+              fstringBraceDepth--;
+              pushChar(" ");
+              continue;
+            }
+            if (ch === "\n") {
+              pushNewline();
+            } else {
+              pushChar(" ");
+            }
+            continue;
+          }
+        }
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
+          if (isFString && (escaped === "{" || escaped === "}")) {
+            // In Python f-strings, `\` does not escape `{` or `}`; do not swallow the brace.
+            pushChar(" ");
+            continue;
+          }
+          if (isFString && escaped === "N" && normalized[i + 2] === "{") {
+            ambiguous = true;
+          }
           pushChar(" ");
           if (escaped === "\n") {
             pushNewline();
@@ -284,6 +370,8 @@ export function maskNonCodeLines(
           pushChar(" ");
           i += 2;
           state = "code";
+          isFString = false;
+          fstringBraceDepth = 0;
           continue;
         }
         if (ch === "\n") {
@@ -296,8 +384,69 @@ export function maskNonCodeLines(
 
       if (state === "singleQuote" || state === "doubleQuote") {
         const quote = state === "singleQuote" ? "'" : '"';
+        if (isFString) {
+          if (fstringBraceDepth === 0) {
+            if (ch === "{" && normalized[i + 1] === "{") {
+              pushChar(ch, " ");
+              pushChar(normalized[i + 1], " ");
+              i++;
+              continue;
+            }
+            if (ch === "}" && normalized[i + 1] === "}") {
+              pushChar(ch, " ");
+              pushChar(normalized[i + 1], " ");
+              i++;
+              continue;
+            }
+            if (ch === "{") {
+              fstringBraceDepth = 1;
+              pushChar(ch, " ");
+              continue;
+            }
+            if (ch === "}") {
+              ambiguous = true;
+              pushChar(ch, " ");
+              continue;
+            }
+          } else {
+            if (ch === "\n") {
+              ambiguous = true;
+              isFString = false;
+              fstringBraceDepth = 0;
+              state = "code";
+              pushNewline();
+              continue;
+            }
+            if (ch === "'" || ch === '"') {
+              // Nested quotes inside f-string expressions (including PEP 701 same-quote nesting) are ambiguous.
+              ambiguous = true;
+              pushChar(ch, " ");
+              continue;
+            }
+            if (ch === "{") {
+              fstringBraceDepth++;
+              pushChar(ch, " ");
+              continue;
+            }
+            if (ch === "}") {
+              fstringBraceDepth--;
+              pushChar(ch, " ");
+              continue;
+            }
+            pushChar(ch, " ");
+            continue;
+          }
+        }
         if (ch === "\\" && i + 1 < normalized.length) {
           const escaped = normalized[i + 1];
+          if (isFString && (escaped === "{" || escaped === "}")) {
+            // In Python f-strings, `\` does not escape `{` or `}`; do not swallow the brace.
+            pushChar(ch, " ");
+            continue;
+          }
+          if (isFString && escaped === "N" && normalized[i + 2] === "{") {
+            ambiguous = true;
+          }
           pushChar(ch, " ");
           if (escaped === "\n") {
             // Line continuation inside Python string is ambiguous for single-line patterns.
@@ -312,12 +461,16 @@ export function maskNonCodeLines(
         if (ch === "\n") {
           ambiguous = true;
           state = "code";
+          isFString = false;
+          fstringBraceDepth = 0;
           pushNewline();
           continue;
         }
         if (ch === quote) {
           pushChar(ch, ch);
           state = "code";
+          isFString = false;
+          fstringBraceDepth = 0;
         } else {
           pushChar(ch, " ");
         }
@@ -332,6 +485,8 @@ export function maskNonCodeLines(
         continue;
       }
       if (next3 === '"""') {
+        isFString = startsFString(i);
+        fstringBraceDepth = 0;
         markComment();
         state = "tripleDouble";
         pushChar(" ");
@@ -341,6 +496,8 @@ export function maskNonCodeLines(
         continue;
       }
       if (next3 === "'''") {
+        isFString = startsFString(i);
+        fstringBraceDepth = 0;
         markComment();
         state = "tripleSingle";
         pushChar(" ");
@@ -350,11 +507,15 @@ export function maskNonCodeLines(
         continue;
       }
       if (ch === '"') {
+        isFString = startsFString(i);
+        fstringBraceDepth = 0;
         state = "doubleQuote";
         pushChar(ch, ch);
         continue;
       }
       if (ch === "'") {
+        isFString = startsFString(i);
+        fstringBraceDepth = 0;
         state = "singleQuote";
         pushChar(ch, ch);
         continue;
@@ -366,7 +527,10 @@ export function maskNonCodeLines(
       }
     }
 
-    if (state !== "code" && state !== "lineComment") {
+    if (
+      (state !== "code" && state !== "lineComment") ||
+      fstringBraceDepth !== 0
+    ) {
       ambiguous = true;
     }
   } else {
@@ -379,6 +543,41 @@ export function maskNonCodeLines(
       | "doubleQuote"
       | "template";
     let state: JsState = "code";
+    let prevSigChar = "";
+    let prevWord = "";
+    let currentWord = "";
+    let lastClosedControlParen = false;
+    const parenIsControl: boolean[] = [];
+    const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
+
+    const isWordChar = (c: string) => /[A-Za-z0-9_$]/.test(c);
+    const flushWord = () => {
+      if (currentWord) {
+        prevWord = currentWord;
+        prevSigChar = currentWord[currentWord.length - 1];
+        currentWord = "";
+        lastClosedControlParen = false;
+      }
+    };
+    const isRegexStart = () => {
+      if (!prevSigChar) return true;
+      if (isWordChar(prevSigChar)) {
+        return JS_REGEX_PREFIX_KEYWORDS.has(prevWord);
+      }
+      if (prevSigChar === ")") {
+        // After `if (cond)`, `while (cond)`, `for (...)`, `with (...)`, `/` starts a regex.
+        return lastClosedControlParen;
+      }
+      if (
+        prevSigChar === "]" ||
+        prevSigChar === '"' ||
+        prevSigChar === "'" ||
+        prevSigChar === "`"
+      ) {
+        return false;
+      }
+      return true;
+    };
 
     for (let i = 0; i < normalized.length; i++) {
       const ch = normalized[i];
@@ -435,6 +634,8 @@ export function maskNonCodeLines(
         if (ch === "`") {
           pushChar(" ");
           state = "code";
+          prevSigChar = "`";
+          prevWord = "";
           continue;
         }
         if (ch === "\n") {
@@ -462,12 +663,16 @@ export function maskNonCodeLines(
         if (ch === "\n") {
           ambiguous = true;
           state = "code";
+          prevSigChar = quote;
+          prevWord = "";
           pushNewline();
           continue;
         }
         if (ch === quote) {
           pushChar(ch, ch);
           state = "code";
+          prevSigChar = quote;
+          prevWord = "";
         } else {
           pushChar(ch, " ");
         }
@@ -476,6 +681,7 @@ export function maskNonCodeLines(
 
       // state === "code"
       if (ch === "/" && next === "/") {
+        flushWord();
         markComment();
         state = "lineComment";
         pushChar(" ");
@@ -484,6 +690,7 @@ export function maskNonCodeLines(
         continue;
       }
       if (ch === "/" && next === "*") {
+        flushWord();
         markComment();
         state = "blockComment";
         pushChar(" ");
@@ -491,25 +698,91 @@ export function maskNonCodeLines(
         i++;
         continue;
       }
+      if (ch === "<" && next === "/") {
+        const afterSlash = normalized[i + 2] ?? "";
+        if (/[A-Za-z_>]/.test(afterSlash)) {
+          // JSX closing tag (e.g. </div> or </>).
+          ambiguous = true;
+        }
+      }
+      if (ch === "<") {
+        flushWord();
+        if (next === ">") {
+          // JSX fragment open (<>).
+          ambiguous = true;
+        } else if (
+          /[A-Za-z_]/.test(next ?? "") &&
+          isRegexStart() &&
+          /^<[A-Za-z_][A-Za-z0-9_.-]*(?:\s|>|\/?>)/.test(
+            normalized.slice(i, i + 64),
+          )
+        ) {
+          // JSX opening tag in expression position (including unclosed open tags like `<div>It's don't`).
+          ambiguous = true;
+        }
+        prevSigChar = ch;
+        prevWord = "";
+        lastClosedControlParen = false;
+        pushChar(ch);
+        continue;
+      }
+      if (ch === "/" && next === ">") {
+        // JSX self-closing tag (e.g. <Input />).
+        ambiguous = true;
+      }
+      if (ch === "/") {
+        flushWord();
+        if (isRegexStart()) {
+          // Regex literal start is ambiguous without full JS grammar.
+          ambiguous = true;
+        }
+        prevSigChar = "/";
+        prevWord = "";
+        lastClosedControlParen = false;
+        pushChar(ch);
+        continue;
+      }
       if (ch === "`") {
+        flushWord();
         markComment();
         state = "template";
         pushChar(" ");
         continue;
       }
       if (ch === '"') {
+        flushWord();
         state = "doubleQuote";
         pushChar(ch, ch);
         continue;
       }
       if (ch === "'") {
+        flushWord();
         state = "singleQuote";
         pushChar(ch, ch);
         continue;
       }
       if (ch === "\n") {
+        flushWord();
         pushNewline();
+      } else if (isWordChar(ch)) {
+        currentWord += ch;
+        pushChar(ch);
       } else {
+        if (!/\s/.test(ch)) {
+          flushWord();
+          if (ch === "(") {
+            parenIsControl.push(CONTROL_PAREN_KEYWORDS.has(prevWord));
+            lastClosedControlParen = false;
+          } else if (ch === ")") {
+            lastClosedControlParen = parenIsControl.pop() ?? false;
+          } else {
+            lastClosedControlParen = false;
+          }
+          prevSigChar = ch;
+          prevWord = "";
+        } else {
+          flushWord();
+        }
         pushChar(ch);
       }
     }
@@ -618,30 +891,334 @@ function buildCollectionFilterFill(
   };
 }
 
+type CandidateExercise = {
+  exercise: FillCodeExercise;
+  spanStartLine: number;
+  spanEndLine: number;
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function rebindsPythonVar(line: string, varName: string): boolean {
+  const escaped = escapeRegExp(varName);
+  const identRe = new RegExp(`(?<!\\.)\\b${escaped}\\b`);
+  const targetIdentRe = new RegExp(`(?<!\\.)\\b${escaped}\\b(?!\\s*[.\\[])`);
+
+  // Walrus operator anywhere in statement/header: (job := ...)
+  if (new RegExp(`(?<!\\.)\\b${escaped}\\s*:=`).test(line)) {
+    return true;
+  }
+
+  // Strip compound-statement headers like `if job: count = 1` or `elif job: ...` or `while job: ...`
+  // so the condition variable is not confused with an assignment target or type annotation.
+  let stmt = line;
+  const headerMatch = /^\s*(?:if|elif|while)\b[^:]*:(.*)$/.exec(stmt);
+  if (headerMatch) {
+    stmt = headerMatch[1];
+    if (!stmt.trim()) return false;
+  }
+
+  // del job / del (job, other)
+  if (/^\s*del\s+/.test(stmt) && targetIdentRe.test(stmt)) {
+    return true;
+  }
+
+  // import job / import foo as job / from pkg import job / from pkg import foo as job
+  const importMatch = /^\s*(?:from\s+[\w.]+\s+)?import\s+(.+)$/.exec(stmt);
+  if (importMatch) {
+    for (const part of importMatch[1].split(",")) {
+      const cleaned = part.trim();
+      if (!cleaned) continue;
+      const asParts = cleaned.split(/\s+as\s+/);
+      const boundName = (asParts[1] ?? asParts[0]).trim();
+      if (
+        boundName === varName ||
+        (!asParts[1] && boundName.split(".")[0] === varName)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  // match/case pattern binding: `case job:`, `case [a, job]:`, `case {"k": job}:`, `case Foo(x=job):`, `case _ as job:`
+  const caseMatch = /^\s*case\s+(.+?)(?:\s+if\b[^:]*)?:/.exec(stmt);
+  if (caseMatch) {
+    const pattern = caseMatch[1];
+    // Remove class names before `(` and keyword arg names before `=`, then check bound identifiers.
+    const stripped = pattern
+      .replace(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*(?=\()/g, "")
+      .replace(/[A-Za-z_]\w*\s*(?==(?!=))/g, "");
+    if (targetIdentRe.test(stripped)) {
+      return true;
+    }
+  }
+
+  // for job in ... / async for a, job in ...
+  const forMatch = /^\s*(?:async\s+)?for\s+(.+?)\s+in\b/.exec(stmt);
+  if (forMatch && targetIdentRe.test(forMatch[1])) {
+    return true;
+  }
+
+  // with ... as job: / except ... as job:
+  const asRe = /\bas\s+([^:]+?)(?:,|:|$)/g;
+  for (const asMatch of stmt.matchAll(asRe)) {
+    if (targetIdentRe.test(asMatch[1])) return true;
+  }
+
+  // Walrus operator: (job := ...)
+  if (new RegExp(`(?<!\\.)\\b${escaped}\\s*:=`).test(stmt)) {
+    return true;
+  }
+
+  // Top-level assignments (=, +=, etc.), including chained & tuple/list unpacking,
+  // while skipping keyword arguments inside (...) and comparisons (==, !=, <=, >=, :=).
+  let parenDepth = 0;
+  let segmentStart = 0;
+  for (let i = 0; i < stmt.length; i++) {
+    const ch = stmt[i];
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      continue;
+    }
+    if (ch === ";" && parenDepth === 0) {
+      segmentStart = i + 1;
+      continue;
+    }
+    if (ch !== "=" || parenDepth !== 0) continue;
+
+    const prev = stmt[i - 1] ?? "";
+    const next = stmt[i + 1] ?? "";
+    if (next === "=") {
+      i++;
+      continue;
+    }
+    if (prev === "!" || prev === "<" || prev === ">" || prev === ":") {
+      continue;
+    }
+
+    let lhs = stmt.slice(segmentStart, i).trim();
+    // Handle augmented assignment operators (+=, -=, *=, etc.)
+    lhs = lhs.replace(/(?:\*\*|\/\/|>>|<<|[+\-*/%&|^])$/, "").trim();
+    // Handle type annotation (job: Job = ...)
+    const colonIdx = lhs.indexOf(":");
+    if (colonIdx !== -1 && identRe.test(lhs.slice(0, colonIdx))) {
+      lhs = lhs.slice(0, colonIdx).trim();
+    }
+    if (targetIdentRe.test(lhs)) {
+      return true;
+    }
+    segmentStart = i + 1;
+  }
+
+  return false;
+}
+
+function joinPythonLogicalStatements(lines: string[]): string[] {
+  const statements: string[] = [];
+  let buffer = "";
+  let depth = 0;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const continues = buffer.length > 0;
+    buffer = continues ? `${buffer} ${trimmed}` : trimmed;
+
+    for (const ch of trimmed) {
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") {
+        depth = Math.max(0, depth - 1);
+      }
+    }
+
+    const trailingBackslash = /\\$/.test(trimmed);
+    if (trailingBackslash) {
+      buffer = buffer.slice(0, -1).trimEnd();
+      continue;
+    }
+
+    if (depth === 0) {
+      statements.push(buffer);
+      buffer = "";
+    }
+  }
+  if (buffer) statements.push(buffer);
+  return statements;
+}
+
 function buildSettingsGateFill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
   maskedSource: string,
   parsers: FillCodeParsers,
   language: SupportedLanguage,
-): FillCodeExercise | undefined {
+): CandidateExercise | undefined {
   const settings = parsers.settingsGate(maskedSource);
   if (!settings || settings.length < 2) return undefined;
-
-  // Verify `await fetch(` occurs in actual code, not inside a string literal decoy.
-  const codeOnlySource = masked.codeOnlyLines.join("\n");
-  if (!/\bawait\s+fetch\s*\(/.test(codeOnlySource)) return undefined;
 
   const guardRe = new RegExp(
     `^[ \\t]*if\\s*\\((!${settings.join("\\s*\\|\\|\\s*!")})\\)`,
   );
-  const matches = findMatchingLines(masked.lines, guardRe);
+  const matches = findMatchingLines(masked.codeOnlyLines, guardRe);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
   if (masked.hasComment[hit.index]) return undefined;
 
-  const lineText = hit.line.trim();
+  const origLine = masked.lines[hit.index];
+  if (!guardRe.test(origLine)) return undefined;
+
+  // Verify `const { ... } = process.env;` precedes the guard in the same scope.
+  let hasEnvDestructure = false;
+  for (let i = hit.index - 1; i >= 0; i--) {
+    const line = masked.codeOnlyLines[i];
+    if (!line.trim()) continue;
+    if (JS_FUNC_BOUNDARY_RE.test(line)) break;
+    if (/^\s*const\s*\{[^}]*\}\s*=\s*process\.env\s*;?\s*$/.test(line)) {
+      hasEnvDestructure = true;
+      break;
+    }
+    break;
+  }
+  if (!hasEnvDestructure) return undefined;
+
+  // Step past the `if (...) { ... }` block and find the following `try { ... }`
+  // block in the SAME function scope, verifying `await fetch(` occurs directly
+  // inside that `try` block (not in catch/finally, nested functions, or unrelated functions).
+  let ifDepth = 0;
+  let sawIfOpen = false;
+  let afterIfIndex = -1;
+  for (let i = hit.index; i < masked.codeOnlyLines.length; i++) {
+    const line = masked.codeOnlyLines[i];
+    if (!line.trim()) continue;
+    if (i > hit.index && JS_FUNC_BOUNDARY_RE.test(line)) return undefined;
+    const opens = (line.match(/\{/g) ?? []).length;
+    const closes = (line.match(/\}/g) ?? []).length;
+    if (opens > 0) sawIfOpen = true;
+    ifDepth += opens - closes;
+    if (sawIfOpen && ifDepth === 0) {
+      afterIfIndex = i + 1;
+      break;
+    }
+    if (ifDepth < 0) return undefined;
+  }
+  if (afterIfIndex === -1) return undefined;
+
+  let tryLineIndex = -1;
+  let sawConstBetween = false;
+  for (let i = afterIfIndex; i < masked.codeOnlyLines.length; i++) {
+    const line = masked.codeOnlyLines[i];
+    if (!line.trim()) continue;
+    if (JS_FUNC_BOUNDARY_RE.test(line)) return undefined;
+    if (/^\s*try\s*\{/.test(line)) {
+      tryLineIndex = i;
+      break;
+    }
+    if (!sawConstBetween && /^\s*const\s+/.test(line)) {
+      sawConstBetween = true;
+      continue;
+    }
+    return undefined;
+  }
+  if (tryLineIndex === -1) return undefined;
+
+  let tryDepth = 0;
+  let nestedFuncDepth: number | undefined;
+  let fetchLineIndex = -1;
+  let tryEnded = false;
+  for (
+    let i = tryLineIndex;
+    i < masked.codeOnlyLines.length && !tryEnded;
+    i++
+  ) {
+    const line = masked.codeOnlyLines[i];
+    if (!line.trim()) continue;
+
+    // Update depth per brace so `} catch (e) {` and `} finally {` terminate the try block
+    // instead of keeping tryDepth at 1 (opens=1, closes=1).
+    let enteredNestedOnLine = false;
+    if (
+      i > tryLineIndex &&
+      nestedFuncDepth === undefined &&
+      JS_FUNC_BOUNDARY_RE.test(line)
+    ) {
+      enteredNestedOnLine = true;
+    }
+    // Multiline implicit arrow (e.g. `const run = async () =>\n  await fetch(API_URL)`):
+    // decline conservatively rather than attributing the arrow body's fetch to the try block.
+    if (
+      i > tryLineIndex &&
+      nestedFuncDepth === undefined &&
+      /=>\s*$/.test(line)
+    ) {
+      return undefined;
+    }
+
+    const fetchMatch =
+      nestedFuncDepth === undefined && !enteredNestedOnLine
+        ? /\bawait\s+fetch\s*\(/.exec(line)
+        : null;
+    if (fetchMatch) {
+      const prefixBeforeFetch = line.slice(0, fetchMatch.index);
+      const isInlineFunc = /\b(?:async\s+)?function\b|=>/.test(
+        prefixBeforeFetch,
+      );
+      // Verify the try block has not closed before fetchMatch.index on this line.
+      let depthAtFetch = tryDepth;
+      let closedBeforeFetch = false;
+      for (let j = 0; j < fetchMatch.index; j++) {
+        if (line[j] === "{") depthAtFetch++;
+        else if (line[j] === "}") {
+          depthAtFetch--;
+          if (depthAtFetch <= 0) {
+            closedBeforeFetch = true;
+            break;
+          }
+        }
+      }
+      if (!isInlineFunc && !closedBeforeFetch && depthAtFetch >= 1) {
+        fetchLineIndex = i;
+        break;
+      }
+    }
+
+    if (enteredNestedOnLine) {
+      const opens = (line.match(/\{/g) ?? []).length;
+      const closes = (line.match(/\}/g) ?? []).length;
+      if (opens > closes) {
+        nestedFuncDepth = tryDepth;
+      }
+    }
+
+    let sawOpenOnTryLine = i !== tryLineIndex;
+    for (let j = 0; j < line.length; j++) {
+      const ch = line[j];
+      if (ch === "{") {
+        tryDepth++;
+        sawOpenOnTryLine = true;
+      } else if (ch === "}") {
+        tryDepth--;
+        if (nestedFuncDepth !== undefined && tryDepth <= nestedFuncDepth) {
+          nestedFuncDepth = undefined;
+        }
+        if (sawOpenOnTryLine && tryDepth <= 0) {
+          tryEnded = true;
+          break;
+        }
+      }
+    }
+  }
+  if (fetchLineIndex === -1) return undefined;
+
+  const lineText = origLine.trim();
   const startLine = item.start_line + hit.index;
+  const spanEndLine = item.start_line + fetchLineIndex;
 
   // For 2 settings, blank the single operator between them (no leaked || anywhere).
   if (settings.length === 2) {
@@ -654,34 +1231,38 @@ function buildSettingsGateFill(
     }
 
     return {
-      variant: "settings-gate",
-      inputMode: "choice",
-      title: "Complete the settings guard",
-      evidenceId: item.id,
-      path: item.path,
-      startLine,
-      excerptStartLine: item.start_line,
-      language,
-      beforeBlank,
-      afterBlank,
-      expectedDisplay: "||",
-      expectedValue: "||",
-      acceptedAnswers: ["||"],
-      options: [
-        { id: "and", label: "&& (all must be missing)", value: "&&" },
-        { id: "or", label: "|| (any missing triggers error)", value: "||" },
-        { id: "eq", label: "=== (equality check)", value: "===" },
-      ],
-      correctOptionId: "or",
-      prompt:
-        "Which operator stops execution as soon as any checked setting is missing?",
-      inputLabel: "Guard operator",
-      hint: "Choose the short-circuiting operator that evaluates to true when even one setting is absent.",
-      explanation: `The guard uses || so that if any of ${settings.join(", ")} is missing, it returns an error before the try { ... await fetch(...) } block.`,
-      note: BASE_NOTE,
-      boundaryNote:
-        "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
-      citationLabel: formatCitation(item.path, startLine),
+      exercise: {
+        variant: "settings-gate",
+        inputMode: "choice",
+        title: "Complete the settings guard",
+        evidenceId: item.id,
+        path: item.path,
+        startLine,
+        excerptStartLine: item.start_line,
+        language,
+        beforeBlank,
+        afterBlank,
+        expectedDisplay: "||",
+        expectedValue: "||",
+        acceptedAnswers: ["||"],
+        options: [
+          { id: "and", label: "&& (all must be missing)", value: "&&" },
+          { id: "or", label: "|| (any missing triggers error)", value: "||" },
+          { id: "eq", label: "=== (equality check)", value: "===" },
+        ],
+        correctOptionId: "or",
+        prompt:
+          "Which operator stops execution as soon as any checked setting is missing?",
+        inputLabel: "Guard operator",
+        hint: "Choose the short-circuiting operator that evaluates to true when even one setting is absent.",
+        explanation: `The guard uses || so that if any of ${settings.join(", ")} is missing, it returns an error before the try { ... await fetch(...) } block.`,
+        note: BASE_NOTE,
+        boundaryNote:
+          "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
+        citationLabel: formatCitation(item.path, startLine),
+      },
+      spanStartLine: startLine,
+      spanEndLine,
     };
   }
 
@@ -695,33 +1276,37 @@ function buildSettingsGateFill(
   const fullPresent = settings.join(" || ");
 
   return {
-    variant: "settings-gate",
-    inputMode: "choice",
-    title: "Complete the settings guard",
-    evidenceId: item.id,
-    path: item.path,
-    startLine,
-    excerptStartLine: item.start_line,
-    language,
-    beforeBlank: lineText.slice(0, openParen + 1),
-    afterBlank: lineText.slice(closeParen),
-    expectedDisplay: fullOr,
-    expectedValue: fullOr,
-    acceptedAnswers: [fullOr],
-    options: [
-      { id: "and", label: fullAnd, value: fullAnd },
-      { id: "or", label: fullOr, value: fullOr },
-      { id: "present", label: fullPresent, value: fullPresent },
-    ],
-    correctOptionId: "or",
-    prompt: `Choose the guard condition that stops execution if any of ${settings.join(", ")} is missing.`,
-    inputLabel: "Guard condition",
-    hint: "Each setting must be negated, and the condition should trigger when even one is absent.",
-    explanation: `The guard uses ${fullOr} so that any missing setting returns an error before the try { ... await fetch(...) } block.`,
-    note: BASE_NOTE,
-    boundaryNote:
-      "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
-    citationLabel: formatCitation(item.path, startLine),
+    exercise: {
+      variant: "settings-gate",
+      inputMode: "choice",
+      title: "Complete the settings guard",
+      evidenceId: item.id,
+      path: item.path,
+      startLine,
+      excerptStartLine: item.start_line,
+      language,
+      beforeBlank: lineText.slice(0, openParen + 1),
+      afterBlank: lineText.slice(closeParen),
+      expectedDisplay: fullOr,
+      expectedValue: fullOr,
+      acceptedAnswers: [fullOr],
+      options: [
+        { id: "and", label: fullAnd, value: fullAnd },
+        { id: "or", label: fullOr, value: fullOr },
+        { id: "present", label: fullPresent, value: fullPresent },
+      ],
+      correctOptionId: "or",
+      prompt: `Choose the guard condition that stops execution if any of ${settings.join(", ")} is missing.`,
+      inputLabel: "Guard condition",
+      hint: "Each setting must be negated, and the condition should trigger when even one is absent.",
+      explanation: `The guard uses ${fullOr} so that any missing setting returns an error before the try { ... await fetch(...) } block.`,
+      note: BASE_NOTE,
+      boundaryNote:
+        "Passing this guard enters the try block containing await fetch(...); it does not confirm external delivery.",
+      citationLabel: formatCitation(item.path, startLine),
+    },
+    spanStartLine: startLine,
+    spanEndLine,
   };
 }
 
@@ -813,7 +1398,7 @@ function buildNotFoundFill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
   language: SupportedLanguage,
-): FillCodeExercise | undefined {
+): CandidateExercise | undefined {
   const matches = findMatchingLines(masked.lines, NOT_FOUND_GUARD_RE);
   if (matches.length !== 1) return undefined;
   const hit = matches[0];
@@ -823,7 +1408,7 @@ function buildNotFoundFill(
 
   // Verify a follow-up `return <resVar>.json(` exists AFTER the guard in the same block scope.
   let braceDepth = 0;
-  let hasSameScopeFollowup = false;
+  let followupLineIndex = -1;
   for (let i = hit.index + 1; i < masked.codeOnlyLines.length; i++) {
     const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
@@ -833,62 +1418,95 @@ function buildNotFoundFill(
     if (braceDepth - closes < 0) break;
     const retMatch = NOT_FOUND_RETURN_RE.exec(line);
     if (retMatch && retMatch[1] === resVar && braceDepth === 0) {
-      hasSameScopeFollowup = true;
+      followupLineIndex = i;
       break;
     }
     braceDepth += opens - closes;
   }
-  if (!hasSameScopeFollowup) return undefined;
+  if (followupLineIndex === -1) return undefined;
 
   const startLine = item.start_line + hit.index;
+  const spanEndLine = item.start_line + followupLineIndex;
 
   return {
-    variant: "not-found-404",
-    inputMode: "text",
-    normalizeMode: "status-code",
-    title: "Complete the missing-item status code",
-    evidenceId: item.id,
-    path: item.path,
-    startLine,
-    excerptStartLine: item.start_line,
-    language,
-    beforeBlank: before,
-    afterBlank: after.trimEnd(),
-    expectedDisplay: statusCode,
-    expectedValue: statusCode,
-    acceptedAnswers: [statusCode],
-    prompt: `Enter the HTTP status code returned for a missing resource when !${guardVar} is true.`,
-    inputLabel: "HTTP status code",
-    placeholder: "3-digit code",
-    hint: "Use the standard 4xx HTTP status code meaning the requested resource was not found.",
-    explanation: `When ${guardVar} is falsy, !${guardVar} triggers an early return with HTTP 404. A follow-up ${resVar}.json(...) return appears later in the same scope.`,
-    note: BASE_NOTE,
-    boundaryNote:
-      "The exact JSON payload for the non-404 path depends on surrounding code not assumed here.",
-    citationLabel: formatCitation(item.path, startLine),
+    exercise: {
+      variant: "not-found-404",
+      inputMode: "text",
+      normalizeMode: "status-code",
+      title: "Complete the missing-item status code",
+      evidenceId: item.id,
+      path: item.path,
+      startLine,
+      excerptStartLine: item.start_line,
+      language,
+      beforeBlank: before,
+      afterBlank: after.trimEnd(),
+      expectedDisplay: statusCode,
+      expectedValue: statusCode,
+      acceptedAnswers: [statusCode],
+      prompt: `Enter the HTTP status code returned for a missing resource when !${guardVar} is true.`,
+      inputLabel: "HTTP status code",
+      placeholder: "3-digit code",
+      hint: "Use the standard 4xx HTTP status code meaning the requested resource was not found.",
+      explanation: `When ${guardVar} is falsy, !${guardVar} triggers an early return with HTTP 404. A follow-up ${resVar}.json(...) return appears later in the same scope.`,
+      note: BASE_NOTE,
+      boundaryNote:
+        "The exact JSON payload for the non-404 path depends on surrounding code not assumed here.",
+      citationLabel: formatCitation(item.path, startLine),
+    },
+    spanStartLine: startLine,
+    spanEndLine,
   };
 }
 
 function buildJob202Fill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
-): FillCodeExercise | undefined {
-  // Match status_code= against codeOnlyLines so path strings like '/status_code=202' never trigger.
-  const anyStatusMatches = findMatchingLines(
-    masked.codeOnlyLines,
-    JOB_ANY_STATUS_RE,
-  );
+): CandidateExercise | undefined {
+  // Ensure exactly one real `status_code=<digits>` exists across the entire codeOnly source.
+  const allCodeStatusMatches = masked.codeOnlyLines
+    .join("\n")
+    .match(JOB_ANY_STATUS_GLOBAL_RE);
   const decoratorCodeMatches = findMatchingLines(
     masked.codeOnlyLines,
     JOB_202_DECORATOR_RE,
   );
-  if (decoratorCodeMatches.length !== 1 || anyStatusMatches.length !== 1) {
+  if (
+    decoratorCodeMatches.length !== 1 ||
+    !allCodeStatusMatches ||
+    allCodeStatusMatches.length !== 1
+  ) {
     return undefined;
   }
   const hitIndex = decoratorCodeMatches[0].index;
   if (masked.hasComment[hitIndex]) return undefined;
-  const origMatch = JOB_202_DECORATOR_RE.exec(masked.lines[hitIndex]);
-  if (!origMatch) return undefined;
+
+  // Slice masked.lines using exact offsets from the codeOnlyLines match so a
+  // greedy regex can never blank inside a string literal like summary="status_code=202".
+  const codeMatch = decoratorCodeMatches[0].match;
+  const codeBefore = codeMatch[1];
+  const codeStatus = codeMatch[2];
+  const origLine = masked.lines[hitIndex];
+  if (
+    origLine.slice(codeBefore.length, codeBefore.length + codeStatus.length) !==
+    codeStatus
+  ) {
+    return undefined;
+  }
+  const beforeBlank = origLine.slice(0, codeBefore.length).trimStart();
+  const afterBlank = origLine
+    .slice(codeBefore.length + codeStatus.length)
+    .trimEnd();
+
+  // Decline if any string literal on the same decorator line leaks status_code=... or 202.
+  if (
+    JOB_ANY_STATUS_RE.test(beforeBlank) ||
+    JOB_ANY_STATUS_RE.test(afterBlank) ||
+    /202/.test(beforeBlank) ||
+    /202/.test(afterBlank)
+  ) {
+    return undefined;
+  }
 
   // Verify decorator directly attaches to a `def` line at the same indent level,
   // and `return ...(job_id=...)` lives directly inside THAT function's body
@@ -908,7 +1526,7 @@ function buildJob202Fill(
   }
   if (defIndex === -1) return undefined;
 
-  let hasScopedReturn = false;
+  let returnLineIndex = -1;
   let nestedDefIndent: number | undefined;
   for (let i = defIndex + 1; i < masked.codeOnlyLines.length; i++) {
     const line = masked.codeOnlyLines[i];
@@ -927,52 +1545,60 @@ function buildJob202Fill(
     }
 
     if (JOB_202_RETURN_RE.test(line) && !masked.hasComment[i]) {
-      hasScopedReturn = true;
+      returnLineIndex = i;
       break;
     }
   }
-  if (!hasScopedReturn) return undefined;
+  if (returnLineIndex === -1) return undefined;
 
-  const [, before, statusCode, after] = origMatch;
   const startLine = item.start_line + hitIndex;
+  const spanEndLine = item.start_line + returnLineIndex;
 
   return {
-    variant: "job-202",
-    inputMode: "choice",
-    title: "Complete the accepted-job status code",
-    evidenceId: item.id,
-    path: item.path,
-    startLine,
-    excerptStartLine: item.start_line,
-    language: "python",
-    beforeBlank: before.trimStart(),
-    afterBlank: after.trimEnd(),
-    expectedDisplay: statusCode,
-    expectedValue: statusCode,
-    acceptedAnswers: [statusCode],
-    options: [
-      { id: "200", label: "200 (OK — completed)", value: "200" },
-      { id: "202", label: "202 (Accepted for later processing)", value: "202" },
-      { id: "404", label: "404 (Not Found)", value: "404" },
-    ],
-    correctOptionId: "202",
-    prompt:
-      "Which HTTP status code matches an endpoint returning a job_id for later processing?",
-    inputLabel: "HTTP status code",
-    hint: "Choose the 2xx code defined for requests accepted for asynchronous processing rather than immediately completed.",
-    explanation:
-      "The cited route decorator sets status_code=202 directly above a function returning job_id=. This establishes acceptance with a tracking reference.",
-    note: BASE_NOTE,
-    boundaryNote:
-      "HTTP 202 does not prove the job finished; completion depends on subsequent processing.",
-    citationLabel: formatCitation(item.path, startLine),
+    exercise: {
+      variant: "job-202",
+      inputMode: "choice",
+      title: "Complete the accepted-job status code",
+      evidenceId: item.id,
+      path: item.path,
+      startLine,
+      excerptStartLine: item.start_line,
+      language: "python",
+      beforeBlank,
+      afterBlank,
+      expectedDisplay: codeStatus,
+      expectedValue: codeStatus,
+      acceptedAnswers: [codeStatus],
+      options: [
+        { id: "200", label: "200 (OK — completed)", value: "200" },
+        {
+          id: "202",
+          label: "202 (Accepted for later processing)",
+          value: "202",
+        },
+        { id: "404", label: "404 (Not Found)", value: "404" },
+      ],
+      correctOptionId: "202",
+      prompt:
+        "Which HTTP status code matches an endpoint returning a job_id for later processing?",
+      inputLabel: "HTTP status code",
+      hint: "Choose the 2xx code defined for requests accepted for asynchronous processing rather than immediately completed.",
+      explanation:
+        "The cited route decorator sets status_code=202 directly above a function returning job_id=. This establishes acceptance with a tracking reference.",
+      note: BASE_NOTE,
+      boundaryNote:
+        "HTTP 202 does not prove the job finished; completion depends on subsequent processing.",
+      citationLabel: formatCitation(item.path, startLine),
+    },
+    spanStartLine: startLine,
+    spanEndLine,
   };
 }
 
 function buildClaimWorkFill(
   item: LessonEvidenceInput,
   masked: MaskedSource,
-): FillCodeExercise | undefined {
+): CandidateExercise | undefined {
   // Match lock and additional `.status =` assignments against codeOnlyLines so
   // string literals like `job = "call query.with_for_update() first"` and
   // non-string RHS assignments like `job.status = next_status` are handled safely.
@@ -1003,7 +1629,7 @@ function buildClaimWorkFill(
   const [, , before, statusVar, quote, value, after] = statusHit.match;
 
   // Enforce exact same object, ordering (status after lock), same block indent,
-  // and no intervening def/class or dedent.
+  // no intervening def/class or dedent, and no reassignment of lockedVar.
   if (lockedVar !== statusVar || statusHit.index <= lockHit.index) {
     return undefined;
   }
@@ -1012,46 +1638,57 @@ function buildClaimWorkFill(
   if (statusIndent !== lockIndent) {
     return undefined;
   }
+  const interveningLines: string[] = [];
   for (let i = lockHit.index + 1; i < statusHit.index; i++) {
     const line = masked.codeOnlyLines[i];
     if (!line.trim()) continue;
     if (lineIndent(line) < lockIndent) return undefined;
     if (PY_DEF_RE.test(line) || PY_CLASS_RE.test(line)) return undefined;
+    if (rebindsPythonVar(line, lockedVar)) return undefined;
+    interveningLines.push(line);
+  }
+  for (const stmt of joinPythonLogicalStatements(interveningLines)) {
+    if (rebindsPythonVar(stmt, lockedVar)) return undefined;
   }
 
+  const spanStartLine = item.start_line + lockHit.index;
   const startLine = item.start_line + statusHit.index;
   const display = `${quote}${value}${quote}`;
   const pending = `${quote}pending${quote}`;
   const completed = `${quote}completed${quote}`;
 
   return {
-    variant: "claim-work",
-    inputMode: "choice",
-    title: "Complete the claimed job status",
-    evidenceId: item.id,
-    path: item.path,
-    startLine,
-    excerptStartLine: item.start_line,
-    language: "python",
-    beforeBlank: before.trimStart(),
-    afterBlank: after.trimEnd(),
-    expectedDisplay: display,
-    expectedValue: display,
-    acceptedAnswers: [display],
-    options: [
-      { id: "pending", label: `${pending} (waiting)`, value: pending },
-      { id: "running", label: `${display} (in progress)`, value: display },
-      { id: "completed", label: `${completed} (finished)`, value: completed },
-    ],
-    correctOptionId: "running",
-    prompt: `Which status literal marks the locked row "${lockedVar}" as in progress?`,
-    inputLabel: "Assigned status literal",
-    hint: "Claiming a row transitions it to active execution rather than waiting or finished.",
-    explanation: `The cited snippet assigns ${statusVar}.status = ${display} after locking ${lockedVar} with with_for_update().`,
-    note: BASE_NOTE,
-    boundaryNote:
-      "This pattern check cannot confirm prior row state, concurrency guarantees, or that any particular job finished running.",
-    citationLabel: formatCitation(item.path, startLine),
+    exercise: {
+      variant: "claim-work",
+      inputMode: "choice",
+      title: "Complete the claimed job status",
+      evidenceId: item.id,
+      path: item.path,
+      startLine,
+      excerptStartLine: item.start_line,
+      language: "python",
+      beforeBlank: before.trimStart(),
+      afterBlank: after.trimEnd(),
+      expectedDisplay: display,
+      expectedValue: display,
+      acceptedAnswers: [display],
+      options: [
+        { id: "pending", label: `${pending} (waiting)`, value: pending },
+        { id: "running", label: `${display} (in progress)`, value: display },
+        { id: "completed", label: `${completed} (finished)`, value: completed },
+      ],
+      correctOptionId: "running",
+      prompt: `Which status literal marks the locked row "${lockedVar}" as in progress?`,
+      inputLabel: "Assigned status literal",
+      hint: "Claiming a row transitions it to active execution rather than waiting or finished.",
+      explanation: `The cited snippet assigns ${statusVar}.status = ${display} after locking ${lockedVar} with with_for_update().`,
+      note: BASE_NOTE,
+      boundaryNote:
+        "This pattern check cannot confirm prior row state, concurrency guarantees, or that any particular job finished running.",
+      citationLabel: formatCitation(item.path, startLine),
+    },
+    spanStartLine,
+    spanEndLine: startLine,
   };
 }
 
@@ -1101,7 +1738,7 @@ function buildNumberTotalFill(
 function collectCandidateExercises(
   item: LessonEvidenceInput,
   parsers: FillCodeParsers,
-): FillCodeExercise[] {
+): CandidateExercise[] {
   const source = item.content ?? "";
   if (!source.trim()) return [];
 
@@ -1114,17 +1751,25 @@ function collectCandidateExercises(
   const maskedSource = masked.lines.join("\n");
   if (!maskedSource.trim()) return [];
 
-  const candidates: FillCodeExercise[] = [];
+  const candidates: CandidateExercise[] = [];
   const seenVariants = new Set<FillCodeVariant>();
-  const pushUnique = (exercise: FillCodeExercise | undefined) => {
-    if (!exercise || seenVariants.has(exercise.variant)) return;
-    seenVariants.add(exercise.variant);
-    candidates.push(exercise);
+  const pushUnique = (candidate: CandidateExercise | undefined) => {
+    if (!candidate || seenVariants.has(candidate.exercise.variant)) return;
+    seenVariants.add(candidate.exercise.variant);
+    candidates.push(candidate);
+  };
+  const pushSingleLine = (exercise: FillCodeExercise | undefined) => {
+    if (!exercise) return;
+    pushUnique({
+      exercise,
+      spanStartLine: exercise.startLine,
+      spanEndLine: exercise.startLine,
+    });
   };
 
   if (language === "python") {
     if (parsers.collectionFilter(maskedSource)) {
-      pushUnique(buildCollectionFilterFill(item, masked, parsers));
+      pushSingleLine(buildCollectionFilterFill(item, masked, parsers));
     }
     const observations: TeachingObservation[] = parsers.teachingObservations
       ? parsers.teachingObservations(maskedSource)
@@ -1138,7 +1783,7 @@ function collectCandidateExercises(
       } else if (observation.kind === "claim-work") {
         pushUnique(buildClaimWorkFill(item, masked));
       } else if (observation.kind === "number-total") {
-        pushUnique(buildNumberTotalFill(item, masked));
+        pushSingleLine(buildNumberTotalFill(item, masked));
       }
     }
     return candidates;
@@ -1156,9 +1801,9 @@ function collectCandidateExercises(
       })();
   for (const observation of observations) {
     if (observation.kind === "string-normalization") {
-      pushUnique(buildStringNormFill(item, masked, language));
+      pushSingleLine(buildStringNormFill(item, masked, language));
     } else if (observation.kind === "type-guard-400") {
-      pushUnique(buildTypeGuardFill(item, masked, language));
+      pushSingleLine(buildTypeGuardFill(item, masked, language));
     } else if (observation.kind === "not-found-404") {
       pushUnique(buildNotFoundFill(item, masked, language));
     }
@@ -1166,34 +1811,64 @@ function collectCandidateExercises(
   return candidates;
 }
 
+function contentLineCount(item: LessonEvidenceInput): number {
+  if (!item.content) return 0;
+  return item.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")
+    .length;
+}
+
 function pickCandidate(
-  candidates: FillCodeExercise[],
+  item: LessonEvidenceInput,
+  candidates: CandidateExercise[],
   options?: SelectFillCodeOptions,
 ): FillCodeExercise | undefined {
   const filtered =
     options?.conceptId === "comprehensions"
-      ? candidates.filter((c) => c.variant === "collection-filter")
+      ? candidates.filter((c) => c.exercise.variant === "collection-filter")
       : candidates;
 
   if (filtered.length === 0) return undefined;
-  if (filtered.length === 1) return filtered[0];
 
   const focusLine = options?.focusLine;
   if (focusLine !== undefined) {
-    const exact = filtered.filter((c) => c.startLine === focusLine);
-    if (exact.length === 1) return exact[0];
+    if (!containsLine(item, focusLine)) return undefined;
+
+    const exact = filtered.filter((c) => c.exercise.startLine === focusLine);
+    if (exact.length === 1) return exact[0].exercise;
     if (exact.length > 1) return undefined;
 
+    const containing = filtered.filter(
+      (c) => c.spanStartLine <= focusLine && focusLine <= c.spanEndLine,
+    );
+    if (containing.length === 1) return containing[0].exercise;
+    if (containing.length > 1) return undefined;
+
+    // If focusLine points at an actual line inside content that does not belong
+    // to any exercise span, decline rather than returning a different statement.
+    const actualCount = contentLineCount(item);
+    if (
+      actualCount > 0 &&
+      item.start_line <= focusLine &&
+      focusLine < item.start_line + actualCount
+    ) {
+      return undefined;
+    }
+
+    // Metadata-only range (focusLine within [start_line, end_line] past content lines).
+    if (filtered.length === 1) return filtered[0].exercise;
     const sorted = [...filtered].sort(
       (a, b) =>
-        Math.abs(a.startLine - focusLine) - Math.abs(b.startLine - focusLine),
+        Math.abs(a.exercise.startLine - focusLine) -
+        Math.abs(b.exercise.startLine - focusLine),
     );
-    const bestDist = Math.abs(sorted[0].startLine - focusLine);
+    const bestDist = Math.abs(sorted[0].exercise.startLine - focusLine);
     const tied = sorted.filter(
-      (c) => Math.abs(c.startLine - focusLine) === bestDist,
+      (c) => Math.abs(c.exercise.startLine - focusLine) === bestDist,
     );
-    return tied.length === 1 ? tied[0] : undefined;
+    return tied.length === 1 ? tied[0].exercise : undefined;
   }
+
+  if (filtered.length === 1) return filtered[0].exercise;
 
   // Multiple distinct patterns in the same evidence item with no focusLine: decline conservatively.
   return undefined;
@@ -1204,7 +1879,13 @@ export function buildFillCodeExercise(
   parsers: FillCodeParsers,
   options?: SelectFillCodeOptions,
 ): FillCodeExercise | undefined {
-  return pickCandidate(collectCandidateExercises(item, parsers), options);
+  if (
+    options?.focusLine !== undefined &&
+    !containsLine(item, options.focusLine)
+  ) {
+    return undefined;
+  }
+  return pickCandidate(item, collectCandidateExercises(item, parsers), options);
 }
 
 export function evaluateFillCodeChoice(
@@ -1284,21 +1965,19 @@ export function selectFillCodeExercise(
   options?: SelectFillCodeOptions,
 ): FillCodeExercise | undefined {
   const focusLine = options?.focusLine;
-  const candidates = focusPath
+  const pathFiltered = focusPath
     ? evidence.filter((item) => item.path === focusPath)
     : evidence;
   const ordered =
     focusLine !== undefined
-      ? [...candidates].sort((a, b) => {
-          const aHit = containsLine(a, focusLine) ? 0 : 1;
-          const bHit = containsLine(b, focusLine) ? 0 : 1;
-          if (aHit !== bHit) return aHit - bHit;
-          return (
-            Math.abs(a.start_line - focusLine) -
-            Math.abs(b.start_line - focusLine)
-          );
-        })
-      : candidates;
+      ? pathFiltered
+          .filter((item) => containsLine(item, focusLine))
+          .sort(
+            (a, b) =>
+              Math.abs(a.start_line - focusLine) -
+              Math.abs(b.start_line - focusLine),
+          )
+      : pathFiltered;
 
   for (const item of ordered) {
     const exercise = buildFillCodeExercise(item, parsers, options);

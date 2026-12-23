@@ -56,6 +56,7 @@ export function SourcePreview({
   return (
     <dialog
       ref={dialog}
+      onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -74,10 +75,22 @@ export function SourcePreview({
           Close source
         </button>
       </div>
-      {query.error && (
-        <p role="alert" className="text-warn">
-          {query.error.message}
+      {query.isPending && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          Loading full file context…
         </p>
+      )}
+      {query.error && (
+        <div role="alert" className="mb-2 flex items-center gap-2 text-warn">
+          <span>{query.error.message}</span>
+          <button
+            type="button"
+            className="action"
+            onClick={() => query.refetch()}
+          >
+            Retry
+          </button>
+        </div>
       )}
       <pre className="max-h-[45vh] overflow-auto text-xs">
         {query.data?.text ?? citation.content}

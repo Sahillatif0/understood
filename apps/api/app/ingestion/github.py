@@ -12,6 +12,7 @@ from zlib import error as ZlibError
 
 import httpx
 
+from app.core.config import get_settings
 from app.ingestion.discovery import candidate, discover, validate_path
 from app.ingestion.models import DEFAULT_LIMITS, Deadline, IngestionError, Limits, Snapshot
 
@@ -51,10 +52,14 @@ def load_github_snapshot(
     repository = parse_github_url(url)
     deadline = Deadline(limits.timeout_seconds)
     try:
+        headers = {"User-Agent": "Understood/0.1", "Accept-Encoding": "identity"}
+        token = get_settings().github_token
+        if token is not None and token.get_secret_value().strip():
+            headers["Authorization"] = f"Bearer {token.get_secret_value().strip()}"
         with httpx.Client(
             trust_env=False,
             follow_redirects=False,
-            headers={"User-Agent": "Understood/0.1", "Accept-Encoding": "identity"},
+            headers=headers,
         ) as client:
             origin = f"https://api.github.com/repos/{repository.slug}"
             metadata = _read_json(client, origin, deadline)
@@ -62,21 +67,27 @@ def load_github_snapshot(
                 raise IngestionError("Only public GitHub repositories are supported.")
             ref = branch if branch is not None else metadata.get("default_branch")
             if not isinstance(ref, str) or not is_valid_branch(ref):
-                raise IngestionError("Use a valid GitHub branch name.")
-            encoded_ref = quote(ref, safe="/")
-            resolved = _read_json(client, f"{origin}/git/ref/heads/{encoded_ref}", deadline)
-            target = resolved.get("object")
-            if (
-                resolved.get("ref") != f"refs/heads/{ref}"
-                or not isinstance(target, dict)
-                or target.get("type") != "commit"
-                or not isinstance(sha := target.get("sha"), str)
-                or not SHA_PATTERN.fullmatch(sha)
-            ):
-                raise IngestionError("GitHub did not return a commit for this branch.")
+                raise IngestionError("Use a valid GitHub branch name or commit SHA.")
+            if SHA_PATTERN.fullmatch(ref):
+                resolved = _read_json(client, f"{origin}/commits/{ref}", deadline)
+                sha = resolved.get("sha")
+                if not isinstance(sha, str) or not SHA_PATTERN.fullmatch(sha) or sha != ref:
+                    raise IngestionError("GitHub did not return that commit.")
+            else:
+                encoded_ref = quote(ref, safe="/")
+                resolved = _read_json(client, f"{origin}/git/ref/heads/{encoded_ref}", deadline)
+                target = resolved.get("object")
+                if (
+                    resolved.get("ref") != f"refs/heads/{ref}"
+                    or not isinstance(target, dict)
+                    or target.get("type") != "commit"
+                    or not isinstance(sha := target.get("sha"), str)
+                    or not SHA_PATTERN.fullmatch(sha)
+                ):
+                    raise IngestionError("GitHub did not return a commit for this branch.")
 
             download = f"https://codeload.github.com/{repository.slug}/tar.gz/{sha}"
-            with client.stream("GET", download, timeout=min(5, deadline.remaining())) as response:
+            with client.stream("GET", download, timeout=min(15, deadline.remaining())) as response:
                 _check_response(response)
                 compressed = BytesIO()
                 _copy_bounded(

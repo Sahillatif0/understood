@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, type SourceFile, type SourceSlice } from "./api";
 import {
   binarySizeExample,
@@ -19,6 +19,7 @@ export function BytePredictionLab({
   parameters: string[];
   open?: (path: string, line: number) => void;
 }) {
+  const radioName = useId();
   const [bytes, setBytes] = useState(1024);
   const [selection, setSelection] = useState<"answer" | "alternative">();
   const [checked, setChecked] = useState(false);
@@ -83,7 +84,7 @@ export function BytePredictionLab({
           className="ruler-note"
           aria-hidden="true"
           style={{
-            left: "clamp(48px, " + (bytes / 2048) * 100 + "%, 100% - 48px)",
+            left: `clamp(48px, ${(bytes / 2048) * 100}%, calc(100% - 48px))`,
           }}
         >
           Drag me
@@ -161,7 +162,7 @@ export function BytePredictionLab({
             <label key={key} data-selected={selection === key}>
               <input
                 type="radio"
-                name={`byte-lab-${path}`}
+                name={`byte-lab-${radioName}`}
                 checked={selection === key}
                 onChange={() => {
                   setSelection(key);

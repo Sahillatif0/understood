@@ -618,7 +618,7 @@ function EntryIllustration({
             {params.join(", ")}
           </span>
         ) : handler ? (
-          <span>AST walkthrough ready</span>
+          <span>Walkthrough ready</span>
         ) : null}
       </figcaption>
     </figure>

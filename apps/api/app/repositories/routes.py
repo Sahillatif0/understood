@@ -49,6 +49,11 @@ class ImportRequest(BaseModel):
     branch: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class ReindexRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ref: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class LocalImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=1024)
@@ -231,7 +236,10 @@ def import_repository(body: ImportRequest, db: Database) -> JobHandle:
 
 @router.post("/repositories/demo", status_code=202)
 def import_demo_repository(db: Database) -> JobHandle:
-    job = enqueue_demo(db)
+    try:
+        job = enqueue_demo(db)
+    except IngestionConflict as exc:
+        raise fail(409, "ingestion_in_progress", str(exc)) from exc
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
 
 
@@ -298,11 +306,17 @@ def delete_repository(repository_id: UUID, db: Database) -> None:
 
 
 @router.post("/repositories/{repository_id}/reindex", status_code=202)
-def reindex(repository_id: UUID, db: Database) -> JobHandle:
+def reindex(
+    repository_id: UUID,
+    db: Database,
+    body: ReindexRequest | None = None,
+) -> JobHandle:
     try:
-        job = enqueue_reindex(db, repository_id)
+        job = enqueue_reindex(db, repository_id, ref=body.ref if body else None)
     except IngestionConflict as exc:
         raise fail(409, "ingestion_in_progress", str(exc)) from exc
+    except IngestionError as exc:
+        raise fail(422, "invalid_ref", str(exc)) from exc
     if job is None:
         raise fail(404, "repository_not_found", "Repository was not found.")
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
@@ -424,7 +438,7 @@ def files(
         .limit(limit)
     )
     if prefix:
-        query = query.where(SourceFile.path.startswith(prefix.rstrip("/") + "/", autoescape=True))
+        query = query.where(SourceFile.path.startswith(prefix, autoescape=True))
     if after is not None:
         query = query.where(SourceFile.path > after)
     return [FileInfo.model_validate(row) for row in db.execute(query)]
@@ -446,7 +460,17 @@ def source(
     if file is None:
         raise fail(404, "file_not_found", "Source file was not found.")
     content = file.text.splitlines()
-    if start > max(1, len(content)):
+    if not content:
+        return FileSlice(
+            id=file.id,
+            path=file.path,
+            language=file.language,
+            start_line=1,
+            end_line=1,
+            total_lines=0,
+            text="",
+        )
+    if start > len(content):
         raise fail(422, "invalid_line", "Start line exceeds the file length.")
     return FileSlice(
         id=file.id,

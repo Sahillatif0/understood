@@ -50,6 +50,34 @@ const { resolveLessonSource } = await import(
   )
 );
 
+const { askableChangeEvidence } = await import(
+  loadExportedHelpers(
+    "../app/learning-changes.tsx",
+    new Set(["askableChangeEvidence"]),
+  )
+);
+
+test("change Ask selects each side only from its available snapshot", () => {
+  const before = { id: "old", version_id: "v1", side: "before" };
+  const after = { id: "new", version_id: "v2", side: "after" };
+  assert.deepEqual(
+    askableChangeEvidence([before, after], "v1", "v2", new Set(["v1", "v2"])),
+    [before, after],
+  );
+  assert.deepEqual(
+    askableChangeEvidence([before, after], "v1", "v2", new Set(["v2"])),
+    [after],
+  );
+  assert.deepEqual(
+    askableChangeEvidence([before, after], "v2", "v1", new Set(["v1", "v2"])),
+    [],
+  );
+  assert.deepEqual(
+    askableChangeEvidence([before, after], null, "v2", new Set(["v1", "v2"])),
+    [after],
+  );
+});
+
 const { applyLessonQuestionToSession, buildQuestionScopePayload } =
   await import(
     loadExportedHelpers(

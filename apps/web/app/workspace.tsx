@@ -135,10 +135,7 @@ export function resolveSnapshotSourceNavigation({
 }
 
 function projectDisplayName(repository: Repository) {
-  return repository.source_key ===
-    "github:gothinkster/react-redux-realworld-example-app"
-    ? "Conduit"
-    : repository.name;
+  return repository.name;
 }
 
 export function Workspace() {
@@ -169,11 +166,27 @@ function Explorer() {
     capability?: string;
     lesson?: LessonFocus;
     source?: SourceLocation;
+    question?: LessonQuestion;
   }>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
+  const settingsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOutside(event: MouseEvent) {
+      const panel = settingsRef.current;
+      if (
+        panel?.open &&
+        event.target instanceof Node &&
+        !panel.contains(event.target)
+      ) {
+        panel.open = false;
+      }
+    }
+    document.addEventListener("mousedown", closeOutside);
+    return () => document.removeEventListener("mousedown", closeOutside);
+  }, []);
   const [atlasView, setAtlasView] = useState<AtlasView>("ask");
   const [routeReady, setRouteReady] = useState(false);
   const [destination, setDestination] = useState<
@@ -437,6 +450,7 @@ function Explorer() {
           <button
             type="button"
             onClick={toggle}
+            aria-label={mode === "dark" ? "Use light mode" : "Use dark mode"}
             title={mode === "dark" ? "Use light mode" : "Use dark mode"}
           >
             {mode === "dark" ? (
@@ -484,6 +498,7 @@ function Explorer() {
           )}
           {repository && (
             <details
+              ref={settingsRef}
               className="studio-settings relative"
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -492,28 +507,40 @@ function Explorer() {
                 }
               }}
             >
-              <summary title="Settings">
+              <summary title="Settings" aria-label="Settings">
                 <StudioIcon name="settings" />
                 <span className="studio-settings-label">Settings</span>
               </summary>
-              <div className="absolute right-0 z-10 mt-2 w-60 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
-                <p className="text-muted">
-                  Configure the provider in the project’s .env file and restart
-                  the API.
-                </p>
-                <Issue error={settings.error} />
+              <div className="absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
                 <DepthSelect
                   value={defaultDepth}
                   label="Default explanation depth"
-                  change={(value) => {
-                    setDefaultDepth(value);
-                    saveTeaching("understood:default-depth", value);
-                  }}
+                  change={setDefaultDepth}
                 />
+                {settings.isPending && (
+                  <p className="text-xs text-muted" role="status">
+                    Checking provider status…
+                  </p>
+                )}
+                {settings.error && (
+                  <div className="space-y-1">
+                    <Issue error={settings.error} />
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => settings.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 {settings.data && (
                   <div className="space-y-1 break-all text-xs">
+                    <p className="text-muted">
+                      Provider settings are read from .env on API startup.
+                    </p>
                     <p>
-                      Source sharing ·{" "}
+                      Global source sharing ·{" "}
                       {settings.data.source_sharing ? "Enabled" : "Off"}
                     </p>
                     <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
@@ -1068,6 +1095,21 @@ function Explorer() {
                     ? selectedSnapshot.source
                     : undefined
                 }
+                initialQuestion={
+                  selectedSnapshot?.repositoryId === repository.id &&
+                  selectedSnapshot.versionId === version.id
+                    ? selectedSnapshot.question
+                    : undefined
+                }
+                clearInitialQuestion={() => {
+                  selectSnapshot((current) =>
+                    current?.repositoryId === repository.id &&
+                    current.versionId === version.id &&
+                    current.question
+                      ? { ...current, question: undefined }
+                      : current,
+                  );
+                }}
                 clearInitialSource={() => {
                   selectSnapshot((current) =>
                     current?.repositoryId === repository.id &&
@@ -1110,6 +1152,19 @@ function Explorer() {
                     source,
                   });
                 }}
+                openSnapshotQuestion={(versionId, question) => {
+                  const indexed =
+                    versionId === latestVersion?.id ||
+                    snapshots.data?.some((item) => item.id === versionId);
+                  if (!indexed) return;
+                  setAtlasView("ask");
+                  setTab("Today");
+                  selectSnapshot({
+                    repositoryId: repository.id,
+                    versionId,
+                    question,
+                  });
+                }}
               />
             ) : (
               <p className="mx-auto max-w-3xl p-8 text-muted">
@@ -1142,10 +1197,13 @@ function ProjectExperience({
   initialCapability,
   initialLesson,
   initialSource,
+  initialQuestion,
   clearInitialSource,
+  clearInitialQuestion,
   openSnapshotLesson,
   openSnapshotCapability,
   openSnapshotSource,
+  openSnapshotQuestion,
 }: {
   repository: Repository;
   version: Version;
@@ -1165,10 +1223,13 @@ function ProjectExperience({
   initialCapability?: string;
   initialLesson?: LessonFocus;
   initialSource?: SourceLocation;
+  initialQuestion?: LessonQuestion;
   clearInitialSource: () => void;
+  clearInitialQuestion: () => void;
   openSnapshotLesson: (version: string, focus: LessonFocus) => void;
   openSnapshotCapability: (version: string, capability?: string) => void;
   openSnapshotSource: (version: string, source: SourceLocation) => void;
+  openSnapshotQuestion: (version: string, question: LessonQuestion) => void;
 }) {
   const showIntent = atlasView !== "briefing";
   const [feature, setFeature] = useState(initialCapability);
@@ -1178,7 +1239,9 @@ function ProjectExperience({
   const [knowledgeDepth, setKnowledgeDepth] = useState<Depth>();
   const [overrides, setOverrides] = useState<Record<string, Depth>>({});
   const [lesson, setLesson] = useState(initialLesson);
-  const [lessonQuestion, setLessonQuestion] = useState<LessonQuestion>();
+  const [lessonQuestion, setLessonQuestion] = useState<
+    LessonQuestion | undefined
+  >(initialQuestion);
   const [lessonReturn, setLessonReturn] = useState<LessonReturn>();
   const [target, setTarget] = useState(version.id);
   const [baseline, setBaseline] = useState("");
@@ -1570,7 +1633,10 @@ function ProjectExperience({
               )}
               <CodebaseQA
                 lessonQuestion={lessonQuestion}
-                clearLessonQuestion={() => setLessonQuestion(undefined)}
+                clearLessonQuestion={() => {
+                  setLessonQuestion(undefined);
+                  clearInitialQuestion();
+                }}
                 lessonReturn={lessonReturn}
                 onBackToLesson={() => {
                   if (!lessonReturn) return;
@@ -1649,7 +1715,7 @@ function ProjectExperience({
           <details className="fg-editorial-entry">
             <summary>Explore a suggested code change</summary>
             <p className="fg-kicker">Learn from your code</p>
-            <h2>How a filter decides what to keep</h2>
+            <h2>How this rule decides what to keep</h2>
             <DepthSelect
               label="Learning path depth"
               value={knowledgeDepth ?? defaultDepth}
@@ -1664,7 +1730,7 @@ function ProjectExperience({
                 className="action"
                 onClick={() => teach(suggestedLesson)}
               >
-                Study the filter rule
+                Study this rule
               </button>
               {lessonConcept && (
                 <button
@@ -1690,6 +1756,16 @@ function ProjectExperience({
         )}
         {tab === "Knowledge" && (
           <Knowledge
+            askProject={(question, depth, source) => {
+              setLessonReturn(undefined);
+              setLessonQuestion({
+                question,
+                depth,
+                ...(source ? { source } : {}),
+              });
+              setAtlasView("ask");
+              setTab("Today");
+            }}
             askLesson={(question, depth) => {
               const source = resolveLessonSource(question, lesson);
               setLessonQuestion({
@@ -1752,6 +1828,20 @@ function ProjectExperience({
                   else openSnapshotCapability(revision, id);
                 }}
                 studyConcept={study}
+                askSource={(question, depth, source, sourceVersion) => {
+                  if (sourceVersion !== version.id) {
+                    openSnapshotQuestion(sourceVersion, {
+                      question,
+                      depth,
+                      source,
+                    });
+                    return;
+                  }
+                  setLessonReturn(undefined);
+                  setLessonQuestion({ question, depth, source });
+                  setAtlasView("ask");
+                  setTab("Today");
+                }}
                 teach={teach}
                 openChanges={() => setTab("Changes")}
                 openLearningPath={back}
@@ -1779,6 +1869,39 @@ function ProjectExperience({
             studyConcept={study}
             teach={teach}
             depth={defaultDepth}
+            openSource={(path, line, versionId) => {
+              const targetNavigation = resolveSnapshotSourceNavigation({
+                path,
+                line,
+                versionId,
+                currentVersionId: version.id,
+                snapshots,
+                latestVersionId: repository.latest_version?.id,
+              });
+              if (!targetNavigation) return;
+              if (targetNavigation.kind === "current") {
+                showAdvanced(targetNavigation.source);
+              } else {
+                openSnapshotSource(
+                  targetNavigation.versionId,
+                  targetNavigation.source,
+                );
+              }
+            }}
+            askSource={(question, depth, source, sourceVersion) => {
+              if (sourceVersion !== version.id) {
+                openSnapshotQuestion(sourceVersion, {
+                  question,
+                  depth,
+                  source,
+                });
+                return;
+              }
+              setLessonReturn(undefined);
+              setLessonQuestion({ question, depth, source });
+              setAtlasView("ask");
+              setTab("Today");
+            }}
           />
         )}
         {tab === "Today" && !showIntent && (
@@ -1805,7 +1928,7 @@ function ProjectExperience({
             <Issue error={overview.error} />
             {comparison.isSuccess && !suggestedLesson && (
               <p>
-                The indexed comparison does not support a guided filter lesson.
+                The indexed comparison does not support a guided change lesson.
                 Explore the project’s source and capabilities below.
               </p>
             )}
@@ -1884,7 +2007,7 @@ function ProjectExperience({
               }
               subject={
                 tab === "Knowledge" && lesson
-                  ? lesson.id
+                  ? lesson.id.replaceAll("-", " ")
                   : (teacherLesson?.title ?? "Project implementation")
               }
               source={teacherFocus}

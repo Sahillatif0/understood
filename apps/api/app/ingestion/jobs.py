@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.ingestion.demo import DEMO_AFTER, DEMO_BEFORE, DEMO_KEY, DEMO_NAME
-from app.ingestion.github import is_valid_branch, parse_github_url
+from app.ingestion.github import SHA_PATTERN, is_valid_branch, parse_github_url
 from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Snapshot, WorkingTreeSnapshot
 from app.repositories.models import (
@@ -62,7 +62,10 @@ def enqueue_import(session: Session, url: str, branch: str | None = None) -> Ing
             source_key=source_key,
             name=origin.name,
         )
-        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .on_conflict_do_update(
+            constraint="uq_repository_source",
+            set_={"source_key": source_key, "name": origin.name},
+        )
         .returning(Repository.id)
     ).scalar_one()
     return _enqueue(session, repository_id, branch)
@@ -106,13 +109,23 @@ def enqueue_local_import(session: Session, path: str) -> IngestionJob:
             local_path=str(root),
             name=root.name,
         )
-        .on_conflict_do_update(constraint="uq_repository_source", set_={"source_key": source_key})
+        .on_conflict_do_update(
+            constraint="uq_repository_source",
+            set_={"source_key": source_key, "local_path": str(root), "name": root.name},
+        )
         .returning(Repository.id)
     ).scalar_one()
     return _enqueue(session, repository_id, None)
 
 
-def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | None:
+def enqueue_reindex(
+    session: Session, repository_id: UUID, *, ref: str | None = None
+) -> IngestionJob | None:
+    if ref is not None:
+        normalized = ref.strip()
+        if not (SHA_PATTERN.fullmatch(normalized) or is_valid_branch(normalized)):
+            raise IngestionError("Use a valid GitHub branch name or commit SHA.")
+        ref = normalized
     repository = session.scalar(
         select(Repository)
         .join(Workspace, Repository.workspace_id == Workspace.id)
@@ -125,6 +138,10 @@ def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | Non
     )
     if repository is None:
         return None
+    if ref is not None:
+        if repository.source_kind != "github":
+            raise IngestionError("Commit selection is available for GitHub repositories.")
+        return _enqueue(session, repository.id, ref)
     latest = _latest_job(session, repository.id)
     if repository.source_key == DEMO_KEY:
         if latest and latest.status in ACTIVE_STATUSES:
@@ -137,7 +154,12 @@ def enqueue_reindex(session: Session, repository_id: UUID) -> IngestionJob | Non
             else (latest.branch if latest else DEMO_BEFORE)
         )
         return _enqueue(session, repository.id, branch)
-    return _enqueue(session, repository.id, latest.branch if latest else None)
+    default_ref = (
+        None
+        if latest is None or (latest.branch and SHA_PATTERN.fullmatch(latest.branch))
+        else latest.branch
+    )
+    return _enqueue(session, repository.id, default_ref)
 
 
 def _enqueue(session: Session, repository_id: UUID, branch: str | None) -> IngestionJob:

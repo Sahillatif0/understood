@@ -16,7 +16,14 @@ export type SceneObject =
   | "source";
 
 export function objectFor(text: string): SceneObject {
-  if (/\b(?:queue|worker|job|claim)\b/i.test(text)) return "queue";
+  if (/\b(?:worker|runner|background|executor)\b/i.test(text)) return "worker";
+  if (/\b(?:queue|job|claim)\b/i.test(text)) return "queue";
+  if (/\b(?:token|auth|secret|key|password|credential|session)\b/i.test(text))
+    return "credential";
+  if (/\b(?:user|account|member|actor|profile|owner)\b/i.test(text))
+    return "actor";
+  if (/\b(?:record|document|report|schema|model|entry)\b/i.test(text))
+    return "record";
   if (/\b(?:store|saved|cache|database|persist)\b/i.test(text))
     return "storage";
   if (/\b(?:check|condition|validate|guard|permission|rule)\b/i.test(text))
@@ -24,9 +31,7 @@ export function objectFor(text: string): SceneObject {
   if (/\b(?:rows|list|filter|label|count|items|total|collection)\b/i.test(text))
     return "collection";
   if (
-    /\b(?:request|response|inquiry|message|route|entry|submit)\b|^at \//i.test(
-      text,
-    )
+    /\b(?:request|response|inquiry|message|route|submit)\b|^at \//i.test(text)
   )
     return "message";
   if (/\b(?:parts|components|connections)\b/i.test(text)) return "system";
@@ -86,15 +91,25 @@ export function LessonMap({
   allowPlayback?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   useEffect(() => {
-    if (!playing) return;
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const handler = (event: MediaQueryListEvent) =>
+      setPrefersReducedMotion(event.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+  useEffect(() => {
+    if (!playing || prefersReducedMotion) return;
     if (active >= stops.length - 1) {
       setPlaying(false);
       return;
     }
     const timer = window.setTimeout(() => select(active + 1), 3800);
     return () => window.clearTimeout(timer);
-  }, [active, playing, select, stops.length]);
+  }, [active, playing, prefersReducedMotion, select, stops.length]);
   return (
     <div
       className="fg-lesson-map"
@@ -116,6 +131,17 @@ export function LessonMap({
                 setPlaying(false);
                 select(index);
               }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowRight" && index < stops.length - 1) {
+                  event.preventDefault();
+                  setPlaying(false);
+                  select(index + 1);
+                } else if (event.key === "ArrowLeft" && index > 0) {
+                  event.preventDefault();
+                  setPlaying(false);
+                  select(index - 1);
+                }
+              }}
             >
               <LessonEmblem kind={stop.object} />
               <span>
@@ -126,7 +152,7 @@ export function LessonMap({
           </li>
         ))}
       </ol>
-      {allowPlayback && stops.length > 1 && (
+      {allowPlayback && !prefersReducedMotion && stops.length > 1 && (
         <button
           type="button"
           className="fg-source-link fg-lesson-play"

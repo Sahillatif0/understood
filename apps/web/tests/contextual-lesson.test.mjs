@@ -80,6 +80,42 @@ test("explore, reflection, and review events invalidate mastery-evidence and cur
   // Review action handler
   assert.match(
     source,
-    /export function LearningReviews[\s\S]*?setQueryData\(\[base, "learning-activity"\], data\);[\s\S]*?invalidateQueries\(\{ queryKey: \["mastery-evidence", base\] \}\);[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "curriculum"\] \}\);/,
+    /export function LearningReviews[\s\S]*?setQueryData\(\[base, "learning-activity"\], data\);[\s\S]*?invalidateQueries\(\{\s*queryKey: \["mastery-evidence", base\],?\s*\}\);[\s\S]*?invalidateQueries\(\{ queryKey: \[base, "curriculum"\] \}\);/,
   );
+});
+
+test("related concepts distinguish prerequisites, recommended next, and other indexed topics without claiming mastery", () => {
+  assert.match(
+    source,
+    /relationship\?: "prerequisite" \| "next_topic" \| "related"/,
+  );
+  assert.match(source, /state\?: string/);
+  assert.match(
+    source,
+    /item\.relationship \?\?\s*\(item\.prerequisite \? "prerequisite" : "related"\)/,
+  );
+  assert.match(source, /title: "Prerequisites"/);
+  assert.match(source, /title: "Recommended next"/);
+  assert.match(source, /title: "Other indexed topics"/);
+  assert.match(source, /demonstrated in prior exercise/);
+  assert.doesNotMatch(source, /\bmastered\b/i);
+  assert.match(source, /aria-label="Related concepts"/);
+  assert.match(source, /onClick=\{\(\) => choose\(\{ id: item\.id \}\)\}/);
+});
+
+test("depth changes preserve active section, open disclosures, and reading position with reduced motion support", () => {
+  assert.match(source, /onChangeCapture=\{captureDepthAnchor\}/);
+  assert.match(source, /pendingDepthAnchorRef\.current\s*=\s*\{/);
+  assert.match(source, /prefers-reduced-motion:\s*reduce/);
+  assert.match(source, /window\.cancelAnimationFrame\(frame\)/);
+  assert.match(source, /data-lesson-section="walkthrough"/);
+  assert.match(source, /data-lesson-section="selected-source"/);
+  assert.match(source, /data-lesson-section="concept-depth"/);
+  assert.match(source, /data-lesson-section="implementation"/);
+  assert.match(source, /data-lesson-section="all-excerpts"/);
+  assert.match(source, /data-lesson-section="reflection"/);
+  assert.match(source, /open=\{openDetails\["concept-depth"\] \?\? false\}/);
+  assert.match(source, /open=\{openDetails\["all-excerpts"\] \?\? false\}/);
+  assert.match(source, /setOpenDetails\(\{\}\);/);
+  assert.match(source, /pendingDepthAnchorRef\.current = null;/);
 });

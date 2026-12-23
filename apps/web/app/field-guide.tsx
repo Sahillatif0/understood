@@ -237,11 +237,13 @@ export function GuideCommands({ commands }: { commands: GuideCommand[] }) {
             Esc
           </button>
         </div>
-        <div className="fg-command-results">
+        <div className="fg-command-results" role="listbox" aria-label="Actions">
           {matches.map((command, position) => (
             <button
               type="button"
+              role="option"
               key={command.label}
+              aria-selected={position === index}
               data-active={position === index}
               onClick={() => run(command)}
             >

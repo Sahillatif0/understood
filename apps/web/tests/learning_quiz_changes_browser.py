@@ -523,6 +523,24 @@ def verify(browser, url, width):
     page.route("**/*", replay)
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
 
+    # Keep a draft on the earlier revision before returning to the latest one.
+    page.locator("details.fg-worktree > summary").click()
+    page.get_by_label("View snapshot").select_option(VERS_V2["id"])
+    if width < 900:
+        page.get_by_role("button", name="Menu", exact=True).click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role(
+        "button", name="Ask", exact=True
+    ).click()
+    page.get_by_role("textbox", name="Ask a question about this repository").fill(
+        "Keep this earlier revision draft"
+    )
+    page.get_by_label("View snapshot").select_option("")
+    if width < 900:
+        page.get_by_role("button", name="Menu", exact=True).click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role(
+        "button", name="Learn", exact=True
+    ).click()
+
     # Verify Learn mode tabs are visible and switch to Practice.
     learn_nav = page.get_by_role("navigation", name="Learning sections")
     expect(learn_nav.get_by_role("button", name="Learning path")).to_be_visible()
@@ -653,6 +671,28 @@ def verify(browser, url, width):
         VERS_V2["id"],
         VERS_V1["id"],
     ) in development_requests
+
+    # A before-source question must switch to that source's own revision.
+    target_select = changes.get_by_label("Target snapshot")
+    target_select.select_option(VERS_V3["id"])
+    baseline_select = changes.get_by_label("Baseline snapshot")
+    baseline_select.select_option(VERS_V2["id"])
+    card = changes.locator(".learn-changes-card").filter(
+        has=page.get_by_role("heading", name="Filter active items")
+    )
+    card.get_by_role("button", name="Ask about before source").click()
+    prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    expect(prompt).to_have_value("Keep this earlier revision draft")
+    expect(page.get_by_text(
+        "Explain the before source for Filter active items in this snapshot. What can it establish?",
+        exact=True,
+    )).to_be_visible()
+    page.get_by_role("button", name="Replace draft with lesson question").click()
+    expect(prompt).to_have_value(
+        "Explain the before source for Filter active items in this snapshot. What can it establish?"
+    )
+    expect(page.get_by_text("src/filter.py", exact=False).first).to_be_visible()
+    expect(page.get_by_text("2222222222", exact=True)).to_be_visible()
     assert not errors, errors
     page.close()
 

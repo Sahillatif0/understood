@@ -233,13 +233,137 @@ def _ts_models(path: str, source: str) -> list[dict]:
     return models
 
 
+_JS_SCHEMA_DEF = re.compile(
+    r"(?:(?:const|let|var)\s+(?P<var>[A-Za-z_$][\w$]*)\s*=\s*)?"
+    r"(?:"
+    r"new\s+(?:[A-Za-z_$][\w$]*\.)?(?:Schema|EntitySchema)\s*\("
+    r"|(?:[A-Za-z_$][\w$]*\.)?(?:model|define)\s*\(\s*['\"`](?P<named>[A-Za-z_][\w.-]*)['\"`]"
+    r"|(?:pgTable|mysqlTable|sqliteTable)\s*\(\s*['\"`](?P<table>[A-Za-z_][\w.-]*)['\"`]"
+    r")",
+)
+_JS_ENTITY_DECORATOR = re.compile(
+    r"@Entity\s*\([^)]*\)\s*(?:export\s+)?class\s+(?P<name>[A-Za-z_]\w*)"
+)
+_JS_FIELD = re.compile(
+    r"^\s*(?P<name>[A-Za-z_$][\w$]*)\s*:\s*(?:\{\s*type\s*:\s*(?P<objtype>[A-Za-z_][\w.]*)|(?P<val>[A-Za-z_][\w.(]*))"
+)
+_JS_REF = re.compile(r"\bref\s*:\s*['\"`](?P<target>[A-Za-z_][\w.-]*)['\"`]")
+
+
+def _extract_brace_fields(
+    lines: list[str], start_line: int, limit: int = 12
+) -> tuple[list[dict], list[str]]:
+    """Collect field names, types, and ref targets in an object literal near start_line."""
+    fields: list[dict] = []
+    relations: list[str] = []
+    depth = 0
+    started = False
+    for raw in lines[max(0, start_line - 1) : start_line + 40]:
+        if "{" in raw:
+            depth += raw.count("{")
+            started = True
+        if started and depth == 1:
+            fm = _JS_FIELD.match(raw)
+            if fm and len(fields) < limit:
+                name = fm.group("name")
+                ftype = (fm.group("objtype") or fm.group("val") or "any").strip(" (,")[:60]
+                if name not in {
+                    "type",
+                    "required",
+                    "default",
+                    "unique",
+                    "index",
+                    "timestamps",
+                    "versionKey",
+                }:
+                    fields.append({"name": name, "type": ftype})
+        if started:
+            for rm in _JS_REF.finditer(raw):
+                target = rm.group("target")
+                if target not in relations:
+                    relations.append(target)
+        if "}" in raw:
+            depth -= raw.count("}")
+            if started and depth <= 0:
+                break
+    return fields, relations
+
+
+def _js_models(path: str, source: str) -> list[dict]:
+    """Extract schema/model definitions across JS/TS ORMs."""
+    models: list[dict] = []
+    seen: set[tuple[str, int]] = set()
+    lines = source.splitlines()
+
+    for match in _JS_ENTITY_DECORATOR.finditer(source):
+        name = match.group("name")
+        line = source.count("\n", 0, match.start()) + 1
+        seen.add((name, line))
+        models.append(
+            {
+                "name": name,
+                "table": None,
+                "kind": "model",
+                "path": path,
+                "line": line,
+                "fields": [],
+                "relations": [],
+                "description": "",
+            }
+        )
+
+    for match in _JS_SCHEMA_DEF.finditer(source):
+        snippet = match.group(0)
+        # Skip plain React/UI `.define(...)` calls unless ORM tokens or model context appear.
+        is_explicit_orm = any(
+            token in snippet
+            for token in (
+                "Schema(",
+                "EntitySchema(",
+                "pgTable(",
+                "mysqlTable(",
+                "sqliteTable(",
+                ".model(",
+            )
+        )
+        if not is_explicit_orm and not re.search(
+            r"(?:sequelize|model|schema|entity|table)", source[:6000], re.IGNORECASE
+        ):
+            continue
+        raw_name = match.group("named") or match.group("table") or match.group("var")
+        if not raw_name:
+            continue
+        # Keep original variable name (e.g. `userSchema`) for citation clarity.
+        line = source.count("\n", 0, match.start()) + 1
+        if (raw_name, line) in seen:
+            continue
+        seen.add((raw_name, line))
+        fields, relations = _extract_brace_fields(lines, line)
+        kind = "table" if match.group("table") else "model"
+        models.append(
+            {
+                "name": raw_name,
+                "table": match.group("table") or None,
+                "kind": kind,
+                "path": path,
+                "line": line,
+                "fields": fields,
+                "relations": relations,
+                "description": "",
+            }
+        )
+    return models
+
+
 def extract_data_models(db: Session, version_id: UUID) -> dict:
     """Extract tables, ORM models, schemas, and domain types across the indexed snapshot."""
     rows = db.execute(
         select(SourceFile.path, SourceFile.language, SourceFile.text)
         .where(
             SourceFile.version_id == version_id,
-            SourceFile.language.in_(("python", "sql", "prisma", "typescript", "tsx")),
+            SourceFile.language.in_(
+                ("python", "sql", "prisma", "typescript", "tsx", "javascript", "jsx")
+            ),
         )
         .order_by(SourceFile.path)
         .limit(400)
@@ -255,7 +379,10 @@ def extract_data_models(db: Session, version_id: UUID) -> dict:
         elif lang == "prisma":
             models.extend(_prisma_models(path, text))
         elif lang in {"typescript", "tsx"}:
+            models.extend(_js_models(path, text))
             models.extend(_ts_models(path, text))
+        elif lang in {"javascript", "jsx"}:
+            models.extend(_js_models(path, text))
 
     # Deduplicate and prioritize database tables & schemas over generic TS types
     priority = {"table": 0, "schema": 1, "enum": 2, "type": 3}

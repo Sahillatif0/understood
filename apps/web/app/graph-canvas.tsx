@@ -32,16 +32,14 @@ export function GraphCanvas({
       external: 5,
       reference: 5,
     };
+    const nodeIds = new Set(graph.nodes.map((node) => node.id));
     const inDegree = new Map<string, number>();
-    const outMap = new Map<string, string[]>();
     for (const node of graph.nodes) {
       inDegree.set(node.id, 0);
-      outMap.set(node.id, []);
     }
     for (const edge of graph.edges) {
-      if (inDegree.has(edge.target) && outMap.has(edge.source)) {
+      if (inDegree.has(edge.target) && nodeIds.has(edge.source)) {
         inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
-        outMap.get(edge.source)!.push(edge.target);
       }
     }
     const rank = new Map<string, number>();

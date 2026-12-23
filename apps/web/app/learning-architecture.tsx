@@ -68,6 +68,7 @@ export type LearningArchitectureProps = {
   facts?: ArchitectureFact[];
   evidence?: ArchitectureEvidence[];
   open: (path: string, line: number) => void;
+  ask?: (question: string, source?: { path: string; line: number }) => void;
   title?: string;
   initialSelectedId?: string | null;
 };
@@ -180,6 +181,7 @@ export function LearningArchitecture({
   facts = [],
   evidence = [],
   open,
+  ask,
   title = "Project architecture",
   initialSelectedId = null,
 }: LearningArchitectureProps) {
@@ -861,6 +863,29 @@ export function LearningArchitecture({
                   {formatProvenance(activeComponent.provenance)}
                 </p>
                 <h4>{activeComponent.responsibility}</h4>
+                {ask && (
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => {
+                      const source = (activeComponent.evidence_ids ?? [])
+                        .map((id) => evidenceById.get(id))
+                        .find(
+                          (item) =>
+                            item &&
+                            activeComponent.member_files.includes(item.path),
+                        );
+                      ask(
+                        `How does ${activeComponent.responsibility} work in this project?`,
+                        source
+                          ? { path: source.path, line: source.start_line }
+                          : undefined,
+                      );
+                    }}
+                  >
+                    Ask about this component
+                  </button>
+                )}
               </div>
 
               {activeNeighbors.length > 0 && (

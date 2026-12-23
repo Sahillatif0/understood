@@ -37,7 +37,10 @@ def _assert_fits_viewport(page):
 def _architecture_payload():
     return {
         "project": {
-            "purpose": None,
+            "purpose": {
+                "text": "A small example application.",
+                "evidence": {"path": "README.md", "start": 1},
+            },
             "documented_journey": None,
             "limitations": ["Dynamic request path is not statically resolved."],
         },
@@ -369,6 +372,21 @@ def verify(browser, url, width):
     ).to_be_visible()
 
     _assert_fits_viewport(page)
+    # Preparing a component question retains its own evidence location.
+    web_node.click()
+    inspector.get_by_role("button", name="Ask about this component").click()
+    prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    expect(prompt).to_have_value("How does Web interface work in this project?")
+    expect(page.get_by_text("web/page.tsx", exact=False).first).to_be_visible()
+    expect(page.get_by_text("(line 2)", exact=False)).to_be_visible()
+
+    # The project overview has a separate question grounded in its documentation.
+    page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Ask about the project").click()
+    expect(prompt).to_have_value(
+        "What does this project do, and how does the source support that description?"
+    )
+    expect(page.get_by_text("README.md", exact=False).first).to_be_visible()
     assert not errors, errors
     page.close()
 

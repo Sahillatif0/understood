@@ -129,13 +129,23 @@ def run_once(
 
 
 def main() -> None:
+    import signal
+
     parser = argparse.ArgumentParser(description="Process queued repository imports.")
     parser.add_argument("--once", action="store_true", help="Process at most one queued job.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    stopping = False
+
+    def _stop(_signum, _frame) -> None:
+        nonlocal stopping
+        stopping = True
+        logger.info("Shutdown signal received; stopping after current job.")
+
+    signal.signal(signal.SIGTERM, _stop)
     factory = get_session_factory()
     try:
-        while True:
+        while not stopping:
             try:
                 processed = run_once(
                     factory, prepare_projection=_prepare, index_revision=INDEX_REVISION
@@ -148,7 +158,7 @@ def main() -> None:
                 continue
             if args.once:
                 return
-            if not processed:
+            if not processed and not stopping:
                 sleep(1)
     except KeyboardInterrupt:
         return

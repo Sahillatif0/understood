@@ -128,6 +128,9 @@ def _seed_evidence(
     start_line: int,
     end_line: int,
     explanation: str | None = None,
+    *,
+    symbol_id: str | None = None,
+    confidence: str = "direct",
 ):
     db.execute(
         insert(table).values(
@@ -138,9 +141,9 @@ def _seed_evidence(
             start_line=start_line,
             end_line=end_line,
             explanation=explanation or f"Found in {path}:{start_line}",
-            symbol_id=None,
+            symbol_id=symbol_id,
             detection_method="syntax",
-            confidence="direct",
+            confidence=confidence,
         )
     )
 
@@ -204,9 +207,492 @@ def test_evidence_falls_back_to_same_file_when_no_other_files_exist():
         assert len(evidence) == 2
 
 
+def test_evidence_ranks_direct_symbol_linked_above_weaker_or_unlinked_in_same_tier():
+    from app.architecture.models import GraphNode
+
+    engine, ev_table, sf_table = _make_sqlite_evidence_db()
+    GraphNode.__table__.create(engine)
+    version_id = uuid4()
+    version = SimpleNamespace(id=version_id, repository_id=uuid4(), published_at=datetime.now(UTC))
+    with Session(engine) as db:
+        for path in (
+            "src/a_inferred.py",
+            "src/b_direct_unlinked.py",
+            "src/c_direct_symbol.py",
+            "src/d_inferred_symbol.py",
+            "tests/test_symbol.py",
+        ):
+            _seed_file(db, sf_table, version_id, path, lines=30)
+
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/a_inferred.py",
+            5,
+            6,
+            confidence="inferred",
+            symbol_id=None,
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/b_direct_unlinked.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id=None,
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/c_direct_symbol.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id="sym:c",
+        )
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/d_inferred_symbol.py",
+            5,
+            6,
+            confidence="inferred",
+            symbol_id="sym:d",
+        )
+        # Boilerplate direct+symbol still ranks behind app code.
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "tests/test_symbol.py",
+            5,
+            6,
+            confidence="direct",
+            symbol_id="sym:test",
+        )
+        db.commit()
+
+        _, rows = _evidence(db, version, "functions", None, None)
+        assert [row.path for row in rows] == [
+            "src/c_direct_symbol.py",
+            "src/b_direct_unlinked.py",
+            "src/d_inferred_symbol.py",
+        ]
+
+        # Explicit focus still overrides boilerplate, confidence, and symbol priority.
+        _, focused = _evidence(db, version, "functions", "tests/test_symbol.py", 5)
+        assert focused[0].path == "tests/test_symbol.py"
+        assert [row.path for row in focused[1:]] == [
+            "src/c_direct_symbol.py",
+            "src/b_direct_unlinked.py",
+        ]
+
+        # Same-distance focus tie (line 6 is inside both 5..6 and 6..7) breaks by confidence.
+        _seed_evidence(
+            db,
+            ev_table,
+            version_id,
+            "functions",
+            "src/a_inferred.py",
+            6,
+            7,
+            confidence="direct",
+            symbol_id="sym:a_best",
+        )
+        db.commit()
+        _, tied = _evidence(db, version, "functions", "src/a_inferred.py", 6)
+        assert tied[0].symbol_id == "sym:a_best"
+
+
 def test_lesson_prompt_includes_required_sections():
     for section in ("walkthrough", "alternatives", "what_if", "misconceptions", "tradeoffs"):
         assert section in contextual.LESSON_PROMPT
+
+
+def test_rank_lesson_relations_orders_prerequisites_next_topics_and_preserves_fields():
+    items = [
+        SimpleNamespace(id=f"rel-{i}", name=f"Alpha Related {i}") for i in range(9)
+    ] + [
+        SimpleNamespace(id="z-prereq-due", name="Zebra Prereq"),
+        SimpleNamespace(id="m-prereq-missing", name="Middle Unindexed Prereq"),
+        SimpleNamespace(id="a-prereq-done", name="Aardvark Done Prereq"),
+        SimpleNamespace(id="next-indexed", name="Closures"),
+        SimpleNamespace(id="next-unindexed", name="Unindexed Next"),
+    ]
+    ranked = contextual._rank_lesson_relations(
+        items,
+        parents={"z-prereq-due", "m-prereq-missing", "a-prereq-done"},
+        children={"next-indexed", "next-unindexed"},
+        indexed_ids={
+            "z-prereq-due",
+            "a-prereq-done",
+            "next-indexed",
+            *(f"rel-{i}" for i in range(9)),
+        },
+        states={
+            "z-prereq-due": "practiced",
+            "a-prereq-done": "demonstrated",
+            "next-indexed": "explored",
+        },
+    )
+    assert len(ranked) == 8
+    # Unmet indexed prerequisite comes first, then unindexed prerequisite, then demonstrated.
+    assert [
+        (r["id"], r["relationship"], r["prerequisite"], r["indexed"], r["state"])
+        for r in ranked[:4]
+    ] == [
+        ("z-prereq-due", "prerequisite", True, True, "practiced"),
+        ("m-prereq-missing", "prerequisite", True, False, "not_started"),
+        ("a-prereq-done", "prerequisite", True, True, "demonstrated"),
+        ("next-indexed", "next_topic", False, True, "explored"),
+    ]
+    # Unindexed next topics are excluded rather than recommended without evidence.
+    assert "next-unindexed" not in {r["id"] for r in ranked}
+    # Remaining slots are filled with indexed related concepts sorted by name.
+    assert all(r["relationship"] == "related" and r["state"] == "not_started" for r in ranked[4:])
+
+
+def test_knowledge_activity_excludes_events_after_newer_snapshot_and_handles_unpublished(
+    monkeypatch,
+):
+    from datetime import timedelta
+
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.ext.compiler import compiles
+
+    from app.learning.models import Concept, LearningEvent
+    from app.repositories.models import RepositoryVersion
+
+    class _NaiveNow:
+        @staticmethod
+        def now(_tz=None):
+            return datetime(2026, 2, 1)
+
+    monkeypatch.setattr(contextual, "datetime", _NaiveNow)
+
+    @compiles(JSONB, "sqlite")
+    def _compile_jsonb_sqlite(_type, _compiler, **_kw):
+        return "JSON"
+
+    engine = create_engine("sqlite:///:memory:")
+    RepositoryVersion.__table__.create(engine)
+    Concept.__table__.create(engine)
+    ConceptEvidence.__table__.create(engine)
+    LearningEvent.__table__.create(engine)
+
+    repo_id = uuid4()
+    t0 = datetime(2025, 12, 30, tzinfo=UTC)
+    t1 = datetime(2026, 1, 1, tzinfo=UTC)
+    t2 = t1 + timedelta(days=5)
+    v0_id, v1_id, v2_id, v_draft_id = uuid4(), uuid4(), uuid4(), uuid4()
+
+    with Session(engine) as db:
+        db.execute(
+            insert(Concept).values(
+                id="functions",
+                name="Functions",
+                description="Group a callable unit of behavior.",
+                category="Programming",
+                aliases=[],
+            )
+        )
+        db.execute(
+            insert(RepositoryVersion).values(
+                [
+                    {
+                        "id": v0_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "0" * 40,
+                        "published_at": t0,
+                    },
+                    {
+                        "id": v1_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "1" * 40,
+                        "published_at": t1,
+                    },
+                    {
+                        "id": v2_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "2" * 40,
+                        "published_at": t2,
+                    },
+                    {
+                        "id": v_draft_id,
+                        "repository_id": repo_id,
+                        "commit_sha": "3" * 40,
+                        "published_at": None,
+                    },
+                ]
+            )
+        )
+        db.execute(
+            insert(ConceptEvidence).values(
+                [
+                    {
+                        "id": uuid4(),
+                        "version_id": v1_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                    {
+                        "id": uuid4(),
+                        "version_id": v2_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                    {
+                        "id": uuid4(),
+                        "version_id": v_draft_id,
+                        "concept_id": "functions",
+                        "path": "src/app.py",
+                        "start_line": 1,
+                        "end_line": 2,
+                        "explanation": "Defines a function.",
+                        "symbol_id": None,
+                        "detection_method": "syntax",
+                        "confidence": "direct",
+                    },
+                ]
+            )
+        )
+        # Event recorded against v0 BEFORE v2 was published (visible in v1 and v2).
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v0_id,
+                concept_id="functions",
+                kind="practiced",
+                created_at=t1 + timedelta(days=1),
+                details={
+                    "exercise": {"id": "e1", "prompt": "p"},
+                    "criteria": {},
+                    "evidence": [],
+                    "answer": "a1",
+                    "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+                },
+            )
+        )
+        # Event recorded against v1 AFTER v2 was published (must NOT leak into v1!).
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v1_id,
+                concept_id="functions",
+                kind="practiced",
+                created_at=t2 + timedelta(hours=1),
+                details={
+                    "exercise": {"id": "e1", "prompt": "p"},
+                    "criteria": {},
+                    "evidence": [],
+                    "answer": "a2",
+                    "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                },
+            )
+        )
+        # Event recorded only on unpublished draft version.
+        db.execute(
+            insert(LearningEvent).values(
+                id=uuid4(),
+                version_id=v_draft_id,
+                concept_id="functions",
+                kind="explored",
+                created_at=t2 + timedelta(days=1),
+                details={},
+            )
+        )
+        db.commit()
+
+        v1 = db.get(RepositoryVersion, v1_id)
+        v2 = db.get(RepositoryVersion, v2_id)
+        v_draft = db.get(RepositoryVersion, v_draft_id)
+
+        old_activity = contextual.knowledge_activity(db, v1)
+        assert old_activity["states"]["functions"] == "practiced"
+        assert len(old_activity["attempts"]) == 1
+
+        new_activity = contextual.knowledge_activity(db, v2)
+        assert new_activity["states"]["functions"] == "demonstrated"
+        assert len(new_activity["attempts"]) == 2
+
+        draft_activity = contextual.knowledge_activity(db, v_draft)
+        assert draft_activity["states"]["functions"] == "explored"
+        assert draft_activity["attempts"] == []
+
+
+def test_knowledge_activity_snapshot_isolation_postgres():
+    import os
+    from datetime import timedelta
+
+    if not os.getenv("UNDERSTOOD_TEST_DATABASE"):
+        pytest.skip("requires PostgreSQL integration database")
+
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.schema import CreateSchema, DropSchema
+
+    from app.core.database import Base, get_engine
+    from app.learning.models import Concept, ConceptEvidence, LearningEvent
+    from app.repositories.models import Repository, RepositoryVersion, Workspace
+
+    engine = get_engine()
+    schema = f"test_snapshot_{uuid4().hex}"
+    isolated = engine.execution_options(schema_translate_map={None: schema})
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(schema))
+    try:
+        Base.metadata.create_all(isolated)
+        factory = sessionmaker(isolated, expire_on_commit=False)
+        t1 = datetime(2026, 1, 1, tzinfo=UTC)
+        t2 = t1 + timedelta(days=5)
+        with factory.begin() as db:
+            workspace = Workspace(slug=f"snap-{uuid4().hex}")
+            db.add(workspace)
+            db.flush()
+            repo = Repository(
+                workspace_id=workspace.id,
+                source_kind="local",
+                source_key=f"test:{uuid4()}",
+                name="Snapshot isolation fixture",
+            )
+            db.add(repo)
+            db.flush()
+            concept = Concept(
+                id="functions",
+                name="Functions",
+                description="Group a callable unit of behavior.",
+                category="Programming",
+                aliases=[],
+            )
+            db.add(concept)
+            v1 = RepositoryVersion(repository_id=repo.id, commit_sha="1" * 40, published_at=t1)
+            v1_same = RepositoryVersion(
+                repository_id=repo.id, commit_sha="a" * 40, published_at=t1
+            )
+            v2 = RepositoryVersion(repository_id=repo.id, commit_sha="2" * 40, published_at=t2)
+            v_draft = RepositoryVersion(
+                repository_id=repo.id, commit_sha="3" * 40, published_at=None
+            )
+            db.add_all([v1, v1_same, v2, v_draft])
+            db.flush()
+            for ver in (v1, v2, v_draft):
+                db.add(
+                    ConceptEvidence(
+                        id=uuid4(),
+                        version_id=ver.id,
+                        concept_id="functions",
+                        path="src/app.py",
+                        start_line=1,
+                        end_line=2,
+                        explanation="Defines a function.",
+                        detection_method="syntax",
+                        confidence="direct",
+                    )
+                )
+            # Before v2 boundary: visible in v1 and v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t1 + timedelta(days=1),
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "before",
+                        "evaluation": {"status": "generated", "data": {"outcome": "incorrect"}},
+                    },
+                )
+            )
+            # Exact v2 published_at boundary: excluded from v1 (< next_published_at), visible in v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t2,
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "at-boundary",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                )
+            )
+            # After v2 boundary: excluded from v1, visible in v2.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v1.id,
+                    concept_id="functions",
+                    kind="practiced",
+                    created_at=t2 + timedelta(hours=1),
+                    details={
+                        "exercise": {"id": "e1", "prompt": "p"},
+                        "criteria": {},
+                        "evidence": [],
+                        "answer": "after",
+                        "evaluation": {"status": "generated", "data": {"outcome": "correct"}},
+                    },
+                )
+            )
+            # Draft-only event.
+            db.add(
+                LearningEvent(
+                    id=uuid4(),
+                    version_id=v_draft.id,
+                    concept_id="functions",
+                    kind="explored",
+                    created_at=t2 + timedelta(days=1),
+                    details={},
+                )
+            )
+            db.flush()
+
+            old_act = contextual.knowledge_activity(db, v1)
+            assert old_act["states"]["functions"] == "practiced"
+            assert [a["details"]["answer"] for a in old_act["attempts"]] == ["before"]
+
+            cur_act = contextual.knowledge_activity(db, v2)
+            assert cur_act["states"]["functions"] == "demonstrated"
+            assert {a["details"]["answer"] for a in cur_act["attempts"]} == {
+                "before",
+                "at-boundary",
+                "after",
+            }
+
+            draft_act = contextual.knowledge_activity(db, v_draft)
+            assert draft_act["states"]["functions"] == "explored"
+            assert draft_act["attempts"] == []
+            assert [item["id"] for item in draft_act["recent"]] == ["functions"]
+    finally:
+        with engine.begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True, if_exists=True))
 
 
 @pytest.mark.parametrize(
@@ -281,6 +767,90 @@ def test_reflection_schedule_does_not_fabricate_unassisted_streak_without_hints_
     streak, interval = contextual._reflection_schedule(failed, streak)
     assert streak == 0
     assert interval.days == 1
+
+
+def test_reflection_attempt_hints_used_validation_and_idempotency():
+    from pydantic import ValidationError
+
+    from app.learning.routes import ReflectionAttempt
+
+    base = {
+        "attempt_id": uuid4(),
+        "exercise_id": "a" * 64,
+        "answer": "Keeps matching items.",
+    }
+    assert ReflectionAttempt(**base).hints_used is None
+    assert ReflectionAttempt(**base, hints_used=0).hints_used == 0
+    assert ReflectionAttempt(**base, hints_used=1).hints_used == 1
+    for bad in (-1, True, False, "1", 1.5, 101):
+        with pytest.raises(ValidationError):
+            ReflectionAttempt(**base, hints_used=bad)
+
+    version_id = uuid4()
+    body_unassisted = ReflectionAttempt(**base, hints_used=0)
+    body_hinted = ReflectionAttempt(**base, hints_used=1)
+    body_unknown = ReflectionAttempt(**base)
+    event_unassisted = SimpleNamespace(
+        id=base["attempt_id"],
+        version_id=version_id,
+        concept_id="comprehensions",
+        kind="practiced",
+        created_at=datetime.now(UTC),
+        details={
+            "exercise": {"id": base["exercise_id"]},
+            "answer": base["answer"],
+            "focus": {"depth": "simple"},
+            "hints_used": 0,
+            "hints_source": "client_reported",
+            "evaluation": {
+                "status": "saved",
+                "data": None,
+                "cached": False,
+                "usage": {"requests": 0},
+            },
+        },
+    )
+    version = SimpleNamespace(id=version_id)
+    assert (
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_unassisted)[
+            "details"
+        ]["hints_used"]
+        == 0
+    )
+    with pytest.raises(Exception) as exc_hinted:
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_hinted)
+    assert exc_hinted.value.status_code == 409
+    with pytest.raises(Exception) as exc_unknown:
+        contextual._existing_attempt(event_unassisted, version, "comprehensions", body_unknown)
+    assert exc_unknown.value.status_code == 409
+
+    event_legacy = SimpleNamespace(
+        id=base["attempt_id"],
+        version_id=version_id,
+        concept_id="comprehensions",
+        kind="practiced",
+        created_at=datetime.now(UTC),
+        details={
+            "exercise": {"id": base["exercise_id"]},
+            "answer": base["answer"],
+            "focus": {"depth": "simple"},
+            "evaluation": {
+                "status": "saved",
+                "data": None,
+                "cached": False,
+                "usage": {"requests": 0},
+            },
+        },
+    )
+    assert (
+        "hints_used"
+        not in contextual._existing_attempt(event_legacy, version, "comprehensions", body_unknown)[
+            "details"
+        ]
+    )
+    with pytest.raises(Exception) as exc_mismatch:
+        contextual._existing_attempt(event_legacy, version, "comprehensions", body_unassisted)
+    assert exc_mismatch.value.status_code == 409
 
 
 def test_knowledge_activity_truthful_state_and_review_interval_with_db():

@@ -144,7 +144,7 @@ body:has(.studio[data-theme="dark"]) {
 }
 .studio-brand svg {
   width: 40px;
-  color: #8465d5;
+  color: var(--violet);
 }
 .studio-nav,
 .studio-tools > button,

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -38,6 +38,7 @@ class ReflectionAttempt(LessonFocus):
     exercise_id: str = Field(min_length=64, max_length=64)
     answer: str = Field(min_length=1, max_length=2200)
     evaluate: bool = False
+    hints_used: StrictInt | None = Field(default=None, ge=0, le=100)
 
 
 class ActivityAction(BaseModel):

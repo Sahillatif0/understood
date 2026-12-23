@@ -15,9 +15,14 @@ def authorized_local_root(requested: str) -> Path:
         if not path.is_absolute():
             raise ValueError("A configured absolute path is required.")
         selected = path.resolve(strict=True)
-        approved = {
-            Path(root).resolve(strict=True) for root in get_settings().local_repository_roots
-        }
+        approved: set[Path] = set()
+        for root in get_settings().local_repository_roots:
+            try:
+                resolved = Path(root).resolve(strict=True)
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if resolved.is_dir():
+                approved.add(resolved)
         if selected not in approved or not selected.is_dir():
             raise ValueError("Path is not an approved repository root.")
         return selected

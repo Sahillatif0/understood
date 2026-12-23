@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     )
     database_connect_timeout: int = Field(default=3, gt=0, le=30)
     local_repository_roots: tuple[str, ...] = ()
+    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1")
+    allowed_origin_hosts: tuple[str, ...] = ("localhost", "127.0.0.1")
+    github_token: SecretStr | None = None
 
 
 @cache

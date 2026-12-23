@@ -238,7 +238,7 @@ export function LearningPanel({
                   .map(
                     (id) =>
                       concepts.data?.concepts.find((item) => item.id === id)
-                        ?.name ?? id,
+                        ?.name ?? id.replaceAll("-", " "),
                   )
                   .join(", ")}
               </p>

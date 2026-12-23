@@ -762,3 +762,503 @@ test("component resets state on exercise change and meets accessibility and safe
   assert.match(css, /:focus-visible/);
   assert.match(css, /min-block-size:\s*44px/);
 });
+
+test("job-202 rejects summary string leaking status_code=202 or 202 and blanks real status_code otherwise", () => {
+  // Trailing summary string containing status_code=202 used to cause greedy regex
+  // to blank inside the summary string and leak the real status_code=202.
+  const trailingSummaryLeak = [
+    '@router.post("/run", status_code=202, summary="status_code=202")',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(
+      ev("j_leak1", "jobs.py", trailingSummaryLeak),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // Leading summary string containing status_code=202 also leaks answer.
+  const leadingSummaryLeak = [
+    '@router.post("/run", summary="returns status_code=202", status_code=202)',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(
+      ev("j_leak2", "jobs.py", leadingSummaryLeak),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // Summary string mentioning 202 directly also leaks the expected answer.
+  const numericSummaryLeak = [
+    '@router.post("/run", status_code=202, summary="returns 202 accepted")',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(
+      ev("j_leak3", "jobs.py", numericSummaryLeak),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // Non-leaking summary string still works and blanks the real status_code= argument.
+  const safeSummary = [
+    '@router.post("/run", status_code=202, summary="Queue async job")',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  const ok = buildFillCodeExercise(
+    ev("j_ok", "jobs.py", safeSummary, 10, 12),
+    parsers,
+  );
+  assert.equal(ok?.variant, "job-202");
+  assert.equal(ok?.beforeBlank, '@router.post("/run", status_code=');
+  assert.equal(ok?.afterBlank, ', summary="Queue async job")');
+  assert.equal(ok?.expectedValue, "202");
+});
+
+test("settings-gate rejects fetch in unrelated, nested, or catch blocks while keeping valid try fetch", () => {
+  // Fetch in a separate unrelated function after the try block.
+  const unrelatedFuncFetch = [
+    "function checkConfig() {",
+    "  const { API_KEY, API_URL } = process.env;",
+    "  if (!API_KEY || !API_URL) {",
+    '    return { status: "error" };',
+    "  }",
+    "  try {",
+    "    doLocalWork();",
+    "  } catch (e) {}",
+    "}",
+    "async function unrelated() {",
+    "  await fetch('https://example.com');",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(
+      ev("sg_bad1", "send.ts", unrelatedFuncFetch),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // Fetch inside a catch block instead of the try block.
+  const catchBlockFetch = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    "  doLocalWork();",
+    "} catch (e) {",
+    "  await fetch(API_URL);",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sg_bad2", "send.ts", catchBlockFetch), parsers),
+    undefined,
+  );
+
+  // Fetch inside a nested arrow function inside try block.
+  const nestedArrowFetch = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    "  const helper = async () => {",
+    "    await fetch(API_URL);",
+    "  };",
+    "  return helper;",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sg_bad3", "send.ts", nestedArrowFetch), parsers),
+    undefined,
+  );
+
+  // Inline single-line arrow function inside try block.
+  const inlineArrowFetch = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    "  const helper = async () => await fetch(API_URL);",
+    "  return helper;",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("sg_bad4", "send.ts", inlineArrowFetch), parsers),
+    undefined,
+  );
+
+  // Valid try block with an intervening const declaration and nested if (not a function boundary).
+  const validWithConst = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "const headers = { Authorization: API_KEY };",
+    "try {",
+    "  if (headers) {",
+    "    await fetch(API_URL);",
+    "  }",
+    "}",
+  ].join("\n");
+  const ok = buildFillCodeExercise(
+    ev("sg_ok", "send.ts", validWithConst, 20, 29),
+    parsers,
+  );
+  assert.equal(ok?.variant, "settings-gate");
+  assert.equal(ok?.startLine, 21);
+});
+
+test("Python f-strings with nested same-quote or nested quotes are marked ambiguous while simple f-strings work", () => {
+  // PEP 701 nested same-quote double-quoted f-string leaking fake code.
+  const nestedDouble = ['msg = f"hello {d["return sum(values)"]} world"'].join(
+    "\n",
+  );
+  assert.equal(maskNonCodeLines(nestedDouble, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("fs1", "a.py", nestedDouble), parsers),
+    undefined,
+  );
+
+  // PEP 701 nested same-quote single-quoted f-string leaking fake code.
+  const nestedSingle = [
+    "msg = f'prefix {items['return [x for x in XS if x[\"ok\"]]']} suffix'",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(nestedSingle, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("fs2", "a.py", nestedSingle), parsers),
+    undefined,
+  );
+
+  // Triple-quoted f-string with nested quotes.
+  const nestedTriple = [
+    'msg = f"""hello {d["status_code=202"]}"""',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(nestedTriple, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("fs3", "jobs.py", nestedTriple), parsers),
+    undefined,
+  );
+
+  // Unclosed brace inside f-string is ambiguous.
+  const unclosedBrace = 'msg = f"hello {name"\n    return sum(values)';
+  assert.equal(maskNonCodeLines(unclosedBrace, "python").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("fs4", "stats.py", unclosedBrace), parsers),
+    undefined,
+  );
+
+  // Simple non-nested f-string (like a logger call) remains safe and does not break valid exercises.
+  const simpleFString = [
+    '@router.post("/run", status_code=202)',
+    "def run():",
+    '    logger.info(f"starting {job.id}")',
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(simpleFString, "python").ambiguous, false);
+  const ok = buildFillCodeExercise(
+    ev("fs5", "jobs.py", simpleFString, 1, 4),
+    parsers,
+  );
+  assert.equal(ok?.variant, "job-202");
+});
+
+test("focusLine never falls back to unrelated evidence items or unrelated statements in content", () => {
+  // Unrelated evidence item must NOT be returned when focusLine hits an item with no pattern.
+  const items = [
+    ev("other", "b.py", "    return sum(xs)", 10, 15),
+    ev("target", "b.py", "const x = 1;\nconst y = 2;", 40, 41),
+  ];
+  assert.equal(
+    selectFillCodeExercise(items, parsers, "b.py", { focusLine: 40 }),
+    undefined,
+  );
+
+  // Single evidence item with focusLine outside its line range must return undefined.
+  assert.equal(
+    buildFillCodeExercise(
+      ev("s1", "a.ts", "  return label.trim().toLowerCase();", 10, 10),
+      parsers,
+      { focusLine: 50 },
+    ),
+    undefined,
+  );
+
+  // Single evidence item with multi-line content where focusLine points at an unrelated statement.
+  const multiLineSingle = [
+    "function normalize(label: string) {",
+    "  return label.trim().toLowerCase();",
+    "}",
+    "function unrelated() {",
+    "  const count = 1;",
+    "  return count;",
+    "}",
+  ].join("\n");
+  const singleEv = ev("ml1", "util.ts", multiLineSingle, 10, 16);
+  assert.equal(
+    buildFillCodeExercise(singleEv, parsers, { focusLine: 11 })?.variant,
+    "string-normalization",
+  );
+  assert.equal(
+    buildFillCodeExercise(singleEv, parsers, { focusLine: 15 }),
+    undefined,
+  );
+
+  // Multi-line exercise span (job-202) accepts focusLine on its decorator, def, or return line.
+  const jobEv = ev(
+    "jspan",
+    "jobs.py",
+    '@router.post("/run", status_code=202)\ndef run():\n    return Handle(job_id=job.id)\n\ndef unrelated():\n    return 1',
+    10,
+    15,
+  );
+  assert.equal(
+    buildFillCodeExercise(jobEv, parsers, { focusLine: 10 })?.variant,
+    "job-202",
+  );
+  assert.equal(
+    buildFillCodeExercise(jobEv, parsers, { focusLine: 11 })?.variant,
+    "job-202",
+  );
+  assert.equal(
+    buildFillCodeExercise(jobEv, parsers, { focusLine: 12 })?.variant,
+    "job-202",
+  );
+  assert.equal(
+    buildFillCodeExercise(jobEv, parsers, { focusLine: 15 }),
+    undefined,
+  );
+});
+
+test("claim-work rejects reassignment, tuple unpacking, for/with/del rebinding of locked variable", () => {
+  const cases = [
+    // Direct reassignment
+    'job = query.with_for_update().first()\njob = other_job\njob.status = "running"',
+    // Conditional reassignment
+    'job = query.with_for_update().first()\nif fallback:\n    job = other_job\njob.status = "running"',
+    // Tuple unpacking reassignment
+    'job = query.with_for_update().first()\na, job = get_pair()\njob.status = "running"',
+    // Annotated reassignment
+    'job = query.with_for_update().first()\njob: Job = other_job\njob.status = "running"',
+    // Chained reassignment
+    'job = query.with_for_update().first()\nother = job = get_next()\njob.status = "running"',
+    // for loop rebinding
+    'job = query.with_for_update().first()\nfor job in jobs:\n    pass\njob.status = "running"',
+    // with ... as rebinding
+    'job = query.with_for_update().first()\nwith get_job() as job:\n    pass\njob.status = "running"',
+    // del locked variable
+    'job = query.with_for_update().first()\ndel job\njob.status = "running"',
+    // walrus rebinding
+    'job = query.with_for_update().first()\nif (job := other_job):\n    pass\njob.status = "running"',
+  ];
+  for (let i = 0; i < cases.length; i++) {
+    assert.equal(
+      buildFillCodeExercise(
+        ev(`cw_rebind_${i}`, "worker.py", cases[i]),
+        parsers,
+      ),
+      undefined,
+      `Expected case ${i} to be rejected:\n${cases[i]}`,
+    );
+  }
+
+  // Non-rebinding operations (keyword arg, comparison, unrelated var, attribute write) stay allowed.
+  const validClaim = [
+    "job = query.with_for_update().first()",
+    "if job == None:",
+    "    return None",
+    "logger.info(job=job)",
+    "job.attempts += 1",
+    'job.status = "running"',
+  ].join("\n");
+  const ok = buildFillCodeExercise(
+    ev("cw_ok", "worker.py", validClaim, 30, 35),
+    parsers,
+  );
+  assert.equal(ok?.variant, "claim-work");
+  assert.equal(ok?.startLine, 35);
+});
+
+test("JS/TS lexer rejects ambiguous regex literals and JSX tags while allowing division", () => {
+  const regexQuote = [
+    "const re = /'/;",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(regexQuote, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rx1", "a.ts", regexQuote), parsers),
+    undefined,
+  );
+
+  const regexReturn = [
+    "const re = /foo/g;",
+    'if (typeof name !== "string") return res.sendStatus(400);',
+  ].join("\n");
+  assert.equal(maskNonCodeLines(regexReturn, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rx2", "a.ts", regexReturn), parsers),
+    undefined,
+  );
+
+  const jsxClosing = [
+    "const el = <div>It's fine</div>;",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(jsxClosing, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("jsx1", "a.tsx", jsxClosing), parsers),
+    undefined,
+  );
+
+  const jsxSelfClosing = [
+    'const el = <Input name="x" />;',
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(jsxSelfClosing, "javascript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("jsx2", "a.jsx", jsxSelfClosing), parsers),
+    undefined,
+  );
+
+  // Regular division operator is NOT flagged as a regex literal.
+  const division = [
+    "const ratio = total / count;",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(division, "typescript").ambiguous, false);
+  const ok = buildFillCodeExercise(
+    ev("div1", "a.ts", division, 10, 11),
+    parsers,
+  );
+  assert.equal(ok?.variant, "string-normalization");
+  assert.equal(ok?.startLine, 11);
+});
+
+test("re-review regressions: f-string backslash brace, claim-work multiline/match/import, if job: count = 1, implicit arrow, if-regex, unclosed JSX, HTTP202", () => {
+  // 1. Python f-string backslash before `{` must NOT swallow `{` and expose nested quoted code.
+  const fstringBackslashBrace = 'msg = f"\\{d["return sum(values)"]}"';
+  assert.equal(
+    maskNonCodeLines(fstringBackslashBrace, "python").ambiguous,
+    true,
+  );
+  assert.equal(
+    buildFillCodeExercise(ev("rr_fs1", "a.py", fstringBackslashBrace), parsers),
+    undefined,
+  );
+  const fstringTripleBackslash =
+    'msg = f"""\\{d["status_code=202"]}"""\ndef run():\n    return Handle(job_id=job.id)';
+  assert.equal(
+    maskNonCodeLines(fstringTripleBackslash, "python").ambiguous,
+    true,
+  );
+  assert.equal(
+    buildFillCodeExercise(
+      ev("rr_fs2", "jobs.py", fstringTripleBackslash),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // 2. claim-work rejects multiline unpacking, match/case bindings, and import rebinding.
+  const rebindCases = [
+    // Multiline tuple unpacking
+    'job = query.with_for_update().first()\n(\n    a,\n    job,\n) = get_pair()\njob.status = "running"',
+    // Backslash continuation unpacking
+    'job = query.with_for_update().first()\na, \\\n    job = get_pair()\njob.status = "running"',
+    // match / case simple binding
+    'job = query.with_for_update().first()\nmatch state:\n    case job:\n        pass\njob.status = "running"',
+    // match / case class pattern binding
+    'job = query.with_for_update().first()\nmatch state:\n    case Wrapper(item=job):\n        pass\njob.status = "running"',
+    // import / from import rebinding
+    'job = query.with_for_update().first()\nimport job\njob.status = "running"',
+    'job = query.with_for_update().first()\nfrom models import other as job\njob.status = "running"',
+  ];
+  for (let i = 0; i < rebindCases.length; i++) {
+    assert.equal(
+      buildFillCodeExercise(
+        ev(`rr_cw_bad_${i}`, "worker.py", rebindCases[i]),
+        parsers,
+      ),
+      undefined,
+      `Expected claim-work case ${i} to be rejected:\n${rebindCases[i]}`,
+    );
+  }
+
+  // And must NOT falsely reject `if job: count = 1`.
+  const validIfJobCount = [
+    "job = query.with_for_update().first()",
+    "if job: count = 1",
+    'job.status = "running"',
+  ].join("\n");
+  const okClaim = buildFillCodeExercise(
+    ev("rr_cw_ok", "worker.py", validIfJobCount, 50, 52),
+    parsers,
+  );
+  assert.equal(okClaim?.variant, "claim-work");
+  assert.equal(okClaim?.startLine, 52);
+
+  // 3. settings-gate rejects multiline implicit arrow inside try block.
+  const multilineImplicitArrow = [
+    "const { API_KEY, API_URL } = process.env;",
+    "if (!API_KEY || !API_URL) {",
+    '  return { status: "error" };',
+    "}",
+    "try {",
+    "  const run = async () =>",
+    "    await fetch(API_URL);",
+    "  return run;",
+    "}",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(
+      ev("rr_sg1", "send.ts", multilineImplicitArrow),
+      parsers,
+    ),
+    undefined,
+  );
+
+  // 4. JS regex literal after if-condition `)` is marked ambiguous.
+  const ifRegex = [
+    "if (cond) /foo/.test(x);",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(ifRegex, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_rx1", "a.ts", ifRegex), parsers),
+    undefined,
+  );
+
+  // 5. Unclosed JSX open tag with paired apostrophes is marked ambiguous.
+  const unclosedJsx = [
+    "const el = <div title=\"a\">It's fine and don't worry",
+    "return label.trim().toLowerCase();",
+  ].join("\n");
+  assert.equal(maskNonCodeLines(unclosedJsx, "typescript").ambiguous, true);
+  assert.equal(
+    buildFillCodeExercise(ev("rr_jsx1", "a.tsx", unclosedJsx), parsers),
+    undefined,
+  );
+
+  // 6. job-202 summary `HTTP202` leaks answer and must be rejected.
+  const http202Summary = [
+    '@router.post("/run", status_code=202, summary="HTTP202")',
+    "def run():",
+    "    return Handle(job_id=job.id)",
+  ].join("\n");
+  assert.equal(
+    buildFillCodeExercise(ev("rr_j1", "jobs.py", http202Summary), parsers),
+    undefined,
+  );
+});

@@ -56,7 +56,7 @@ export function PersonalTeacher({
   });
   return (
     <details className="fg-teacher">
-      <summary>Ask the field guide</summary>
+      <summary>Ask about this section</summary>
       <div>
         <p>
           Exploring <strong>{subject}</strong>
