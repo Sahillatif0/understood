@@ -1391,11 +1391,11 @@ function FirstUseCommitHistory({
           className="fg-commit-sha-form"
           onSubmit={(event) => {
             event.preventDefault();
-            const trimmed = manualSha.trim().toLowerCase();
-            if (/^[0-9a-f]{40}$/.test(trimmed)) {
+            const trimmed = manualSha.trim();
+            if (trimmed && !/\s/.test(trimmed)) {
               indexCommit.mutate(trimmed);
             } else {
-              setJobMessage("Enter a full 40-character commit SHA.");
+              setJobMessage("Enter a commit SHA, branch name, or tag.");
             }
           }}
         >
@@ -1404,9 +1404,9 @@ function FirstUseCommitHistory({
             className="action"
             value={manualSha}
             onChange={(event) => setManualSha(event.target.value)}
-            placeholder="Paste 40-char commit SHA…"
-            aria-label="Commit SHA to index"
-            maxLength={40}
+            placeholder="Paste commit SHA or branch…"
+            aria-label="Commit SHA or branch to index"
+            maxLength={200}
             disabled={busy}
           />
           <button
@@ -1414,7 +1414,7 @@ function FirstUseCommitHistory({
             className="action"
             disabled={busy || !manualSha.trim()}
           >
-            Index SHA
+            Index ref
           </button>
         </form>
       </div>
