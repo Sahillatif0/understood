@@ -13,11 +13,11 @@ from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
     configured_embedder,
-    configured_generator,
     configured_v3_generator,
     provider_settings,
     v3_provider_identity,
 )
+from app.intelligence.runner import upsert_briefing
 from app.investigation.service import Investigation, investigate
 from app.learning.grounded import digest
 from app.repositories.routes import get_version
@@ -300,7 +300,7 @@ def ask_source(
     )
     answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
     if key and answer.mode == "generated" and answer.claims:
-        db.add(Briefing(version_id=version_id, key=key, document=answer.model_dump(mode="json")))
+        upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
     return answer
 
 
@@ -310,5 +310,5 @@ def investigate_source(
 ) -> Investigation:
     get_version(db, repository_id, version_id)
     return investigate(
-        db, version_id, request.question, configured_generator(), configured_embedder()
+        db, version_id, request.question, configured_v3_generator(), configured_embedder()
     )

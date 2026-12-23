@@ -47,8 +47,9 @@ from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
     ProviderUnavailable,
     automatic_generation_allowed,
-    configured_generator,
+    configured_v3_generator,
     provider_settings,
+    v3_provider_identity,
 )
 from app.intelligence.runtime_guide import extract_runtime_guide
 from app.intelligence.screen_observations import route_screens
@@ -605,7 +606,7 @@ class OverviewText(BaseModel):
 def _generate[T: BaseModel](model: type[T], instructions: str, evidence: dict) -> T | None:
     if not automatic_generation_allowed.get():
         return None
-    generator = configured_generator()
+    generator = configured_v3_generator()
     if generator:
         try:
             answer = generator.generate_structured(
@@ -673,11 +674,10 @@ def _project(db: Database, version_id: UUID) -> Project:
 def _mode() -> str:
     if not automatic_generation_allowed.get():
         return "source"
-    generator = configured_generator()
-    if generator is None:
+    if configured_v3_generator() is None:
         return "source"
-    settings = generator.settings
-    return sha256(f"{settings.model_base_url}:{settings.chat_model}".encode()).hexdigest()[:12]
+    provider, model, endpoint = v3_provider_identity(provider_settings())
+    return sha256(f"{provider}:{endpoint}:{model}".encode()).hexdigest()[:12]
 
 
 def project_document(db: Database, version_id: UUID) -> Project:

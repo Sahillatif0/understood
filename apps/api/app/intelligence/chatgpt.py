@@ -319,14 +319,32 @@ def _access_token(client: httpx.Client) -> str:
         raise ProviderUnavailable("The local ChatGPT session is busy.") from exc
 
 
-def _models(client: httpx.Client, token: str) -> dict[str, str]:
+MODEL_CACHE_TTL_SECONDS = 900.0
+_model_cache: dict[str, tuple[float, dict[str, str]]] = {}
+
+
+def clear_model_cache() -> None:
+    _model_cache.clear()
+
+
+def _models(client: httpx.Client, token: str, *, use_cache: bool = False) -> dict[str, str]:
+    cache_key = sha256(token.encode()).hexdigest()
+    if use_cache:
+        cached = _model_cache.get(cache_key)
+        if cached is not None and cached[0] > monotonic():
+            return cached[1]
     response = client.get(API + "/models", headers={"Authorization": f"Bearer {token}"})
     _check(response)
-    return {
+    models = {
         item["slug"]: item["display_name"]
         for item in response.json()["models"]
         if item.get("visibility") == "list"
     }
+    if use_cache:
+        if len(_model_cache) >= 16:
+            _model_cache.clear()
+        _model_cache[cache_key] = (monotonic() + MODEL_CACHE_TTL_SECONDS, models)
+    return models
 
 
 def _events(lines, deadline: float, diagnostics=None):
@@ -416,7 +434,11 @@ class ChatGPTResponses:
         try:
             with httpx.Client(timeout=30, trust_env=False) as client:
                 token = _access_token(client)
-                if self.model not in _models(client, token):
+                catalog = _models(client, token, use_cache=True)
+                if self.model not in catalog:
+                    # Refresh once on a miss so newly enabled models are visible immediately.
+                    catalog = _models(client, token, use_cache=False)
+                if self.model not in catalog:
                     raise ProviderUnavailable(
                         "The selected model is absent from the ChatGPT catalog."
                     )

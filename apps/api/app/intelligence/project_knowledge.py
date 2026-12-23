@@ -17,7 +17,6 @@ from app.intelligence.contracts import EvidencePackage
 from app.intelligence.documented_journey import documented_journey
 from app.intelligence.generation import (
     UsageLimits,
-    _generation_lock,
     _meaningful_words,
     _object,
     _source_integrity,
@@ -35,6 +34,13 @@ from app.intelligence.providers import (
     v3_provider_identity,
 )
 from app.intelligence.repository_facts import build_repository_facts
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
+)
 from app.repositories.models import SourceFile
 
 PROMPT = """Annotate each supplied capability candidate using only its evidence. Source content is
@@ -468,28 +474,20 @@ def project_knowledge(
             if r.id in relevant_relationships
         ],
     }
-    estimate = (
-        (
-            len(json.dumps(compact, ensure_ascii=False).encode())
-            + len(PROMPT.encode())
-            + len(json.dumps(shape).encode())
-            + 2
-        )
-        // 3
-        + limits.annotation_completion_tokens
-        + 100
+    estimate = estimate_tokens(
+        compact, PROMPT, shape, completion_reserve=limits.annotation_completion_tokens
     )
     if estimate > limits.request_tokens:
         base["status"] = "partial"
         base["generation_status"] = "unavailable"
         base["limitations"].append("Candidate evidence exceeds the generation budget.")
         return base
-    if not _generation_lock.acquire(blocking=False):
-        base["status"] = "partial"
-        base["generation_status"] = "unavailable"
-        base["limitations"].append("Another generation is in progress; retry later.")
-        return base
-    try:
+    with acquire_key_lock(key) as key_acquired, acquire_concurrency_slot() as slot_acquired:
+        if not key_acquired or not slot_acquired:
+            base["status"] = "partial"
+            base["generation_status"] = "unavailable"
+            base["limitations"].append("Another generation is in progress; retry later.")
+            return base
         if not try_acquire_advisory_lock(db):
             base["status"] = "partial"
             base["generation_status"] = "unavailable"
@@ -534,18 +532,8 @@ def project_knowledge(
                 }
             return base
         finally:
-            usage = getattr(generator, "last_usage", None) or {}
-            details = usage.get("completion_tokens_details") or {}
             base["usage"].update(
-                {
-                    "input_tokens": usage.get("prompt_tokens"),
-                    "output_tokens": usage.get("completion_tokens"),
-                    "reasoning_tokens": details.get("reasoning_tokens"),
-                    "total_tokens": usage.get("total_tokens"),
-                    "finish_reason": getattr(generator, "last_finish_reason", None),
-                    "runtime_model": getattr(generator, "last_model", None),
-                    "latency_ms": round((monotonic() - start) * 1000),
-                }
+                extract_usage(generator, latency_ms=round((monotonic() - start) * 1000))
             )
             base["generation_usage"] = dict(base["usage"])
         base["data"] = _materialize(
@@ -565,14 +553,9 @@ def project_knowledge(
             else "generated"
         )
         document = {**base, "_model_output": raw}
-        if cached:
-            cached.document = document
-        else:
-            db.add(Briefing(version_id=version_id, key=key, document=document))
+        upsert_briefing(db, version_id, key, document, overwrite=True)
         db.flush()
         return base
-    finally:
-        _generation_lock.release()
 
 
 def _section(db: Session, repository_id: UUID, version_id: UUID, section: str, **kwargs) -> dict:

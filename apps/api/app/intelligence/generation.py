@@ -26,6 +26,13 @@ from app.intelligence.providers import (
     provider_settings,
     v3_provider_identity,
 )
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
+)
 from app.repositories.models import RepositoryVersion, SourceFile
 
 PROMPT = (
@@ -501,25 +508,15 @@ def trace_feature(
         "aspects": [aspect.model_dump() for aspect in package.aspects],
         "missing_evidence": package.missing_evidence,
     }
-    estimate = (
-        (
-            len(json.dumps(compact, ensure_ascii=False).encode())
-            + len(PROMPT.encode())
-            + len(json.dumps(schema).encode())
-            + 2
-        )
-        // 3
-        + 1800
-        + 100
-    )
+    estimate = estimate_tokens(compact, PROMPT, schema, completion_reserve=1800)
     if estimate > limits.request_tokens:
         base["status"] = "partial"
         base["limitations"].append("Compiled evidence exceeds the generation request budget.")
         return base
-    if not _generation_lock.acquire(blocking=False):
-        base["limitations"].append("Another generation is in progress; retry later.")
-        return base
-    try:
+    with acquire_key_lock(key) as key_acquired, acquire_concurrency_slot() as slot_acquired:
+        if not key_acquired or not slot_acquired:
+            base["limitations"].append("Another generation is in progress; retry later.")
+            return base
         if not try_acquire_advisory_lock(db):
             base["limitations"].append("Another generation is in progress; retry later.")
             return base
@@ -555,19 +552,13 @@ def trace_feature(
             )
             return base
         finally:
-            usage = getattr(generator, "last_usage", None) or {}
-            details = usage.get("completion_tokens_details") or {}
+            base["usage"].update(
+                extract_usage(generator, latency_ms=round((monotonic() - start) * 1000))
+            )
             base["usage"].update(
                 {
-                    "input_tokens": usage.get("prompt_tokens"),
-                    "output_tokens": usage.get("completion_tokens"),
-                    "total_tokens": usage.get("total_tokens"),
-                    "reasoning_tokens": details.get("reasoning_tokens"),
-                    "finish_reason": getattr(generator, "last_finish_reason", None),
-                    "runtime_model": getattr(generator, "last_model", None),
                     "stream_diagnostics": getattr(generator, "last_diagnostics", None),
                     "validation": "failed" if base["status"] == "failed" else "passed",
-                    "latency_ms": round((monotonic() - start) * 1000),
                 }
             )
         base["data"] = parsed.model_dump(mode="json")
@@ -578,11 +569,6 @@ def trace_feature(
             base["limitations"].append(
                 "Some important behavior aspects are uncertain or uncovered."
             )
-        if cached:
-            cached.document = dict(base)
-        else:
-            db.add(Briefing(version_id=version_id, key=key, document=dict(base)))
+        upsert_briefing(db, version_id, key, dict(base), overwrite=True)
         db.flush()
         return base
-    finally:
-        _generation_lock.release()

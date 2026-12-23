@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.experience.models import Briefing
 from app.ingestion.inventory import snapshot_inventory
-from app.intelligence.generation import UsageLimits, _generation_lock, _object, _validate_schema
+from app.intelligence.generation import UsageLimits, _object, _validate_schema
 from app.intelligence.generation_budget import (
     reserve_daily_budget,
     try_acquire_advisory_lock,
@@ -24,6 +24,13 @@ from app.intelligence.providers import (
     configured_v3_generator,
     provider_settings,
     v3_provider_identity,
+)
+from app.intelligence.runner import (
+    acquire_concurrency_slot,
+    acquire_key_lock,
+    estimate_tokens,
+    extract_usage,
+    upsert_briefing,
 )
 from app.intelligence.teaching import filter_lesson
 from app.learning.models import Concept, ConceptEvidence
@@ -496,10 +503,10 @@ def explain_changes(db, target, comparison, *, generate=False, generator=None):
         answer["status"] = "not_applicable"
         return comparison
     _validate_schema(schema)
-    if not _generation_lock.acquire(blocking=False):
-        answer["limitations"].append("Another generation is in progress.")
-        return comparison
-    try:
+    with acquire_key_lock(key) as key_acquired, acquire_concurrency_slot() as slot_acquired:
+        if not key_acquired or not slot_acquired:
+            answer["limitations"].append("Another generation is in progress.")
+            return comparison
         if not try_acquire_advisory_lock(db):
             answer["limitations"].append("Another generation is in progress.")
             return comparison
@@ -535,19 +542,10 @@ def explain_changes(db, target, comparison, *, generate=False, generator=None):
                 answer["limitations"].append("The response did not pass structured validation.")
             return comparison
         finally:
-            usage = getattr(generator, "last_usage", None) or {}
             answer["usage"].update(
-                input_tokens=usage.get("prompt_tokens"),
-                output_tokens=usage.get("completion_tokens"),
-                total_tokens=usage.get("total_tokens"),
-                reasoning_tokens=(usage.get("completion_tokens_details") or {}).get(
-                    "reasoning_tokens"
-                ),
-                runtime_model=getattr(generator, "last_model", None),
-                finish_reason=getattr(generator, "last_finish_reason", None),
-                stream_diagnostics=getattr(generator, "last_diagnostics", None),
-                latency_ms=round((monotonic() - started) * 1000),
+                extract_usage(generator, latency_ms=round((monotonic() - started) * 1000))
             )
+            answer["usage"]["stream_diagnostics"] = getattr(generator, "last_diagnostics", None)
         if invalid:
             answer["limitations"].append(
                 "Some annotations were omitted or failed citation validation."
@@ -561,16 +559,10 @@ def explain_changes(db, target, comparison, *, generate=False, generator=None):
             ("partial" if answer["limitations"] else "generated") if annotations else "failed"
         )
         if annotations:
-            db.add(Briefing(version_id=target.id, key=key, document=dict(answer)))
+            upsert_briefing(db, target.id, key, dict(answer))
             db.flush()
         return comparison
-    finally:
-        _generation_lock.release()
 
 
 def _request_estimate(payload, schema):
-    return (
-        len(json.dumps(payload, ensure_ascii=False).encode())
-        + len(PROMPT.encode())
-        + len(json.dumps(schema).encode())
-    ) // 3 + 1900
+    return estimate_tokens(payload, PROMPT, schema, completion_reserve=1800)
