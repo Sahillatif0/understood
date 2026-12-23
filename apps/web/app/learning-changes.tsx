@@ -3,10 +3,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { api, revisionLabel, type Version } from "./api";
+import {
+  type Annotation,
+  type ChangeGroup,
+  type Citation,
+  detectChangeBehavior as detectBehavior,
+  fileBasename,
+  formatCommitDate,
+  changeGroupTitle as groupTitle,
+  KIND_LABELS,
+  matchesStudyFilter,
+  resolveEffectiveStudyFilter,
+  type StudyFilter,
+} from "./change-helpers";
 import type { LessonFocus } from "./contextual-lesson";
 import { useDepth } from "./depth-context";
 import { useDevelopment } from "./development";
-import { filterChange } from "./source-behavior";
 import { SourcePreview } from "./source-preview";
 import {
   type Depth,
@@ -19,51 +31,13 @@ import {
 } from "./teaching";
 import "./learning-changes.css";
 
-type Citation = {
-  id: string;
-  side: "before" | "after";
-  path: string;
-  version_id: string;
-  start_line: number;
-  end_line: number;
-  content: string;
+export {
+  fileBasename,
+  formatCommitDate,
+  groupTitle,
+  matchesStudyFilter,
+  resolveEffectiveStudyFilter,
 };
-
-type Capability = {
-  id: string;
-  side: "before" | "after";
-  responsibility: string;
-};
-
-type Annotation = {
-  what_changed: string;
-  before: string;
-  after: string;
-  implementation: string;
-  significance: string;
-  uncertainty: string;
-  before_ids: string[];
-  after_ids: string[];
-};
-
-type ChangeGroup = {
-  teaching?: FilterLesson;
-  id: string;
-  title: string;
-  kind: string;
-  paths: Record<string, string>;
-  symbols: Record<string, [string, string][]>;
-  routes: Record<string, [string, string, string][]>;
-  capability_changes?: string[];
-  dependency_changes: number;
-  capabilities: Capability[];
-  concepts: { id: string; name: string; evidence_id: string; line?: number }[];
-  diffs: Record<string, { text: string; truncated: boolean }>;
-  evidence: Citation[];
-  limitations: string[];
-};
-
-type StudyFilter = "all" | "lessons" | "concepts" | "behavior" | "tests";
 
 export function askableChangeEvidence(
   evidence: Citation[],
@@ -121,36 +95,11 @@ export type LearningChangesProps = {
   openLearningPath?: () => void;
 };
 
-const KIND_LABELS: Record<string, string> = {
-  new: "New interface",
-  modified: "Modified implementation",
-  removed: "Removed interface",
-  refactor: "Source cleanup",
-  architecture: "Architecture & dependencies",
-  tests: "Tests",
-  support: "Supporting changes",
-  unmapped: "Implementation changes",
-};
-
-const BEHAVIOR_KINDS = new Set(["new", "modified", "removed", "architecture"]);
-
-export function fileBasename(path: string): string {
-  const parts = path.split(/[/\\]/);
-  return parts[parts.length - 1] || path;
-}
-
 export function resolveEffectiveBaseline(
   baselineId: string,
   effectiveTarget: string,
 ): string {
   return baselineId && baselineId !== effectiveTarget ? baselineId : "";
-}
-
-export function resolveEffectiveStudyFilter(
-  filter: StudyFilter,
-  counts: Record<StudyFilter, number>,
-): StudyFilter {
-  return filter === "all" || counts[filter] > 0 ? filter : "all";
 }
 
 export function citationVersionForFile(
@@ -178,16 +127,6 @@ export function resolveConceptEvidence(
     if (match) return match;
   }
   return undefined;
-}
-
-export function formatCommitDate(value: string | null): string | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(parsed);
 }
 
 export function buildDepthDescription(depth: Depth): string {
@@ -349,26 +288,6 @@ export function summarizeGroupAtDepth(
   };
 }
 
-function detectBehavior(group: ChangeGroup) {
-  for (const [path, diff] of Object.entries(group.diffs)) {
-    if (diff.truncated || !path.endsWith(".py")) continue;
-    const detected = filterChange(diff.text);
-    if (detected) return { ...detected, path };
-  }
-  return undefined;
-}
-
-export function groupTitle(
-  group: ChangeGroup,
-  behavior?: ReturnType<typeof detectBehavior>,
-) {
-  if (behavior) return behavior.title;
-  if (group.title !== "Other implementation changes") return group.title;
-  const files = Object.keys(group.paths);
-  if (files.length === 1) return `Changes in ${fileBasename(files[0])}`;
-  return "Source changes";
-}
-
 export function groupMetadataSummary(group: ChangeGroup): string {
   const symbols = Object.entries(group.symbols).flatMap(([kind, entries]) =>
     entries.map(([, name]) => ({ kind, name })),
@@ -390,17 +309,6 @@ export function groupMetadataSummary(group: ChangeGroup): string {
   if (files.length === 0)
     return "Indexed change group with no listed file paths.";
   return `${files.length} changed ${files.length === 1 ? "file" : "files"} in indexed source.`;
-}
-
-export function matchesStudyFilter(
-  group: ChangeGroup,
-  filter: StudyFilter,
-): boolean {
-  if (filter === "all") return true;
-  if (filter === "lessons") return Boolean(group.teaching);
-  if (filter === "concepts") return group.concepts.length > 0;
-  if (filter === "behavior") return BEHAVIOR_KINDS.has(group.kind);
-  return group.kind === "tests" || group.kind === "support";
 }
 
 export function formatGenerationNote(

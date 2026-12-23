@@ -53,7 +53,7 @@ const { resolveLessonSource } = await import(
 const { askableChangeEvidence } = await import(
   loadExportedHelpers(
     "../app/learning-changes.tsx",
-    new Set(["Citation", "askableChangeEvidence"]),
+    new Set(["askableChangeEvidence"]),
   )
 );
 

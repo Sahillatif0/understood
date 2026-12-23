@@ -3,11 +3,24 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 
-// Transpile pure helper exports from learning-changes.tsx for Node testing.
+// Transpile pure helper exports from change-helpers.ts and learning-changes.tsx.
+const helpersSource = readFileSync(
+  new URL("../app/change-helpers.ts", import.meta.url),
+  "utf8",
+);
 const source = readFileSync(
   new URL("../app/learning-changes.tsx", import.meta.url),
   "utf8",
 );
+const transpiledHelpers = ts
+  .transpileModule(helpersSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+    },
+  })
+  .outputText.replace(/import\s+[^;]+;\s*/g, "")
+  .replace(/export\s+/g, "");
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.ESNext,
@@ -38,6 +51,9 @@ const lessonFinished = () => false;
 const _jsx = (t, p) => ({ t, p });
 const _jsxs = _jsx;
 const _Fragment = Symbol("Fragment");
+${transpiledHelpers}
+const detectBehavior = detectChangeBehavior;
+const groupTitle = changeGroupTitle;
 `;
 const dataUrl = `data:text/javascript;base64,${Buffer.from(preamble + testSafeOutput).toString("base64")}`;
 const {
