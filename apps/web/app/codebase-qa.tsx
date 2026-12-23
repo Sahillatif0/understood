@@ -530,6 +530,42 @@ export function CodebaseQA({
           <div className="ask-answer whitespace-pre-wrap text-sm leading-relaxed">
             {answer}
           </div>
+          {turn.response.teaching &&
+            turn.response.teaching.length > 0 &&
+            turn.response.claims && (
+              <QuestionTeaching
+                blocks={turn.response.teaching}
+                claims={turn.response.claims}
+                references={turn.response.citations}
+                uncertainties={turn.response.uncertainties ?? []}
+                visual={turn.response.visual}
+                base={
+                  original
+                    ? current
+                      ? base
+                      : `/repositories/${repoId}/versions/${original.id}`
+                    : base
+                }
+                identity={`${tab}:${turn.id}`}
+                initialDepth={turn.depth ?? depth}
+                open={(path, line, opener) => {
+                  const citation = turn.response.citations.find(
+                    (ref) => ref.path === path && ref.start_line === line,
+                  );
+                  if (citation && original) {
+                    setLastSource({ turnId: turn.id, citation });
+                    if (tab === "ask" && turn.id === thread[0]?.id)
+                      rememberSource(turn.id, citation);
+                    setEvidence({
+                      turnId: turn.id,
+                      versionId: original.id,
+                      citation,
+                      opener,
+                    });
+                  }
+                }}
+              />
+            )}
           <AnswerEvidence response={turn.response} />
           {original && <CallLinks response={turn.response} inspect={inspect} />}
           {original && citations.length > 0 && (
@@ -1054,36 +1090,6 @@ export function CodebaseQA({
                   </p>
                 )}
                 {renderAnswer(turn, "ask", version)}
-                {turn.response.teaching &&
-                  turn.response.teaching.length > 0 &&
-                  turn.response.claims && (
-                    <QuestionTeaching
-                      blocks={turn.response.teaching}
-                      claims={turn.response.claims}
-                      references={turn.response.citations}
-                      uncertainties={turn.response.uncertainties ?? []}
-                      visual={turn.response.visual}
-                      base={base}
-                      identity={turn.id}
-                      initialDepth={turn.depth ?? depth}
-                      open={(path, line, opener) => {
-                        const citation = turn.response.citations.find(
-                          (ref) => ref.path === path && ref.start_line === line,
-                        );
-                        if (citation) {
-                          setLastSource({ turnId: turn.id, citation });
-                          if (turn.id === thread[0]?.id)
-                            rememberSource(turn.id, citation);
-                          setEvidence({
-                            turnId: turn.id,
-                            versionId: version.id,
-                            citation,
-                            opener,
-                          });
-                        }
-                      }}
-                    />
-                  )}
               </article>
             );
           })}
