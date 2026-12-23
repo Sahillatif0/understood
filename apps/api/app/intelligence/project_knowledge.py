@@ -378,8 +378,14 @@ def project_knowledge(
                 checked, issues = validate_annotations(
                     saved["_model_output"], package, facts, selected_ids
                 )
-            except (KeyError, ValueError, ValidationError, TypeError):
-                pass
+            except (KeyError, ValueError, ValidationError, TypeError) as exc:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "Discarding invalid cached project knowledge for version %s: %s",
+                    version_id,
+                    type(exc).__name__,
+                )
             else:
                 saved["data"] = _materialize(
                     facts, checked, issues, package.repository_summary, purpose, journey
