@@ -184,9 +184,8 @@ def _unsupported_assessment_detail(session: Session, body: AssessmentRequest) ->
         )
         if source_file is None:
             return f"Path '{body.path}' was not found in this repository version."
-        if (
-            source_file.language not in SUPPORTED_SOURCE_LANGUAGES
-            and not is_manifest_source(source_file.path, source_file.language)
+        if source_file.language not in SUPPORTED_SOURCE_LANGUAGES and not is_manifest_source(
+            source_file.path, source_file.language
         ):
             return (
                 f"Language '{source_file.language}' in '{body.path}' is not supported for "

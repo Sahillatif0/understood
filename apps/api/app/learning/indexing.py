@@ -201,9 +201,7 @@ def extract_concepts(snapshot: Snapshot, projection: Projection) -> tuple[Eviden
             )
 
     return tuple(
-        item
-        for topic in TAXONOMY
-        for item in _ranked_evidence(evidence[topic.id].values())
+        item for topic in TAXONOMY for item in _ranked_evidence(evidence[topic.id].values())
     )
 
 

@@ -522,8 +522,7 @@ def configured_openai_model():
     key = settings.chat_api_key or settings.model_api_key
     endpoint = urlsplit(url)
     if (
-        endpoint.scheme != "https"
-        and endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}
+        endpoint.scheme != "https" and endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}
     ) or not settings.chat_model:
         raise ProviderUnavailable("No OpenAI-compatible model is configured for experiments.")
     api_key = key.get_secret_value() if key else "local"

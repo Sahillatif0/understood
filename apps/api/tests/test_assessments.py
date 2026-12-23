@@ -1047,12 +1047,7 @@ def test_router_aliases_long_decorators_and_single_line_manifest() -> None:
     single_line_pkg = SourceFile(
         path="package.json",
         language="json",
-        text=(
-            "{\n"
-            '  "name": "react-app",\n'
-            '  "dependencies": { "react": "^19.0.0" }\n'
-            "}\n"
-        ),
+        text=('{\n  "name": "react-app",\n  "dependencies": { "react": "^19.0.0" }\n}\n'),
     )
     pkg_drafts = source_drafts(single_line_pkg, "explain", "easy")
     assert len(pkg_drafts) == 1

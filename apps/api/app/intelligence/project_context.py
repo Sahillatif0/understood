@@ -163,9 +163,7 @@ def compile_project_context(
     ):
         matches = [f for f in files if role in roles[f.path] and f not in ordered]
         # Distribute representative files across directories and keep static assets last.
-        matches.sort(
-            key=lambda f: (bool(_STATIC_ASSET.search(f.path)), f.path.count("/"), f.path)
-        )
+        matches.sort(key=lambda f: (bool(_STATIC_ASSET.search(f.path)), f.path.count("/"), f.path))
         ordered.extend(
             matches[
                 : 4

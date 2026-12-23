@@ -110,7 +110,7 @@ def test_prediction_pilot_uses_matched_inputs_without_rubric(monkeypatch, case_i
         lambda **options: real_client(transport=httpx.MockTransport(fake_transport), **options),
     )
     monkeypatch.setattr(chatgpt, "_access_token", lambda _: "test-only")
-    monkeypatch.setattr(chatgpt, "_models", lambda *_: {"gpt-6.1-terra"})
+    monkeypatch.setattr(chatgpt, "_models", lambda *_args, **_kwargs: {"gpt-6.1-terra"})
     groq = OpenAICompatible(
         ProviderSettings(
             _env_file=None,

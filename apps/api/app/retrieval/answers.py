@@ -380,6 +380,7 @@ def answer_question(
                 director=director,
                 short_references=short_references,
             )
+
             def _extract_core(response_obj):
                 opt = response_obj.get("teaching", []) if isinstance(response_obj, dict) else []
                 opt_fields = DIRECTED_VISUAL_FIELDS if director else frozenset()

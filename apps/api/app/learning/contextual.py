@@ -1121,9 +1121,7 @@ def knowledge_activity(db, version):
     else:
         event_query = select(LearningEvent).where(LearningEvent.version_id == version.id)
     events = list(
-        db.scalars(
-            event_query.order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc())
-        )
+        db.scalars(event_query.order_by(LearningEvent.created_at.desc(), LearningEvent.id.desc()))
     )
     concepts = {item.concept_id for item in events}
     current = set(

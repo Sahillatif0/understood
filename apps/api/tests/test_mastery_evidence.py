@@ -37,6 +37,7 @@ from app.repositories.models import Repository, RepositoryVersion, SourceFile, W
 def _compile_jsonb_sqlite(_type, _compiler, **_kw):
     return "JSON"
 
+
 BASE_TIME = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
 
@@ -562,9 +563,7 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         session.flush()
 
         # Check historical snapshot v1: only att1_v1 is visible.
-        v1_reports = concept_progress_for_version(
-            session, v1, now=BASE_TIME + timedelta(hours=45)
-        )
+        v1_reports = concept_progress_for_version(session, v1, now=BASE_TIME + timedelta(hours=45))
         assert len(v1_reports) == 1
         r1 = v1_reports[0]
         assert r1.is_historical_snapshot is True
@@ -577,9 +576,7 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         assert any("Historical snapshot excludes" in msg for msg in r1.limitations)
 
         # Check latest snapshot v2: all attempts + summary visible, meets criteria!
-        v2_reports = concept_progress_for_version(
-            session, v2, now=BASE_TIME + timedelta(hours=45)
-        )
+        v2_reports = concept_progress_for_version(session, v2, now=BASE_TIME + timedelta(hours=45))
         assert len(v2_reports) == 1
         r2 = v2_reports[0]
         assert r2.is_historical_snapshot is False
@@ -600,16 +597,13 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         app.dependency_overrides[db_session] = _override_db
         client = TestClient(app)
 
-        res_v1 = client.get(
-            f"/api/v1/repositories/{repo.id}/versions/{v1.id}/mastery-evidence"
-        )
+        res_v1 = client.get(f"/api/v1/repositories/{repo.id}/versions/{v1.id}/mastery-evidence")
         assert res_v1.status_code == 200
         body_v1 = res_v1.json()
         assert body_v1["is_historical_snapshot"] is True
         assert body_v1["criteria_policy"]["note"] == CRITERIA_POLICY_NOTE
         assert (
-            "not proof or a guarantee of true understanding"
-            in body_v1["criteria_policy"]["note"]
+            "not proof or a guarantee of true understanding" in body_v1["criteria_policy"]["note"]
         )
         assert body_v1["items"][0]["evidence"]["assessment_attempts"] == 1
 

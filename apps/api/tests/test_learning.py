@@ -428,6 +428,9 @@ def test_knowledge_activity_preserves_progress_beyond_300_events():
         )
         db.add(version)
         db.flush()
+        from app.learning.indexing import persist_concepts
+
+        persist_concepts(db, version.id, ())
         db.add(
             ConceptEvidence(
                 version_id=version.id,
@@ -509,6 +512,9 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
         )
         db.add_all([older, current, future])
         db.flush()
+        from app.learning.indexing import persist_concepts
+
+        persist_concepts(db, current.id, ())
 
         def add_evidence(ver, concept_id, path, line):
             db.add(
@@ -545,7 +551,7 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
                     version_id=older.id,
                     concept_id="classes",
                     kind="explored",
-                    created_at=base - timedelta(minutes=50),
+                    created_at=base - timedelta(minutes=90),
                     details={},
                 ),
                 # Latest explored event for classes with focus/depth
@@ -590,7 +596,7 @@ def test_knowledge_activity_tracks_recently_explored_with_snapshot_scoping_and_f
                     version_id=older.id,
                     concept_id="exceptions",
                     kind="explored",
-                    created_at=base - timedelta(minutes=2),
+                    created_at=base - timedelta(minutes=70),
                     details={},
                 ),
                 # decorators was explored in a future snapshot
@@ -664,6 +670,9 @@ def test_contextual_activity_updates_explored_timestamp_and_focus_without_duplic
         )
         db.add(version)
         db.flush()
+        from app.learning.indexing import persist_concepts
+
+        persist_concepts(db, version.id, ())
         db.add_all(
             [
                 ConceptEvidence(

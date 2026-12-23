@@ -705,7 +705,7 @@ export function CodebaseQA({
     const latestLessonScope = latest?.lessonScope;
     const selectedMode = latestLessonScope
       ? latestLessonScope.mode
-      : latest?.scopeChoice?.turnId === recent?.id
+      : latest?.scopeChoice && recent && latest.scopeChoice.turnId === recent.id
         ? latest.scopeChoice.mode
         : sourceMode;
     const selectedSource = latestLessonScope?.source ?? activeSource;

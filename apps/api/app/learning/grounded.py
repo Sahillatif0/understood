@@ -95,7 +95,9 @@ def structured_learning(
                     except (KeyError, ValueError, ValidationError):
                         continue
                     result.update(
-                        value, data=data, cached=True,
+                        value,
+                        data=data,
+                        cached=True,
                         usage={"requests": 0, "provider": provider, "model": model},
                     )
                     return True

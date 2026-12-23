@@ -239,45 +239,35 @@ def test_ignores_comments_docstrings_and_string_literals():
         ),
         # Nested function (sum_return).
         (
-            "def outer():\n"
-            "    def inner(items):\n"
-            "        return sum(items)\n"
-            "    return inner\n",
+            "def outer():\n    def inner(items):\n        return sum(items)\n    return inner\n",
             "functions",
             3,
             3,
         ),
         # Class method.
         (
-            "class Cart:\n"
-            "    def total(self, items):\n"
-            "        return sum(items)\n",
+            "class Cart:\n    def total(self, items):\n        return sum(items)\n",
             "functions",
             3,
             3,
         ),
         # Decorated function.
         (
-            "@cache\n"
-            "def total(items):\n"
-            "    return sum(items)\n",
+            "@cache\ndef total(items):\n    return sum(items)\n",
             "functions",
             3,
             3,
         ),
         # Async function.
         (
-            "async def total(items):\n"
-            "    return sum(items)\n",
+            "async def total(items):\n    return sum(items)\n",
             "functions",
             2,
             2,
         ),
         # Global / nonlocal / yield escape.
         (
-            "def active(items):\n"
-            "    global flag\n"
-            "    return [i for i in items if i.active]\n",
+            "def active(items):\n    global flag\n    return [i for i in items if i.active]\n",
             "comprehensions",
             3,
             3,
@@ -344,19 +334,14 @@ def test_rejects_nested_decorated_async_and_ambiguous_scopes(
         ),
         # Sum return with early conditional return.
         (
-            "def total(items):\n"
-            "    if not items:\n"
-            "        return 0\n"
-            "    return sum(items)\n",
+            "def total(items):\n    if not items:\n        return 0\n    return sum(items)\n",
             "functions",
             4,
             4,
         ),
         # Sum return with unrelated status mutation before return.
         (
-            "def total(items):\n"
-            '    status = "ready"\n'
-            "    return sum(items)\n",
+            'def total(items):\n    status = "ready"\n    return sum(items)\n',
             "functions",
             3,
             3,
@@ -374,9 +359,7 @@ def test_rejects_nested_decorated_async_and_ambiguous_scopes(
         ),
         # Sum return inside with lock.
         (
-            "def total(items, lock):\n"
-            "    with lock:\n"
-            "        return sum(items)\n",
+            "def total(items, lock):\n    with lock:\n        return sum(items)\n",
             "functions",
             3,
             3,
@@ -619,10 +602,7 @@ def test_lesson_context_uses_full_source_and_rejects_wrong_focus_or_shadow(monke
 
     padding = "\n".join(f"# filler {i}" for i in range(40))
     shadowed_source = f"sum = custom_sum\n{padding}\ndef total(items):\n    return sum(items)\n"
-    clean_source = (
-        "def active(items):\n"
-        "    return [item for item in items if item.active]\n"
-    )
+    clean_source = "def active(items):\n    return [item for item in items if item.active]\n"
 
     with Session(engine) as db:
         db.execute(
@@ -736,15 +716,13 @@ def test_lesson_context_uses_full_source_and_rejects_wrong_focus_or_shadow(monke
     [
         # BoolOp and/or short-circuit conditionals wrapping comprehension.
         (
-            "def active(items, enabled):\n"
-            "    return enabled and [i for i in items if i.active]\n",
+            "def active(items, enabled):\n    return enabled and [i for i in items if i.active]\n",
             "comprehensions",
             2,
             2,
         ),
         (
-            "def active(items, fallback):\n"
-            "    return [i for i in items if i.active] or fallback\n",
+            "def active(items, fallback):\n    return [i for i in items if i.active] or fallback\n",
             "comprehensions",
             2,
             2,
@@ -776,32 +754,26 @@ def test_lesson_context_uses_full_source_and_rejects_wrong_focus_or_shadow(monke
             3,
         ),
         (
-            "def active(items):\n"
-            '    status = "ready"\n'
-            "    return [i for i in items if i.active]\n",
+            'def active(items):\n    status = "ready"\n    return [i for i in items if i.active]\n',
             "comprehensions",
             3,
             3,
         ),
         # Earlier control flow, call, or rebinding before comprehension (module scope).
         (
-            "if flag:\n"
-            "    rows = []\n"
-            "active = [r for r in rows if r.ok]\n",
+            "if flag:\n    rows = []\nactive = [r for r in rows if r.ok]\n",
             "comprehensions",
             3,
             3,
         ),
         (
-            "rows = other\n"
-            "active = [r for r in rows if r.ok]\n",
+            "rows = other\nactive = [r for r in rows if r.ok]\n",
             "comprehensions",
             2,
             2,
         ),
         (
-            "setup()\n"
-            "active = [r for r in rows if r.ok]\n",
+            "setup()\nactive = [r for r in rows if r.ok]\n",
             "comprehensions",
             2,
             2,
@@ -946,9 +918,7 @@ def test_rejects_nonfinite_floats_and_valid_facts_are_strict_json():
             3,
         ),
         (
-            "class Other(items := Base):\n"
-            "    pass\n"
-            "active = [i for i in items if i.active]\n",
+            "class Other(items := Base):\n    pass\nactive = [i for i in items if i.active]\n",
             3,
             3,
         ),
@@ -1188,9 +1158,7 @@ def test_ast_line_splitting_and_single_source_query_in_lesson_context(monkeypatc
 
 def test_ternary_return_positive_cases():
     src = (
-        "def status_label(active):\n"
-        '    """Return label."""\n'
-        '    return "on" if active else "off"\n'
+        'def status_label(active):\n    """Return label."""\n    return "on" if active else "off"\n'
     )
     fact = extract_execution_fact(
         src,
@@ -1215,10 +1183,7 @@ def test_ternary_return_positive_cases():
         "false_value": "off",
     }
 
-    negated_src = (
-        "def retry_code(done):\n"
-        "    return 1 if not done else None\n"
-    )
+    negated_src = "def retry_code(done):\n    return 1 if not done else None\n"
     neg_fact = extract_execution_fact(
         negated_src,
         path="src/flags.py",
@@ -1300,11 +1265,7 @@ def test_ternary_return_rejects_unsupported_cases(source, concept_id, start_line
 
 
 def test_len_return_positive_case():
-    src = (
-        "def count_items(items):\n"
-        '    """Return item count."""\n'
-        "    return len(items)\n"
-    )
+    src = 'def count_items(items):\n    """Return item count."""\n    return len(items)\n'
     fact = extract_execution_fact(
         src,
         path="src/counts.py",
