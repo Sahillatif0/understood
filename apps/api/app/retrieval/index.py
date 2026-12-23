@@ -4,16 +4,18 @@ from collections.abc import Iterable, Iterator
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphNode
+from app.intelligence.providers import Embedder, ProviderUnavailable
 from app.repositories.models import SourceFile
-from app.retrieval.models import CodeChunk
+from app.retrieval.models import ChunkEmbedding, CodeChunk
 
 MAX_LINES = 45
 MAX_CHARS = 3200
+EMBED_BATCH = 16
 CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 WORD = re.compile(r"[^\W_]+", re.UNICODE)
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
@@ -112,3 +114,63 @@ def _bounded_spans(lines: list[str], start: int, stop: int) -> Iterator[tuple[in
             high += 1
         yield low, high - 1, "\n".join(excerpt)
         low = high
+
+
+def embed_snapshot(
+    session: Session,
+    version_id: UUID,
+    embedder: Embedder,
+    *,
+    batch_size: int = EMBED_BATCH,
+    max_chunks: int = 512,
+) -> int:
+    """Populate missing ChunkEmbedding rows for a published version.
+
+    Deduplicates chunks by content_hash so unchanged code across revisions is not
+    re-embedded. Stops gracefully if the embedding provider becomes unavailable.
+    """
+    embedded = 0
+    batch_size = max(1, min(EMBED_BATCH, batch_size))
+    while embedded < max_chunks:
+        remaining = max_chunks - embedded
+        limit = min(batch_size, remaining)
+        pending = list(
+            session.execute(
+                select(CodeChunk.content_hash, CodeChunk.text)
+                .join(SourceFile, SourceFile.id == CodeChunk.file_id)
+                .outerjoin(
+                    ChunkEmbedding,
+                    and_(
+                        ChunkEmbedding.content_hash == CodeChunk.content_hash,
+                        ChunkEmbedding.provider_key == embedder.key,
+                    ),
+                )
+                .where(
+                    SourceFile.version_id == version_id,
+                    ChunkEmbedding.provider_key.is_(None),
+                )
+                .order_by(SourceFile.path, CodeChunk.start_line)
+                .limit(limit * 2)
+            )
+        )
+        unique: dict[str, str] = {}
+        for digest, text in pending:
+            if digest not in unique:
+                unique[digest] = text
+            if len(unique) >= limit:
+                break
+        if not unique:
+            break
+        try:
+            vectors = embedder.embed(list(unique.values()))
+        except ProviderUnavailable:
+            break
+        if len(vectors) != len(unique):
+            break
+        records = [
+            {"content_hash": digest, "provider_key": embedder.key, "vector": vector}
+            for digest, vector in zip(unique, vectors, strict=True)
+        ]
+        session.execute(insert(ChunkEmbedding).on_conflict_do_nothing(), records)
+        embedded += len(records)
+    return embedded
