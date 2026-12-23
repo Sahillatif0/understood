@@ -135,10 +135,7 @@ export function resolveSnapshotSourceNavigation({
 }
 
 function projectDisplayName(repository: Repository) {
-  return repository.source_key ===
-    "github:gothinkster/react-redux-realworld-example-app"
-    ? "Conduit"
-    : repository.name;
+  return repository.name;
 }
 
 export function Workspace() {
@@ -1717,7 +1714,7 @@ function ProjectExperience({
           <details className="fg-editorial-entry">
             <summary>Explore a suggested code change</summary>
             <p className="fg-kicker">Learn from your code</p>
-            <h2>How a filter decides what to keep</h2>
+            <h2>How this rule decides what to keep</h2>
             <DepthSelect
               label="Learning path depth"
               value={knowledgeDepth ?? defaultDepth}
@@ -1732,7 +1729,7 @@ function ProjectExperience({
                 className="action"
                 onClick={() => teach(suggestedLesson)}
               >
-                Study the filter rule
+                Study this rule
               </button>
               {lessonConcept && (
                 <button
@@ -1930,7 +1927,7 @@ function ProjectExperience({
             <Issue error={overview.error} />
             {comparison.isSuccess && !suggestedLesson && (
               <p>
-                The indexed comparison does not support a guided filter lesson.
+                The indexed comparison does not support a guided change lesson.
                 Explore the project’s source and capabilities below.
               </p>
             )}
@@ -2009,7 +2006,7 @@ function ProjectExperience({
               }
               subject={
                 tab === "Knowledge" && lesson
-                  ? lesson.id
+                  ? lesson.id.replaceAll("-", " ")
                   : (teacherLesson?.title ?? "Project implementation")
               }
               source={teacherFocus}
