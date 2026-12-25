@@ -1,0 +1,33 @@
+# Understood local release plan
+
+The first release is a single-user workspace on loopback. A new user should be able to run the booking demo, inspect cited source, practice, compare two revisions and export a review without signing in or paying a provider. Optional AI must respect both workspace and repository consent.
+
+## Project review
+
+The review follows the main data flows from import through practice and export. It covers the product code, tests, migrations, build workflow and setup guides. Historical design studies, local operator scripts and personal configuration are outside the release.
+
+| Priority | Finding and evidence | Change and acceptance check |
+| --- | --- | --- |
+| P0 | Provider test and save in `experience/provider_routes.py` reuse a saved key after a URL edit. | Bind keys to normalized endpoints. Test that an edit without fresh credentials sends nothing. |
+| P0 | Saved providers inherit environment embedding settings. The image path checks only the environment. Switching profiles can discard the sharing checkbox. | Make the effective destination and consent explicit. Verify offline, local and hosted switches, including a disabled global setting. |
+| P0 | `ingestion/worker.py` embeds the newest publication even after a lost claim and applies the local-only permission check to GitHub jobs. | Embed just the claimed publication. Test lost leases, reused snapshots, local consent, GitHub and the offline demo with fakes. |
+| P0 | The ChatGPT status check looks for a different filename than the sign-in CLI writes. The settings menu requires an imported project. | Check the saved session without making network calls. Make setup available on first launch and exercise it in a browser. |
+| P1 | Projection repair keeps stale chunks on insert conflicts. Semantic investigation fetches entire files per chunk. | Rebuild only the affected version and project just the columns needed for ranking. Verify stale rows disappear and search order is stable. |
+| P1 | Reopening a historical lesson replaces its only exploration timestamp past the snapshot cutoff. Module quizzes sample edges before path filtering. | Preserve historical activity. Derive distractors from complete dependency sets for selected paths. Test two snapshots and a graph over 200 edges. |
+| P1 | Cached answers return before usage recording. Investigation sets the request deadline for only one adapter. | Record cache hits with no new tokens and propagate the same deadline to supported generators. |
+| P1 | The README requires three terminals and CI omits benchmark tests. | Provide one local launch command, a clean source package and a fresh-install check. Gate releases on migrations, API and web tests, benchmarks, a production build and browser smoke tests. |
+
+## Release sequence
+
+1. Bring the existing provider work under version control in small units. Isolate test credentials, repair endpoint and consent handling, and test the provider lifecycle.
+2. Repair indexing, investigation, lessons and assessments with focused regression tests. Preserve the existing parser, citation checks and offline fallback.
+3. Make the first launch reproducible, document local data and recovery, and run the release checks against a disposable database.
+4. Package tracked runtime files from a clean revision. Verify the package starts independently and excludes credentials, local tooling and development history.
+
+## Follow-up work
+
+- Evaluate whether regenerated equivalent quizzes should count once towards mastery. Agree on a question identity and compare historical scores before changing existing progress.
+- Measure vector-search latency on large projects before adding a database vector index. The optional extension alone does not accelerate the current Python scoring path.
+- Keep prior milestone notes for provenance, but give users one setup guide and one release checklist. Exclude prototypes, evaluation captures and operator scripts from the download.
+- Validate individual live provider accounts with owner-approved test credentials before advertising model-specific compatibility. A successful catalogue request alone cannot prove generation access.
+- A hosted edition needs accounts, per-user data isolation, worker isolation, quotas and an operational recovery process. Commercial terms, support commitments and distribution rights require owner decisions before sale.
