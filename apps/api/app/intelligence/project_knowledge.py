@@ -30,7 +30,7 @@ from app.intelligence.project_context import compile_project_context
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.intelligence.repository_facts import build_repository_facts
@@ -319,7 +319,7 @@ def project_knowledge(
     fact_hash = sha256(facts.model_dump_json().encode()).hexdigest()
     shape = schema()
     _validate_schema(shape)
-    settings = provider_settings()
+    settings = resolved_provider_settings()
     provider, model, endpoint = v3_provider_identity(settings)
     identity = {
         "repository": str(repository_id),
