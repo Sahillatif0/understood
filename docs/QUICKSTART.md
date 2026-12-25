@@ -1,4 +1,4 @@
-﻿# Understood local beta
+# Understood local beta
 
 Run Understood on a private computer for one user. The booking demo needs no account, API key or paid service. Keep the app on loopback.
 
@@ -27,7 +27,7 @@ Wait for startup, then open <http://127.0.0.1:3000>. The API uses `127.0.0.1:800
 
 Press Ctrl+C in the launcher terminal to stop the app. The database stays available. To stop it while retaining its data, run `docker compose stop db` from the same folder. After a successful build, use `python launch.py --skip-build` for repeat starts. Run the full command after an update.
 
-For an existing PostgreSQL database, back it up first. Set `UNDERSTOOD_DATABASE_URL` in the root `.env` using a `postgresql+psycopg://` URL and run `python launch.py --external-db`. Use a dedicated database that Understood may migrate.
+For an existing PostgreSQL database, back it up first. Set `UNDERSTOOD_DATABASE_URL` in the launcher's shell environment using a `postgresql+psycopg://` URL and run `python launch.py --external-db`. Use a dedicated database that Understood may migrate.
 
 ## Keep your work
 
