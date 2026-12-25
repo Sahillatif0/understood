@@ -1,13 +1,28 @@
-# Security and privacy
+﻿# Security and privacy
 
-Understood is a local, single-user application. Run the web and API on loopback. The API validates Host and checks Origin and Fetch Metadata on mutating requests. Repository, version, practice and progress reads use the local workspace boundary. Public hosting would require authentication, authorization and stronger worker isolation.
+Use Understood on a private machine with one trusted user. Keep the web app, API and database on loopback. Anyone who can access the API may be able to read indexed source. Host and browser request checks provide no user accounts or isolation between users.
 
-| Input or boundary | Handling |
-| --- | --- |
-| Repository URL | Accept a canonical public GitHub URL. Reconstruct requests to the GitHub API and codeload hosts. Disable redirects and ambient HTTP proxies. |
-| Archive and source | Resolve a branch to an immutable commit. Bound archive size, decompression, file count, source size and elapsed time. Read regular eligible files in memory and never extract archive paths to the filesystem. |
-| Trusted local import | Read committed Git objects without checkout, hooks, filters or network fallback. The operator selects the directory through the CLI. |
-| Repository and user text | Parse source as data. The worker does not install repository dependencies or execute code. Practice evaluates objective responses, and submitted text has no runtime access. |
-| Secrets and logs | Exclude common secret files and token signatures before indexing. Filtering is heuristic. Worker logs use identifiers and error classes instead of source text or credentials. |
+## What gets indexed
 
-Keyword search, extractive answers and practice can run without a provider. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` permits selected excerpts and questions to be sent to the configured model endpoint. Model keys stay in server configuration. Remote endpoints require HTTPS. Repository-derived text is treated as evidence, and generated citations must match retrieved excerpt IDs. Provider policies govern storage and retention after data leaves the machine.
+- Public GitHub imports contact GitHub to resolve a branch and download a commit archive. The worker limits archive size, decompression, file counts, source size and processing time. It reads eligible files in memory without extracting archive paths to disk.
+- Local imports require an approved Git root. Working tree snapshots can include uncommitted changes. The commit inspection CLI reads committed Git objects without checking them out.
+- The worker parses source as data. It does not install imported dependencies or execute repository code. File exclusions and secret detection can miss sensitive material. Inspect repositories before importing or sharing them.
+
+## Optional AI and source sharing
+
+The booking demo, keyword search, extractive answers and practice work without provider credentials. Open **Settings** before or after importing a project.
+
+1. Check the provider and endpoint before entering credentials. A saved active profile overrides provider defaults in `.env`. A blank embedding model disables embeddings for that profile. Changing the destination of a saved API key requires entering a new key.
+2. A provider test may contact the endpoint to check credentials or list models. A successful test or saved session does not establish access to live generation. Availability and charges depend on the provider and account.
+3. Enable workspace source sharing only if you approve sending questions and source excerpts to the configured endpoint. Embeddings can send source during indexing. Each local repository also needs its own sharing permission, even with a local model. Public GitHub projects use the workspace permission. The booking demo stays offline from model providers.
+4. To block sharing across profiles, set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` in the root `.env` and restart the launcher. An explicit `UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING=false` also blocks ChatGPT sharing. Disconnecting the active profile leaves sharing disabled. It cannot recall data already sent. Check the provider's retention policy before sharing.
+
+## ChatGPT sign-in
+
+From `apps/api`, run `uv run --locked python -m app.intelligence.chatgpt sign-in` and complete browser authorization. Disconnecting a profile leaves the separate local OAuth session in place. Remove that session from the same directory with `uv run --locked python -m app.intelligence.chatgpt sign-out`.
+
+## Local storage
+
+Provider profiles and ChatGPT sessions live in separate `providers` and `chatgpt` directories under `%LOCALAPPDATA%/Understood` on Windows or `~/.config/Understood` on POSIX systems. Windows uses DPAPI. POSIX uses owner-only file permissions. Keep these files and `.env` private.
+
+Treat database backups, browser data and exported Markdown as source code. See [Keep your work](QUICKSTART.md#keep-your-work) for storage and recovery steps.
