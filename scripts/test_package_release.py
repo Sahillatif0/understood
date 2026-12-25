@@ -1,8 +1,8 @@
 import hashlib
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from package_release import FILES, build, runtime_path

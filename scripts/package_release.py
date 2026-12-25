@@ -1,11 +1,10 @@
 """Build the local release from a single committed Git snapshot."""
 
 import hashlib
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-
 
 FILES = (
     "launch.py",
