@@ -253,7 +253,9 @@ def experience_settings() -> dict[str, str | bool | None]:
     status = provider_status(base, store)
     return {
         **status,
-        "active_provider": status["active_provider"] or base.v3_generation_provider,
+        "active_provider": (
+            base.v3_generation_provider if status["source"] == "env" else status["active_provider"]
+        ),
         "chatgpt_signed_in": chatgpt_signed_in(),
         "api_version": "2026.12.1",
     }
