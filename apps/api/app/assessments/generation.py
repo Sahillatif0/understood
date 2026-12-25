@@ -256,8 +256,6 @@ def graph_comprehension_drafts(
         if src == dst or (src, dst) in seen_pairs:
             continue
         seen_pairs.add((src, dst))
-        if len(drafts) >= 200:
-            break
         linked = outgoing[src]
         distractors = []
         for path in distinct_paths:
