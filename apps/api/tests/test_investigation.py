@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
+from app.intelligence.chatgpt import ChatGPTResponses
 from app.intelligence.providers import (
     AnthropicMessages,
     OpenAICompatible,
@@ -266,10 +267,14 @@ def test_result_limit_preserves_citation_ranges(tools):
     assert evidence.end_line == evidence.start_line + len(evidence.text.splitlines()) - 1
 
 
-@pytest.mark.parametrize("adapter", [AnthropicMessages, OpenAICompatible])
+@pytest.mark.parametrize("adapter", [AnthropicMessages, OpenAICompatible, ChatGPTResponses])
 def test_investigation_shares_deadline_before_first_request(tools, monkeypatch, adapter):
     settings = ProviderSettings(_env_file=None)
-    generator = adapter(settings)
+    generator = (
+        ChatGPTResponses("test", source_authorized=True)
+        if adapter is ChatGPTResponses
+        else adapter(settings)
+    )
     tools.embedder = OpenAICompatible(settings)
     observed = []
 
