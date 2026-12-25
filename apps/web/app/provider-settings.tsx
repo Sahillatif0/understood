@@ -244,6 +244,14 @@ function ProviderEditor({
     loadProfile(entry, data.source_sharing);
   }
 
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (request.isError || request.isSuccess) {
+      feedbackRef.current?.focus({ preventScroll: true });
+      feedbackRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [request.isError, request.isSuccess]);
+
   const modelSuggestions = Array.from(
     new Set([
       ...(selected?.suggested_models ?? []),
@@ -253,7 +261,7 @@ function ProviderEditor({
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere]">
         <p role="status">
           Global source sharing · {data.source_sharing ? "Enabled" : "Off"}
         </p>
@@ -267,14 +275,35 @@ function ProviderEditor({
             Turn off global sharing
           </button>
         )}
-        {request.variables === "disable" && request.error && (
-          <p role="alert">{request.error.message}</p>
+        {request.variables === "disable" && (
+          <div ref={feedbackRef} tabIndex={-1} className="scroll-mt-20">
+            {request.error && <p role="alert">{request.error.message}</p>}
+            {statusMessage && <p role="status">{statusMessage}</p>}
+          </div>
         )}
       </div>
-      <div className="grid gap-0 md:grid-cols-[240px_1fr]">
+      <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
+        <label className="block min-w-0 px-4 pt-4 text-sm font-medium md:hidden">
+          Provider
+          <select
+            value={selected.id}
+            disabled={busy}
+            className="mt-1 block w-full rounded-lg border border-line bg-bg p-2 text-base"
+            onChange={(event) =>
+              selectProvider(providers[event.target.selectedIndex])
+            }
+          >
+            {providers.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+                {entry.active ? " (active)" : entry.saved ? " (saved)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <nav
           aria-label="Supported AI providers"
-          className="max-h-44 md:max-h-[420px] space-y-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
+          className="hidden space-y-1 border-r border-line p-3 md:block"
         >
           {providers.map((entry) => {
             const isSelected = entry.id === selected.id;
@@ -291,15 +320,17 @@ function ProviderEditor({
                     : "border-transparent hover:border-line hover:bg-bg/60"
                 }`}
               >
-                <span className="truncate">{entry.name}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {entry.name}
+                </span>
                 <span className="flex shrink-0 items-center gap-1">
                   {entry.active ? (
                     <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
                       Active
                     </span>
-                  ) : entry.configured ? (
+                  ) : entry.saved ? (
                     <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
-                      Ready
+                      Saved
                     </span>
                   ) : entry.local ? (
                     <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
@@ -313,7 +344,7 @@ function ProviderEditor({
         </nav>
 
         <form
-          className="min-w-0 p-5 [overflow-wrap:anywhere]"
+          className="min-w-0 p-4 [overflow-wrap:anywhere] [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_input]:text-base max-md:[&_button]:min-h-10"
           onChange={() => request.reset()}
           onSubmit={(event) => {
             event.preventDefault();
@@ -382,12 +413,13 @@ function ProviderEditor({
             {(selected.auth_kind === "api_key" ||
               selected.auth_kind === "optional") && (
               <label className="block space-y-1 text-xs">
-                <span className="font-medium">
+                <span id="provider-key-label" className="font-medium">
                   API Key
                   {keyOptional && !needsFreshKey ? " (optional)" : ""}
                 </span>
                 <input
                   type="password"
+                  aria-labelledby="provider-key-label"
                   autoComplete="off"
                   required={keyRequired}
                   aria-describedby="provider-key-help"
@@ -426,7 +458,7 @@ function ProviderEditor({
                     <button
                       key={model}
                       type="button"
-                      className="rounded border border-line px-2 py-0.5 font-mono text-[11px] hover:bg-bg"
+                      className="min-h-8 max-w-full rounded border border-line px-2 py-1 font-mono text-xs hover:bg-bg"
                       onClick={() => {
                         request.reset();
                         setChatModel(model);
@@ -441,9 +473,12 @@ function ProviderEditor({
 
             {selected.supports_embeddings && (
               <label className="block space-y-1 text-xs">
-                <span className="font-medium">Embedding Model (optional)</span>
+                <span id="provider-embedding-label" className="font-medium">
+                  Embedding Model (optional)
+                </span>
                 <input
                   type="text"
+                  aria-labelledby="provider-embedding-label"
                   value={embeddingModel}
                   onChange={(event) => setEmbeddingModel(event.target.value)}
                   placeholder="Leave blank to skip embeddings"
@@ -478,25 +513,27 @@ function ProviderEditor({
                 : "Testing checks the model list only. It does not verify generation access."}{" "}
               No project source is sent during testing.
             </p>
-            {testResult && (
-              <p
-                role={testResult.ok ? "status" : "alert"}
-                className="text-sm font-medium"
-              >
-                {testResult.ok && selected.protocol !== "anthropic_messages"
-                  ? "Model list reached. Generation has not been tested."
-                  : testResult.message}
-              </p>
-            )}
+            {request.variables !== "disable" && !request.isIdle && (
+              <div ref={feedbackRef} tabIndex={-1} className="scroll-mt-20">
+                {testResult && (
+                  <p
+                    role={testResult.ok ? "status" : "alert"}
+                    className="text-sm font-medium"
+                  >
+                    {testResult.ok && selected.protocol !== "anthropic_messages"
+                      ? "Model list reached. Generation has not been tested."
+                      : testResult.message}
+                  </p>
+                )}
 
-            {statusMessage && (
-              <p role="status" className="text-xs text-accent">
-                {statusMessage}
-              </p>
-            )}
+                {statusMessage && (
+                  <p role="status" className="text-xs text-accent">
+                    {statusMessage}
+                  </p>
+                )}
 
-            {request.variables !== "disable" && request.error && (
-              <p role="alert">{request.error.message}</p>
+                {request.error && <p role="alert">{request.error.message}</p>}
+              </div>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
@@ -537,7 +574,7 @@ function ProviderEditor({
               {selected.saved && (
                 <button
                   type="button"
-                  className="action text-xs text-warn"
+                  className="action text-xs"
                   disabled={busy}
                   onClick={() => request.mutate("disconnect")}
                 >
