@@ -6,7 +6,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphEdge, GraphNode
-from app.intelligence.providers import ProviderUnavailable
+from app.intelligence.providers import (
+    AnthropicMessages,
+    OpenAICompatible,
+    ProviderSettings,
+    ProviderUnavailable,
+)
 from app.investigation.service import Limits, run_investigation
 from app.investigation.tools import ARGUMENTS, RepositoryTools
 from app.repositories.models import SourceFile
@@ -222,6 +227,25 @@ def test_result_limit_preserves_citation_ranges(tools):
     assert len(output) <= 300
     evidence = next(iter(tools.evidence.values()))
     assert evidence.end_line == evidence.start_line + len(evidence.text.splitlines()) - 1
+
+
+@pytest.mark.parametrize("adapter", [AnthropicMessages, OpenAICompatible])
+def test_investigation_shares_deadline_before_first_request(tools, monkeypatch, adapter):
+    settings = ProviderSettings(_env_file=None)
+    generator = adapter(settings)
+    tools.embedder = OpenAICompatible(settings)
+    observed = []
+
+    def fake_request(*args):
+        observed.append((generator.request_deadline, tools.embedder.request_deadline))
+        raise ProviderUnavailable("offline test")
+
+    monkeypatch.setattr(generator, "generate_json_schema", fake_request)
+    monkeypatch.setattr("app.investigation.service.monotonic", lambda: 100.0)
+    limits = Limits(_env_file=None, timeout_seconds=7)
+    run_investigation("Find greet", generator, tools, limits, tools.embedder)
+    assert tools.deadline == 107.0
+    assert observed == [(tools.deadline, tools.deadline)]
 
 
 def test_expired_tool_deadline_does_not_run_query(tools):
