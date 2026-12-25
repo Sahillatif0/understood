@@ -52,7 +52,7 @@ def test_custom_key_is_optional_but_bound_to_a_saved_url(client):
     profile = {"base_url": "https://one.example/v1", "chat_model": "custom"}
     saved = client.post(url, json=profile).json()
     custom = next(p for p in saved["providers"] if p["id"] == "custom")
-    assert custom["auth_kind"] == "api_key" and custom["configured"]
+    assert custom["auth_kind"] == "optional" and custom["configured"]
     assert not custom["has_api_key"] and custom["embedding_model"] == ""
     assert client.post(url, json={**profile, "api_key": "test-key"}).is_success
     change = {**profile, "base_url": "https://two.example/v1"}
