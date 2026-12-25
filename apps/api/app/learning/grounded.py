@@ -16,7 +16,7 @@ from app.intelligence.generation_budget import (
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.intelligence.runner import (
@@ -36,7 +36,7 @@ def digest(value) -> str:
 def structured_learning(
     db, version_id, task, prompt, payload, schema, validate, *, request=False, generator=None
 ):
-    provider, model, endpoint = v3_provider_identity(provider_settings())
+    provider, model, endpoint = v3_provider_identity(resolved_provider_settings())
     identity = digest(
         [task, prompt, payload, schema, provider, model, digest(endpoint), "low", 1300]
     )
