@@ -19,69 +19,23 @@ The dashboard and Ask workspace with the booking rules demo in light mode.
 
 ![Ask workspace in light mode](docs/screenshots/ask-light.png)
 
-**New here?** Start the local stack below, then click **Open booking rules demo**. You can compare two real indexed sample snapshots in the app without a GitHub login, repository permissions, or a model key. Follow the [developer beta guide](docs/DEVELOPER_BETA.md).
-
 ## Run locally
 
-Install Git, Docker with Compose, Python 3.12–3.14, uv and Node.js 22 or later. Start the database and API from the repository root.
+This beta is for one user on loopback. Install Python 3.12?3.14, uv, Node.js 22+ with npm, and Docker with Compose. Start Docker and connect to the internet for installation. Git is required for local repository imports.
+
+From the repository root or extracted ZIP folder, run the following command with `python3` if needed.
 
 ```shell
-docker compose up -d --wait db
-cd apps/api
-uv sync --locked
-uv run --locked alembic upgrade head
-uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
+python launch.py
 ```
 
-Open the API documentation at `http://127.0.0.1:8000/docs`. `/healthz` checks the API process and `/readyz` checks database connectivity. For custom DB settings copy `.env.example` to `.env` at the repository root. Keep the Compose password and `UNDERSTOOD_DATABASE_URL` in sync, using the `postgresql+psycopg` driver. The defaults are for local development. Stop the database with `docker compose stop db`.
+Open <http://127.0.0.1:3000> and choose **Open booking rules demo**. The [quickstart](docs/QUICKSTART.md) takes you from a cited answer through practice, comparison and Markdown export without an account or model key.
 
-Start the ingestion worker from a separate terminal.
+Press Ctrl+C to stop the web app, API and worker. PostgreSQL retains its data. Run `docker compose stop db` to stop it. For repeat starts after a successful build, use `python launch.py --skip-build`. For an existing dedicated database, set `UNDERSTOOD_DATABASE_URL` in your shell and run `python launch.py --external-db`.
 
-```shell
-cd apps/api
-uv run --locked python -m app.ingestion.worker
-```
+See the [beta guide](docs/DEVELOPER_BETA.md) for public GitHub imports, approved local roots and troubleshooting. Local imports on Windows require WSL2 and a Linux filesystem.
 
-Start the web workspace from another terminal.
-
-```shell
-cd apps/web
-npm ci
-npm run dev
-```
-
-### Index a local Git working tree on Windows
-
-Run the API and ingestion worker inside a WSL2 Linux distribution. Keep the
-repository to be indexed on the Linux filesystem, for example
-`/home/you/projects/my-repository`. Native Windows local registration is
-disabled. GitHub imports remain available on Windows.
-
-1. In PowerShell, check `wsl --list --verbose`. Use a distribution listed as
-   version 2. In the Linux terminal, confirm that `git`, `uv`, and a Linux
-   Python 3.12–3.14 interpreter are available. If using Docker Desktop for
-   PostgreSQL, enable WSL integration for the distribution.
-2. In the Linux checkout of Understood, start PostgreSQL with
-   `docker compose up -d --wait db`. In its root `.env`, configure
-   `UNDERSTOOD_LOCAL_REPOSITORY_ROOTS=["/home/you/projects/my-repository"]`
-   with the exact canonical Git root (use `git rev-parse --show-toplevel`
-   from the target repository). The target needs an initial commit.
-3. From `apps/api` in WSL, run `uv sync --locked` and
-   `uv run --locked alembic upgrade head`. Start the API and worker using the
-   commands above in separate Linux terminals. If WSL picked up a Windows
-   interpreter or an existing Windows virtual environment, point
-   `UV_PROJECT_ENVIRONMENT` to a new Linux directory and run
-   `uv sync --locked --python /usr/bin/python3` with a supported interpreter.
-4. Start the web workspace and open `http://localhost:3000` in the Windows
-   browser. In **Local repository**, select the approved root, acknowledge
-   local access and index it. Use **Refresh worktree** to index later edits.
-   Use **View snapshot** to inspect earlier indexed source and explanations.
-   Repository source sharing is a separate control and defaults to disabled.
-
-Set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` for offline verification. Keep
-the same setting in both API and worker environments.
-
-Open `http://127.0.0.1:3000` and import a public GitHub repository. After indexing, choose a starting question or follow an entry point from the project overview.
+## Explore a project
 
 - **Ask** explains code at your chosen depth. Inspect a citation, ask a follow-up or save a lesson.
 - **Explore** brings together features, Code Guide, files, dependencies and source search.
@@ -104,20 +58,9 @@ Deleting a project removes its indexed revisions and clears its rules and saved 
 
 Understood analyzes Python, JavaScript, JSX, TypeScript and TSX without executing repository code. Static imports, inferred calls and unresolved references have separate provenance. Assessment categories depend on the patterns found in the snapshot. Python supports Explain, Predict, Debug and Defend when evidence is available. JavaScript and TypeScript support Explain and Defend for recognized syntax.
 
-Keyword search and extractive answers work locally. To enable model answers or semantic retrieval, set `UNDERSTOOD_MODEL_BASE_URL` to an OpenAI-compatible base URL and set `UNDERSTOOD_CHAT_MODEL` or `UNDERSTOOD_EMBEDDING_MODEL`. Set `UNDERSTOOD_MODEL_API_KEY` if the endpoint requires it. Setting `UNDERSTOOD_ALLOW_SOURCE_SHARING=true` allows selected source excerpts to be sent to that endpoint.
+## Optional providers
 
-To use Groq for generation while keeping a different embedding provider, set `UNDERSTOOD_CHAT_BASE_URL=https://api.groq.com/openai/v1`, `UNDERSTOOD_CHAT_MODEL=openai/gpt-oss-120b`, and `UNDERSTOOD_CHAT_API_KEY` in the local `.env`. Keep the key private and leave the existing `UNDERSTOOD_MODEL_*` and embedding settings unchanged. The source-sharing opt-in applies to both providers.
-
-### Connect a ChatGPT plan for Ask
-
-The optional ChatGPT provider requires a separate local sign-in and permission to share selected source excerpts. In the root `.env`, set `UNDERSTOOD_V3_GENERATION_PROVIDER=chatgpt`, `UNDERSTOOD_ALLOW_SOURCE_SHARING=true`, and `UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING=true`. Set `UNDERSTOOD_CHATGPT_MODEL` to a model available to your account. Then run from `apps/api`:
-
-```shell
-uv run --locked python -m app.intelligence.chatgpt sign-in
-uv run --locked python -m app.intelligence.chatgpt models
-```
-
-Complete the browser authorization, then restart the API after changing `.env`. The sign-in is separate from other ChatGPT sessions. If Ask reports that sign-in is required, run the sign-in command again. Use `uv run --locked python -m app.intelligence.chatgpt sign-out` to disconnect locally.
+Open **Settings** before or after import. A saved active profile overrides provider defaults in `.env`. Leave the embedding model blank to disable embeddings. Review [sharing permissions and credential storage](docs/security.md) before sending source to a provider.
 
 ## Inspect a commit
 
@@ -136,7 +79,19 @@ From `apps/api`, run `uv run --locked ruff check .`, `uv run --locked ruff forma
 
 From `apps/web`, run `npm run lint`, `npm run typecheck` and `npm run build`.
 
-Use a fresh disposable local database to [run the real-stack beta smoke test](docs/DEVELOPER_BETA.md#verify-a-fresh-install). It exercises the web app, API, worker, and database without GitHub or model calls.
+For a browser smoke test, launch against a fresh disposable database. From the repository root in a second terminal, run the following commands in a test environment.
+
+```shell
+python -m pip install playwright==1.62.0
+python -m playwright install chromium
+python apps/web/tests/beta_demo_browser.py
+```
+
+The test exercises the booking demo through review and export. See the [local release plan](docs/LOCAL_RELEASE.md) for release priorities.
+
+## Package the local beta
+
+Run `python scripts/package_release.py` from the Git checkout. It packages selected files from HEAD into `artifacts/understood-local.zip` and writes `artifacts/understood-local.zip.sha256`. Commit intended changes before packaging.
 
 The six-file evaluation fixture matched all eight labeled symbols and four local relationships. Keyword search reached Recall@5 of 1.000 and MRR@5 of 0.867 across five labeled queries. [Evaluation and limitations](docs/evaluation.md)
 
