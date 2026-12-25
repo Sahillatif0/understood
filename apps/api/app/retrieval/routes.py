@@ -16,7 +16,7 @@ from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
     configured_embedder,
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.intelligence.runner import upsert_briefing
@@ -273,7 +273,7 @@ def ask_source(
                 + (COMPARISON_GUIDANCE if parts else "")
                 + ("cli-labels-v1" if diagnostics.get("cli_anchors") else ""),
                 Answer.model_json_schema(),
-                v3_provider_identity(provider_settings()),
+                v3_provider_identity(resolved_provider_settings()),
                 [item.model_dump(mode="json", exclude={"score"}) for item in results],
             ]
         )
@@ -304,7 +304,7 @@ def ask_source(
     answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
     if key and answer.mode == "generated" and answer.claims:
         upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
-    provider, model, _endpoint = v3_provider_identity(provider_settings())
+    provider, model, _endpoint = v3_provider_identity(resolved_provider_settings())
     raw_usage = answer.diagnostics.get("usage") or {}
     record_generation_usage(
         db,
