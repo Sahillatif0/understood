@@ -197,12 +197,14 @@ def supervise(node: str) -> None:
         deadline = time.monotonic() + 90
         ready = False
         while True:
+            # A service can exit while either HTTP request is in flight.
+            responding = ready or (reachable(API_PORT, "/readyz") and reachable(WEB_PORT, "/"))
             for name, child in children.items():
                 code = child.poll()
                 if code is not None:
                     raise LaunchError(f"{name} exited (exit {code}). Check its output above.")
             if not ready:
-                if reachable(API_PORT, "/readyz") and reachable(WEB_PORT, "/"):
+                if responding:
                     print(
                         f"Understood ready at {WEB_URL} (API {API_URL}). Press Ctrl+C to stop.",
                         flush=True,

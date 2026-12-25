@@ -135,6 +135,23 @@ class LauncherTests(unittest.TestCase):
                 launch.supervise("node")
         stop.assert_called_once_with(children)
 
+    def test_worker_exit_during_http_probe_does_not_report_ready(self):
+        api, worker, web = Mock(), Mock(), Mock()
+        self.popen.side_effect = [api, worker, web]
+        self.sleep.side_effect = None
+        for child in (api, worker, web):
+            child.poll.return_value = None
+
+        def probe(port, path):
+            if port == launch.WEB_PORT:
+                worker.poll.return_value = 1
+            return True
+
+        with patch("launch.reachable", side_effect=probe), patch("launch.stop"):
+            with self.assertRaisesRegex(launch.LaunchError, "worker exited"):
+                launch.supervise("node")
+        self.assertNotIn("Understood ready", self.out.getvalue())
+
     def test_partial_start_failure_cleans_up_only_started_children(self):
         api = Mock()
         self.popen.side_effect = [api, OSError()]
