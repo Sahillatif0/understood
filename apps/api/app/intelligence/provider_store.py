@@ -284,12 +284,17 @@ def save_provider_store(data: dict[str, Any]) -> None:
 
 
 def chatgpt_signed_in() -> bool:
-    """Return True if a local ChatGPT OAuth registration file exists."""
-    try:
-        from app.intelligence.chatgpt import _storage
+    """Check local credentials without refreshing tokens or contacting ChatGPT."""
+    from app.intelligence.chatgpt import REQUIRED, _read, _storage
 
-        return (_storage() / "session.json").exists()
-    except (OSError, KeyError, ProviderUnavailable):
+    try:
+        saved = _read(_storage() / "session")
+        return (
+            isinstance(saved, dict)
+            and bool(saved.get("refresh_token"))
+            and REQUIRED <= set(saved.get("scopes", []))
+        )
+    except (OSError, KeyError, ProviderUnavailable, TypeError, ValueError):
         return False
 
 
