@@ -104,12 +104,14 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
     if spec.auth_kind == "oauth" and not chatgpt_signed_in():
         raise fail(409, "sign_in_required", "Sign in to ChatGPT before connecting.")
     previous = store["profiles"].get(provider_id) or {}
+    was_active = store.get("active_provider") == provider_id
     if body.activate:
-        if store.get("active_provider") != provider_id or previous.get("base_url") != base_url:
-            store["allow_source_sharing"] = False
         store["active_provider"] = provider_id
-    if body.allow_source_sharing is not None and store.get("active_provider") == provider_id:
-        store["allow_source_sharing"] = body.allow_source_sharing
+    if was_active or body.activate:
+        if body.allow_source_sharing is not None:
+            store["allow_source_sharing"] = body.allow_source_sharing
+        elif not was_active or previous.get("base_url") != base_url:
+            store["allow_source_sharing"] = False
 
     store["profiles"][provider_id] = {
         "base_url": base_url,
