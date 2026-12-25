@@ -33,6 +33,8 @@ type ProvidersResponse = {
   active_provider_name: string | null;
   source: "saved" | "env" | "none";
   source_sharing: boolean;
+  sharing_locked: boolean;
+  chatgpt_sharing_locked: boolean;
   providers: ProviderEntry[];
 };
 
@@ -85,6 +87,7 @@ export function ProviderSettingsDialog({
   useEffect(() => {
     if (!open) {
       initializedRef.current = false;
+      setApiKey("");
       return;
     }
     if (query.data && !initializedRef.current) {
@@ -107,6 +110,7 @@ export function ProviderSettingsDialog({
   }, [open, query.data]);
 
   function selectProvider(entry: ProviderEntry) {
+    setAllowSharing(entry.active && !!query.data?.source_sharing);
     setSelectedId(entry.id);
     setBaseUrl(entry.base_url);
     setChatModel(entry.chat_model);
@@ -119,10 +123,18 @@ export function ProviderSettingsDialog({
   function syncAfterMutation(data: ProvidersResponse, message: string) {
     client.setQueryData(["experience-providers"], data);
     client.invalidateQueries({ queryKey: ["experience-settings"] });
-    setAllowSharing(data.source_sharing);
+    const updated = data.providers.find((entry) => entry.id === selectedId);
+    if (updated) selectProvider(updated);
+    setAllowSharing(!!updated?.active && data.source_sharing);
     setApiKey("");
     setStatusMessage(message);
   }
+
+  const sharingLocked =
+    selected?.auth_kind === "oauth"
+      ? query.data?.chatgpt_sharing_locked
+      : query.data?.sharing_locked;
+  const sharingEnabled = !sharingLocked && allowSharing;
 
   const saveMutation = useMutation({
     mutationFn: (entry: ProviderEntry) =>
@@ -135,7 +147,7 @@ export function ProviderSettingsDialog({
           embedding_model: entry.supports_embeddings
             ? embeddingModel.trim() || undefined
             : undefined,
-          allow_source_sharing: allowSharing,
+          allow_source_sharing: sharingEnabled,
           activate: true,
         }),
       }),
@@ -148,6 +160,7 @@ export function ProviderSettingsDialog({
     mutationFn: (entry: ProviderEntry) =>
       api<ProvidersResponse>(`/experience/providers/${entry.id}/activate`, {
         method: "POST",
+        body: JSON.stringify({ enabled: sharingEnabled }),
       }),
     onSuccess: (data, entry) => {
       syncAfterMutation(data, `Switched active provider to ${entry.name}.`);
@@ -196,7 +209,7 @@ export function ProviderSettingsDialog({
     <dialog
       ref={dialogRef}
       aria-label="Connect AI provider"
-      className="w-[min(92vw,760px)] rounded-xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45"
+      className="m-auto max-h-[90dvh] w-[min(92vw,760px)] overflow-y-auto rounded-xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -248,7 +261,7 @@ export function ProviderSettingsDialog({
         <div className="grid gap-0 md:grid-cols-[240px_1fr]">
           <nav
             aria-label="Supported AI providers"
-            className="max-h-[420px] space-y-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
+            className="max-h-44 md:max-h-[420px] space-y-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
           >
             {providers.map((entry) => {
               const isSelected = entry.id === selected.id;
@@ -256,6 +269,7 @@ export function ProviderSettingsDialog({
                 <button
                   key={entry.id}
                   type="button"
+                  disabled={busy}
                   onClick={() => selectProvider(entry)}
                   aria-current={isSelected ? "true" : undefined}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
@@ -286,7 +300,7 @@ export function ProviderSettingsDialog({
           </nav>
 
           <form
-            className="space-y-4 p-5"
+            className="min-w-0 space-y-4 p-5 [overflow-wrap:anywhere]"
             onSubmit={(event) => {
               event.preventDefault();
               setStatusMessage(null);
@@ -335,7 +349,12 @@ export function ProviderSettingsDialog({
                 <input
                   type="url"
                   value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
+                  onChange={(event) => {
+                    setBaseUrl(event.target.value);
+                    setApiKey("");
+                    setAllowSharing(false);
+                    setTestResult(null);
+                  }}
                   placeholder={
                     selected.default_base_url || "https://example.com/v1"
                   }
@@ -345,16 +364,20 @@ export function ProviderSettingsDialog({
               </label>
             )}
 
-            {(selected.auth_kind === "api_key" || selected.auth_kind === "optional") && (
+            {(selected.auth_kind === "api_key" ||
+              selected.auth_kind === "optional") && (
               <label className="block space-y-1 text-xs">
-                <span className="font-medium">API Key{selected.auth_kind === "optional" ? " (optional)" : ""}</span>
+                <span className="font-medium">
+                  API Key
+                  {selected.auth_kind === "optional" ? " (optional)" : ""}
+                </span>
                 <input
                   type="password"
                   autoComplete="off"
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
                   placeholder={
-                    selected.has_api_key
+                    selected.has_api_key && baseUrl === selected.base_url
                       ? "Saved — leave blank to keep existing key"
                       : "Paste your API key"
                   }
@@ -409,13 +432,15 @@ export function ProviderSettingsDialog({
             <label className="flex items-start gap-2 rounded-lg border border-line bg-bg/60 p-3 text-xs">
               <input
                 type="checkbox"
-                checked={allowSharing}
+                checked={sharingEnabled}
+                disabled={busy || sharingLocked}
                 onChange={(event) => setAllowSharing(event.target.checked)}
                 className="mt-0.5"
               />
               <span>
-                Allow sending indexed source excerpts to the active AI provider
-                for explanations and Q&amp;A.
+                {sharingLocked
+                  ? "Source sharing is disabled by your environment settings."
+                  : "Allow this provider to receive questions and indexed source for answers and optional embeddings. Local projects also require project permission."}
               </span>
             </label>
 
@@ -453,7 +478,10 @@ export function ProviderSettingsDialog({
                 <button
                   type="submit"
                   className="action fg-primary text-xs"
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    (selected.auth_kind === "oauth" && !selected.oauth_ready)
+                  }
                 >
                   {saveMutation.isPending ? "Saving…" : "Save & Connect"}
                 </button>
@@ -475,7 +503,7 @@ export function ProviderSettingsDialog({
                     disabled={busy}
                     onClick={() => activateMutation.mutate(selected)}
                   >
-                    Use active
+                    Make active
                   </button>
                 )}
               </div>
