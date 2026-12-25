@@ -27,6 +27,7 @@ from app.ingestion.models import IngestionError, Language, Snapshot, SourceFile,
 from app.ingestion.worker import INDEX_REVISION, _prepare, run_once
 from app.learning.models import ConceptEvidence, LearningEvent
 from app.repositories import models
+from app.retrieval.models import CodeChunk
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="Requires a PostgreSQL integration database."
@@ -689,6 +690,13 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
         assert session.get(models.RepositoryVersion, version_id).index_revision == (
             INDEX_REVISION - 1
         )
+        session.execute(
+            update(CodeChunk)
+            .where(CodeChunk.file_id.in_(
+                select(models.SourceFile.id).where(models.SourceFile.version_id == version_id)
+            ))
+            .values(symbol="obsolete")
+        )
         # Simulate stale unlinked evidence left by an older ranking/revision.
         stale = ConceptEvidence(
             version_id=version_id,
@@ -719,6 +727,11 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
         repaired = session.get(models.RepositoryVersion, version_id)
         assert repaired is not None and repaired.index_revision == INDEX_REVISION
         assert session.get(ConceptEvidence, stale_id) is None
+        labels = session.scalars(
+            select(CodeChunk.symbol).join(models.SourceFile)
+            .where(models.SourceFile.version_id == version_id)
+        ).all()
+        assert "run" in labels and "obsolete" not in labels
         assert session.get(LearningEvent, event_id) is not None
         function_paths = list(
             session.scalars(
