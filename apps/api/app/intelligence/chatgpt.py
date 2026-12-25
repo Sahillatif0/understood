@@ -425,6 +425,19 @@ class ChatGPTResponses:
     def __init__(self, model: str, *, source_authorized: bool):
         self.model = model
         self.source_authorized = source_authorized
+        self.request_deadline: float | None = None
+
+    def _timeout(self) -> float:
+        if self.request_deadline is None:
+            return 30.0
+        remaining = self.request_deadline - monotonic()
+        if remaining <= 0:
+            raise ProviderUnavailable("Investigation time limit reached.", code="total_deadline")
+        return min(30.0, remaining)
+
+    def _limit_request(self, request: httpx.Request) -> None:
+        # Refresh, catalog and stream requests all draw from the same budget.
+        request.extensions["timeout"] = httpx.Timeout(self._timeout()).as_dict()
 
     def generate_structured(self, system: str, payload: dict) -> object:
         return self._generate(system, payload, {"type": "json_object"}, "low")
@@ -468,7 +481,9 @@ class ChatGPTResponses:
                 "Explicit authorization to share source with ChatGPT is required."
             )
         try:
-            with httpx.Client(timeout=30, trust_env=False) as client:
+            with httpx.Client(timeout=self._timeout(), trust_env=False) as client:
+                if self.request_deadline is not None:
+                    client.event_hooks["request"].append(self._limit_request)
                 token = _access_token(client)
                 catalog = _models(client, token, use_cache=True)
                 if self.model not in catalog:
@@ -490,6 +505,8 @@ class ChatGPTResponses:
                 # The prior 60-second total deadline interrupted a real long
                 # response; stay below the existing 90-second web proxy limit.
                 deadline = monotonic() + 80
+                if self.request_deadline is not None:
+                    deadline = min(deadline, self.request_deadline)
                 with client.stream(
                     "POST",
                     API + "/responses",
