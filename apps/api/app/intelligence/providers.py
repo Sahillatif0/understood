@@ -53,7 +53,7 @@ class ProviderSettings(BaseSettings):
         env_prefix="UNDERSTOOD_", env_file=ROOT / ".env", extra="ignore"
     )
     allow_source_sharing: bool = False
-    v3_generation_provider: Literal["chat_completions", "chatgpt"] = "chat_completions"
+    v3_generation_provider: Literal["chat_completions", "chatgpt", "anthropic"] = "chat_completions"
     chatgpt_model: str = "gpt-6.2-sol"
     allow_chatgpt_source_sharing: bool = False
     model_base_url: HttpUrl | None = None
@@ -414,6 +414,207 @@ class OpenAICompatible:
             raise ProviderUnavailable("Model investigation response was invalid.") from exc
 
 
+def _strip_json_fence(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1]).strip()
+    return cleaned
+
+
+class AnthropicMessages:
+    """Adapter for the native Anthropic Messages API (``/v1/messages``)."""
+
+    ANTHROPIC_VERSION = "2023-06-01"
+
+    def __init__(self, settings: ProviderSettings) -> None:
+        self.settings = settings
+        self.request_deadline: float | None = None
+        self.last_usage: dict | None = None
+        self.last_finish_reason: str | None = None
+        self.last_retry_count: int = 0
+        self._client: httpx.Client | None = None
+
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+    def _get_client(self, timeout: float) -> httpx.Client:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.Client(trust_env=False, timeout=timeout)
+        return self._client
+
+    def _post(self, payload: dict) -> dict:
+        settings = self.settings
+        if not source_sharing_permitted():
+            raise ProviderUnavailable("Remote source sharing is disabled for this repository.")
+        base_url = settings.chat_base_url or settings.model_base_url
+        api_key = settings.chat_api_key or settings.model_api_key
+        if not settings.allow_source_sharing or base_url is None or api_key is None:
+            raise ProviderUnavailable("Anthropic source sharing has not been configured.")
+        headers = {
+            "Accept-Encoding": "identity",
+            "Content-Type": "application/json",
+            "x-api-key": api_key.get_secret_value(),
+            "anthropic-version": self.ANTHROPIC_VERSION,
+        }
+        endpoint = str(base_url).rstrip("/") + "/messages"
+        self.last_retry_count = 0
+        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+            remaining = (
+                45.0 if self.request_deadline is None else self.request_deadline - monotonic()
+            )
+            if remaining <= 0:
+                raise ProviderUnavailable("Investigation time limit reached.")
+            deadline = monotonic() + min(45.0, remaining)
+            try:
+                client = self._get_client(min(30.0, remaining))
+                with client.stream(
+                    "POST",
+                    endpoint,
+                    json=payload,
+                    headers=headers,
+                    timeout=min(30.0, remaining),
+                ) as response:
+                    body = bytearray()
+                    encoding = response.headers.get("Content-Encoding", "identity").lower()
+                    if encoding != "identity":
+                        raise ProviderUnavailable("Model response used unsupported compression.")
+                    if not response.is_stream_consumed:
+                        for chunk in response.iter_raw():
+                            if monotonic() > deadline:
+                                raise ProviderUnavailable("Model request exceeded the time limit.")
+                            if len(body) + len(chunk) > 4 * 1024 * 1024:
+                                raise ProviderUnavailable("Model response exceeded the size limit.")
+                            body.extend(chunk)
+                    else:
+                        body.extend(response.content[: 4 * 1024 * 1024])
+                    if response.is_error:
+                        if (
+                            response.status_code in TRANSIENT_STATUSES
+                            and attempt < MAX_TRANSIENT_RETRIES
+                        ):
+                            delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
+                            if self.request_deadline is None or (
+                                monotonic() + delay < self.request_deadline - 1.0
+                            ):
+                                self.last_retry_count += 1
+                                sleep(delay)
+                                continue
+                        raise _provider_error(response.status_code, body)
+                output = json.loads(body)
+                break
+            except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                if attempt < MAX_TRANSIENT_RETRIES:
+                    delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
+                    if self.request_deadline is None or (
+                        monotonic() + delay < self.request_deadline - 1.0
+                    ):
+                        self.last_retry_count += 1
+                        sleep(delay)
+                        continue
+                raise ProviderUnavailable("Could not read the model provider response.") from exc
+            except httpx.TimeoutException as exc:
+                raise ProviderUnavailable("Model request timed out. Try again.") from exc
+            except (httpx.HTTPError, ValueError, RecursionError) as exc:
+                raise ProviderUnavailable("Could not read the model provider response.") from exc
+        if not isinstance(output, dict):
+            raise ProviderUnavailable("Model output was invalid.")
+        return output
+
+    def _run(self, system: str, payload: dict, max_tokens: int) -> str:
+        if not self.settings.chat_model:
+            raise ProviderUnavailable("A chat model has not been configured.")
+        self.last_usage = None
+        self.last_finish_reason = None
+        response = self._post(
+            {
+                "model": self.settings.chat_model,
+                "max_tokens": max_tokens,
+                "system": system,
+                "messages": [
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+            }
+        )
+        raw_usage = response.get("usage")
+        if isinstance(raw_usage, dict):
+            prompt_tokens = raw_usage.get("input_tokens")
+            completion_tokens = raw_usage.get("output_tokens")
+            total = (
+                prompt_tokens + completion_tokens
+                if isinstance(prompt_tokens, int) and isinstance(completion_tokens, int)
+                else None
+            )
+            self.last_usage = {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total,
+            }
+        stop_reason = response.get("stop_reason")
+        self.last_finish_reason = (
+            "length" if stop_reason == "max_tokens" else "stop" if stop_reason else None
+        )
+        if stop_reason == "max_tokens":
+            raise ProviderUnavailable("Model response was truncated. Try again.")
+        blocks = response.get("content")
+        if not isinstance(blocks, list):
+            raise ProviderUnavailable("Model investigation response was invalid.")
+        text = "".join(
+            block.get("text", "")
+            for block in blocks
+            if isinstance(block, dict) and block.get("type") == "text"
+        )
+        if not text.strip():
+            raise ProviderUnavailable("Model completion was empty or incomplete.")
+        return text
+
+    def generate_structured(self, system: str, payload: dict) -> object:
+        instruction = (
+            system.rstrip()
+            + "\n\nRespond with ONLY a single valid JSON object. Do not include markdown fences."
+        )
+        text = self._run(instruction, payload, max_tokens=650)
+        try:
+            return json.loads(_strip_json_fence(text))
+        except (ValueError, RecursionError) as exc:
+            raise ProviderUnavailable("Model answer was not valid JSON.") from exc
+
+    def generate_json_schema(
+        self,
+        system: str,
+        payload: dict,
+        schema: dict,
+        *,
+        max_completion_tokens: int = 1000,
+        reasoning_effort: str = "low",
+    ) -> object:
+        del reasoning_effort
+        instruction = (
+            system.rstrip()
+            + "\n\nRespond with ONLY a single valid JSON object matching this JSON Schema "
+            "(no markdown fences, no commentary):\n" + json.dumps(schema, ensure_ascii=False)
+        )
+        text = self._run(instruction, payload, max_tokens=max_completion_tokens)
+        try:
+            return json.loads(_strip_json_fence(text))
+        except (ValueError, RecursionError) as exc:
+            raise ProviderUnavailable("Model investigation response was invalid.") from exc
+
+    def generate_plain_completion(
+        self,
+        system: str,
+        payload: dict,
+        *,
+        max_completion_tokens: int,
+        reasoning_effort: str,
+    ) -> str:
+        del reasoning_effort
+        return self._run(system, payload, max_tokens=max_completion_tokens)
+
+
 @cache
 def provider_settings() -> ProviderSettings:
     # Invalid optional model settings must not disable the local keyword path.
@@ -423,10 +624,16 @@ def provider_settings() -> ProviderSettings:
         return ProviderSettings.model_construct()
 
 
+def resolved_provider_settings() -> ProviderSettings:
+    from app.intelligence.provider_store import effective_provider_settings
+
+    return effective_provider_settings(provider_settings())
+
+
 def configured_embedder() -> Embedder | None:
     if not remote_source_allowed.get():
         return None
-    settings = provider_settings()
+    settings = resolved_provider_settings()
     if settings.allow_source_sharing and settings.model_base_url and settings.embedding_model:
         return OpenAICompatible(settings)
     return None
@@ -435,7 +642,11 @@ def configured_embedder() -> Embedder | None:
 def configured_generator() -> Generator | None:
     if not remote_source_allowed.get():
         return None
-    settings = provider_settings()
+    settings = resolved_provider_settings()
+    if settings.v3_generation_provider == "anthropic":
+        if settings.allow_source_sharing and settings.chat_model and settings.chat_base_url:
+            return AnthropicMessages(settings)
+        return None
     if settings.chat_base_url:
         settings = settings.model_copy(
             update={
@@ -451,6 +662,14 @@ def configured_generator() -> Generator | None:
 def v3_provider_identity(settings: ProviderSettings) -> tuple[str, str, str]:
     if settings.v3_generation_provider == "chatgpt":
         return "chatgpt_responses", settings.chatgpt_model, "https://api.openai.com/v1"
+    if settings.v3_generation_provider == "anthropic":
+        return (
+            "anthropic_messages",
+            settings.chat_model or "unconfigured",
+            str(
+                settings.chat_base_url or settings.model_base_url or "https://api.anthropic.com/v1"
+            ),
+        )
     return (
         "chat_completions",
         settings.chat_model or "unconfigured",
@@ -461,7 +680,7 @@ def v3_provider_identity(settings: ProviderSettings) -> tuple[str, str, str]:
 def configured_v3_generator():
     if not remote_source_allowed.get():
         return None
-    settings = provider_settings()
+    settings = resolved_provider_settings()
     if settings.v3_generation_provider == "chatgpt":
         from app.intelligence.chatgpt import ChatGPTResponses
 
