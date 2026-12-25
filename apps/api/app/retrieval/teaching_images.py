@@ -15,7 +15,7 @@ from sqlalchemy import text
 from app.core.config import ROOT
 from app.core.http import fail
 from app.experience.models import Briefing
-from app.intelligence.providers import provider_settings, source_sharing_permitted
+from app.intelligence.providers import resolved_provider_settings, source_sharing_permitted
 from app.learning.grounded import digest
 
 IMAGE_URL = "https://api.openai.com/v1/images/generations"
@@ -66,7 +66,7 @@ def generate_image(
 ) -> dict:
     if not (settings.allow_image_generation and settings.image_api_key):
         raise fail(503, "image_disabled", "Illustration generation is disabled.")
-    if not provider_settings().allow_source_sharing or not source_sharing_permitted():
+    if not resolved_provider_settings().allow_source_sharing or not source_sharing_permitted():
         raise fail(403, "image_sharing_disabled", "External sharing is disabled for this project.")
     body = {
         "model": settings.image_model,
@@ -135,7 +135,7 @@ def generate_image(
 
 
 def lesson_image(db, version_id, request: ImageRequest) -> dict:
-    if not provider_settings().allow_source_sharing or not source_sharing_permitted():
+    if not resolved_provider_settings().allow_source_sharing or not source_sharing_permitted():
         raise fail(403, "image_sharing_disabled", "External sharing is disabled for this project.")
     settings = ImageSettings()
     if not settings.allow_image_generation:
