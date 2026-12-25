@@ -210,3 +210,32 @@ def test_provider_test_endpoint_openai_compatible(isolated_store, monkeypatch):
     body = resp.json()
     assert body["ok"] is True
     assert "gpt-4.1-mini" in body["models"]
+
+
+@pytest.mark.parametrize("url", ["https://other.example/v1", "https://proxy.example/v2"])
+def test_key_stays_at_saved_endpoint(isolated_store, monkeypatch, url):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    route = "/api/v1/experience/providers/openai"
+    saved = {"base_url": "https://proxy.example/v1/", "api_key": "old-secret"}
+    assert client.post(route, json=saved).is_success
+    seen = []
+
+    def probe(request):
+        seen.append((str(request.url), request.headers.get("Authorization")))
+        return httpx.Response(200, json={"data": []})
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(probe), **kw)
+    )
+    assert not client.post(route + "/test", json={"base_url": url}).json()["ok"]
+    assert client.post(route, json={"base_url": url}).status_code == 422
+    assert not seen
+    assert client.post(route, json={"chat_model": "another"}).is_success
+    assert client.post(route + "/test", json={"base_url": "https://PROXY.example:443/v1"}).json()[
+        "ok"
+    ]
+    assert seen == [("https://proxy.example/v1/models", "Bearer old-secret")]
+    assert client.post(route, json={"base_url": url, "api_key": "new-secret"}).is_success
+    assert client.post(route + "/test", json={}).json()["ok"]
+    assert seen[-1] == (url + "/models", "Bearer new-secret")
