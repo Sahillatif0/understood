@@ -450,8 +450,8 @@ class AnthropicMessages:
         settings = self.settings
         if not source_sharing_permitted():
             raise ProviderUnavailable("Remote source sharing is disabled for this repository.")
-        base_url = settings.chat_base_url or settings.model_base_url
-        api_key = settings.chat_api_key or settings.model_api_key
+        base_url = settings.chat_base_url
+        api_key = settings.chat_api_key
         if not settings.allow_source_sharing or base_url is None or api_key is None:
             raise ProviderUnavailable("Anthropic source sharing has not been configured.")
         headers = {
@@ -644,7 +644,12 @@ def configured_generator() -> Generator | None:
         return None
     settings = resolved_provider_settings()
     if settings.v3_generation_provider == "anthropic":
-        if settings.allow_source_sharing and settings.chat_model and settings.chat_base_url:
+        if (
+            settings.allow_source_sharing
+            and settings.chat_model
+            and settings.chat_base_url
+            and settings.chat_api_key
+        ):
             return AnthropicMessages(settings)
         return None
     if settings.chat_base_url:
@@ -666,9 +671,7 @@ def v3_provider_identity(settings: ProviderSettings) -> tuple[str, str, str]:
         return (
             "anthropic_messages",
             settings.chat_model or "unconfigured",
-            str(
-                settings.chat_base_url or settings.model_base_url or "https://api.anthropic.com/v1"
-            ),
+            str(settings.chat_base_url or "https://api.anthropic.com/v1"),
         )
     return (
         "chat_completions",
