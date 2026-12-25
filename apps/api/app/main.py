@@ -14,6 +14,7 @@ from app.assessments.routes import router as assessments_router
 from app.core.config import get_settings
 from app.core.database import get_engine
 from app.experience import changes as experience_changes  # noqa: F401
+from app.experience.provider_routes import router as provider_router
 from app.experience.routes import router as experience_router
 from app.intelligence.providers import (
     automatic_generation_allowed,
@@ -35,6 +36,7 @@ app.include_router(learning_router)
 app.include_router(mastery_router)
 app.include_router(assessments_router)
 app.include_router(experience_router)
+app.include_router(provider_router)
 
 
 @app.middleware("http")

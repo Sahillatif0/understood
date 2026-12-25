@@ -1,0 +1,258 @@
+"""API routes for connecting, testing, switching, and disconnecting AI providers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from app.core.http import fail
+from app.intelligence.provider_store import (
+    chatgpt_signed_in,
+    get_provider_spec,
+    list_providers,
+    load_provider_store,
+    save_provider_store,
+    validate_endpoint_url,
+)
+from app.intelligence.providers import ProviderUnavailable, provider_settings
+
+router = APIRouter(prefix="/api/v1/experience/providers", tags=["providers"])
+
+
+class ProviderConnectBody(BaseModel):
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    chat_model: str | None = Field(default=None, max_length=128)
+    embedding_model: str | None = Field(default=None, max_length=128)
+    allow_source_sharing: bool | None = None
+    activate: bool = True
+
+
+class SourceSharingBody(BaseModel):
+    enabled: bool
+
+
+@router.get("")
+def get_providers() -> dict[str, Any]:
+    return list_providers(provider_settings())
+
+
+@router.post("/source-sharing")
+def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
+    store = load_provider_store()
+    store["allow_source_sharing"] = body.enabled
+    save_provider_store(store)
+    return list_providers(provider_settings())
+
+
+@router.post("/{provider_id}")
+def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]:
+    spec = get_provider_spec(provider_id)
+    if spec is None:
+        raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
+
+    store = load_provider_store()
+    existing = store["profiles"].get(provider_id)
+    existing_key = existing.get("api_key") if isinstance(existing, dict) else None
+
+    raw_url = body.base_url if body.base_url is not None else spec.default_base_url
+    try:
+        base_url = validate_endpoint_url(raw_url)
+    except ValueError as exc:
+        raise fail(422, "invalid_base_url", str(exc)) from exc
+
+    if spec.protocol != "chatgpt_responses" and not base_url:
+        raise fail(422, "missing_base_url", "Enter a valid base URL for this provider.")
+
+    chat_model = (
+        body.chat_model.strip()
+        if body.chat_model is not None and body.chat_model.strip()
+        else spec.default_chat_model or None
+    )
+    if not chat_model:
+        raise fail(422, "missing_model", "Enter a chat model ID.")
+
+    embedding_model = (
+        body.embedding_model.strip()
+        if spec.supports_embeddings and body.embedding_model and body.embedding_model.strip()
+        else None
+    )
+
+    incoming_key = body.api_key.strip() if body.api_key is not None else None
+    # Preserve existing key when user edits URL/model and leaves the password input blank.
+    api_key = incoming_key if incoming_key else existing_key
+    if spec.auth_kind == "api_key" and not api_key:
+        raise fail(422, "missing_api_key", f"Enter an API key for {spec.name}.")
+
+    store["profiles"][provider_id] = {
+        "base_url": base_url,
+        "api_key": api_key,
+        "chat_model": chat_model,
+        "embedding_model": embedding_model,
+    }
+    if body.allow_source_sharing is not None:
+        store["allow_source_sharing"] = body.allow_source_sharing
+    if body.activate:
+        store["active_provider"] = provider_id
+
+    try:
+        save_provider_store(store)
+    except (OSError, ProviderUnavailable) as exc:
+        raise fail(500, "provider_save_failed", str(exc)) from exc
+    return list_providers(provider_settings())
+
+
+@router.post("/{provider_id}/activate")
+def activate_provider(provider_id: str) -> dict[str, Any]:
+    spec = get_provider_spec(provider_id)
+    if spec is None:
+        raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
+    store = load_provider_store()
+    profile = store["profiles"].get(provider_id)
+    if not isinstance(profile, dict):
+        if spec.auth_kind == "oauth" and chatgpt_signed_in():
+            store["profiles"][provider_id] = {
+                "base_url": spec.default_base_url,
+                "api_key": None,
+                "chat_model": spec.default_chat_model,
+                "embedding_model": None,
+            }
+        else:
+            raise fail(409, "provider_not_configured", f"Configure {spec.name} before activating.")
+    store["active_provider"] = provider_id
+    try:
+        save_provider_store(store)
+    except (OSError, ProviderUnavailable) as exc:
+        raise fail(500, "provider_save_failed", str(exc)) from exc
+    return list_providers(provider_settings())
+
+
+@router.delete("/{provider_id}")
+def disconnect_provider(provider_id: str) -> dict[str, Any]:
+    spec = get_provider_spec(provider_id)
+    if spec is None:
+        raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
+    store = load_provider_store()
+    store["profiles"].pop(provider_id, None)
+    if store.get("active_provider") == provider_id:
+        store["active_provider"] = None
+    try:
+        save_provider_store(store)
+    except (OSError, ProviderUnavailable) as exc:
+        raise fail(500, "provider_save_failed", str(exc)) from exc
+    return list_providers(provider_settings())
+
+
+@router.post("/{provider_id}/test")
+def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]:
+    """Run a minimal connectivity check without sending any repository source."""
+    spec = get_provider_spec(provider_id)
+    if spec is None:
+        raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
+
+    store = load_provider_store()
+    existing = store["profiles"].get(provider_id)
+    existing_key = existing.get("api_key") if isinstance(existing, dict) else None
+
+    raw_url = (
+        body.base_url
+        if body.base_url is not None
+        else (existing.get("base_url") if isinstance(existing, dict) else None)
+        or spec.default_base_url
+    )
+    try:
+        base_url = validate_endpoint_url(raw_url)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+
+    incoming_key = body.api_key.strip() if body.api_key is not None else None
+    api_key = incoming_key if incoming_key else existing_key
+    chat_model = (
+        body.chat_model.strip()
+        if body.chat_model is not None and body.chat_model.strip()
+        else (existing.get("chat_model") if isinstance(existing, dict) else None)
+        or spec.default_chat_model
+    )
+
+    if spec.protocol == "chatgpt_responses":
+        if not chatgpt_signed_in():
+            return {
+                "ok": False,
+                "message": "Not signed in yet. Run: python -m app.intelligence.chatgpt sign-in",
+            }
+        try:
+            from app.intelligence.chatgpt import _access_token, _models
+
+            with httpx.Client(timeout=15, trust_env=False) as client:
+                token = _access_token(client)
+                catalog = _models(client, token, use_cache=False)
+            return {
+                "ok": True,
+                "message": f"Connected to ChatGPT ({len(catalog)} models available).",
+                "models": sorted(catalog.keys())[:25],
+            }
+        except (ProviderUnavailable, httpx.HTTPError) as exc:
+            return {"ok": False, "message": str(exc)}
+
+    if not base_url:
+        return {"ok": False, "message": "Enter a valid base URL."}
+    if spec.auth_kind == "api_key" and not api_key:
+        return {"ok": False, "message": f"Enter an API key for {spec.name}."}
+
+    if spec.protocol == "anthropic_messages":
+        try:
+            with httpx.Client(timeout=15, trust_env=False) as client:
+                resp = client.post(
+                    f"{base_url}/messages",
+                    headers={
+                        "x-api-key": api_key or "",
+                        "anthropic-version": "2023-06-01",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": chat_model,
+                        "max_tokens": 8,
+                        "messages": [{"role": "user", "content": "Reply OK."}],
+                    },
+                )
+            if resp.is_success:
+                return {"ok": True, "message": f"Connected to {spec.name} ({chat_model})."}
+            return {
+                "ok": False,
+                "message": (
+                    f"{spec.name} returned HTTP {resp.status_code}. Check your API key and model."
+                ),
+            }
+        except httpx.HTTPError:
+            return {"ok": False, "message": f"Could not reach {spec.name} at {base_url}."}
+
+    # OpenAI-compatible: probe /models first (cheap, no tokens consumed).
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        with httpx.Client(timeout=15, trust_env=False) as client:
+            resp = client.get(f"{base_url}/models", headers=headers)
+        if resp.is_success:
+            models: list[str] = []
+            try:
+                data = resp.json().get("data", [])
+                if isinstance(data, list):
+                    models = [
+                        str(item["id"])
+                        for item in data
+                        if isinstance(item, dict) and item.get("id")
+                    ][:25]
+            except (ValueError, AttributeError):
+                pass
+            suffix = f" ({len(models)} models found)." if models else "."
+            return {"ok": True, "message": f"Connected to {spec.name}{suffix}", "models": models}
+        return {
+            "ok": False,
+            "message": f"{spec.name} returned HTTP {resp.status_code}. Check your URL and API key.",
+        }
+    except httpx.HTTPError:
+        return {"ok": False, "message": f"Could not reach {spec.name} at {base_url}."}
