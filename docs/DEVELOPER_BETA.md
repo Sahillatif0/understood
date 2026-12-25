@@ -1,74 +1,33 @@
-# Understood developer beta
+﻿# Understood developer beta
 
-Use this build locally to answer questions about a repository and review changes
-to product behaviors. It is designed to complement your coding tools.
+Start with the [quickstart](QUICKSTART.md) to launch the app and export a review of the booking demo. The demo uses synthetic source and runs without GitHub or a model provider.
 
-## Try the demo
+## Review a project you maintain
 
-1. Follow the [local setup](../README.md#run-locally). Run the database, API,
-   worker, and web app. You do not need to create an `.env` or add a model key
-   for the demo.
-2. At `http://127.0.0.1:3000`, choose **Open booking rules demo**. If there is
-   already an open project, find it under **Import project**.
-3. In Ask, try a suggested question and open a citation. Choose **Review sample rules**, then **Load sample rules**, then **Index sample update**.
-4. Choose **Compare all with latest**. The booking cutoff changes from 60 to
-   30 minutes (**Needs review**); the party-size evidence moves down two lines
-   unchanged.
-5. Open **Review newer snapshot** on the booking rule. Update its expected
-   behavior and example, pin lines 3–7, and choose **Behavior change confirmed**
-   once you verify the source. Export Markdown to inspect both reviews and
-   the exact source they used.
+1. Under **Import project**, enter a public GitHub repository URL or select an approved local repository. Wait for indexing.
+2. Ask about a behavior that matters, such as how the project handles duplicates. Follow a citation to the code that implements the rule.
+3. In **Changes → Tracked Rules**, record the expected behavior, a concrete example and the source lines supporting it.
+4. After an edit, re-index the GitHub branch or choose **Refresh worktree**. Choose **Compare all with latest**. Use **Review newer snapshot** to inspect changed evidence and save your decision. Export important rules as Markdown.
 
-The sample is synthetic and never sends code to GitHub or a model provider.
-It uses the same worker, snapshot storage, source inspection, and evidence
-comparison as other repositories.
+Comparisons run on demand. An unchanged excerpt can still depend on changed code elsewhere. A partial index can miss relevant files. Verify behavior with your own tests. The beta provides no automatic test runs, PR checks, shared rule accounts or notifications.
 
-## Try it on a project you maintain
+## Approve a local Git working tree
 
-- Import a public GitHub repository, or register an approved local Git
-  working tree. On Windows, use the README’s WSL2 setup for local working trees.
-- Start with one behavior you would notice if it changed, such as how the app
-  handles duplicates or when it closes bookings. Pin the code that implements
-  the rule, not only a label or a configuration menu.
-- After a change, re-index or refresh the worktree and compare. Use the snapshot
-  selector if you need to open older code. Keep earlier evidence when approving
-  new behavior. Try three meaningful rules before adding the whole codebase.
+Use a trusted repository with at least one commit. Run `git rev-parse --show-toplevel` inside it. In Understood's root `.env`, list the exact canonical root, replacing the example path.
 
-## Recover from common issues
-
-- **Index queued:** Start the ingestion worker and keep it running. If an
-  indexing job fails, use **Retry indexing** in the workspace.
-- **Cannot connect:** Check the API at `/healthz`, then PostgreSQL via
-  `/readyz` on port 8000. Run migrations before opening the workspace.
-- **No newer snapshot:** Wait for indexing to finish. On an unchanged branch,
-  re-indexing does not create a new revision. The same applies if the worktree
-  did not change.
-- **Missing source or multiple matches:** Choose a better evidence range in
-  the newer revision. “Evidence unchanged” means the excerpt still matches,
-  not that the whole application behavior was tested.
-
-## What this beta does not do
-
-- Rules stay in this browser. Markdown export is a readable record, not an
-  import format or backup of the workspace. Export anything important before
-  clearing browser data. Treat exports like source code.
-- Comparisons run on demand. There are no review notifications, shared rule
-  accounts, PR checks, or automatic test execution.
-- The stack is for a single user on localhost. Do not expose its API directly
-  to the internet or use it as a hosted multi-tenant service.
-
-## Verify a fresh install
-
-With a fresh disposable database, run migrations and start the API, worker, and
-web app per the README. In a separate terminal from the repository root:
-
-```shell
-python -m pip install playwright==1.62.0
-python -m playwright install chromium
-python apps/web/tests/beta_demo_browser.py
+```dotenv
+UNDERSTOOD_LOCAL_REPOSITORY_ROOTS=["/home/you/projects/my-repository"]
 ```
 
-The smoke test saves sample rules, indexes a second snapshot, checks which rule
-the app flags, records a human review using the browser, and reads the
-downloaded export. It changes only the disposable local test database and
-browser session.
+Restart the launcher. Under **Local repository**, select the approved root, acknowledge local access and index it. Review uncommitted edits for sensitive data first. [Provider sharing](security.md) requires separate consent.
+
+Native Windows disables local registration. Use a WSL2 distribution, keep Understood and the repository on its Linux filesystem, and run the launcher with Linux tools inside WSL. Enable Docker Desktop integration for that distribution if you use it. Avoid Windows-mounted paths such as `/mnt/c`.
+
+## Troubleshooting
+
+- **Startup fails.** Check that Docker is running and ports 3000, 8000 and 5432 are free. Run `python launch.py` without `--skip-build` if the web build is missing.
+- **Cannot connect.** Check <http://127.0.0.1:8000/healthz> for the API and <http://127.0.0.1:8000/readyz> for database connectivity. Check `docker compose ps db` for the default database.
+- **Indexing stays queued.** Check the launcher terminal for worker errors. Restart the launcher if the worker exited. Choose **Retry indexing** for a failed job.
+- **No newer snapshot.** Wait for indexing to finish. An unchanged branch or working tree may reuse a snapshot.
+- **Missing or ambiguous evidence.** Inspect the newer source and pin a more distinctive range. Use **View snapshot** to revisit earlier code.
+- **Rules appear missing.** Return to the original browser profile and address. Switching between `localhost` and `127.0.0.1` changes browser storage.
