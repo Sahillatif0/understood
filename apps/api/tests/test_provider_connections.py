@@ -1,0 +1,210 @@
+"""Unit tests for multi-provider catalog, secure store, Anthropic adapter, and routes."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.intelligence import provider_store
+from app.intelligence.providers import (
+    AnthropicMessages,
+    ProviderSettings,
+    ProviderUnavailable,
+    v3_provider_identity,
+)
+from app.main import app
+
+
+@pytest.fixture
+def isolated_store(monkeypatch, tmp_path):
+    monkeypatch.setattr(provider_store, "_storage_dir", lambda: tmp_path)
+    monkeypatch.setattr(provider_store, "_dpapi", lambda data, *, decrypt: data)
+    monkeypatch.setattr(provider_store, "chatgpt_signed_in", lambda: False)
+    return tmp_path
+
+
+def test_catalog_contains_major_providers_and_validates_urls():
+    ids = {spec.id for spec in provider_store.PROVIDER_CATALOG}
+    assert {
+        "openai",
+        "anthropic",
+        "gemini",
+        "groq",
+        "openrouter",
+        "deepseek",
+        "mistral",
+        "ollama",
+        "lmstudio",
+        "custom",
+        "chatgpt",
+    }.issubset(ids)
+
+    assert provider_store.validate_endpoint_url("https://api.openai.com/v1/") == (
+        "https://api.openai.com/v1"
+    )
+    assert provider_store.validate_endpoint_url("http://127.0.0.1:11434/v1") == (
+        "http://127.0.0.1:11434/v1"
+    )
+    with pytest.raises(ValueError):
+        provider_store.validate_endpoint_url("http://example.com/v1")
+    with pytest.raises(ValueError):
+        provider_store.validate_endpoint_url("https://user:pass@example.com/v1")
+
+
+def test_provider_connect_switch_preserve_key_and_disconnect(isolated_store):
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    # Connect OpenAI
+    resp = client.post(
+        "/api/v1/experience/providers/openai",
+        json={
+            "api_key": "sk-test-openai-secret",
+            "chat_model": "gpt-4.1-mini",
+            "allow_source_sharing": True,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["active_provider"] == "openai"
+    assert body["source"] == "saved"
+    assert body["source_sharing"] is True
+    assert "sk-test-openai-secret" not in json.dumps(body)
+    openai_entry = next(p for p in body["providers"] if p["id"] == "openai")
+    assert openai_entry["configured"] is True
+    assert openai_entry["has_api_key"] is True
+    assert openai_entry["active"] is True
+
+    # Edit model without re-entering API key preserves existing key
+    resp2 = client.post(
+        "/api/v1/experience/providers/openai",
+        json={"chat_model": "gpt-4.1", "activate": True},
+    )
+    assert resp2.status_code == 200
+    store = provider_store.load_provider_store()
+    assert store["profiles"]["openai"]["api_key"] == "sk-test-openai-secret"
+    assert store["profiles"]["openai"]["chat_model"] == "gpt-4.1"
+
+    # Connect Anthropic (switches active)
+    resp3 = client.post(
+        "/api/v1/experience/providers/anthropic",
+        json={"api_key": "sk-ant-test", "chat_model": "claude-sonnet-4-20250514"},
+    )
+    assert resp3.status_code == 200
+    assert resp3.json()["active_provider"] == "anthropic"
+    assert "sk-ant-test" not in json.dumps(resp3.json())
+
+    # Effective settings reflect Anthropic
+    effective = provider_store.effective_provider_settings(ProviderSettings(_env_file=None))
+    assert effective.v3_generation_provider == "anthropic"
+    assert v3_provider_identity(effective)[0] == "anthropic_messages"
+
+    # Switch back to OpenAI
+    resp4 = client.post("/api/v1/experience/providers/openai/activate")
+    assert resp4.status_code == 200
+    assert resp4.json()["active_provider"] == "openai"
+
+    # Local Ollama requires no API key
+    resp5 = client.post(
+        "/api/v1/experience/providers/ollama",
+        json={"chat_model": "llama3.2", "activate": True},
+    )
+    assert resp5.status_code == 200
+    ollama_entry = next(p for p in resp5.json()["providers"] if p["id"] == "ollama")
+    assert ollama_entry["configured"] is True
+    assert ollama_entry["has_api_key"] is False
+
+    # Disconnect Ollama
+    resp6 = client.delete("/api/v1/experience/providers/ollama")
+    assert resp6.status_code == 200
+    assert resp6.json()["active_provider"] is None
+
+
+def test_anthropic_adapter_structured_and_schema(monkeypatch):
+    def fake_transport(request):
+        assert request.url.path == "/v1/messages"
+        assert request.headers["x-api-key"] == "sk-ant-test"
+        assert request.headers["anthropic-version"] == "2023-06-01"
+        payload = {
+            "content": [{"type": "text", "text": '```json\n{"ok": true}\n```'}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 12, "output_tokens": 5},
+        }
+        return httpx.Response(200, json=payload)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(fake_transport), **kwargs),
+    )
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        v3_generation_provider="anthropic",
+        chat_base_url="https://api.anthropic.com/v1",
+        chat_api_key="sk-ant-test",
+        chat_model="claude-sonnet-4-20250514",
+    )
+    adapter = AnthropicMessages(settings)
+    assert adapter.generate_structured("sys", {"a": 1}) == {"ok": True}
+    assert adapter.last_usage == {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
+    assert adapter.last_finish_reason == "stop"
+    assert adapter.generate_json_schema("sys", {"a": 1}, {"type": "object"}) == {"ok": True}
+
+
+def test_anthropic_adapter_handles_truncation(monkeypatch):
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kwargs: real_client(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200,
+                    json={
+                        "content": [{"type": "text", "text": '{"partial":'}],
+                        "stop_reason": "max_tokens",
+                    },
+                )
+            ),
+            **kwargs,
+        ),
+    )
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        v3_generation_provider="anthropic",
+        chat_base_url="https://api.anthropic.com/v1",
+        chat_api_key="sk-ant-test",
+        chat_model="claude-sonnet-4-20250514",
+    )
+    with pytest.raises(ProviderUnavailable, match="truncated"):
+        AnthropicMessages(settings).generate_structured("sys", {})
+
+
+def test_provider_test_endpoint_openai_compatible(isolated_store, monkeypatch):
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kwargs: real_client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    200, json={"data": [{"id": "gpt-4.1-mini"}, {"id": "gpt-4.1"}]}
+                )
+            ),
+            **kwargs,
+        ),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+    resp = client.post(
+        "/api/v1/experience/providers/openai/test",
+        json={"api_key": "sk-test", "chat_model": "gpt-4.1-mini"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert "gpt-4.1-mini" in body["models"]
