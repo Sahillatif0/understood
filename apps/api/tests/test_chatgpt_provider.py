@@ -275,3 +275,30 @@ def test_token_exchange_requires_plan_grant():
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         with pytest.raises(ProviderUnavailable, match="required plan permissions"):
             chatgpt._tokens(client, {})
+
+
+def test_expired_investigation_does_not_attempt_sign_in_or_send_prompts(monkeypatch):
+    generator = chatgpt.ChatGPTResponses("test", source_authorized=True)
+    generator.request_deadline = monotonic() - 1
+    monkeypatch.setattr(chatgpt, "_access_token", lambda *_: pytest.fail("opened session"))
+    with pytest.raises(ProviderUnavailable) as error:
+        generator.generate_structured("system", {})
+    assert error.value.code == "total_deadline"
+
+
+def test_investigation_rechecks_time_after_catalog(monkeypatch):
+    generator = chatgpt.ChatGPTResponses("test", source_authorized=True)
+    generator.request_deadline = 105
+    now = [100]
+    monkeypatch.setattr(chatgpt, "monotonic", lambda: now[0])
+    monkeypatch.setattr(chatgpt, "_access_token", lambda *_: "token")
+
+    def models(*args, **kwargs):
+        now[0] = 106
+        return {"test": "Test"}
+
+    monkeypatch.setattr(chatgpt, "_models", models)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *_: pytest.fail("live I/O"))
+    with pytest.raises(ProviderUnavailable) as error:
+        generator.generate_structured("system", {})
+    assert error.value.code == "total_deadline"
