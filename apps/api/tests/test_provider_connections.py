@@ -20,7 +20,9 @@ from app.main import app
 
 @pytest.fixture
 def isolated_store(monkeypatch, tmp_path):
-    monkeypatch.setattr(provider_store, "_storage_dir", lambda: tmp_path)
+    from app.experience import provider_routes
+
+    monkeypatch.setattr(provider_routes, "provider_settings", ProviderSettings.model_construct)
     monkeypatch.setattr(provider_store, "_dpapi", lambda data, *, decrypt: data)
     monkeypatch.setattr(provider_store, "chatgpt_signed_in", lambda: False)
     return tmp_path

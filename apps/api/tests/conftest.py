@@ -2,11 +2,19 @@
 
 import pytest
 
+from app.intelligence import chatgpt, provider_store
 from app.intelligence.providers import (
     automatic_generation_allowed,
     remote_source_allowed,
     remote_source_repository,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolate_provider_files(monkeypatch, tmp_path):
+    """Never load workstation credentials or sharing preferences in tests."""
+    monkeypatch.setattr(provider_store, "_storage_dir", lambda: tmp_path)
+    monkeypatch.setattr(chatgpt, "_storage", lambda: tmp_path)
 
 
 @pytest.fixture(autouse=True)
