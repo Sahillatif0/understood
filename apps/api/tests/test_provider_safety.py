@@ -1,0 +1,112 @@
+"""Offline regression tests for provider destination, consent and credential handling."""
+
+from time import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.experience import provider_routes
+from app.intelligence import chatgpt, provider_store
+from app.intelligence.providers import AnthropicMessages, ProviderSettings, ProviderUnavailable
+from app.main import app
+
+ROOT = "/api/v1/experience/providers"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(provider_routes, "provider_settings", ProviderSettings.model_construct)
+    monkeypatch.setattr(provider_store, "_dpapi", lambda data, *, decrypt: data)
+    monkeypatch.setattr(chatgpt, "_dpapi", lambda data, *, decrypt: data)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *_: pytest.fail("live I/O"))
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"{broken",
+        b"{}",
+        b'{"active_provider":null,"profiles":[],"allow_source_sharing":true}',
+        b'{"active_provider":"openai","profiles":{},"allow_source_sharing":true}',
+        b'{"active_provider":null,"profiles":{"openai":42},"allow_source_sharing":true}',
+        b'{"active_provider":"ollama","profiles":{"ollama":{"base_url":"https://remote.example",'
+        b'"chat_model":"test","api_key":null,"embedding_model":null}},"allow_source_sharing":true}',
+    ],
+)
+def test_unreadable_profiles_disable_sharing_and_block_writes(client, data):
+    path = provider_store._store_path()
+    path.write_bytes(data)
+    path.chmod(0o600)
+    base = ProviderSettings.model_construct(allow_source_sharing=True)
+    assert not provider_store.effective_provider_settings(base).allow_source_sharing
+    assert client.post(ROOT + "/ollama", json={}).status_code == 503
+    assert client.post(ROOT + "/source-sharing", json={"enabled": True}).status_code == 503
+    assert client.delete(ROOT + "/ollama").status_code == 503
+    assert path.read_bytes() == data
+
+
+def test_custom_key_is_optional_but_bound_to_a_saved_url(client):
+    url = ROOT + "/custom"
+    profile = {"base_url": "https://one.example/v1", "chat_model": "custom"}
+    saved = client.post(url, json=profile).json()
+    custom = next(p for p in saved["providers"] if p["id"] == "custom")
+    assert custom["auth_kind"] == "api_key" and custom["configured"]
+    assert not custom["has_api_key"] and custom["embedding_model"] == ""
+    assert client.post(url, json={**profile, "api_key": "test-key"}).is_success
+    change = {**profile, "base_url": "https://two.example/v1"}
+    assert not client.post(url + "/test", json=change).json()["ok"]
+    assert client.post(url, json=change).status_code == 422
+
+
+def test_inactive_save_cannot_retarget_an_active_connection_with_consent(client):
+    url = ROOT + "/openai"
+    assert client.post(url, json={"api_key": "first", "allow_source_sharing": True}).is_success
+    result = client.post(
+        url, json={"base_url": "https://example.com", "api_key": "second", "activate": False}
+    )
+    assert not result.json()["source_sharing"]
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>", b"[]", b"{}", b'{"data":[{}]}', b'{"data":[{"id":2}]}']
+)
+def test_invalid_catalog_is_not_a_connection(client, monkeypatch, body):
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=body)
+    )
+    result = client.post(ROOT + "/openai/test", json={"api_key": "test-secret"})
+    assert not result.json()["ok"]
+    assert "test-secret" not in result.text
+
+
+def test_session_needs_usable_tokens_and_scopes(client):
+    path = chatgpt._storage() / "session"
+    session = {"refresh_token": "refresh", "scopes": sorted(chatgpt.REQUIRED)}
+    chatgpt._write(path, session)
+    assert not provider_store.chatgpt_signed_in()
+    assert client.post(ROOT + "/chatgpt", json={}).status_code == 409
+    assert client.post(ROOT + "/chatgpt/activate").status_code == 409
+    session.update(access_token="access", expires_at=time() + 300, client_id="app", id_token="id")
+    chatgpt._write(path, session)
+    assert provider_store.chatgpt_signed_in()
+    assert client.post(ROOT + "/chatgpt/activate", json={"enabled": True}).is_success
+    chatgpt._write(path, {**session, "expires_at": 0})
+    assert provider_store.chatgpt_signed_in()  # Renewable without assuming a network refresh.
+    chatgpt._write(path, {**session, "refresh_token": " "})
+    assert not provider_store.chatgpt_signed_in()
+    assert client.post(ROOT + "/chatgpt/activate").status_code == 409
+
+
+def test_anthropic_never_falls_back_to_an_embedding_key(client):
+    settings = ProviderSettings(
+        _env_file=None,
+        allow_source_sharing=True,
+        chat_base_url="https://chat.example",
+        chat_model="test-model",
+        model_base_url="https://embed.example",
+        model_api_key="embedding-only",
+    )
+    with pytest.raises(ProviderUnavailable):
+        AnthropicMessages(settings).generate_structured("system", {})
