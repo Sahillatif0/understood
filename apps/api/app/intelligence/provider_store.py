@@ -1,0 +1,416 @@
+"""Private local storage and catalog for user-configured AI providers.
+
+Follows the same local credential protection strategy as ``chatgpt.py``:
+- Windows: DPAPI-encrypted JSON under ``%LOCALAPPDATA%/Understood/providers/``
+- POSIX: ``0o700`` directory and ``0o600`` file under ``~/.config/Understood/providers/``
+
+API keys are never returned to HTTP callers.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import HttpUrl, SecretStr, TypeAdapter, ValidationError
+
+from app.intelligence.chatgpt import _dpapi
+from app.intelligence.providers import ProviderSettings, ProviderUnavailable
+
+ProtocolKind = Literal["openai_compatible", "anthropic_messages", "chatgpt_responses"]
+AuthKind = Literal["api_key", "oauth", "none"]
+
+
+@dataclass(frozen=True)
+class ProviderSpec:
+    id: str
+    name: str
+    description: str
+    protocol: ProtocolKind
+    auth_kind: AuthKind
+    default_base_url: str
+    default_chat_model: str
+    suggested_models: tuple[str, ...]
+    supports_embeddings: bool = False
+    default_embedding_model: str | None = None
+    local: bool = False
+    key_url: str | None = None
+    env_hint: str | None = None
+
+
+PROVIDER_CATALOG: tuple[ProviderSpec, ...] = (
+    ProviderSpec(
+        id="openai",
+        name="OpenAI",
+        description="GPT models via the OpenAI API.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://api.openai.com/v1",
+        default_chat_model="gpt-4.1-mini",
+        suggested_models=("gpt-4.1-mini", "gpt-4.1", "o4-mini", "gpt-4o-mini"),
+        supports_embeddings=True,
+        default_embedding_model="text-embedding-3-small",
+        key_url="https://platform.openai.com/api-keys",
+    ),
+    ProviderSpec(
+        id="anthropic",
+        name="Anthropic (Claude)",
+        description="Claude models via the native Anthropic Messages API.",
+        protocol="anthropic_messages",
+        auth_kind="api_key",
+        default_base_url="https://api.anthropic.com/v1",
+        default_chat_model="claude-sonnet-4-20250514",
+        suggested_models=(
+            "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest",
+        ),
+        supports_embeddings=False,
+        key_url="https://console.anthropic.com/settings/keys",
+    ),
+    ProviderSpec(
+        id="gemini",
+        name="Google Gemini",
+        description="Gemini models via Google's OpenAI-compatible endpoint.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        default_chat_model="gemini-2.5-flash",
+        suggested_models=("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"),
+        supports_embeddings=True,
+        default_embedding_model="text-embedding-004",
+        key_url="https://aistudio.google.com/apikey",
+    ),
+    ProviderSpec(
+        id="groq",
+        name="Groq",
+        description="Fast hosted open models on Groq Cloud.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://api.groq.com/openai/v1",
+        default_chat_model="openai/gpt-oss-120b",
+        suggested_models=(
+            "openai/gpt-oss-120b",
+            "llama-3.3-70b-versatile",
+            "qwen/qwen3-32b",
+        ),
+        supports_embeddings=False,
+        key_url="https://console.groq.com/keys",
+    ),
+    ProviderSpec(
+        id="openrouter",
+        name="OpenRouter",
+        description="Access hundreds of models through one OpenRouter key.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://openrouter.ai/api/v1",
+        default_chat_model="anthropic/claude-sonnet-4",
+        suggested_models=(
+            "anthropic/claude-sonnet-4",
+            "openai/gpt-4.1-mini",
+            "google/gemini-2.5-flash",
+            "deepseek/deepseek-chat",
+        ),
+        supports_embeddings=False,
+        key_url="https://openrouter.ai/keys",
+    ),
+    ProviderSpec(
+        id="deepseek",
+        name="DeepSeek",
+        description="DeepSeek chat and reasoning models.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://api.deepseek.com/v1",
+        default_chat_model="deepseek-chat",
+        suggested_models=("deepseek-chat", "deepseek-reasoner"),
+        supports_embeddings=False,
+        key_url="https://platform.deepseek.com/api_keys",
+    ),
+    ProviderSpec(
+        id="mistral",
+        name="Mistral",
+        description="Mistral and Codestral models via Mistral AI API.",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="https://api.mistral.ai/v1",
+        default_chat_model="mistral-small-latest",
+        suggested_models=("mistral-small-latest", "mistral-large-latest", "codestral-latest"),
+        supports_embeddings=True,
+        default_embedding_model="mistral-embed",
+        key_url="https://console.mistral.ai/api-keys/",
+    ),
+    ProviderSpec(
+        id="ollama",
+        name="Ollama (Local)",
+        description="Run local models privately with Ollama. No API key required.",
+        protocol="openai_compatible",
+        auth_kind="none",
+        default_base_url="http://127.0.0.1:11434/v1",
+        default_chat_model="llama3.2",
+        suggested_models=("llama3.2", "qwen2.5-coder", "deepseek-r1"),
+        supports_embeddings=True,
+        default_embedding_model="nomic-embed-text",
+        local=True,
+    ),
+    ProviderSpec(
+        id="lmstudio",
+        name="LM Studio (Local)",
+        description="Connect to a local LM Studio server. No API key required.",
+        protocol="openai_compatible",
+        auth_kind="none",
+        default_base_url="http://127.0.0.1:1234/v1",
+        default_chat_model="local-model",
+        suggested_models=("local-model",),
+        supports_embeddings=True,
+        local=True,
+    ),
+    ProviderSpec(
+        id="custom",
+        name="Custom OpenAI-Compatible",
+        description="Any OpenAI-compatible endpoint (vLLM, LiteLLM, Azure proxy, self-hosted).",
+        protocol="openai_compatible",
+        auth_kind="api_key",
+        default_base_url="",
+        default_chat_model="",
+        suggested_models=(),
+        supports_embeddings=True,
+    ),
+    ProviderSpec(
+        id="chatgpt",
+        name="ChatGPT (Sign in)",
+        description="Use your local ChatGPT plan session via OAuth CLI sign-in.",
+        protocol="chatgpt_responses",
+        auth_kind="oauth",
+        default_base_url="https://api.openai.com/v1",
+        default_chat_model="gpt-6.2-sol",
+        suggested_models=("gpt-6.2-sol", "gpt-6.1-terra"),
+        supports_embeddings=False,
+        env_hint="python -m app.intelligence.chatgpt sign-in",
+    ),
+)
+
+PROVIDER_BY_ID: dict[str, ProviderSpec] = {spec.id: spec for spec in PROVIDER_CATALOG}
+_URL_ADAPTER = TypeAdapter(HttpUrl)
+
+
+def get_provider_spec(provider_id: str) -> ProviderSpec | None:
+    return PROVIDER_BY_ID.get(provider_id)
+
+
+def validate_endpoint_url(raw: str | None) -> str | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        parsed = _URL_ADAPTER.validate_python(raw.strip())
+        validated = ProviderSettings.safe_model_url(parsed)
+    except (ValidationError, ValueError) as exc:
+        raise ValueError(
+            "Invalid base URL. Remote endpoints must use HTTPS; HTTP is allowed only for localhost."
+        ) from exc
+    return str(validated).rstrip("/") if validated is not None else None
+
+
+def _storage_dir() -> Path:
+    root = Path(os.environ["LOCALAPPDATA"]) if os.name == "nt" else Path.home() / ".config"
+    directory = root / "Understood" / "providers"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or (
+        os.name != "nt"
+        and (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077)
+    ):
+        raise ProviderUnavailable("Provider storage must be private to the local user.")
+    return directory
+
+
+def _store_path() -> Path:
+    return _storage_dir() / "config.json"
+
+
+def _empty_store() -> dict[str, Any]:
+    return {"active_provider": None, "allow_source_sharing": None, "profiles": {}}
+
+
+def load_provider_store() -> dict[str, Any]:
+    try:
+        path = _store_path()
+    except (OSError, KeyError, ProviderUnavailable):
+        return _empty_store()
+    if not path.exists():
+        return _empty_store()
+    try:
+        if path.is_symlink() or (
+            os.name != "nt" and (path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077)
+        ):
+            return _empty_store()
+        raw = _dpapi(path.read_bytes(), decrypt=True)
+        parsed = json.loads(raw.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            return _empty_store()
+        profiles = parsed.get("profiles")
+        return {
+            "active_provider": parsed.get("active_provider")
+            if isinstance(parsed.get("active_provider"), str)
+            else None,
+            "allow_source_sharing": parsed.get("allow_source_sharing")
+            if isinstance(parsed.get("allow_source_sharing"), bool)
+            else None,
+            "profiles": profiles if isinstance(profiles, dict) else {},
+        }
+    except (OSError, ValueError, UnicodeDecodeError, ProviderUnavailable):
+        return _empty_store()
+
+
+def save_provider_store(data: dict[str, Any]) -> None:
+    path = _store_path()
+    payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    encrypted = _dpapi(payload, decrypt=False)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".config.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(encrypted)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.name != "nt":
+            os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def chatgpt_signed_in() -> bool:
+    """Return True if a local ChatGPT OAuth registration file exists."""
+    try:
+        from app.intelligence.chatgpt import _storage
+
+        return (_storage() / "session.json").exists()
+    except (OSError, KeyError, ProviderUnavailable):
+        return False
+
+
+def effective_provider_settings(base: ProviderSettings) -> ProviderSettings:
+    """Overlay the active saved runtime provider on top of ``.env`` ProviderSettings."""
+    store = load_provider_store()
+    active_id = store.get("active_provider")
+    allow_override = store.get("allow_source_sharing")
+    allow_sharing = base.allow_source_sharing if allow_override is None else bool(allow_override)
+
+    if not active_id:
+        if allow_override is None:
+            return base
+        return base.model_copy(update={"allow_source_sharing": allow_sharing})
+
+    spec = get_provider_spec(active_id)
+    profile = store["profiles"].get(active_id)
+    if spec is None or not isinstance(profile, dict):
+        return base
+
+    base_url = validate_endpoint_url(profile.get("base_url") or spec.default_base_url)
+    api_key_raw = profile.get("api_key")
+    api_key = SecretStr(api_key_raw) if isinstance(api_key_raw, str) and api_key_raw else None
+    chat_model = profile.get("chat_model") or spec.default_chat_model or None
+    embedding_model = (
+        profile.get("embedding_model") or None if spec.supports_embeddings else base.embedding_model
+    )
+
+    if spec.protocol == "chatgpt_responses":
+        return base.model_copy(
+            update={
+                "v3_generation_provider": "chatgpt",
+                "chatgpt_model": chat_model or base.chatgpt_model,
+                "allow_source_sharing": allow_sharing,
+                "allow_chatgpt_source_sharing": allow_sharing,
+            }
+        )
+    if spec.protocol == "anthropic_messages":
+        return base.model_copy(
+            update={
+                "v3_generation_provider": "anthropic",
+                "chat_base_url": _URL_ADAPTER.validate_python(base_url) if base_url else None,
+                "chat_api_key": api_key,
+                "chat_model": chat_model,
+                "allow_source_sharing": allow_sharing,
+            }
+        )
+    updates: dict[str, Any] = {
+        "v3_generation_provider": "chat_completions",
+        "chat_base_url": _URL_ADAPTER.validate_python(base_url) if base_url else None,
+        "chat_api_key": api_key,
+        "chat_model": chat_model,
+        "allow_source_sharing": allow_sharing,
+    }
+    if spec.supports_embeddings and embedding_model:
+        updates["model_base_url"] = _URL_ADAPTER.validate_python(base_url) if base_url else None
+        updates["model_api_key"] = api_key
+        updates["embedding_model"] = embedding_model
+    return base.model_copy(update=updates)
+
+
+def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_id: str | None):
+    has_key = bool(isinstance(profile, dict) and profile.get("api_key"))
+    saved = isinstance(profile, dict)
+    oauth_ready = chatgpt_signed_in() if spec.auth_kind == "oauth" else False
+    configured = saved and (
+        spec.auth_kind == "none"
+        or (spec.auth_kind == "api_key" and has_key)
+        or (spec.auth_kind == "oauth" and oauth_ready)
+    )
+    return {
+        "id": spec.id,
+        "name": spec.name,
+        "description": spec.description,
+        "protocol": spec.protocol,
+        "auth_kind": spec.auth_kind,
+        "default_base_url": spec.default_base_url,
+        "default_chat_model": spec.default_chat_model,
+        "suggested_models": list(spec.suggested_models),
+        "supports_embeddings": spec.supports_embeddings,
+        "default_embedding_model": spec.default_embedding_model,
+        "local": spec.local,
+        "key_url": spec.key_url,
+        "env_hint": spec.env_hint,
+        "saved": saved,
+        "configured": configured,
+        "active": active_id == spec.id,
+        "has_api_key": has_key,
+        "oauth_ready": oauth_ready,
+        "base_url": (profile.get("base_url") if saved else None) or spec.default_base_url,
+        "chat_model": (profile.get("chat_model") if saved else None) or spec.default_chat_model,
+        "embedding_model": (profile.get("embedding_model") if saved else None)
+        or spec.default_embedding_model
+        or "",
+    }
+
+
+def list_providers(base: ProviderSettings) -> dict[str, Any]:
+    store = load_provider_store()
+    active_id = store.get("active_provider")
+    profiles = store.get("profiles", {})
+    effective = effective_provider_settings(base)
+    active_spec = get_provider_spec(active_id) if active_id else None
+    source = (
+        "saved"
+        if active_spec is not None
+        else (
+            "env"
+            if (
+                base.v3_generation_provider == "chatgpt"
+                or (base.chat_model and (base.chat_base_url or base.model_base_url))
+            )
+            else "none"
+        )
+    )
+    return {
+        "active_provider": active_id,
+        "active_provider_name": active_spec.name if active_spec else None,
+        "source": source,
+        "source_sharing": effective.allow_source_sharing,
+        "providers": [
+            _profile_summary(spec, profiles.get(spec.id), active_id) for spec in PROVIDER_CATALOG
+        ],
+    }
