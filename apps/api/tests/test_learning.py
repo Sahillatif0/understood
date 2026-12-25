@@ -769,3 +769,22 @@ def test_contextual_activity_updates_explored_timestamp_and_focus_without_duplic
             )
         )
         assert len(explored_rows) == 2
+
+        # Publishing a successor freezes the older snapshot's recency and focus.
+        db.add(
+            RepositoryVersion(
+                repository_id=repo.id,
+                commit_sha=uuid4().hex,
+                published_at=legacy["recently_explored"][0]["explored_at"]
+                + timedelta(microseconds=1),
+            )
+        )
+        db.flush()
+        archived = contextual_activity(
+            repo.id,
+            version.id,
+            "classes",
+            ActivityAction(action="explored", path="elsewhere.py", line=2),
+            db,
+        )
+        assert archived["recently_explored"] == legacy["recently_explored"]
