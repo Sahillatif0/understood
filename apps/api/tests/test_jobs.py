@@ -661,6 +661,8 @@ def test_deleted_job_cannot_publish(factory: sessionmaker) -> None:
 def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
     factory: sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from dataclasses import replace
+
     app_text = "def run():\n    return 1\n"
     test_text = "def test_old():\n    return 0\n"
     snapshot = Snapshot(
@@ -679,6 +681,18 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
         ),
     )
     monkeypatch.setattr("app.ingestion.worker.load_github_snapshot", lambda *a, **kw: snapshot)
+
+    # A sibling revision with identical files must retain its original chunks.
+    sibling = replace(snapshot, commit_sha="b" * 40)
+    with factory.begin() as session:
+        enqueue_import(session, URL)
+    claim = _claim(factory)
+    chunk_ids = select(CodeChunk.id).join(models.SourceFile)
+    with factory.begin() as session:
+        sibling_id = publish_snapshot(session, claim, sibling, _prepare(sibling))
+        sibling_chunks = chunk_ids.where(models.SourceFile.version_id == sibling_id)
+        original_ids = set(session.scalars(sibling_chunks))
+        assert original_ids
 
     with factory.begin() as session:
         first = enqueue_import(session, URL)
@@ -699,6 +713,20 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
             )
             .values(symbol="obsolete")
         )
+        # This boundary no longer exists, so replacing colliding rows alone is insufficient.
+        obsolete = CodeChunk(
+            file_id=session.scalar(
+                select(models.SourceFile.id).where(
+                    models.SourceFile.version_id == version_id, models.SourceFile.path == "app.py"
+                )
+            ),
+            start_line=2,
+            end_line=2,
+            text="    return 1",
+            content_hash=sha256(b"    return 1").hexdigest(),
+            search_text="return 1",
+        )
+        session.add(obsolete)
         # Simulate stale unlinked evidence left by an older ranking/revision.
         stale = ConceptEvidence(
             version_id=version_id,
@@ -728,6 +756,8 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
     with factory.begin() as session:
         repaired = session.get(models.RepositoryVersion, version_id)
         assert repaired is not None and repaired.index_revision == INDEX_REVISION
+        assert session.get(CodeChunk, obsolete.id) is None
+        assert set(session.scalars(sibling_chunks)) == original_ids
         assert session.get(ConceptEvidence, stale_id) is None
         labels = session.scalars(
             select(CodeChunk.symbol)
