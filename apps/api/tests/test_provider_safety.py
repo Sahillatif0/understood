@@ -134,3 +134,13 @@ def test_anthropic_never_falls_back_to_an_embedding_key(client):
     )
     with pytest.raises(ProviderUnavailable):
         AnthropicMessages(settings).generate_structured("system", {})
+
+
+def test_fresh_workspace_has_no_active_provider(client, monkeypatch):
+    monkeypatch.setattr(
+        "app.intelligence.providers.provider_settings", ProviderSettings.model_construct
+    )
+    settings = client.get("/api/v1/experience/settings").json()
+    assert settings["source"] == "none"
+    assert settings["active_provider"] is None
+    assert not settings["source_sharing"]
