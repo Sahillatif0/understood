@@ -9,7 +9,7 @@ export type ProviderEntry = {
   name: string;
   description: string;
   protocol: "openai_compatible" | "anthropic_messages" | "chatgpt_responses";
-  auth_kind: "api_key" | "oauth" | "none";
+  auth_kind: "api_key" | "optional" | "oauth" | "none";
   default_base_url: string;
   default_chat_model: string;
   suggested_models: string[];
@@ -345,9 +345,9 @@ export function ProviderSettingsDialog({
               </label>
             )}
 
-            {selected.auth_kind === "api_key" && (
+            {(selected.auth_kind === "api_key" || selected.auth_kind === "optional") && (
               <label className="block space-y-1 text-xs">
-                <span className="font-medium">API Key</span>
+                <span className="font-medium">API Key{selected.auth_kind === "optional" ? " (optional)" : ""}</span>
                 <input
                   type="password"
                   autoComplete="off"

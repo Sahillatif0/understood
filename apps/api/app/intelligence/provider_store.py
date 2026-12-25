@@ -22,7 +22,7 @@ from app.intelligence.chatgpt import _dpapi
 from app.intelligence.providers import ProviderSettings, ProviderUnavailable
 
 ProtocolKind = Literal["openai_compatible", "anthropic_messages", "chatgpt_responses"]
-AuthKind = Literal["api_key", "oauth", "none"]
+AuthKind = Literal["api_key", "optional", "oauth", "none"]
 
 
 @dataclass(frozen=True)
@@ -173,7 +173,7 @@ PROVIDER_CATALOG: tuple[ProviderSpec, ...] = (
         name="Custom OpenAI-Compatible",
         description="Any OpenAI-compatible endpoint (vLLM, LiteLLM, Azure proxy, self-hosted).",
         protocol="openai_compatible",
-        auth_kind="api_key",
+        auth_kind="optional",
         default_base_url="",
         default_chat_model="",
         suggested_models=(),
@@ -369,7 +369,7 @@ def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_
     saved = isinstance(profile, dict)
     oauth_ready = chatgpt_signed_in() if spec.auth_kind == "oauth" else False
     configured = saved and (
-        spec.auth_kind == "none"
+        spec.auth_kind in {"none", "optional"}
         or (spec.auth_kind == "api_key" and has_key)
         or (spec.auth_kind == "oauth" and oauth_ready)
     )
