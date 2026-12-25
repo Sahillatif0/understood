@@ -227,7 +227,7 @@ class RepositoryTools:
                         )
                     )
             rows = self.db.execute(
-                select(CodeChunk, SourceFile, ChunkEmbedding.vector)
+                select(CodeChunk.start_line, CodeChunk.text, SourceFile.path, ChunkEmbedding.vector)
                 .join(SourceFile, SourceFile.id == CodeChunk.file_id)
                 .join(
                     ChunkEmbedding,
@@ -239,11 +239,11 @@ class RepositoryTools:
             )
 
             def scored():
-                for chunk, file, candidate in rows:
+                for start, content, path, candidate in rows:
                     if len(vector) == len(candidate):
                         score = sum(a * b for a, b in zip(vector, candidate, strict=True))
                         if math.isfinite(score):
-                            yield (score, file.path, chunk.start_line, chunk.text)
+                            yield (score, path, start, content)
 
             top = nsmallest(4, scored(), key=lambda row: (-row[0], row[1], row[2]))
             for _, path, start, content in top:
