@@ -557,18 +557,19 @@ function Explorer() {
                     Embeddings ·{" "}
                     {settings.data.embedding_model ?? "Unconfigured"}
                   </p>
-                  <button
-                    type="button"
-                    className="action fg-primary mt-1 w-full justify-center"
-                    onClick={() => {
-                      if (settingsRef.current) settingsRef.current.open = false;
-                      setProvidersOpen(true);
-                    }}
-                  >
-                    Connect AI provider
-                  </button>
                 </div>
               )}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                className="action fg-primary w-full justify-center"
+                onClick={() => {
+                  if (settingsRef.current) settingsRef.current.open = false;
+                  setProvidersOpen(true);
+                }}
+              >
+                Connect AI provider
+              </button>
               {repository && (
                 <div className="flex flex-wrap gap-2">
                   {repository.source_kind !== "demo" && (
@@ -601,8 +602,12 @@ function Explorer() {
               {repository?.source_kind === "local" && (
                 <div className="space-y-2">
                   <p>
-                    External source sharing ·{" "}
-                    {repository.allow_remote_source ? "Enabled" : "Off"}
+                    Local project permission ·{" "}
+                    {repository.allow_remote_source ? "Allowed" : "Off"}
+                  </p>
+                  <p className="text-xs text-muted">
+                    Sharing this project requires both global sharing and project
+                    permission.
                   </p>
                   <button
                     type="button"
@@ -626,16 +631,18 @@ function Explorer() {
                   <Issue error={sharing.error} />
                 </div>
               )}
-              <Issue error={refresh.error ?? remove.error} />
+              {repository && <Issue error={refresh.error ?? remove.error} />}
             </div>
           </details>
-          <ProviderSettingsDialog
-            open={providersOpen}
-            onClose={() => {
-              setProvidersOpen(false);
-              settingsRef.current?.querySelector("summary")?.focus();
-            }}
-          />
+          {providersOpen && (
+            <ProviderSettingsDialog
+              open={providersOpen}
+              onClose={() => {
+                setProvidersOpen(false);
+                settingsRef.current?.querySelector("summary")?.focus();
+              }}
+            />
+          )}
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
