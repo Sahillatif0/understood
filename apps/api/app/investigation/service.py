@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import ROOT
+from app.intelligence.chatgpt import ChatGPTResponses
 from app.intelligence.providers import (
     AnthropicMessages,
     Embedder,
@@ -189,7 +190,7 @@ def run_investigation(
     deadline = start + limits.timeout_seconds
     tools.deadline = deadline
     for provider in (generator, embedder):
-        if isinstance(provider, OpenAICompatible | AnthropicMessages):
+        if isinstance(provider, OpenAICompatible | AnthropicMessages | ChatGPTResponses):
             provider.request_deadline = deadline
     source_prompt = SYSTEM
     if tools.embedder is None:
