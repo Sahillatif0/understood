@@ -101,16 +101,22 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
     if spec.auth_kind == "api_key" and not api_key:
         raise fail(422, "missing_api_key", f"Enter an API key for {spec.name}.")
 
+    if spec.auth_kind == "oauth" and not chatgpt_signed_in():
+        raise fail(409, "sign_in_required", "Sign in to ChatGPT before connecting.")
+    previous = store["profiles"].get(provider_id) or {}
+    if body.activate:
+        if store.get("active_provider") != provider_id or previous.get("base_url") != base_url:
+            store["allow_source_sharing"] = False
+        store["active_provider"] = provider_id
+    if body.allow_source_sharing is not None and store.get("active_provider") == provider_id:
+        store["allow_source_sharing"] = body.allow_source_sharing
+
     store["profiles"][provider_id] = {
         "base_url": base_url,
         "api_key": api_key,
         "chat_model": chat_model,
         "embedding_model": embedding_model,
     }
-    if body.allow_source_sharing is not None:
-        store["allow_source_sharing"] = body.allow_source_sharing
-    if body.activate:
-        store["active_provider"] = provider_id
 
     try:
         save_provider_store(store)
@@ -120,14 +126,18 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
 
 
 @router.post("/{provider_id}/activate")
-def activate_provider(provider_id: str) -> dict[str, Any]:
+def activate_provider(
+    provider_id: str, body: SourceSharingBody | None = None
+) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
     store = load_provider_store()
+    if spec.auth_kind == "oauth" and not chatgpt_signed_in():
+        raise fail(409, "sign_in_required", "Sign in to ChatGPT before activating.")
     profile = store["profiles"].get(provider_id)
     if not isinstance(profile, dict):
-        if spec.auth_kind == "oauth" and chatgpt_signed_in():
+        if spec.auth_kind == "oauth":
             store["profiles"][provider_id] = {
                 "base_url": spec.default_base_url,
                 "api_key": None,
@@ -136,6 +146,10 @@ def activate_provider(provider_id: str) -> dict[str, Any]:
             }
         else:
             raise fail(409, "provider_not_configured", f"Configure {spec.name} before activating.")
+    if body is not None:
+        store["allow_source_sharing"] = body.enabled
+    elif store.get("active_provider") != provider_id:
+        store["allow_source_sharing"] = False
     store["active_provider"] = provider_id
     try:
         save_provider_store(store)
@@ -153,6 +167,7 @@ def disconnect_provider(provider_id: str) -> dict[str, Any]:
     store["profiles"].pop(provider_id, None)
     if store.get("active_provider") == provider_id:
         store["active_provider"] = None
+        store["allow_source_sharing"] = False
     try:
         save_provider_store(store)
     except (OSError, ProviderUnavailable) as exc:
