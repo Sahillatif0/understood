@@ -18,6 +18,7 @@ from app.learning.grounded import digest, structured_learning
 from app.learning.indexing import _ranked_evidence
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
+from app.mastery.evidence import snapshot_boundary
 from app.mastery.models import ConceptMastery
 from app.repositories.models import Repository, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
@@ -184,6 +185,10 @@ def contextual_activity(
             404, "concept_not_indexed", "This concept has no evidence in the selected snapshot."
         )
     if body.action == "explored":
+        # Reopening an archived lesson must not move its unique event past the cutoff.
+        historical, _ = snapshot_boundary(db, version)
+        if historical:
+            return knowledge_activity(db, version)
         focus = {
             key: value
             for key, value in (("path", body.path), ("line", body.line), ("depth", body.depth))
