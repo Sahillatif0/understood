@@ -606,8 +606,8 @@ function Explorer() {
                     {repository.allow_remote_source ? "Allowed" : "Off"}
                   </p>
                   <p className="text-xs text-muted">
-                    Sharing this project requires both global sharing and project
-                    permission.
+                    Sharing this project requires both global sharing and
+                    project permission.
                   </p>
                   <button
                     type="button"
@@ -636,7 +636,6 @@ function Explorer() {
           </details>
           {providersOpen && (
             <ProviderSettingsDialog
-              open={providersOpen}
               onClose={() => {
                 setProvidersOpen(false);
                 settingsRef.current?.querySelector("summary")?.focus();

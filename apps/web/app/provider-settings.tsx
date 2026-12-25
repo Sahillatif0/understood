@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
@@ -44,159 +49,182 @@ type TestResponse = {
   models?: string[];
 };
 
-export function ProviderSettingsDialog({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
-  const client = useQueryClient();
+const providersKey = ["experience-providers"];
+type Action = "save" | "activate" | "disconnect" | "test" | "disable";
+
+export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [selectedId, setSelectedId] = useState<string>("openai");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [chatModel, setChatModel] = useState("");
-  const [embeddingModel, setEmbeddingModel] = useState("");
-  const [allowSharing, setAllowSharing] = useState(false);
-  const [testResult, setTestResult] = useState<TestResponse | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
+  const busy = useIsMutating({ mutationKey: providersKey }) > 0;
   const query = useQuery({
-    queryKey: ["experience-providers"],
-    queryFn: () => api<ProvidersResponse>("/experience/providers"),
-    enabled: open,
+    queryKey: providersKey,
+    queryFn: ({ signal }) =>
+      api<ProvidersResponse>("/experience/providers", { signal }),
+    enabled: !busy,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
-
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+    dialogRef.current?.showModal();
+  }, []);
 
   const providers = query.data?.providers ?? [];
+  const initial =
+    providers.find((p) => p.active) ??
+    providers.find((p) => p.configured) ??
+    providers[0];
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label="Connect AI provider"
+      className="m-auto max-h-[92dvh] w-[min(94vw,820px)] overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45"
+      onClose={onClose}
+    >
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-4 py-3">
+        <h2 className="text-base font-semibold">AI providers</h2>
+        <button
+          type="button"
+          className="action"
+          onClick={() => dialogRef.current?.close()}
+          aria-label="Close AI providers dialog"
+        >
+          Close
+        </button>
+      </div>
+      {query.isPending && (
+        <p className="p-5" role="status">
+          Loading providers…
+        </p>
+      )}
+      {query.error ? (
+        <div className="space-y-2 p-5">
+          <p role="alert">{query.error.message}</p>
+          <button
+            type="button"
+            className="action"
+            onClick={() => query.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : query.data && initial ? (
+        <ProviderEditor data={query.data} initial={initial} />
+      ) : query.data ? (
+        <p role="alert" className="p-5">
+          No providers available.
+        </p>
+      ) : null}
+    </dialog>
+  );
+}
+
+function ProviderEditor({
+  data,
+  initial,
+}: {
+  data: ProvidersResponse;
+  initial: ProviderEntry;
+}) {
+  const client = useQueryClient();
+  const { providers } = data;
+  const [selectedId, setSelectedId] = useState(initial.id);
   const selected =
-    providers.find((entry) => entry.id === selectedId) ?? providers[0];
+    providers.find((entry) => entry.id === selectedId) ?? initial;
+  const [baseUrl, setBaseUrl] = useState(initial.base_url);
+  const [apiKey, setApiKey] = useState("");
+  const [chatModel, setChatModel] = useState(initial.chat_model);
+  const [embeddingModel, setEmbeddingModel] = useState(initial.embedding_model);
+  const [allowSharing, setAllowSharing] = useState(
+    initial.active && data.source_sharing,
+  );
+  const sharingLocked =
+    data.sharing_locked ||
+    (selected.auth_kind === "oauth" && data.chatgpt_sharing_locked);
+  const sharingEnabled = !sharingLocked && allowSharing;
 
-  // Sync active provider into selection when first loaded.
-  const initializedRef = useRef(false);
-  useEffect(() => {
-    if (!open) {
-      initializedRef.current = false;
-      setApiKey("");
-      return;
-    }
-    if (query.data && !initializedRef.current) {
-      initializedRef.current = true;
-      const initial =
-        query.data.providers.find((p) => p.active) ??
-        query.data.providers.find((p) => p.configured) ??
-        query.data.providers[0];
-      if (initial) {
-        setSelectedId(initial.id);
-        setBaseUrl(initial.base_url);
-        setChatModel(initial.chat_model);
-        setEmbeddingModel(initial.embedding_model);
-        setApiKey("");
-      }
-      setAllowSharing(query.data.source_sharing);
-      setTestResult(null);
-      setStatusMessage(null);
-    }
-  }, [open, query.data]);
-
-  function selectProvider(entry: ProviderEntry) {
-    setAllowSharing(entry.active && !!query.data?.source_sharing);
+  function loadProfile(entry: ProviderEntry, sharing: boolean) {
     setSelectedId(entry.id);
     setBaseUrl(entry.base_url);
     setChatModel(entry.chat_model);
     setEmbeddingModel(entry.embedding_model);
     setApiKey("");
-    setTestResult(null);
-    setStatusMessage(null);
+    setAllowSharing(entry.active && sharing);
   }
 
-  function syncAfterMutation(data: ProvidersResponse, message: string) {
-    client.setQueryData(["experience-providers"], data);
-    client.invalidateQueries({ queryKey: ["experience-settings"] });
-    const updated = data.providers.find((entry) => entry.id === selectedId);
-    if (updated) selectProvider(updated);
-    setAllowSharing(!!updated?.active && data.source_sharing);
-    setApiKey("");
-    setStatusMessage(message);
+  const request = useMutation({
+    mutationKey: providersKey,
+    gcTime: 0,
+    mutationFn: async (action: Action) => {
+      const path = `/experience/providers/${selected.id}`;
+      const connection = {
+        base_url: baseUrl.trim() || undefined,
+        api_key: apiKey.trim() || undefined,
+        chat_model: chatModel.trim() || undefined,
+      };
+      switch (action) {
+        case "test":
+          return api<TestResponse>(`${path}/test`, {
+            method: "POST",
+            body: JSON.stringify(connection),
+          });
+        case "disable":
+          return api<ProvidersResponse>(
+            "/experience/providers/source-sharing",
+            {
+              method: "POST",
+              body: JSON.stringify({ enabled: false }),
+            },
+          );
+        case "activate":
+          return api<ProvidersResponse>(`${path}/activate`, {
+            method: "POST",
+            body: JSON.stringify({ enabled: sharingEnabled }),
+          });
+        case "disconnect":
+          return api<ProvidersResponse>(path, { method: "DELETE" });
+        case "save":
+          return api<ProvidersResponse>(path, {
+            method: "POST",
+            body: JSON.stringify({
+              ...connection,
+              embedding_model: selected.supports_embeddings
+                ? embeddingModel.trim() || undefined
+                : undefined,
+              allow_source_sharing: sharingEnabled,
+              activate: true,
+            }),
+          });
+      }
+    },
+    onSuccess: (result, action) => {
+      if ("ok" in result) return;
+      client.setQueryData(providersKey, result);
+      client.invalidateQueries({ queryKey: ["experience-settings"] });
+      if (action === "disable") {
+        setAllowSharing(false);
+        return;
+      }
+      const updated = result.providers.find((entry) => entry.id === selectedId);
+      if (updated) loadProfile(updated, result.source_sharing);
+    },
+  });
+  const busy = request.isPending;
+  const testResult = request.data && "ok" in request.data ? request.data : null;
+  const statusMessage =
+    request.isSuccess && request.variables !== "test"
+      ? {
+          save: `Saved ${selected.name} as the active provider.`,
+          activate: `Made ${selected.name} active.`,
+          disconnect: `Disconnected ${selected.name}.`,
+          disable: "Global source sharing is off.",
+        }[request.variables]
+      : null;
+
+  function selectProvider(entry: ProviderEntry) {
+    if (entry.id === selectedId) return;
+    request.reset();
+    loadProfile(entry, data.source_sharing);
   }
-
-  const sharingLocked =
-    selected?.auth_kind === "oauth"
-      ? query.data?.chatgpt_sharing_locked
-      : query.data?.sharing_locked;
-  const sharingEnabled = !sharingLocked && allowSharing;
-
-  const saveMutation = useMutation({
-    mutationFn: (entry: ProviderEntry) =>
-      api<ProvidersResponse>(`/experience/providers/${entry.id}`, {
-        method: "POST",
-        body: JSON.stringify({
-          base_url: baseUrl.trim() || undefined,
-          api_key: apiKey.trim() || undefined,
-          chat_model: chatModel.trim() || undefined,
-          embedding_model: entry.supports_embeddings
-            ? embeddingModel.trim() || undefined
-            : undefined,
-          allow_source_sharing: sharingEnabled,
-          activate: true,
-        }),
-      }),
-    onSuccess: (data, entry) => {
-      syncAfterMutation(data, `Connected ${entry.name}.`);
-    },
-  });
-
-  const activateMutation = useMutation({
-    mutationFn: (entry: ProviderEntry) =>
-      api<ProvidersResponse>(`/experience/providers/${entry.id}/activate`, {
-        method: "POST",
-        body: JSON.stringify({ enabled: sharingEnabled }),
-      }),
-    onSuccess: (data, entry) => {
-      syncAfterMutation(data, `Switched active provider to ${entry.name}.`);
-    },
-  });
-
-  const disconnectMutation = useMutation({
-    mutationFn: (entry: ProviderEntry) =>
-      api<ProvidersResponse>(`/experience/providers/${entry.id}`, {
-        method: "DELETE",
-      }),
-    onSuccess: (data, entry) => {
-      syncAfterMutation(data, `Disconnected ${entry.name}.`);
-    },
-  });
-
-  const testMutation = useMutation({
-    mutationFn: (entry: ProviderEntry) =>
-      api<TestResponse>(`/experience/providers/${entry.id}/test`, {
-        method: "POST",
-        body: JSON.stringify({
-          base_url: baseUrl.trim() || undefined,
-          api_key: apiKey.trim() || undefined,
-          chat_model: chatModel.trim() || undefined,
-        }),
-      }),
-    onSuccess: (result) => {
-      setTestResult(result);
-    },
-  });
-
-  const busy =
-    saveMutation.isPending ||
-    activateMutation.isPending ||
-    disconnectMutation.isPending ||
-    testMutation.isPending;
 
   const modelSuggestions = Array.from(
     new Set([
@@ -206,107 +234,79 @@ export function ProviderSettingsDialog({
   ).slice(0, 12);
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-label="Connect AI provider"
-      className="m-auto max-h-[90dvh] w-[min(92vw,760px)] overflow-y-auto rounded-xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClose={onClose}
-    >
-      <div className="flex items-center justify-between border-b border-line px-5 py-4">
-        <div>
-          <h2 className="text-base font-semibold">AI Providers</h2>
-          <p className="text-xs text-muted">
-            Connect any AI provider. Keys are stored privately on this machine
-            and never returned to the browser.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="action text-xs"
-          onClick={onClose}
-          aria-label="Close AI providers dialog"
-        >
-          Close
-        </button>
-      </div>
-
-      {query.isPending && (
-        <p className="p-6 text-xs text-muted" role="status">
-          Loading providers…
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <p role="status">
+          Global source sharing · {data.source_sharing ? "Enabled" : "Off"}
         </p>
-      )}
-
-      {query.error && (
-        <div className="space-y-2 p-6">
-          <p className="text-xs text-warn" role="alert">
-            {query.error instanceof Error
-              ? query.error.message
-              : "Could not load providers."}
-          </p>
+        {data.source_sharing && (
           <button
             type="button"
-            className="action text-xs"
-            onClick={() => query.refetch()}
+            className="action"
+            disabled={busy}
+            onClick={() => request.mutate("disable")}
           >
-            Retry
+            Turn off global sharing
           </button>
-        </div>
-      )}
+        )}
+        {request.variables === "disable" && request.error && (
+          <p role="alert">{request.error.message}</p>
+        )}
+      </div>
+      <div className="grid gap-0 md:grid-cols-[240px_1fr]">
+        <nav
+          aria-label="Supported AI providers"
+          className="max-h-44 md:max-h-[420px] space-y-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
+        >
+          {providers.map((entry) => {
+            const isSelected = entry.id === selected.id;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                disabled={busy}
+                onClick={() => selectProvider(entry)}
+                aria-current={isSelected ? "true" : undefined}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                  isSelected
+                    ? "border-accent bg-bg font-medium"
+                    : "border-transparent hover:border-line hover:bg-bg/60"
+                }`}
+              >
+                <span className="truncate">{entry.name}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {entry.active ? (
+                    <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                      Active
+                    </span>
+                  ) : entry.configured ? (
+                    <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
+                      Ready
+                    </span>
+                  ) : entry.local ? (
+                    <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
+                      Local
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {query.data && selected && (
-        <div className="grid gap-0 md:grid-cols-[240px_1fr]">
-          <nav
-            aria-label="Supported AI providers"
-            className="max-h-44 md:max-h-[420px] space-y-1 overflow-y-auto border-b border-line p-3 md:border-r md:border-b-0"
-          >
-            {providers.map((entry) => {
-              const isSelected = entry.id === selected.id;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => selectProvider(entry)}
-                  aria-current={isSelected ? "true" : undefined}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                    isSelected
-                      ? "border-accent bg-bg font-medium"
-                      : "border-transparent hover:border-line hover:bg-bg/60"
-                  }`}
-                >
-                  <span className="truncate">{entry.name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {entry.active ? (
-                      <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
-                        Active
-                      </span>
-                    ) : entry.configured ? (
-                      <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
-                        Ready
-                      </span>
-                    ) : entry.local ? (
-                      <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
-                        Local
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <form
-            className="min-w-0 space-y-4 p-5 [overflow-wrap:anywhere]"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setStatusMessage(null);
-              saveMutation.mutate(selected);
-            }}
-          >
+        <form
+          className="min-w-0 p-5 [overflow-wrap:anywhere]"
+          onChange={() => request.reset()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
+              !busy &&
+              (selected.auth_kind !== "oauth" || selected.oauth_ready)
+            )
+              request.mutate("save");
+          }}
+        >
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{selected.name}</h3>
@@ -353,7 +353,6 @@ export function ProviderSettingsDialog({
                     setBaseUrl(event.target.value);
                     setApiKey("");
                     setAllowSharing(false);
-                    setTestResult(null);
                   }}
                   placeholder={
                     selected.default_base_url || "https://example.com/v1"
@@ -405,7 +404,10 @@ export function ProviderSettingsDialog({
                       key={model}
                       type="button"
                       className="rounded border border-line px-2 py-0.5 font-mono text-[11px] hover:bg-bg"
-                      onClick={() => setChatModel(model)}
+                      onClick={() => {
+                        request.reset();
+                        setChatModel(model);
+                      }}
                     >
                       {model}
                     </button>
@@ -459,18 +461,8 @@ export function ProviderSettingsDialog({
               </p>
             )}
 
-            {(saveMutation.error ||
-              activateMutation.error ||
-              disconnectMutation.error ||
-              testMutation.error) && (
-              <p role="alert" className="text-xs text-warn">
-                {(
-                  saveMutation.error ??
-                  activateMutation.error ??
-                  disconnectMutation.error ??
-                  testMutation.error
-                )?.message ?? "Request failed."}
-              </p>
+            {request.variables !== "disable" && request.error && (
+              <p role="alert">{request.error.message}</p>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
@@ -483,25 +475,26 @@ export function ProviderSettingsDialog({
                     (selected.auth_kind === "oauth" && !selected.oauth_ready)
                   }
                 >
-                  {saveMutation.isPending ? "Saving…" : "Save & Connect"}
+                  {busy && request.variables === "save"
+                    ? "Saving…"
+                    : "Save & activate"}
                 </button>
                 <button
                   type="button"
                   className="action text-xs"
                   disabled={busy}
-                  onClick={() => {
-                    setTestResult(null);
-                    testMutation.mutate(selected);
-                  }}
+                  onClick={() => request.mutate("test")}
                 >
-                  {testMutation.isPending ? "Testing…" : "Test connection"}
+                  {busy && request.variables === "test"
+                    ? "Testing…"
+                    : "Test connection"}
                 </button>
                 {selected.configured && !selected.active && (
                   <button
                     type="button"
                     className="action text-xs"
                     disabled={busy}
-                    onClick={() => activateMutation.mutate(selected)}
+                    onClick={() => request.mutate("activate")}
                   >
                     Make active
                   </button>
@@ -512,15 +505,15 @@ export function ProviderSettingsDialog({
                   type="button"
                   className="action text-xs text-warn"
                   disabled={busy}
-                  onClick={() => disconnectMutation.mutate(selected)}
+                  onClick={() => request.mutate("disconnect")}
                 >
                   Disconnect
                 </button>
               )}
             </div>
-          </form>
-        </div>
-      )}
-    </dialog>
+          </fieldset>
+        </form>
+      </div>
+    </div>
   );
 }
