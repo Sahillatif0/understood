@@ -360,11 +360,22 @@ def _models(client: httpx.Client, token: str, *, use_cache: bool = False) -> dic
             return cached[1]
     response = client.get(API + "/models", headers={"Authorization": f"Bearer {token}"})
     _check(response)
-    models = {
-        item["slug"]: item["display_name"]
-        for item in response.json()["models"]
-        if item.get("visibility") == "list"
-    }
+    try:
+        entries = response.json()["models"]
+        if not isinstance(entries, list):
+            raise ValueError
+        models = {}
+        for item in entries:
+            if item["visibility"] != "list":
+                continue
+            slug, name = item["slug"], item["display_name"]
+            if not all(isinstance(value, str) and value.strip() for value in (slug, name)):
+                raise ValueError
+            if token in slug:
+                raise ValueError
+            models[slug] = name
+    except (KeyError, TypeError, ValueError, RecursionError) as exc:
+        raise ProviderUnavailable("ChatGPT returned an invalid model list.") from exc
     if use_cache:
         if len(_model_cache) >= 16:
             _model_cache.clear()

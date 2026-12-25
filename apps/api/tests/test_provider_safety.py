@@ -74,13 +74,33 @@ def test_inactive_save_cannot_retarget_an_active_connection_with_consent(client)
 
 
 @pytest.mark.parametrize(
-    "body", [b"<html>", b"[]", b"{}", b'{"data":[{}]}', b'{"data":[{"id":2}]}']
+    "body",
+    [
+        b"<html>",
+        b"[]",
+        b"{}",
+        b'{"data":[{}]}',
+        b'{"data":[{"id":2}]}',
+        b'{"data":[{"id":"reflected-test-secret"}]}',
+    ],
 )
 def test_invalid_catalog_is_not_a_connection(client, monkeypatch, body):
     monkeypatch.setattr(
         httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=body)
     )
     result = client.post(ROOT + "/openai/test", json={"api_key": "test-secret"})
+    assert not result.json()["ok"]
+    assert "test-secret" not in result.text
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "chatgpt"])
+def test_invalid_native_response_is_not_a_connection(client, monkeypatch, provider):
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=b"<html>")
+    )
+    monkeypatch.setattr(provider_routes, "chatgpt_signed_in", lambda: True)
+    monkeypatch.setattr(chatgpt, "_access_token", lambda _: "test-secret")
+    result = client.post(ROOT + f"/{provider}/test", json={"api_key": "test-secret"})
     assert not result.json()["ok"]
     assert "test-secret" not in result.text
 

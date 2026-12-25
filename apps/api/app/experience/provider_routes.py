@@ -213,8 +213,16 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
                 "message": f"Connected to ChatGPT ({len(catalog)} models available).",
                 "models": sorted(catalog.keys())[:25],
             }
-        except (ProviderUnavailable, httpx.HTTPError) as exc:
-            return {"ok": False, "message": str(exc)}
+        except (
+            ProviderUnavailable,
+            httpx.HTTPError,
+            OSError,
+            KeyError,
+            TypeError,
+            ValueError,
+            RecursionError,
+        ):
+            return {"ok": False, "message": "Could not verify the ChatGPT session or model list."}
 
     if not base_url:
         return {"ok": False, "message": "Enter a valid base URL."}
@@ -238,7 +246,13 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
                     },
                 )
             if resp.is_success:
-                return {"ok": True, "message": f"Connected to {spec.name} ({chat_model})."}
+                try:
+                    content = resp.json()["content"]
+                    if not isinstance(content, list) or not content:
+                        raise ValueError
+                except (KeyError, ValueError, TypeError, RecursionError):
+                    return {"ok": False, "message": "Invalid Anthropic response."}
+                return {"ok": True, "message": f"Connected to {spec.name}."}
             return {
                 "ok": False,
                 "message": (
@@ -256,17 +270,23 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
         with httpx.Client(timeout=15, trust_env=False) as client:
             resp = client.get(f"{base_url}/models", headers=headers)
         if resp.is_success:
-            models: list[str] = []
             try:
-                data = resp.json().get("data", [])
-                if isinstance(data, list):
-                    models = [
-                        str(item["id"])
-                        for item in data
-                        if isinstance(item, dict) and item.get("id")
-                    ][:25]
-            except (ValueError, AttributeError):
-                pass
+                data = resp.json()["data"]
+                if not isinstance(data, list):
+                    raise ValueError
+                models = []
+                for item in data:
+                    name = item["id"]
+                    if (
+                        not isinstance(name, str)
+                        or not name.strip()
+                        or (api_key and api_key in name)
+                    ):
+                        raise ValueError
+                    if len(models) < 25:
+                        models.append(name)
+            except (KeyError, ValueError, TypeError, RecursionError):
+                return {"ok": False, "message": f"{spec.name} returned an invalid model list."}
             suffix = f" ({len(models)} models found)." if models else "."
             return {"ok": True, "message": f"Connected to {spec.name}{suffix}", "models": models}
         return {
