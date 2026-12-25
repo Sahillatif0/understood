@@ -239,3 +239,72 @@ def test_key_stays_at_saved_endpoint(isolated_store, monkeypatch, url):
     assert client.post(route, json={"base_url": url, "api_key": "new-secret"}).is_success
     assert client.post(route + "/test", json={}).json()["ok"]
     assert seen[-1] == (url + "/models", "Bearer new-secret")
+
+
+def test_session_status_checks_cli_format_without_network(tmp_path, monkeypatch):
+    from app.intelligence import chatgpt
+
+    monkeypatch.setattr(chatgpt, "_dpapi", lambda data, *, decrypt: data)
+    assert not provider_store.chatgpt_signed_in()
+    chatgpt._write(tmp_path / "session", {"refresh_token": "test", "scopes": []})
+    assert not provider_store.chatgpt_signed_in()
+    chatgpt._write(
+        tmp_path / "session", {"refresh_token": "test", "scopes": list(chatgpt.REQUIRED)}
+    )
+    assert provider_store.chatgpt_signed_in()
+
+
+def test_switching_profiles_does_not_transfer_consent_or_embedding_keys(
+    isolated_store, monkeypatch
+):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    route = "/api/v1/experience/providers/"
+    base = ProviderSettings.model_construct(
+        allow_source_sharing=True,
+        model_base_url="https://old.example",
+        model_api_key="old",
+        embedding_model="old",
+        embedding_dimensions=256,
+        chat_model="old",
+        chat_base_url="https://old.example",
+    )
+    assert client.post(
+        route + "openai",
+        json={"api_key": "test", "embedding_model": "embed", "allow_source_sharing": True},
+    ).is_success
+    effective = provider_store.effective_provider_settings(base)
+    assert effective.embedding_model == "embed"
+    assert effective.model_api_key.get_secret_value() == "test"
+    assert str(effective.model_base_url) == "https://api.openai.com/v1"
+    assert effective.embedding_dimensions is None
+
+    assert client.post(route + "chatgpt", json={}).status_code == 409
+    monkeypatch.setattr("app.experience.provider_routes.chatgpt_signed_in", lambda: True)
+    for provider, data in [
+        ("ollama", {}),
+        ("anthropic", {"api_key": "claude"}),
+        ("custom", {"base_url": "http://localhost:9000/v1", "chat_model": "test"}),
+        ("chatgpt", {}),
+    ]:
+        result = client.post(route + provider, json=data)
+        assert result.is_success and not result.json()["source_sharing"]
+        result = client.post(route + provider + "/activate", json={"enabled": True})
+        assert result.json()["source_sharing"]
+        effective = provider_store.effective_provider_settings(base)
+        assert effective.model_base_url is effective.model_api_key is None
+        assert effective.embedding_model is effective.embedding_dimensions is None
+        assert effective.allow_chatgpt_source_sharing == (provider == "chatgpt")
+        offline = ProviderSettings.model_construct(allow_source_sharing=False)
+        assert not provider_store.effective_provider_settings(offline).allow_source_sharing
+    denied = ProviderSettings.model_construct(allow_chatgpt_source_sharing=False)
+    assert not provider_store.effective_provider_settings(denied).allow_chatgpt_source_sharing
+    assert client.delete(route + "chatgpt").is_success
+    assert not provider_store.effective_provider_settings(base).allow_source_sharing
+
+
+def test_local_label_cannot_target_a_hosted_server(isolated_store):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    resp = client.post(
+        "/api/v1/experience/providers/ollama", json={"base_url": "https://remote.example"}
+    )
+    assert resp.status_code == 422
