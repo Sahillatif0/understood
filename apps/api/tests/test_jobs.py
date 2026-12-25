@@ -872,7 +872,9 @@ def test_embedding_follows_claim_even_when_reusing_an_older_commit(factory, monk
     versions = []
     for sha in "aba":
         snapshot = replace(SNAPSHOT, commit_sha=sha * 40)
-        monkeypatch.setattr(worker, "load_github_snapshot", lambda *a, **kw: snapshot)
+        monkeypatch.setattr(
+            worker, "load_github_snapshot", lambda *a, snapshot=snapshot, **kw: snapshot
+        )
         with factory.begin() as db:
             job = enqueue_import(db, URL)
         assert run_once(factory)
@@ -881,20 +883,31 @@ def test_embedding_follows_claim_even_when_reusing_an_older_commit(factory, monk
     assert versions[0] == versions[2] != versions[1]
     assert embedded == [(version, None) for version in versions]
 
+    def expire_before_publish(db, claim, *args, **kwargs):
+        _expire(factory, claim)
+        return publish_snapshot(db, claim, *args, **kwargs)
+
     with factory.begin() as db:
-        enqueue_import(db, URL)
-    monkeypatch.setattr(worker, "publish_snapshot", lambda *a, **kw: None)
+        expired = enqueue_import(db, URL)
+    monkeypatch.setattr(worker, "publish_snapshot", expire_before_publish)
+    monkeypatch.setattr(worker, "configured_embedder", lambda: pytest.fail("lost claim"))
     assert run_once(factory)
     assert len(embedded) == 3
+    with factory.begin() as db:
+        job = scoped_job(db, expired.id)
+        assert job.status == "running" and job.version_id is None
+        assert job.lease_expires_at < db.scalar(select(func.clock_timestamp()))
 
 
 def test_demo_never_configures_an_embedder(factory, monkeypatch):
     from app.ingestion.jobs import enqueue_demo
 
     with factory.begin() as db:
-        enqueue_demo(db)
+        demo = enqueue_demo(db)
     monkeypatch.setattr("app.ingestion.worker.configured_embedder", lambda: pytest.fail("demo"))
-    assert run_once(factory)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION)
+    with factory.begin() as db:
+        assert scoped_job(db, demo.id).status == "succeeded"
 
 
 def test_local_embeddings_recheck_consent_and_restore_context(factory, monkeypatch):
