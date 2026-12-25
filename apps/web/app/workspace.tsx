@@ -502,75 +502,74 @@ function Explorer() {
               <StudioIcon name={importOpen ? "close" : "plus"} />
             </button>
           )}
-          {repository && (
-            <details
-              ref={settingsRef}
-              className="studio-settings relative"
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector("summary")?.focus();
-                }
-              }}
-            >
-              <summary title="Settings" aria-label="Settings">
-                <StudioIcon name="settings" />
-                <span className="studio-settings-label">Settings</span>
-              </summary>
-              <div className="absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
-                <DepthSelect
-                  value={defaultDepth}
-                  label="Default explanation depth"
-                  change={setDefaultDepth}
-                />
-                {settings.isPending && (
-                  <p className="text-xs text-muted" role="status">
-                    Checking provider status…
+          <details
+            ref={settingsRef}
+            className="studio-settings relative"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary title="Settings" aria-label="Settings">
+              <StudioIcon name="settings" />
+              <span className="studio-settings-label">Settings</span>
+            </summary>
+            <div className="absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
+              <DepthSelect
+                value={defaultDepth}
+                label="Default explanation depth"
+                change={setDefaultDepth}
+              />
+              {settings.isPending && (
+                <p className="text-xs text-muted" role="status">
+                  Checking provider status…
+                </p>
+              )}
+              {settings.error && (
+                <div className="space-y-1">
+                  <Issue error={settings.error} />
+                  <button
+                    type="button"
+                    className="action"
+                    onClick={() => settings.refetch()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              {settings.data && (
+                <div className="space-y-1.5 break-all text-xs">
+                  <p>
+                    Provider ·{" "}
+                    {settings.data.active_provider_name ??
+                      settings.data.active_provider ??
+                      "Unconfigured"}
+                    {settings.data.source === "env" ? " (.env)" : ""}
                   </p>
-                )}
-                {settings.error && (
-                  <div className="space-y-1">
-                    <Issue error={settings.error} />
-                    <button
-                      type="button"
-                      className="action"
-                      onClick={() => settings.refetch()}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-                {settings.data && (
-                  <div className="space-y-1.5 break-all text-xs">
-                    <p>
-                      Provider ·{" "}
-                      {settings.data.active_provider_name ??
-                        settings.data.active_provider ??
-                        "Unconfigured"}
-                      {settings.data.source === "env" ? " (.env)" : ""}
-                    </p>
-                    <p>
-                      Global source sharing ·{" "}
-                      {settings.data.source_sharing ? "Enabled" : "Off"}
-                    </p>
-                    <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
-                    <p>
-                      Embeddings ·{" "}
-                      {settings.data.embedding_model ?? "Unconfigured"}
-                    </p>
-                    <button
-                      type="button"
-                      className="action fg-primary mt-1 w-full justify-center"
-                      onClick={() => {
-                        if (settingsRef.current)
-                          settingsRef.current.open = false;
-                        setProvidersOpen(true);
-                      }}
-                    >
-                      Connect AI provider
-                    </button>
-                  </div>
-                )}
+                  <p>
+                    Global source sharing ·{" "}
+                    {settings.data.source_sharing ? "Enabled" : "Off"}
+                  </p>
+                  <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
+                  <p>
+                    Embeddings ·{" "}
+                    {settings.data.embedding_model ?? "Unconfigured"}
+                  </p>
+                  <button
+                    type="button"
+                    className="action fg-primary mt-1 w-full justify-center"
+                    onClick={() => {
+                      if (settingsRef.current) settingsRef.current.open = false;
+                      setProvidersOpen(true);
+                    }}
+                  >
+                    Connect AI provider
+                  </button>
+                </div>
+              )}
+              {repository && (
                 <div className="flex flex-wrap gap-2">
                   {repository.source_kind !== "demo" && (
                     <button
@@ -598,41 +597,44 @@ function Explorer() {
                     Delete project
                   </button>
                 </div>
-                {repository.source_kind === "local" && (
-                  <div className="space-y-2">
-                    <p>
-                      External source sharing ·{" "}
-                      {repository.allow_remote_source ? "Enabled" : "Off"}
-                    </p>
-                    <button
-                      type="button"
-                      className="action"
-                      disabled={sharing.isPending}
-                      onClick={() => {
-                        const enabled = !repository.allow_remote_source;
-                        if (
-                          !enabled ||
-                          window.confirm(
-                            "Allow this repository's source to be sent to configured external model and embedding providers?",
-                          )
+              )}
+              {repository?.source_kind === "local" && (
+                <div className="space-y-2">
+                  <p>
+                    External source sharing ·{" "}
+                    {repository.allow_remote_source ? "Enabled" : "Off"}
+                  </p>
+                  <button
+                    type="button"
+                    className="action"
+                    disabled={sharing.isPending}
+                    onClick={() => {
+                      const enabled = !repository.allow_remote_source;
+                      if (
+                        !enabled ||
+                        window.confirm(
+                          "Allow this repository's source to be sent to configured external model and embedding providers?",
                         )
-                          sharing.mutate({ id: repository.id, enabled });
-                      }}
-                    >
-                      {repository.allow_remote_source
-                        ? "Disable source sharing"
-                        : "Allow source sharing"}
-                    </button>
-                    <Issue error={sharing.error} />
-                  </div>
-                )}
-                <Issue error={refresh.error ?? remove.error} />
-              </div>
-            </details>
-          )}
+                      )
+                        sharing.mutate({ id: repository.id, enabled });
+                    }}
+                  >
+                    {repository.allow_remote_source
+                      ? "Disable source sharing"
+                      : "Allow source sharing"}
+                  </button>
+                  <Issue error={sharing.error} />
+                </div>
+              )}
+              <Issue error={refresh.error ?? remove.error} />
+            </div>
+          </details>
           <ProviderSettingsDialog
             open={providersOpen}
-            onClose={() => setProvidersOpen(false)}
+            onClose={() => {
+              setProvidersOpen(false);
+              settingsRef.current?.querySelector("summary")?.focus();
+            }}
           />
         </div>
       </header>
