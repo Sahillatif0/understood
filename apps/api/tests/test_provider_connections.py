@@ -249,7 +249,13 @@ def test_session_status_checks_cli_format_without_network(tmp_path, monkeypatch)
     chatgpt._write(tmp_path / "session", {"refresh_token": "test", "scopes": []})
     assert not provider_store.chatgpt_signed_in()
     chatgpt._write(
-        tmp_path / "session", {"refresh_token": "test", "scopes": list(chatgpt.REQUIRED)}
+        tmp_path / "session",
+        {
+            "refresh_token": "test",
+            "scopes": list(chatgpt.REQUIRED),
+            "client_id": "test-client",
+            "expires_at": 0,
+        },
     )
     assert provider_store.chatgpt_signed_in()
 

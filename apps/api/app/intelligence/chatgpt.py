@@ -4,6 +4,7 @@ import argparse
 import base64
 import ctypes
 import json
+import math
 import os
 import re
 import secrets
@@ -283,12 +284,33 @@ def _sign_in(client: httpx.Client, path: Path, saved: dict) -> None:
     _write(path, {**saved, **tokens, "client_id": issued, "subject": subject})
 
 
+def session_ready(saved: dict) -> bool:
+    """Check whether the CLI session can supply a token, without refreshing it."""
+    if not isinstance(saved, dict):
+        return False
+    scopes = saved.get("scopes")
+    expiry = saved.get("expires_at")
+    if (
+        not isinstance(scopes, list)
+        or not all(isinstance(scope, str) for scope in scopes)
+        or not REQUIRED.issubset(scopes)
+        or type(expiry) not in (int, float)
+        or not 0 <= expiry < math.inf
+    ):
+        return False
+    required = "client_id" if expiry <= time() + 60 else "access_token"
+    return all(
+        isinstance(saved.get(field), str) and bool(saved[field].strip())
+        for field in ("refresh_token", required)
+    )
+
+
 def _access_token(client: httpx.Client) -> str:
     path = _storage() / "session"
     try:
         with FileLock(str(path) + ".lock", timeout=5):
             saved = _read(path)
-            if not saved.get("refresh_token") or not REQUIRED <= set(saved.get("scopes", [])):
+            if not session_ready(saved):
                 raise ProviderUnavailable("Run python -m app.intelligence.chatgpt sign-in first.")
             if saved["expires_at"] <= time() + 60:
                 try:
@@ -303,7 +325,10 @@ def _access_token(client: httpx.Client) -> str:
                     )
                 except ProviderUnavailable as exc:
                     if exc.code in EXPIRED_REFRESH:
-                        _write(path, {k: saved[k] for k in ("host", "client_id", "subject")})
+                        _write(
+                            path,
+                            {k: saved[k] for k in ("host", "client_id", "subject") if k in saved},
+                        )
                         raise ProviderUnavailable(
                             "ChatGPT session can no longer renew. Run sign-in again.",
                             status=exc.status,
@@ -311,7 +336,7 @@ def _access_token(client: httpx.Client) -> str:
                         ) from exc
                     raise
                 # Retain the previously verified identity token as a later sign-in hint.
-                fresh["id_token"] = saved["id_token"]
+                fresh["id_token"] = saved.get("id_token")
                 saved.update(fresh)
                 _write(path, saved)
             return saved["access_token"]
