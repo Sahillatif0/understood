@@ -34,7 +34,7 @@ from app.retrieval.models import CodeChunk
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
-INDEX_REVISION = 5
+INDEX_REVISION = 6
 
 
 def run_once(

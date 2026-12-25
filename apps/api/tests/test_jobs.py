@@ -696,14 +696,13 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
 
     with factory.begin() as session:
         first = enqueue_import(session, URL)
-    assert run_once(factory, prepare_projection=_prepare, index_revision=INDEX_REVISION - 1)
+    # Revision 5 could mark a repair complete while retaining stale chunks.
+    assert run_once(factory, prepare_projection=_prepare, index_revision=5)
 
     with factory.begin() as session:
         version_id = scoped_job(session, first.id).version_id
         assert version_id is not None
-        assert session.get(models.RepositoryVersion, version_id).index_revision == (
-            INDEX_REVISION - 1
-        )
+        assert session.get(models.RepositoryVersion, version_id).index_revision == 5
         session.execute(
             update(CodeChunk)
             .where(
