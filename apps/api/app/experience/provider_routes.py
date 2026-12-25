@@ -36,16 +36,29 @@ class SourceSharingBody(BaseModel):
     enabled: bool
 
 
+def _load_store() -> dict[str, Any]:
+    try:
+        return load_provider_store()
+    except ProviderUnavailable as exc:
+        raise fail(503, "provider_store_unavailable", str(exc)) from exc
+
+
+def _save_store(store: dict[str, Any]) -> dict[str, Any]:
+    try:
+        save_provider_store(store)
+    except (OSError, KeyError, ProviderUnavailable) as exc:
+        raise fail(500, "provider_save_failed", "Could not save provider settings.") from exc
+    return list_providers(provider_settings(), store)
+
+
 def _connection(
     spec: ProviderSpec, body: ProviderConnectBody, existing: dict | None
 ) -> tuple[str | None, str | None]:
     saved = existing if isinstance(existing, dict) else {}
     previous = saved.get("base_url") or spec.default_base_url
-    url = validate_endpoint_url(body.base_url if body.base_url is not None else previous)
+    url = validate_endpoint_url(body.base_url if body.base_url is not None else previous, spec)
     if spec.protocol == "chatgpt_responses":
         return spec.default_base_url, None
-    if spec.local and url and httpx.URL(url).host not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("Local providers require a loopback URL. Use Custom for a remote server.")
     key = (body.api_key or "").strip()
     if key and (not key.isascii() or not key.isprintable()):
         raise ValueError("Enter a valid API key.")
@@ -58,15 +71,14 @@ def _connection(
 
 @router.get("")
 def get_providers() -> dict[str, Any]:
-    return list_providers(provider_settings())
+    return list_providers(provider_settings(), _load_store())
 
 
 @router.post("/source-sharing")
 def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
-    store = load_provider_store()
+    store = _load_store()
     store["allow_source_sharing"] = body.enabled
-    save_provider_store(store)
-    return list_providers(provider_settings())
+    return _save_store(store)
 
 
 @router.post("/{provider_id}")
@@ -75,7 +87,7 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
 
-    store = load_provider_store()
+    store = _load_store()
     try:
         base_url, api_key = _connection(spec, body, store["profiles"].get(provider_id))
     except ValueError as exc:
@@ -120,11 +132,7 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
         "embedding_model": embedding_model,
     }
 
-    try:
-        save_provider_store(store)
-    except (OSError, ProviderUnavailable) as exc:
-        raise fail(500, "provider_save_failed", str(exc)) from exc
-    return list_providers(provider_settings())
+    return _save_store(store)
 
 
 @router.post("/{provider_id}/activate")
@@ -132,7 +140,7 @@ def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
-    store = load_provider_store()
+    store = _load_store()
     if spec.auth_kind == "oauth" and not chatgpt_signed_in():
         raise fail(409, "sign_in_required", "Sign in to ChatGPT before activating.")
     profile = store["profiles"].get(provider_id)
@@ -151,11 +159,7 @@ def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -
     elif store.get("active_provider") != provider_id:
         store["allow_source_sharing"] = False
     store["active_provider"] = provider_id
-    try:
-        save_provider_store(store)
-    except (OSError, ProviderUnavailable) as exc:
-        raise fail(500, "provider_save_failed", str(exc)) from exc
-    return list_providers(provider_settings())
+    return _save_store(store)
 
 
 @router.delete("/{provider_id}")
@@ -163,16 +167,12 @@ def disconnect_provider(provider_id: str) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
-    store = load_provider_store()
+    store = _load_store()
     store["profiles"].pop(provider_id, None)
     if store.get("active_provider") == provider_id:
         store["active_provider"] = None
         store["allow_source_sharing"] = False
-    try:
-        save_provider_store(store)
-    except (OSError, ProviderUnavailable) as exc:
-        raise fail(500, "provider_save_failed", str(exc)) from exc
-    return list_providers(provider_settings())
+    return _save_store(store)
 
 
 @router.post("/{provider_id}/test")
@@ -182,7 +182,7 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
 
-    store = load_provider_store()
+    store = _load_store()
     existing = store["profiles"].get(provider_id)
     try:
         base_url, api_key = _connection(spec, body, existing)

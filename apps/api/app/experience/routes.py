@@ -239,39 +239,21 @@ def practice_filter(
 def experience_settings() -> dict[str, str | bool | None]:
     from app.intelligence.provider_store import (
         chatgpt_signed_in,
-        get_provider_spec,
         load_provider_store,
+        provider_status,
     )
-    from app.intelligence.providers import resolved_provider_settings
+    from app.intelligence.providers import ProviderSettings, provider_settings
 
-    settings = resolved_provider_settings()
-    store = load_provider_store()
-    active_id = store.get("active_provider")
-    active_spec = get_provider_spec(active_id) if active_id else None
-    source = (
-        "saved"
-        if active_spec is not None
-        else (
-            "env"
-            if (
-                settings.v3_generation_provider == "chatgpt"
-                or (settings.chat_model and (settings.chat_base_url or settings.model_base_url))
-            )
-            else "none"
-        )
-    )
-    chat_model = (
-        settings.chatgpt_model
-        if settings.v3_generation_provider == "chatgpt"
-        else settings.chat_model
-    )
+    base = provider_settings()
+    try:
+        store = load_provider_store()
+    except ProviderUnavailable:
+        # Keep local learning available even if the private credential file is damaged.
+        base, store = ProviderSettings.model_construct(), {}
+    status = provider_status(base, store)
     return {
-        "source_sharing": settings.allow_source_sharing,
-        "chat_model": chat_model,
-        "embedding_model": settings.embedding_model,
-        "active_provider": active_id or settings.v3_generation_provider,
-        "active_provider_name": active_spec.name if active_spec else None,
-        "source": source,
+        **status,
+        "active_provider": status["active_provider"] or base.v3_generation_provider,
         "chatgpt_signed_in": chatgpt_signed_in(),
         "api_version": "2026.12.1",
     }

@@ -41,6 +41,10 @@ def test_unreadable_profiles_disable_sharing_and_block_writes(client, data):
     path.chmod(0o600)
     base = ProviderSettings.model_construct(allow_source_sharing=True)
     assert not provider_store.effective_provider_settings(base).allow_source_sharing
+    assert client.get(ROOT).status_code == 503
+    assert not client.get("/api/v1/experience/settings").json()["source_sharing"]
+    assert client.post(ROOT + "/ollama/test", json={}).status_code == 503
+    assert client.post(ROOT + "/ollama/activate", json={"enabled": True}).status_code == 503
     assert client.post(ROOT + "/ollama", json={}).status_code == 503
     assert client.post(ROOT + "/source-sharing", json={"enabled": True}).status_code == 503
     assert client.delete(ROOT + "/ollama").status_code == 503

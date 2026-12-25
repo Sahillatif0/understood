@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -201,7 +202,7 @@ def get_provider_spec(provider_id: str) -> ProviderSpec | None:
     return PROVIDER_BY_ID.get(provider_id)
 
 
-def validate_endpoint_url(raw: str | None) -> str | None:
+def validate_endpoint_url(raw: str | None, spec: ProviderSpec | None = None) -> str | None:
     if raw is None or not raw.strip():
         return None
     try:
@@ -211,6 +212,8 @@ def validate_endpoint_url(raw: str | None) -> str | None:
         raise ValueError(
             "Invalid base URL. Remote endpoints must use HTTPS; HTTP is allowed only for localhost."
         ) from exc
+    if spec and spec.local and parsed.host not in {"localhost", "127.0.0.1", "[::1]"}:
+        raise ValueError("Local providers require a loopback URL. Use Custom for a remote server.")
     return str(validated).rstrip("/") if validated is not None else None
 
 
@@ -234,34 +237,62 @@ def _empty_store() -> dict[str, Any]:
     return {"active_provider": None, "allow_source_sharing": None, "profiles": {}}
 
 
+def _validate_store(data: dict[str, Any]) -> None:
+    """Reject partial stores as a unit so editing one profile cannot discard others."""
+    if not isinstance(data, dict) or not _empty_store().keys() <= data.keys():
+        raise ValueError
+    active, sharing, profiles = (
+        data["active_provider"],
+        data["allow_source_sharing"],
+        data["profiles"],
+    )
+    if sharing is not None and not isinstance(sharing, bool):
+        raise ValueError
+    if not isinstance(profiles, dict) or (
+        active is not None and (not isinstance(active, str) or active not in profiles)
+    ):
+        raise ValueError
+    for provider_id, profile in profiles.items():
+        spec = get_provider_spec(provider_id)
+        if not spec or not isinstance(profile, dict):
+            raise ValueError
+        url, model = profile.get("base_url"), profile.get("chat_model")
+        key, embedding = profile.get("api_key"), profile.get("embedding_model")
+        if not isinstance(url, str) or not validate_endpoint_url(url, spec):
+            raise ValueError
+        if not isinstance(model, str) or not model.strip() or len(model) > 128:
+            raise ValueError
+        if embedding is not None and (not isinstance(embedding, str) or len(embedding) > 128):
+            raise ValueError
+        if key is not None and (
+            not isinstance(key, str)
+            or not key.strip()
+            or not key.isascii()
+            or not key.isprintable()
+        ):
+            raise ValueError
+        if spec.auth_kind == "api_key" and not key:
+            raise ValueError
+
+
 def load_provider_store() -> dict[str, Any]:
     try:
         path = _store_path()
-    except (OSError, KeyError, ProviderUnavailable):
-        return _empty_store()
-    if not path.exists():
-        return _empty_store()
-    try:
-        if path.is_symlink() or (
-            os.name != "nt" and (path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return _empty_store()
+        if not stat.S_ISREG(info.st_mode) or (
+            os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
         ):
-            return _empty_store()
-        raw = _dpapi(path.read_bytes(), decrypt=True)
-        parsed = json.loads(raw.decode("utf-8"))
-        if not isinstance(parsed, dict):
-            return _empty_store()
-        profiles = parsed.get("profiles")
-        return {
-            "active_provider": parsed.get("active_provider")
-            if isinstance(parsed.get("active_provider"), str)
-            else None,
-            "allow_source_sharing": parsed.get("allow_source_sharing")
-            if isinstance(parsed.get("allow_source_sharing"), bool)
-            else None,
-            "profiles": profiles if isinstance(profiles, dict) else {},
-        }
-    except (OSError, ValueError, UnicodeDecodeError, ProviderUnavailable):
-        return _empty_store()
+            raise ValueError
+        data = json.loads(_dpapi(path.read_bytes(), decrypt=True))
+        _validate_store(data)
+        return data
+    except (OSError, KeyError, ValueError, RecursionError, ProviderUnavailable) as exc:
+        raise ProviderUnavailable(
+            "Cannot read saved providers. Check the local file and its permissions. Sharing is off."
+        ) from exc
 
 
 def save_provider_store(data: dict[str, Any]) -> None:
@@ -307,7 +338,10 @@ def effective_provider_settings(
 ) -> ProviderSettings:
     """Resolve one destination. Never combine a profile with environment credentials."""
     if store is None:
-        store = load_provider_store()
+        try:
+            store = load_provider_store()
+        except ProviderUnavailable:
+            return ProviderSettings.model_construct()
     active_id = store.get("active_provider")
     override = store.get("allow_source_sharing")
     if not active_id and override is None:
@@ -323,7 +357,7 @@ def effective_provider_settings(
     if spec is None or not isinstance(profile, dict):
         return ProviderSettings.model_construct()
     try:
-        url = validate_endpoint_url(profile.get("base_url") or spec.default_base_url)
+        url = validate_endpoint_url(profile.get("base_url") or spec.default_base_url, spec)
         endpoint = _URL_ADAPTER.validate_python(url) if url else None
         key = profile.get("api_key")
         api_key = SecretStr(key) if isinstance(key, str) and key else None
@@ -391,10 +425,8 @@ def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_
     }
 
 
-def list_providers(base: ProviderSettings) -> dict[str, Any]:
-    store = load_provider_store()
+def provider_status(base: ProviderSettings, store: dict[str, Any]) -> dict[str, Any]:
     active_id = store.get("active_provider")
-    profiles = store.get("profiles", {})
     effective = effective_provider_settings(base, store)
     active_spec = get_provider_spec(active_id) if active_id else None
     source = (
@@ -414,6 +446,20 @@ def list_providers(base: ProviderSettings) -> dict[str, Any]:
         "active_provider_name": active_spec.name if active_spec else None,
         "source": source,
         "source_sharing": effective.allow_source_sharing,
+        "chat_model": effective.chatgpt_model
+        if effective.v3_generation_provider == "chatgpt"
+        else effective.chat_model,
+        "embedding_model": effective.embedding_model,
+    }
+
+
+def list_providers(base: ProviderSettings, store: dict[str, Any] | None = None) -> dict[str, Any]:
+    if store is None:
+        store = load_provider_store()
+    active_id = store.get("active_provider")
+    profiles = store["profiles"]
+    return {
+        **provider_status(base, store),
         "sharing_locked": sharing_locked(base, None),
         "chatgpt_sharing_locked": sharing_locked(base, "chatgpt"),
         "providers": [
