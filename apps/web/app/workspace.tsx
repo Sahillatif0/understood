@@ -42,6 +42,7 @@ import { LearningChanges } from "./learning-changes";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { ProjectIntro } from "./project-intro";
+import { ProviderSettingsDialog } from "./provider-settings";
 import { SearchPanel } from "./search-panel";
 import { SourceExplorer } from "./source-explorer";
 import { SourcePreview } from "./source-preview";
@@ -170,6 +171,7 @@ function Explorer() {
   }>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
   const [watchSeed, setWatchSeed] = useState<WatchSeed>();
   const { depth: defaultDepth, setDepth: setDefaultDepth } = useDepth();
   const settingsRef = useRef<HTMLDetailsElement>(null);
@@ -226,6 +228,10 @@ function Explorer() {
         source_sharing: boolean;
         chat_model: string | null;
         embedding_model: string | null;
+        active_provider?: string | null;
+        active_provider_name?: string | null;
+        source?: "saved" | "env" | "none";
+        chatgpt_signed_in?: boolean;
         api_version?: string;
       }>("/experience/settings"),
     staleTime: 60_000,
@@ -535,9 +541,13 @@ function Explorer() {
                   </div>
                 )}
                 {settings.data && (
-                  <div className="space-y-1 break-all text-xs">
-                    <p className="text-muted">
-                      Provider settings are read from .env on API startup.
+                  <div className="space-y-1.5 break-all text-xs">
+                    <p>
+                      Provider ·{" "}
+                      {settings.data.active_provider_name ??
+                        settings.data.active_provider ??
+                        "Unconfigured"}
+                      {settings.data.source === "env" ? " (.env)" : ""}
                     </p>
                     <p>
                       Global source sharing ·{" "}
@@ -548,6 +558,17 @@ function Explorer() {
                       Embeddings ·{" "}
                       {settings.data.embedding_model ?? "Unconfigured"}
                     </p>
+                    <button
+                      type="button"
+                      className="action fg-primary mt-1 w-full justify-center"
+                      onClick={() => {
+                        if (settingsRef.current)
+                          settingsRef.current.open = false;
+                        setProvidersOpen(true);
+                      }}
+                    >
+                      Connect AI provider
+                    </button>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
@@ -609,6 +630,10 @@ function Explorer() {
               </div>
             </details>
           )}
+          <ProviderSettingsDialog
+            open={providersOpen}
+            onClose={() => setProvidersOpen(false)}
+          />
         </div>
       </header>
       <main id="guide-main" tabIndex={-1}>
