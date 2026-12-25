@@ -23,7 +23,7 @@ from app.intelligence.generation_budget import (
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.intelligence.runner import (
@@ -336,7 +336,7 @@ def trace_feature(
         raise ValueError("Compiled evidence does not match the requested walkthrough.")
     schema = walkthrough_schema()
     _validate_schema(schema)
-    settings = provider_settings()
+    settings = resolved_provider_settings()
     provider, model, endpoint = v3_provider_identity(settings)
     identity = {
         "repository": str(repository_id),
