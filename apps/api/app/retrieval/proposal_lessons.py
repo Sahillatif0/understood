@@ -12,7 +12,7 @@ from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.learning.grounded import digest
@@ -128,7 +128,7 @@ def teach_proposal(
 
     director = director and not (compact_experiment or plain_experiment)
     question = proposal_question(proposal["name"], director=director)
-    provider = v3_provider_identity(provider_settings())
+    provider = v3_provider_identity(resolved_provider_settings())
     evidence_identity = [
         (str(item.id), item.start_line, item.end_line, digest(item.text))
         for item in excerpts.values()
