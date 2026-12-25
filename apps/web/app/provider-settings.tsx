@@ -209,6 +209,24 @@ function ProviderEditor({
     },
   });
   const busy = request.isPending;
+  const needsSignIn = selected.auth_kind === "oauth" && !selected.oauth_ready;
+  const endpointChanged = baseUrl.trim() !== selected.base_url;
+  const edited =
+    endpointChanged ||
+    !!apiKey.trim() ||
+    chatModel !== selected.chat_model ||
+    embeddingModel !== selected.embedding_model;
+  const keyOptional =
+    selected.auth_kind === "optional" || selected.id === "custom";
+  const needsFreshKey = endpointChanged && selected.has_api_key;
+  const keyRequired =
+    needsFreshKey ||
+    (selected.auth_kind === "api_key" && !keyOptional && !selected.has_api_key);
+  const incomplete =
+    needsSignIn ||
+    !chatModel.trim() ||
+    (selected.auth_kind !== "oauth" && !baseUrl.trim()) ||
+    (keyRequired && !apiKey.trim());
   const testResult = request.data && "ok" in request.data ? request.data : null;
   const statusMessage =
     request.isSuccess && request.variables !== "test"
@@ -299,11 +317,7 @@ function ProviderEditor({
           onChange={() => request.reset()}
           onSubmit={(event) => {
             event.preventDefault();
-            if (
-              !busy &&
-              (selected.auth_kind !== "oauth" || selected.oauth_ready)
-            )
-              request.mutate("save");
+            if (!busy && !incomplete) request.mutate("save");
           }}
         >
           <fieldset disabled={busy} className="min-w-0 space-y-4">
@@ -329,12 +343,14 @@ function ProviderEditor({
                 <p>
                   Local ChatGPT session:{" "}
                   <strong>
-                    {selected.oauth_ready ? "Signed in" : "Not signed in"}
+                    {selected.oauth_ready
+                      ? "Session found"
+                      : "Sign-in required"}
                   </strong>
                 </p>
                 {!selected.oauth_ready && selected.env_hint && (
                   <p className="text-muted">
-                    Run in a terminal first:{" "}
+                    Run this command in a terminal, then reopen this dialog.{" "}
                     <code className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px]">
                       {selected.env_hint}
                     </code>
@@ -368,20 +384,27 @@ function ProviderEditor({
               <label className="block space-y-1 text-xs">
                 <span className="font-medium">
                   API Key
-                  {selected.auth_kind === "optional" ? " (optional)" : ""}
+                  {keyOptional && !needsFreshKey ? " (optional)" : ""}
                 </span>
                 <input
                   type="password"
                   autoComplete="off"
+                  required={keyRequired}
+                  aria-describedby="provider-key-help"
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
                   placeholder={
-                    selected.has_api_key && baseUrl === selected.base_url
+                    selected.has_api_key && !endpointChanged
                       ? "Saved — leave blank to keep existing key"
                       : "Paste your API key"
                   }
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
                 />
+                <span id="provider-key-help" className="block text-muted">
+                  {needsFreshKey
+                    ? "Enter a new key for this URL. The saved key stays with the previous URL."
+                    : "Keys are saved on this machine. Only enter a key for a URL you trust."}
+                </span>
               </label>
             )}
 
@@ -423,11 +446,14 @@ function ProviderEditor({
                   type="text"
                   value={embeddingModel}
                   onChange={(event) => setEmbeddingModel(event.target.value)}
-                  placeholder={
-                    selected.default_embedding_model ?? "Leave blank to skip"
-                  }
+                  placeholder="Leave blank to skip embeddings"
+                  aria-describedby="provider-embedding-help"
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
                 />
+                <span id="provider-embedding-help" className="block text-muted">
+                  With sharing enabled, embeddings send source excerpts to the
+                  same endpoint for semantic search.
+                </span>
               </label>
             )}
 
@@ -442,16 +468,24 @@ function ProviderEditor({
               <span>
                 {sharingLocked
                   ? "Source sharing is disabled by your environment settings."
-                  : "Allow this provider to receive questions and indexed source for answers and optional embeddings. Local projects also require project permission."}
+                  : "Allow this provider to receive questions and indexed source when you save or activate it. Local projects also need separate permission in Settings."}
               </span>
             </label>
 
+            <p className="text-xs text-muted">
+              {selected.protocol === "anthropic_messages"
+                ? "Testing sends a short sample prompt and may incur a charge."
+                : "Testing checks the model list only. It does not verify generation access."}{" "}
+              No project source is sent during testing.
+            </p>
             {testResult && (
               <p
-                role="status"
-                className={`text-xs ${testResult.ok ? "text-accent" : "text-warn"}`}
+                role={testResult.ok ? "status" : "alert"}
+                className="text-sm font-medium"
               >
-                {testResult.message}
+                {testResult.ok && selected.protocol !== "anthropic_messages"
+                  ? "Model list reached. Generation has not been tested."
+                  : testResult.message}
               </p>
             )}
 
@@ -470,10 +504,7 @@ function ProviderEditor({
                 <button
                   type="submit"
                   className="action fg-primary text-xs"
-                  disabled={
-                    busy ||
-                    (selected.auth_kind === "oauth" && !selected.oauth_ready)
-                  }
+                  disabled={busy || incomplete}
                 >
                   {busy && request.variables === "save"
                     ? "Saving…"
@@ -482,18 +513,21 @@ function ProviderEditor({
                 <button
                   type="button"
                   className="action text-xs"
-                  disabled={busy}
-                  onClick={() => request.mutate("test")}
+                  disabled={busy || incomplete}
+                  onClick={(event) => {
+                    if (event.currentTarget.form?.reportValidity())
+                      request.mutate("test");
+                  }}
                 >
                   {busy && request.variables === "test"
                     ? "Testing…"
                     : "Test connection"}
                 </button>
-                {selected.configured && !selected.active && (
+                {selected.configured && !selected.active && !edited && (
                   <button
                     type="button"
                     className="action text-xs"
-                    disabled={busy}
+                    disabled={busy || needsSignIn}
                     onClick={() => request.mutate("activate")}
                   >
                     Make active
