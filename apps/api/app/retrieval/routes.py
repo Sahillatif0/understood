@@ -261,6 +261,7 @@ def ask_source(
                 if prefix
                 else package.diagnostics
             )
+    provider_identity = v3_provider_identity(resolved_provider_settings())
     key = None
     saved = None
     if request.director and results:
@@ -274,7 +275,7 @@ def ask_source(
                 + (COMPARISON_GUIDANCE if parts else "")
                 + ("cli-labels-v1" if diagnostics.get("cli_anchors") else ""),
                 Answer.model_json_schema(),
-                v3_provider_identity(resolved_provider_settings()),
+                provider_identity,
                 [item.model_dump(mode="json", exclude={"score"}) for item in results],
             ]
         )
@@ -285,12 +286,11 @@ def ask_source(
         ):
             raise fail(409, "lesson_pending", "This explanation is already being prepared.")
         saved = db.get(Briefing, (version_id, key))
-        if saved:
-            answer = Answer.model_validate(saved.document)
-            answer.cached = True
-            answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
-            answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
-    if saved is None:
+    if saved is not None:
+        answer = Answer.model_validate(saved.document)
+        answer.cached = True
+        answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
+    else:
         extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
         answer = answer_question(
             question,
@@ -302,10 +302,10 @@ def ask_source(
             depth=request.depth,
             **extra_kwargs,
         )
-        answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
-        if key and answer.mode == "generated" and answer.claims:
-            upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
-    provider, model, _endpoint = v3_provider_identity(resolved_provider_settings())
+    answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
+    if key and saved is None and answer.mode == "generated" and answer.claims:
+        upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
+    provider, model, _endpoint = provider_identity
     raw_usage = {} if answer.cached else answer.diagnostics.get("usage") or {}
     record_generation_usage(
         db,
