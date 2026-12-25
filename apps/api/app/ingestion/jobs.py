@@ -293,16 +293,17 @@ def publish_snapshot(
     index_revision: int = 0,
     repair_projection: Callable[[Session, RepositoryVersion], None] | None = None,
     indexing_metrics: dict | None = None,
-) -> bool:
+) -> UUID | None:
+    """Return the published or reused version ID, or None for a lost claim."""
     # Acquire locks in the same order as cascading repository deletion.
     repository = session.scalar(
         select(Repository).where(Repository.id == claim.repository_id).with_for_update()
     )
     if repository is None:
-        return False
+        return None
     job = _owned_job(session, claim)
     if job is None:
-        return False
+        return None
     if repository.source_key != claim.source_key or snapshot.source_key != claim.source_key:
         raise IngestionError("The fetched snapshot did not match the requested repository.")
 
@@ -395,4 +396,4 @@ def publish_snapshot(
     job.version_id = version.id
     job.indexing_metrics = indexing_metrics
     _finish(job, "succeeded", "complete")
-    return True
+    return version.id
