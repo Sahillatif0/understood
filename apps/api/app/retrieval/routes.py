@@ -262,6 +262,7 @@ def ask_source(
                 else package.diagnostics
             )
     key = None
+    saved = None
     if request.director and results:
         identity = digest(
             [
@@ -289,23 +290,23 @@ def ask_source(
             answer.cached = True
             answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
             answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
-            return answer
-    extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
-    answer = answer_question(
-        question,
-        results,
-        configured_v3_generator(),
-        diagnostics=diagnostics,
-        version_id=version_id,
-        director=request.director,
-        depth=request.depth,
-        **extra_kwargs,
-    )
-    answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
-    if key and answer.mode == "generated" and answer.claims:
-        upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
+    if saved is None:
+        extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
+        answer = answer_question(
+            question,
+            results,
+            configured_v3_generator(),
+            diagnostics=diagnostics,
+            version_id=version_id,
+            director=request.director,
+            depth=request.depth,
+            **extra_kwargs,
+        )
+        answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
+        if key and answer.mode == "generated" and answer.claims:
+            upsert_briefing(db, version_id, key, answer.model_dump(mode="json"))
     provider, model, _endpoint = v3_provider_identity(resolved_provider_settings())
-    raw_usage = answer.diagnostics.get("usage") or {}
+    raw_usage = {} if answer.cached else answer.diagnostics.get("usage") or {}
     record_generation_usage(
         db,
         task_type="question",
