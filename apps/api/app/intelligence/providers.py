@@ -621,7 +621,7 @@ def provider_settings() -> ProviderSettings:
     try:
         return ProviderSettings()
     except ValidationError:
-        return ProviderSettings.model_construct()
+        return ProviderSettings.model_construct(allow_source_sharing=False)
 
 
 def resolved_provider_settings() -> ProviderSettings:

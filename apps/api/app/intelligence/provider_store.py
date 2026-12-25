@@ -298,62 +298,70 @@ def chatgpt_signed_in() -> bool:
         return False
 
 
-def effective_provider_settings(base: ProviderSettings) -> ProviderSettings:
-    """Overlay the active saved runtime provider on top of ``.env`` ProviderSettings."""
-    store = load_provider_store()
-    active_id = store.get("active_provider")
-    allow_override = store.get("allow_source_sharing")
-    allow_sharing = base.allow_source_sharing if allow_override is None else bool(allow_override)
+def sharing_locked(base: ProviderSettings, provider_id: str | None) -> bool:
+    """Explicit environment denials take precedence over saved preferences."""
+    return (
+        "allow_source_sharing" in base.model_fields_set and not base.allow_source_sharing
+    ) or (
+        provider_id == "chatgpt"
+        and "allow_chatgpt_source_sharing" in base.model_fields_set
+        and not base.allow_chatgpt_source_sharing
+    )
 
+
+def effective_provider_settings(
+    base: ProviderSettings, store: dict[str, Any] | None = None
+) -> ProviderSettings:
+    """Resolve one destination. Never combine a profile with environment credentials."""
+    if store is None:
+        store = load_provider_store()
+    active_id = store.get("active_provider")
+    override = store.get("allow_source_sharing")
+    if not active_id and override is None:
+        return base
+    allow = not sharing_locked(base, active_id) and (
+        override is True if active_id else base.allow_source_sharing and override is not False
+    )
     if not active_id:
-        if allow_override is None:
-            return base
-        return base.model_copy(update={"allow_source_sharing": allow_sharing})
+        return base.model_copy(update={"allow_source_sharing": allow})
 
     spec = get_provider_spec(active_id)
     profile = store["profiles"].get(active_id)
     if spec is None or not isinstance(profile, dict):
-        return base
-
-    base_url = validate_endpoint_url(profile.get("base_url") or spec.default_base_url)
-    api_key_raw = profile.get("api_key")
-    api_key = SecretStr(api_key_raw) if isinstance(api_key_raw, str) and api_key_raw else None
-    chat_model = profile.get("chat_model") or spec.default_chat_model or None
-    embedding_model = (
-        profile.get("embedding_model") or None if spec.supports_embeddings else base.embedding_model
-    )
+        return ProviderSettings.model_construct()
+    try:
+        url = validate_endpoint_url(profile.get("base_url") or spec.default_base_url)
+        endpoint = _URL_ADAPTER.validate_python(url) if url else None
+        key = profile.get("api_key")
+        api_key = SecretStr(key) if isinstance(key, str) and key else None
+        model = profile.get("chat_model") or spec.default_chat_model
+        embedding = profile.get("embedding_model") if spec.supports_embeddings else None
+        if not endpoint or not isinstance(model, str) or not model:
+            return ProviderSettings.model_construct()
+        if spec.auth_kind == "api_key" and not api_key:
+            return ProviderSettings.model_construct()
+    except (ValueError, TypeError, AttributeError):
+        return ProviderSettings.model_construct()
 
     if spec.protocol == "chatgpt_responses":
-        return base.model_copy(
-            update={
-                "v3_generation_provider": "chatgpt",
-                "chatgpt_model": chat_model or base.chatgpt_model,
-                "allow_source_sharing": allow_sharing,
-                "allow_chatgpt_source_sharing": allow_sharing,
-            }
+        return ProviderSettings.model_construct(
+            v3_generation_provider="chatgpt",
+            chatgpt_model=model,
+            allow_source_sharing=allow,
+            allow_chatgpt_source_sharing=allow,
         )
-    if spec.protocol == "anthropic_messages":
-        return base.model_copy(
-            update={
-                "v3_generation_provider": "anthropic",
-                "chat_base_url": _URL_ADAPTER.validate_python(base_url) if base_url else None,
-                "chat_api_key": api_key,
-                "chat_model": chat_model,
-                "allow_source_sharing": allow_sharing,
-            }
-        )
-    updates: dict[str, Any] = {
-        "v3_generation_provider": "chat_completions",
-        "chat_base_url": _URL_ADAPTER.validate_python(base_url) if base_url else None,
-        "chat_api_key": api_key,
-        "chat_model": chat_model,
-        "allow_source_sharing": allow_sharing,
-    }
-    if spec.supports_embeddings and embedding_model:
-        updates["model_base_url"] = _URL_ADAPTER.validate_python(base_url) if base_url else None
-        updates["model_api_key"] = api_key
-        updates["embedding_model"] = embedding_model
-    return base.model_copy(update=updates)
+    return ProviderSettings.model_construct(
+        v3_generation_provider=(
+            "anthropic" if spec.protocol == "anthropic_messages" else "chat_completions"
+        ),
+        chat_base_url=endpoint,
+        chat_api_key=api_key,
+        chat_model=model,
+        allow_source_sharing=allow,
+        model_base_url=endpoint if embedding else None,
+        model_api_key=api_key if embedding else None,
+        embedding_model=embedding or None,
+    )
 
 
 def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_id: str | None):
@@ -386,9 +394,7 @@ def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_
         "oauth_ready": oauth_ready,
         "base_url": (profile.get("base_url") if saved else None) or spec.default_base_url,
         "chat_model": (profile.get("chat_model") if saved else None) or spec.default_chat_model,
-        "embedding_model": (profile.get("embedding_model") if saved else None)
-        or spec.default_embedding_model
-        or "",
+        "embedding_model": (profile.get("embedding_model") or "") if saved else "",
     }
 
 
@@ -396,7 +402,7 @@ def list_providers(base: ProviderSettings) -> dict[str, Any]:
     store = load_provider_store()
     active_id = store.get("active_provider")
     profiles = store.get("profiles", {})
-    effective = effective_provider_settings(base)
+    effective = effective_provider_settings(base, store)
     active_spec = get_provider_spec(active_id) if active_id else None
     source = (
         "saved"
@@ -415,6 +421,8 @@ def list_providers(base: ProviderSettings) -> dict[str, Any]:
         "active_provider_name": active_spec.name if active_spec else None,
         "source": source,
         "source_sharing": effective.allow_source_sharing,
+        "sharing_locked": sharing_locked(base, None),
+        "chatgpt_sharing_locked": sharing_locked(base, "chatgpt"),
         "providers": [
             _profile_summary(spec, profiles.get(spec.id), active_id) for spec in PROVIDER_CATALOG
         ],
