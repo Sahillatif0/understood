@@ -26,7 +26,7 @@ from app.assessments.models import (
     AssessmentConcept,
     EvaluationResult,
 )
-from app.assessments.routes import router
+from app.assessments.routes import AssessmentRequest, create_assessment, router
 from app.core.database import Base, get_engine
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
 from app.learning.taxonomy import TAXONOMY
@@ -78,6 +78,7 @@ def practice(monkeypatch):
         RepositoryVersion,
         SourceFile,
         GraphNode,
+        GraphEdge,
         Concept,
         ConceptEvidence,
         ConceptPrerequisite,
@@ -167,6 +168,56 @@ def test_assessment_lifecycle_is_grounded_versioned_and_idempotent(practice) -> 
         repo = session.get(Repository, version.repository_id)
         remove_repository_history(session, repo)
         assert session.get(ConceptMastery, (repo.workspace_id, "functions")) is None
+
+
+@pytest.mark.skipif(not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="Requires PostgreSQL.")
+def test_module_quiz_excludes_every_dependency_across_large_graphs(practice) -> None:
+    _, version_id, factory = practice
+    dependencies = {f"dep{i}": f"lib/{i}.py" for i in range(201)}
+    sources = {"main": "main.py", "worker": "worker.py"}
+    paths = {**dependencies, **sources, "x": "x.py", "y": "y.py"}
+    with factory.begin() as session:
+        session.add_all(
+            GraphNode(
+                version_id=version_id,
+                id=key,
+                kind="module",
+                label=key,
+                path=path,
+                provenance="static",
+            )
+            for key, path in paths.items()
+        )
+        session.flush()
+        session.add_all(
+            GraphEdge(
+                version_id=version_id,
+                id=f"{src}-{target}",
+                source=src,
+                target=target,
+                kind=("imports", "calls", "reexports")[line % 3],
+                path=path,
+                start_line=line,
+                end_line=line,
+                provenance="static",
+            )
+            for src, path in sources.items()
+            for line, target in enumerate(dependencies, 1)
+        )
+
+    for path in (None, *sources.values()):
+        request = AssessmentRequest(
+            version_id=version_id, category="explain", concept_id="modules", path=path
+        )
+        with factory() as session:
+            question = create_assessment(request, session)
+        source = question.evidence[0].path
+        assert source in sources.values() and (path is None or source == path)
+        labels = {choice.label for choice in question.choices}
+        assert len(labels.intersection(dependencies.values())) == 1
+        assert labels.difference(dependencies.values()) == {*sources.values(), "x.py", "y.py"} - {
+            source
+        }
 
 
 async def _exercise(client, version_id) -> None:
@@ -1052,3 +1103,53 @@ def test_router_aliases_long_decorators_and_single_line_manifest() -> None:
     pkg_drafts = source_drafts(single_line_pkg, "explain", "easy")
     assert len(pkg_drafts) == 1
     assert pkg_drafts[0].start_line == 3
+
+
+@pytest.mark.skipif(not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="Requires PostgreSQL.")
+def test_module_quiz_filters_before_sampling_and_excludes_every_linked_path(practice):
+    from app.assessments.routes import AssessmentRequest, create_assessment
+
+    _, version_id, factory = practice
+    with factory.begin() as db:
+        for name in ("busy", "chosen", "a", "b", "c", "d", "e"):
+            db.add(
+                GraphNode(
+                    version_id=version_id,
+                    id=name,
+                    kind="file",
+                    path=name + ".py",
+                    label=name,
+                    provenance="parser",
+                )
+            )
+        db.flush()
+        pairs = [("busy", "a")] * 201 + [("chosen", "a"), ("chosen", "b")]
+        for i, (src, dst) in enumerate(pairs):
+            db.add(
+                GraphEdge(
+                    version_id=version_id,
+                    id=str(i),
+                    source=src,
+                    target=dst,
+                    kind="imports",
+                    path=src + ".py",
+                    start_line=1,
+                    end_line=1,
+                    provenance="parser",
+                )
+            )
+    with factory() as db:
+        result = create_assessment(
+            AssessmentRequest(
+                version_id=version_id,
+                concept_id="modules",
+                category="explain",
+                difficulty="easy",
+                path="chosen.py",
+            ),
+            db,
+        )
+        assert result.evidence[0].path == "chosen.py"
+        choices = {choice.text for choice in result.choices}
+        assert len(choices) == 4
+        assert len(choices & {"a.py", "b.py"}) == 1
