@@ -6,8 +6,8 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.architecture.models import GraphEdge, GraphNode
 from app.assessments.generation import (
@@ -295,31 +295,45 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             and body.concept_id in {None, "modules"}
             and body.category in EXPLAIN_AND_DEFEND
         ):
-            node_paths = dict(
-                session.execute(
-                    select(GraphNode.id, GraphNode.path).where(
-                        GraphNode.version_id == body.version_id,
-                        GraphNode.path.is_not(None),
-                    )
-                ).all()
-            )
-            edge_rows = session.execute(
-                select(GraphEdge.source, GraphEdge.target, GraphEdge.kind, GraphEdge.start_line)
+            # Include every direct dependency before selecting distractors.
+            source_node, target_node = aliased(GraphNode), aliased(GraphNode)
+            edges = (
+                select(
+                    source_node.path,
+                    target_node.path,
+                    GraphEdge.kind,
+                    func.min(GraphEdge.start_line),
+                )
+                .select_from(GraphEdge)
+                .join(
+                    source_node,
+                    (GraphEdge.source == source_node.id)
+                    & (source_node.version_id == GraphEdge.version_id),
+                )
+                .join(
+                    target_node,
+                    (GraphEdge.target == target_node.id)
+                    & (target_node.version_id == GraphEdge.version_id),
+                )
                 .where(
                     GraphEdge.version_id == body.version_id,
                     GraphEdge.kind.in_(("imports", "reexports", "calls")),
                     GraphEdge.provenance != "unresolved",
+                    source_node.path != target_node.path,
                 )
-                .limit(200)
-            ).all()
-            resolved_pairs = [
-                (node_paths[s], node_paths[t], k, ln)
-                for s, t, k, ln in edge_rows
-                if s in node_paths
-                and t in node_paths
-                and (body.path is None or node_paths[s] == body.path)
-            ]
-            all_paths = [p for p in node_paths.values() if p]
+                .group_by(source_node.path, target_node.path, GraphEdge.kind)
+                .order_by(source_node.path, target_node.path, GraphEdge.kind)
+            )
+            if body.path is not None:
+                edges = edges.where(source_node.path == body.path)
+            resolved_pairs = [tuple(row) for row in session.execute(edges)]
+            all_paths = list(
+                session.scalars(
+                    select(GraphNode.path)
+                    .where(GraphNode.version_id == body.version_id, GraphNode.path.is_not(None))
+                    .distinct()
+                )
+            )
             generated = graph_comprehension_drafts(
                 resolved_pairs, all_paths, body.category, body.difficulty
             )
