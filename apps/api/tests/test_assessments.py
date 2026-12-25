@@ -1107,8 +1107,6 @@ def test_router_aliases_long_decorators_and_single_line_manifest() -> None:
 
 @pytest.mark.skipif(not os.getenv("UNDERSTOOD_TEST_DATABASE"), reason="Requires PostgreSQL.")
 def test_module_quiz_filters_before_sampling_and_excludes_every_linked_path(practice):
-    from app.assessments.routes import AssessmentRequest, create_assessment
-
     _, version_id, factory = practice
     with factory.begin() as db:
         for name in ("busy", "chosen", "a", "b", "c", "d", "e"):
@@ -1150,6 +1148,6 @@ def test_module_quiz_filters_before_sampling_and_excludes_every_linked_path(prac
             db,
         )
         assert result.evidence[0].path == "chosen.py"
-        choices = {choice.text for choice in result.choices}
+        choices = {choice.label for choice in result.choices}
         assert len(choices) == 4
         assert len(choices & {"a.py", "b.py"}) == 1
