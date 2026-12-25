@@ -183,7 +183,9 @@ def test_image_brief_rejects_code_and_credential_markers(brief):
 
 def test_image_transport_consent_payload_and_response_boundaries(monkeypatch):
     monkeypatch.setattr(
-        teaching_images, "resolved_provider_settings", lambda: SimpleNamespace(allow_source_sharing=True)
+        teaching_images,
+        "resolved_provider_settings",
+        lambda: SimpleNamespace(allow_source_sharing=True),
     )
     monkeypatch.setattr(teaching_images, "source_sharing_permitted", lambda: False)
     settings = ImageSettings(

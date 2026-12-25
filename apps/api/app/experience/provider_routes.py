@@ -126,9 +126,7 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
 
 
 @router.post("/{provider_id}/activate")
-def activate_provider(
-    provider_id: str, body: SourceSharingBody | None = None
-) -> dict[str, Any]:
+def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")

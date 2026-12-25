@@ -300,9 +300,7 @@ def chatgpt_signed_in() -> bool:
 
 def sharing_locked(base: ProviderSettings, provider_id: str | None) -> bool:
     """Explicit environment denials take precedence over saved preferences."""
-    return (
-        "allow_source_sharing" in base.model_fields_set and not base.allow_source_sharing
-    ) or (
+    return ("allow_source_sharing" in base.model_fields_set and not base.allow_source_sharing) or (
         provider_id == "chatgpt"
         and "allow_chatgpt_source_sharing" in base.model_fields_set
         and not base.allow_chatgpt_source_sharing
