@@ -692,9 +692,11 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
         )
         session.execute(
             update(CodeChunk)
-            .where(CodeChunk.file_id.in_(
-                select(models.SourceFile.id).where(models.SourceFile.version_id == version_id)
-            ))
+            .where(
+                CodeChunk.file_id.in_(
+                    select(models.SourceFile.id).where(models.SourceFile.version_id == version_id)
+                )
+            )
             .values(symbol="obsolete")
         )
         # Simulate stale unlinked evidence left by an older ranking/revision.
@@ -728,7 +730,8 @@ def test_reindex_repairs_stale_unlinked_concept_evidence_and_preserves_history(
         assert repaired is not None and repaired.index_revision == INDEX_REVISION
         assert session.get(ConceptEvidence, stale_id) is None
         labels = session.scalars(
-            select(CodeChunk.symbol).join(models.SourceFile)
+            select(CodeChunk.symbol)
+            .join(models.SourceFile)
             .where(models.SourceFile.version_id == version_id)
         ).all()
         assert "run" in labels and "obsolete" not in labels
@@ -821,3 +824,66 @@ def test_github_worker_reuses_same_repo_analysis_cache_without_cross_repo_leakag
             failed.error_message == "The fetched snapshot did not match the requested repository."
         )
         assert session.scalar(select(func.count()).select_from(FileAnalysisCache)) == 4
+
+
+def test_embedding_follows_claim_even_when_reusing_an_older_commit(factory, monkeypatch):
+    from dataclasses import replace
+
+    from app.ingestion import worker
+    from app.intelligence.providers import remote_source_repository
+
+    embedded = []
+    monkeypatch.setattr(worker, "configured_embedder", object)
+    monkeypatch.setattr(
+        worker,
+        "embed_snapshot",
+        lambda db, version, embedder: embedded.append((version, remote_source_repository.get())),
+    )
+    versions = []
+    for sha in "aba":
+        snapshot = replace(SNAPSHOT, commit_sha=sha * 40)
+        monkeypatch.setattr(worker, "load_github_snapshot", lambda *a, **kw: snapshot)
+        with factory.begin() as db:
+            job = enqueue_import(db, URL)
+        assert run_once(factory)
+        with factory.begin() as db:
+            versions.append(scoped_job(db, job.id).version_id)
+    assert versions[0] == versions[2] != versions[1]
+    assert embedded == [(version, None) for version in versions]
+
+    with factory.begin() as db:
+        enqueue_import(db, URL)
+    monkeypatch.setattr(worker, "publish_snapshot", lambda *a, **kw: None)
+    assert run_once(factory)
+    assert len(embedded) == 3
+
+
+def test_demo_never_configures_an_embedder(factory, monkeypatch):
+    from app.ingestion.jobs import enqueue_demo
+
+    with factory.begin() as db:
+        enqueue_demo(db)
+    monkeypatch.setattr("app.ingestion.worker.configured_embedder", lambda: pytest.fail("demo"))
+    assert run_once(factory)
+
+
+def test_local_embeddings_recheck_consent_and_restore_context(factory, monkeypatch):
+    from app.ingestion import worker
+    from app.intelligence import providers
+
+    claim = Claim(uuid4(), uuid4(), uuid4(), "local:sample", None)
+    version = uuid4()
+    embedded = []
+    monkeypatch.setattr(worker, "configured_embedder", object)
+    monkeypatch.setattr(
+        worker,
+        "embed_snapshot",
+        lambda *a: embedded.append(providers.remote_source_repository.get()),
+    )
+    monkeypatch.setattr(providers, "_repository_remote_permission", lambda repo: False)
+    worker._embed_publication(factory, claim, version)
+    assert embedded == []
+    monkeypatch.setattr(providers, "_repository_remote_permission", lambda repo: True)
+    worker._embed_publication(factory, claim, version)
+    assert embedded == [str(claim.repository_id)]
+    assert providers.remote_source_repository.get() is None
