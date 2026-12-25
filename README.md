@@ -21,7 +21,7 @@ The dashboard and Ask workspace with the booking rules demo in light mode.
 
 ## Run locally
 
-This beta is for one user on loopback. Install Python 3.12?3.14, uv, Node.js 22+ with npm, and Docker with Compose. Start Docker and connect to the internet for installation. Git is required for local repository imports.
+This beta is for one user on loopback. Install Python 3.12 through 3.14, uv, Node.js 22+ with npm, and Docker with Compose. Start Docker and connect to the internet for installation. Git is required for local repository imports.
 
 From the repository root or extracted ZIP folder, run the following command with `python3` if needed.
 
