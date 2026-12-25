@@ -22,7 +22,7 @@ from app.intelligence.generation_budget import (
 from app.intelligence.providers import (
     ProviderUnavailable,
     configured_v3_generator,
-    provider_settings,
+    resolved_provider_settings,
     v3_provider_identity,
 )
 from app.intelligence.runner import (
@@ -430,7 +430,7 @@ def _validated_annotations(raw, payload):
 
 def explain_changes(db, target, comparison, *, generate=False, generator=None):
     """Return deterministic data and an optional, shared comparison artifact."""
-    settings = provider_settings()
+    settings = resolved_provider_settings()
     provider, model, endpoint = v3_provider_identity(settings)
     generator = generator if generator is not None else configured_v3_generator()
     schema = change_schema()
