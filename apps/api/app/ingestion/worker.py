@@ -14,7 +14,7 @@ from app.architecture.models import GraphNode
 from app.core.database import get_session_factory
 from app.ingestion.demo import DEMO_KEY, load_demo_snapshot
 from app.ingestion.github import load_github_snapshot
-from app.ingestion.jobs import advance_stage, claim_next, fail_job, publish_snapshot
+from app.ingestion.jobs import Claim, advance_stage, claim_next, fail_job, publish_snapshot
 from app.ingestion.local import load_worktree_snapshot
 from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Language, Snapshot
@@ -23,6 +23,7 @@ from app.intelligence.providers import (
     configured_embedder,
     remote_source_allowed,
     remote_source_repository,
+    source_sharing_permitted,
 )
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.models import ConceptEvidence
@@ -113,7 +114,7 @@ def run_once(
         )
         try:
             with factory.begin() as session:
-                publish_snapshot(
+                published_id = publish_snapshot(
                     session,
                     claim,
                     snapshot,
@@ -126,37 +127,8 @@ def run_once(
                     if prepare_projection is not None and index_revision
                     else None,
                 )
-            if claim.source_key != DEMO_KEY:
-                embedder = configured_embedder()
-                if embedder is not None:
-                    repo_token = remote_source_repository.set(str(claim.repository_id))
-                    try:
-                        with factory.begin() as session:
-                            latest = session.scalar(
-                                select(RepositoryVersion.id)
-                                .where(
-                                    RepositoryVersion.repository_id == claim.repository_id,
-                                    RepositoryVersion.published_at.is_not(None),
-                                )
-                                .order_by(RepositoryVersion.published_at.desc())
-                                .limit(1)
-                            )
-                            if latest is not None:
-                                count = embed_snapshot(session, latest, embedder)
-                                if count:
-                                    logger.info(
-                                        "Embedded %s chunks for repository %s",
-                                        count,
-                                        claim.repository_id,
-                                    )
-                    except Exception as exc:
-                        logger.warning(
-                            "Background embedding skipped for %s (%s)",
-                            claim.repository_id,
-                            type(exc).__name__,
-                        )
-                    finally:
-                        remote_source_repository.reset(repo_token)
+            if published_id is not None and claim.source_key != DEMO_KEY:
+                _embed_publication(factory, claim, published_id)
         finally:
             if allow_demo_remote is not None:
                 remote_source_allowed.reset(allow_demo_remote)
@@ -168,6 +140,24 @@ def run_once(
         with factory.begin() as session:
             fail_job(session, claim, "Indexing failed. Retry the repository import.")
     return True
+
+
+def _embed_publication(factory: sessionmaker, claim: Claim, version_id: UUID) -> None:
+    # GitHub is public. Only local worktrees require a repository-specific opt-in.
+    local_id = str(claim.repository_id) if claim.source_key.startswith("local:") else None
+    token = remote_source_repository.set(local_id)
+    try:
+        embedder = configured_embedder()
+        if embedder is None or not source_sharing_permitted():
+            return
+        with factory.begin() as session:
+            count = embed_snapshot(session, version_id, embedder)
+            if count:
+                logger.info("Embedded %s chunks for version %s", count, version_id)
+    except Exception as exc:
+        logger.warning("Background embedding skipped for %s (%s)", version_id, type(exc).__name__)
+    finally:
+        remote_source_repository.reset(token)
 
 
 def main() -> None:
