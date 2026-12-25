@@ -99,6 +99,43 @@ def test_scoped_tools(tools):
     assert "not configured" in execute(tools, "semantic_search", query="greeting")
 
 
+def test_semantic_search_projects_ranking_columns_and_breaks_ties_by_location(tools, monkeypatch):
+    class Embedder:
+        key = "fake"
+
+        def embed(self, texts):
+            assert texts == ["greeting"]
+            return [[1.0, 0.0]]
+
+    def candidates(statement):
+        assert [(column.table.name, column.name) for column in statement.selected_columns] == [
+            ("code_chunks", "start_line"),
+            ("code_chunks", "text"),
+            ("source_files", "path"),
+            ("chunk_embeddings", "vector"),
+        ]
+        return iter(
+            [
+                (1, "low", "a.py", [0.0, 1.0]),
+                (2, "second", "b.py", [0.5, 0.5]),
+                (5, "later", "a.py", [0.5, 0.5]),
+                (3, "earlier", "a.py", [0.5, 0.5]),
+                (4, "incompatible", "c.py", [2.0]),
+                (6, "best", "z.py", [1.0, 0.0]),
+            ]
+        )
+
+    tools.embedder = Embedder()
+    monkeypatch.setattr(tools.db, "execute", candidates)
+    hits = json.loads(execute(tools, "semantic_search", query="greeting"))
+    assert [(hit["path"], hit["start_line"], hit["text"]) for hit in hits] == [
+        ("z.py", 6, "best"),
+        ("a.py", 3, "earlier"),
+        ("a.py", 5, "later"),
+        ("b.py", 2, "second"),
+    ]
+
+
 class Scripted:
     def __init__(self, replies):
         self.replies = iter(replies)
