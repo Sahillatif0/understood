@@ -29,11 +29,12 @@ from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.models import ConceptEvidence
 from app.repositories.models import RepositoryVersion, SourceFile
 from app.retrieval.index import embed_snapshot, index_snapshot
+from app.retrieval.models import CodeChunk
 
 logger = logging.getLogger(__name__)
 
 type ProjectionWriter = Callable[[Session, UUID], None]
-INDEX_REVISION = 4
+INDEX_REVISION = 5
 
 
 def run_once(
@@ -233,6 +234,9 @@ def _repair(
     # survive insert-on-conflict-do-nothing when ranking/selection changes.
     session.execute(delete(ConceptEvidence).where(ConceptEvidence.version_id == version.id))
     session.execute(delete(GraphNode).where(GraphNode.version_id == version.id))
+    # Rebuild changed boundaries and labels even when file/start-line keys match.
+    file_ids = select(SourceFile.id).where(SourceFile.version_id == version.id)
+    session.execute(delete(CodeChunk).where(CodeChunk.file_id.in_(file_ids)))
     write(session, version.id)
 
 
