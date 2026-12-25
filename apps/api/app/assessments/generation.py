@@ -256,8 +256,15 @@ def graph_comprehension_drafts(
         if src == dst or (src, dst) in seen_pairs:
             continue
         seen_pairs.add((src, dst))
-        linked = outgoing.get(src, set()) | {src}
-        distractors = [p for p in distinct_paths if p not in linked][:3]
+        if len(drafts) >= 200:
+            break
+        linked = outgoing[src]
+        distractors = []
+        for path in distinct_paths:
+            if path != src and path not in linked:
+                distractors.append(path)
+                if len(distractors) == 3:
+                    break
         if len(distractors) < 3:
             continue
         verb = "imports" if kind in {"imports", "reexports"} else "calls into"
