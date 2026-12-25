@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.core.http import fail
 from app.intelligence.provider_store import (
+    ProviderSpec,
     chatgpt_signed_in,
     get_provider_spec,
     list_providers,
@@ -35,6 +36,26 @@ class SourceSharingBody(BaseModel):
     enabled: bool
 
 
+def _connection(
+    spec: ProviderSpec, body: ProviderConnectBody, existing: dict | None
+) -> tuple[str | None, str | None]:
+    saved = existing if isinstance(existing, dict) else {}
+    previous = saved.get("base_url") or spec.default_base_url
+    url = validate_endpoint_url(body.base_url if body.base_url is not None else previous)
+    if spec.protocol == "chatgpt_responses":
+        return spec.default_base_url, None
+    if spec.local and url and httpx.URL(url).host not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("Local providers require a loopback URL. Use Custom for a remote server.")
+    key = (body.api_key or "").strip()
+    if key and (not key.isascii() or not key.isprintable()):
+        raise ValueError("Enter a valid API key.")
+    if not key and saved.get("api_key"):
+        if url != validate_endpoint_url(previous):
+            raise ValueError("Enter a new API key when changing the provider URL.")
+        key = saved["api_key"]
+    return url, key or None
+
+
 @router.get("")
 def get_providers() -> dict[str, Any]:
     return list_providers(provider_settings())
@@ -55,12 +76,8 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
 
     store = load_provider_store()
-    existing = store["profiles"].get(provider_id)
-    existing_key = existing.get("api_key") if isinstance(existing, dict) else None
-
-    raw_url = body.base_url if body.base_url is not None else spec.default_base_url
     try:
-        base_url = validate_endpoint_url(raw_url)
+        base_url, api_key = _connection(spec, body, store["profiles"].get(provider_id))
     except ValueError as exc:
         raise fail(422, "invalid_base_url", str(exc)) from exc
 
@@ -81,9 +98,6 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
         else None
     )
 
-    incoming_key = body.api_key.strip() if body.api_key is not None else None
-    # Preserve existing key when user edits URL/model and leaves the password input blank.
-    api_key = incoming_key if incoming_key else existing_key
     if spec.auth_kind == "api_key" and not api_key:
         raise fail(422, "missing_api_key", f"Enter an API key for {spec.name}.")
 
@@ -155,21 +169,11 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
 
     store = load_provider_store()
     existing = store["profiles"].get(provider_id)
-    existing_key = existing.get("api_key") if isinstance(existing, dict) else None
-
-    raw_url = (
-        body.base_url
-        if body.base_url is not None
-        else (existing.get("base_url") if isinstance(existing, dict) else None)
-        or spec.default_base_url
-    )
     try:
-        base_url = validate_endpoint_url(raw_url)
+        base_url, api_key = _connection(spec, body, existing)
     except ValueError as exc:
         return {"ok": False, "message": str(exc)}
 
-    incoming_key = body.api_key.strip() if body.api_key is not None else None
-    api_key = incoming_key if incoming_key else existing_key
     chat_model = (
         body.chat_model.strip()
         if body.chat_model is not None and body.chat_model.strip()
