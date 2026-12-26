@@ -683,9 +683,14 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
                 f"mean {(perf_counter() - started) * 1000 / len(cases):.2f} ms"
             )
             assert hits[:2] == [True, True]
-            assert hits[2] == (mode == "hybrid")
-            if mode == "graph":
+            assert hits[2] == (mode != "keyword")
+            if mode != "keyword":
                 assert hits[3]
+
+        for query, path in (("Who has permissions?", auth.path), ("How do I retrieve?", store.path)):
+            local = search(db, current.id, query, mode="hybrid")
+            assert local.results[0].path == path
+        assert not search(db, current.id, "access", path_prefix=store.path).results
 
         # File-level imports point at the module header, not an implementation line.
         form = SourceFile(

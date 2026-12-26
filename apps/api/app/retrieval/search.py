@@ -23,6 +23,16 @@ EMBED_BATCH = 16
 VECTOR_FETCH_SIZE = 128
 CALL_SEED_LIMIT = 8
 CALL_EVIDENCE_LIMIT = 2
+RELATED_TERMS = {
+    "access": "authorize authorization permission permissions",
+    "permissions": "authorize authorization permission",
+    "login": "authenticate authentication signin",
+    "logout": "signout revoke",
+    "signup": "register registration",
+    "retrieve": "fetch lookup get",
+    "persist": "save insert write",
+    "remove": "delete destroy",
+}
 EXCERPT_FIELDS = (
     defer(SourceFile.text),
     defer(CodeChunk.search_vector),
@@ -86,6 +96,11 @@ def search(
         if mode == "keyword"
         else _keyword(db, base, query)
     )
+    # Only broaden empty results. Keep literal searches and embedding inputs intact.
+    if not keywords and mode in {"graph", "hybrid"}:
+        related = " ".join(RELATED_TERMS[t] for t in query_terms(query) if t in RELATED_TERMS)
+        if related:
+            keywords = _keyword(db, base, related)
     semantic = []
     coverage = None
     if mode != "keyword" and embedder is not None:
@@ -105,7 +120,10 @@ def search(
         selected = keywords
         effective = "keyword"
 
-    if mode == "graph" and selected and limit > 1:
+    follow_calls = mode == "hybrid" and bool(
+        re.search(r"\b(?:calls?|called|callers?|callees?|invokes?|invoked)\b", query, re.I)
+    )
+    if (mode == "graph" or follow_calls) and selected and limit > 1:
         # Follow calls from relevant candidates even if prose or file headers rank higher.
         callers = selected[: min(limit, CALL_SEED_LIMIT)]
         focused = [
