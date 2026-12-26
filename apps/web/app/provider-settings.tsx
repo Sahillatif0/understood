@@ -50,6 +50,9 @@ type TestResponse = {
 };
 
 const providersKey = ["experience-providers"];
+// Override the legacy workspace's fixed cream background in both themes.
+const providerField =
+  "block w-full rounded-lg border border-muted/75 bg-bg! px-3 py-2 text-base md:text-sm";
 type Action = "save" | "activate" | "disconnect" | "test" | "disable";
 type ProviderDraft = {
   baseUrl: string;
@@ -313,7 +316,7 @@ function ProviderEditor({
           <select
             value={selected.id}
             disabled={busy}
-            className="mt-1 block w-full rounded-lg border border-line bg-bg p-2 text-base"
+            className={`mt-1 ${providerField}`}
             onChange={(event) =>
               selectProvider(providers[event.target.selectedIndex])
             }
@@ -369,7 +372,7 @@ function ProviderEditor({
         </nav>
 
         <form
-          className="min-w-0 p-4 [overflow-wrap:anywhere] [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_input]:text-base max-md:[&_button]:min-h-10"
+          className="min-w-0 p-4 [overflow-wrap:anywhere] [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_button]:min-h-10"
           onChange={() => request.reset()}
           onSubmit={(event) => {
             event.preventDefault();
@@ -429,7 +432,7 @@ function ProviderEditor({
                   placeholder={
                     selected.default_base_url || "https://example.com/v1"
                   }
-                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
+                  className={`${providerField} font-mono`}
                   required
                 />
               </label>
@@ -455,7 +458,7 @@ function ProviderEditor({
                       ? "Saved — leave blank to keep existing key"
                       : "Paste your API key"
                   }
-                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
+                  className={`${providerField} font-mono`}
                 />
                 <span id="provider-key-help" className="block text-muted">
                   {needsFreshKey
@@ -474,7 +477,7 @@ function ProviderEditor({
                   value={chatModel}
                   onChange={(event) => setChatModel(event.target.value)}
                   placeholder={selected.default_chat_model || "model-id"}
-                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
+                  className={`${providerField} font-mono`}
                   required
                 />
               </label>
@@ -513,7 +516,7 @@ function ProviderEditor({
                   onChange={(event) => setEmbeddingModel(event.target.value)}
                   placeholder="Leave blank to skip embeddings"
                   aria-describedby="provider-embedding-help"
-                  className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs"
+                  className={`${providerField} font-mono`}
                 />
                 <span id="provider-embedding-help" className="block text-muted">
                   With sharing enabled, embeddings send source excerpts to the
