@@ -302,3 +302,74 @@ def test_investigation_rechecks_time_after_catalog(monkeypatch):
     with pytest.raises(ProviderUnavailable) as error:
         generator.generate_structured("system", {})
     assert error.value.code == "total_deadline"
+
+
+def test_desktop_authorization_callback_and_status(monkeypatch):
+    from time import sleep
+    from urllib.parse import parse_qs, urlsplit
+
+    from fastapi.testclient import TestClient
+
+    from app.experience import provider_routes
+    from app.main import app
+
+    monkeypatch.setattr(provider_routes, "_login", provider_routes.ChatGPTLogin())
+    links = []
+
+    def launch(url):
+        links.append(parse_qs(urlsplit(url).query))
+        return True
+
+    monkeypatch.setattr(chatgpt.webbrowser, "open", launch)
+    monkeypatch.setattr(chatgpt, "_identity", lambda *args: "test-user")
+    monkeypatch.setattr(
+        chatgpt,
+        "_tokens",
+        lambda *args: {
+            "id_token": "private-id",
+            "access_token": "private-token",
+            "refresh_token": "private-refresh",
+            "expires_at": 9999999999,
+            "scopes": sorted(chatgpt.REQUIRED),
+        },
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+    url = "/api/v1/experience/providers/chatgpt/sign-in"
+
+    def finished():
+        for _ in range(150):
+            status = client.get(url).json()
+            if status["state"] != "pending":
+                return status
+            sleep(0.02)
+        pytest.fail("Login did not finish")
+
+    assert client.post(url).status_code == 202
+    assert client.post(url).json() == {"state": "pending"}
+    for _ in range(100):
+        if links:
+            break
+        sleep(0.02)
+    assert len(links) == 1
+    params = links[0]
+    assert params["code_challenge_method"] == ["S256"]
+    response = httpx.get(
+        params["redirect_uri"][0],
+        params={
+            "state": params["state"][0],
+            "client_id": "test-client",
+            "code": "private-code",
+        },
+        trust_env=False,
+    )
+    assert response.status_code == 200
+    assert finished() == {"state": "complete"}
+    assert provider_routes.chatgpt_signed_in()
+    assert "private-" not in client.get(url).text
+    client.post(url)
+    client.delete(url)
+    assert finished()["state"] == "failed"
+    assert provider_routes.chatgpt_signed_in()
+    monkeypatch.setattr(chatgpt.webbrowser, "open", lambda _: False)
+    client.post(url)
+    assert "browser" in finished()["message"]
