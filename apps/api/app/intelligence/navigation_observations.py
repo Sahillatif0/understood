@@ -26,7 +26,7 @@ def _literal(node):
     return text[1:-1].strip()
 
 
-def navigation_observations(path: str, source: str) -> list[dict]:
+def navigation_observations(path: str, source: str, *, include_route: bool = False) -> list[dict]:
     """Return literal labels next to literal destinations; do not infer runtime behavior."""
     extension = path.rsplit(".", 1)[-1].lower()
     languages = {
@@ -94,6 +94,7 @@ def navigation_observations(path: str, source: str) -> list[dict]:
                 "id": identifier,
                 "label": label,
                 "kind": "navigation",
+                **({"route": target} if include_route else {}),
                 "path": path,
                 "line": line,
                 "roles": roles,

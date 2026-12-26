@@ -32,7 +32,7 @@ def next_app_roots(path: str, text: str) -> tuple[str, ...]:
     return ()
 
 
-def _route(path: str, roots: tuple[str, ...]) -> tuple[str, str] | None:
+def next_route(path: str, roots: tuple[str, ...]) -> tuple[str, str] | None:
     for root in roots:
         if not path.startswith(root):
             continue
@@ -47,7 +47,7 @@ def _route(path: str, roots: tuple[str, ...]) -> tuple[str, str] | None:
 
 
 def next_entries(version: UUID, path: str, source: str, roots: tuple[str, ...]) -> list[dict]:
-    if (route := _route(path, roots)) is None or (root := parse_screen(path, source)) is None:
+    if (route := next_route(path, roots)) is None or (root := parse_screen(path, source)) is None:
         return []
     kind, location = route
     lines = source.splitlines()
