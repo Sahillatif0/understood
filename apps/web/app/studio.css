@@ -319,9 +319,6 @@ body:has(.studio[data-theme="dark"]) {
   display: block;
   height: 40px;
 }
-.studio .studio-context strong {
-  overflow-wrap: anywhere;
-}
 
 .studio.fg-workspace #guide-main > .welcome-workbench {
   margin: clamp(24px, 6vh, 76px) auto;
@@ -515,6 +512,7 @@ body:has(.studio[data-theme="dark"]) {
     padding: 5px 7px;
   }
   .studio .studio-tools {
+    margin-left: auto;
     gap: 3px;
   }
   .studio .studio-tools > button,
