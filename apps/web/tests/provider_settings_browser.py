@@ -49,6 +49,9 @@ def verify(browser, url, width):
     ]
     data = {
         "providers": entries,
+        "embedding_providers": [
+            provider("gemini", "Google Gemini", default_embedding_model="gemini-embedding-2")
+        ],
         "source_sharing": False,
         "sharing_locked": False,
         "chatgpt_sharing_locked": False,
@@ -89,6 +92,19 @@ def verify(browser, url, width):
             action = path.removeprefix(PROVIDERS + "/")
             body = req.post_data_json or {}
             writes.append((req.method, action, body))
+            if urlsplit(req.url).query == "role=embedding":
+                assert body["embedding_model"] == "gemini-embedding-2"
+                assert "chat_model" not in body and body["api_key"] == "vector-only"
+                if action == "gemini/test":
+                    return route.fulfill(json={"ok": True, "message": "Vector verified."})
+                assert action == "gemini"
+                data["embedding_providers"][0].update(
+                    active=True, configured=True, saved=True, has_api_key=True,
+                    embedding_model=body["embedding_model"],
+                    last_check={"ok":True, "at":"2026-01-01T00:00:00Z"},
+                )
+                data["embedding_sharing"] = body["allow_source_sharing"]
+                return route.fulfill(json=data)
             if action == "source-sharing":
                 data["source_sharing"] = body["enabled"]
             elif action.endswith("/test"):
@@ -248,14 +264,14 @@ def verify(browser, url, width):
     model.fill("sample")
     expect(dialog.get_by_role("alert")).to_have_count(0)
     test.click()
-    expect(dialog.get_by_text("Model list reached.", exact=False)).to_be_visible()
+    expect(dialog.get_by_text("Reached fixture", exact=False)).to_be_visible()
     assert dialog.evaluate(
         "d => d.scrollWidth <= d.clientWidth && d.clientHeight <= innerHeight"
     )
     tab_to(dialog.get_by_role("button", name="returned-model"), reverse=True)
     page.keyboard.press("Enter")
     expect(model).to_be_focused()
-    expect(dialog.get_by_text("Model list reached.", exact=False)).to_have_count(0)
+    expect(dialog.get_by_text("Reached fixture", exact=False)).to_have_count(0)
     sharing.check()
     save.click()
     expect(dialog.get_by_text("Saved OpenAI as the active provider.")).to_be_visible()
@@ -326,6 +342,20 @@ def verify(browser, url, width):
     activate.click()
     expect(dialog.get_by_text("Made Custom OpenAI-Compatible active.")).to_be_visible()
     assert writes[-1] == ("POST", "custom/activate", {"enabled": False})
+    dialog.get_by_role("button", name=re.compile("^Embeddings ")).click()
+    expect(dialog.get_by_label("Embedding Model")).to_have_value("gemini-embedding-2")
+    expect(key).to_have_value("")
+    key.fill("vector-only")
+    test.click()
+    expect(dialog.get_by_text("Vector verified.")).to_be_visible()
+    sharing.check()
+    save.click()
+    expect(dialog.get_by_text("Saved Google Gemini", exact=False)).to_be_visible()
+    expect(dialog.get_by_text("Connection · Verified", exact=False)).to_be_visible()
+    expect(sharing).to_be_checked()
+    dialog.get_by_role("button", name=re.compile("^Chat Custom")).click()
+    expect(sharing).not_to_be_checked()
+    expect(model).to_have_value("local")
     key.fill("unsaved")
     page.keyboard.press("Escape")
     expect(settings).to_be_focused()
