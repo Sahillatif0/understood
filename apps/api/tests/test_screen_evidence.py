@@ -1,0 +1,65 @@
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.repositories.models import SourceFile
+from app.retrieval.screen_evidence import screen_evidence
+
+
+@pytest.fixture
+def project():
+    engine = create_engine("sqlite://")
+    SourceFile.__table__.create(engine)
+    version = uuid4()
+    with Session(engine) as db:
+
+        def add(path, source, revision=version):
+            db.add(
+                SourceFile(
+                    version_id=revision,
+                    path=path,
+                    text=source,
+                    language="json" if path.endswith(".json") else "tsx",
+                    content_hash="0" * 64,
+                )
+            )
+
+        add("package.json", '{"dependencies":{"next":"15"}}')
+        add("src/app/layout.tsx", "const items = [{label:'Find a Ride', href:'/dashboard/rides'}];")
+        add(
+            "src/app/(private)/dashboard/rides/page.tsx",
+            "export default function RideList() { return <List/>; }",
+        )
+        add(
+            "src/Header.tsx",
+            "import Go from 'next/link'; export function Header() "
+            "{return <Go href='/rides'>Find a Ride</Go>}",
+        )
+        add("src/app/rides/page.tsx", "export default function Public() {return <RideList/>;}")
+        add("src/app/other/page.tsx", "export default function Unrelated() {return null;}")
+        add("old.tsx", "const items = [{label:'Find a Ride', href:'/old'}];", uuid4())
+        db.flush()
+        yield db, version
+
+
+@pytest.mark.parametrize("label", ["“Find a Ride”", '"Find a Ride"', "find a ride"])
+def test_open_screen_follows_both_literal_destinations(project, label):
+    results = screen_evidence(*project, f"What happens when I open {label}?")
+    assert {item.path for item in results} == {
+        "src/app/layout.tsx",
+        "src/app/(private)/dashboard/rides/page.tsx",
+        "src/Header.tsx",
+        "src/app/rides/page.tsx",
+    }
+    assert all(item.start_line == item.end_line == 1 for item in results)
+
+
+def test_screen_question_respects_scope_and_ignores_unrelated_queries(project):
+    question = "What happens when I open “Find a Ride”?"
+    results = screen_evidence(*project, question, path_prefix="src/app/layout.tsx")
+    assert [item.path for item in results] == ["src/app/layout.tsx"]
+    assert not screen_evidence(*project, question, language="python")
+    assert not screen_evidence(*project, "What happens when I open “Find”?")
+    assert not screen_evidence(*project, "How do rides work?")
