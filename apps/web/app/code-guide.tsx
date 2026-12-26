@@ -1041,12 +1041,12 @@ export function CodeGuide({
               </>
             ) : (
               <p className="text-muted">
-                The indexed evidence does not establish a project purpose.
-                Explore the capabilities below.
+                No project description was found in the indexed documentation.
               </p>
             )}
             <p className="text-sm text-muted">
-              {inventory.file_count} indexed files ·{" "}
+              {inventory.file_count} indexed{" "}
+              {inventory.file_count === 1 ? "file" : "files"} ·{" "}
               {Object.keys(inventory.languages).join(", ") ||
                 "language unavailable"}
             </p>
@@ -1097,12 +1097,13 @@ export function CodeGuide({
             )}
             <p className="text-sm text-muted">
               {artifact.generation_status === "not_requested"
-                ? "Source-derived capability inventory"
+                ? "Based on the indexed source code"
                 : `Capability descriptions · ${artifact.generation_status}`}
             </p>
             {data.features.length === 0 && (
               <p className="text-muted">
-                No capability was established from the selected evidence.
+                No capability was established for this revision. Open Technical
+                &amp; Source to inspect the code directly.
               </p>
             )}
             <ul className="guide-capabilities">
