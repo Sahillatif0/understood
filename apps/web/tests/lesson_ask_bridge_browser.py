@@ -128,7 +128,7 @@ def verify(browser, url, width):
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
     page.get_by_role("button", name="Concepts", exact=True).click()
     page.get_by_role("button", name="Functions", exact=True).first.click()
-    expect(page.get_by_role("heading", name="Functions")).to_be_visible()
+    expect(page.get_by_role("heading", name="Functions", exact=True)).to_be_visible()
     page.get_by_label("Lesson depth").select_option("technical")
     page.get_by_role("button", name="Ask about this lesson").click()
 
@@ -148,7 +148,7 @@ def verify(browser, url, width):
     expect(page.get_by_role("button", name="Back to lesson")).to_be_visible()
 
     page.get_by_role("button", name="Back to lesson").click()
-    expect(page.get_by_role("heading", name="Functions")).to_be_visible()
+    expect(page.get_by_role("heading", name="Functions", exact=True)).to_be_visible()
     expect(page.get_by_label("Lesson depth")).to_have_value("technical")
 
     # 2. Existing draft and explicit depth are preserved; user can explicitly replace or clear scope.
@@ -162,7 +162,7 @@ def verify(browser, url, width):
     if menu.is_visible():
         menu.click()
     page.get_by_role("button", name="Learn", exact=True).click()
-    expect(page.get_by_role("heading", name="Functions")).to_be_visible()
+    expect(page.get_by_role("heading", name="Functions", exact=True)).to_be_visible()
     page.get_by_label("Lesson depth").select_option("technical")
     page.get_by_role("button", name="Ask about this lesson").click()
 
@@ -188,7 +188,7 @@ def verify(browser, url, width):
     assert "path_prefix" not in questions[1]
 
     page.get_by_role("button", name="Back to lesson").click()
-    expect(page.get_by_role("heading", name="Functions")).to_be_visible()
+    expect(page.get_by_role("heading", name="Functions", exact=True)).to_be_visible()
     expect(page.get_by_label("Lesson depth")).to_have_value("technical")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
