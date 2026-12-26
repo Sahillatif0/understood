@@ -77,9 +77,7 @@ export function AskStarters({
 
   return (
     <fieldset className="ask-starters min-w-0">
-      <legend className="mb-2 text-sm text-muted">
-        Try a question from this revision. Edit it before you send.
-      </legend>
+      <legend className="mb-2 text-sm text-muted">Try a question</legend>
       <div className="grid gap-2 lg:grid-cols-2">
         {questions.map((question) => (
           <button

@@ -1599,13 +1599,6 @@ function ProjectExperience({
               />
             </AtlasPanel>
             <AtlasPanel id="ask" active={atlasView}>
-              {repository.source_kind !== "demo" && (
-                <ProjectIntro
-                  base={base}
-                  open={(path, line) => showAdvanced({ path, line })}
-                  explore={showAtlas}
-                />
-              )}
               {repository.source_kind === "demo" && (
                 <div className="watch-demo-step">
                   <p>Ask about booking deadlines or party size.</p>
@@ -1647,6 +1640,13 @@ function ProjectExperience({
                 onWatch={onWatch}
                 openInWorkspace={openInWorkspace}
               />
+              {repository.source_kind !== "demo" && (
+                <ProjectIntro
+                  base={base}
+                  open={(path, line) => showAdvanced({ path, line })}
+                  explore={showAtlas}
+                />
+              )}
             </AtlasPanel>
             <div className="fg-lesson-entry__tools">
               {atlasView === "ask" && (

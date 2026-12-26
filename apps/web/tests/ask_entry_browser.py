@@ -92,9 +92,12 @@ def verify(browser, url, width):
     prompt.press("Shift+Enter")
     expect(prompt).to_have_value(question + "\n")
     assert not writes, writes
+    page.get_by_label("Answer source").select_option("local")
+    expect(page.get_by_text("No provider requests")).to_be_visible()
     prompt.fill(question + " Show the handler.")
     prompt.press("Enter")
     expect(page.get_by_text("Fixture answer")).to_be_visible()
+    assert writes[0][1]["local_only"] is True
     assert writes[0][1]["question"] == question + " Show the handler."
 
     # Existing bookmarks must not get redirected into Ask.
