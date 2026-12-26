@@ -27,7 +27,11 @@ Wait for startup, then open <http://127.0.0.1:3000>. The API uses `127.0.0.1:800
 
 Press Ctrl+C in the launcher terminal to stop the app. The database stays available. To stop it while retaining its data, run `docker compose stop db` from the same folder. After a successful build, use `python launch.py --skip-build` for repeat starts. Run the full command after an update.
 
-For an existing PostgreSQL database, back it up first. Set `UNDERSTOOD_DATABASE_URL` in the launcher's shell environment using a `postgresql+psycopg://` URL and run `python launch.py --external-db`. Use a dedicated database that Understood may migrate.
+## Choose the database
+
+**Default Compose database.** Leave both database variables unset for the defaults. For a custom password on a new volume, use the first two database settings in `.env.example` as a template for the root `.env`. Set `POSTGRES_PASSWORD` to the raw password and `UNDERSTOOD_DATABASE_URL` to `postgresql+psycopg://understood:PASSWORD@127.0.0.1:5432/understood`. Replace `PASSWORD` with the URL-encoded password. Only the password may vary. Query parameters and fragments are rejected. Shell values override the file. Changing `POSTGRES_PASSWORD` does not reset an existing volume's database password.
+
+**Any other database.** Back up a dedicated PostgreSQL database with pgvector available. Set `UNDERSTOOD_DATABASE_URL` in the launcher's shell to its `postgresql+psycopg://` URL and run `python launch.py --external-db` to bypass Compose. A root `.env` alone cannot select this mode. On every restart, verify the shell URL and keep `--external-db`, including with `python launch.py --external-db --skip-build`. Both modes run migrations even when reusing a build.
 
 ## Keep your work
 
