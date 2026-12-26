@@ -988,6 +988,14 @@ export function LearningQuiz({
                     <ComparisonExplorer
                       key={currentItem.assessment.id}
                       comparison={currentItem.assessment.comparison}
+                      wrongChoice={
+                        currentItem.evaluation.correct
+                          ? undefined
+                          : currentItem.assessment.choices.find(
+                              (option) =>
+                                option.id === currentItem.selectedChoice,
+                            )?.label
+                      }
                     />
                   )}
                   <p className="m-0 text-muted">
