@@ -353,11 +353,16 @@ def verify(browser, url, width, captures=None):
     changes.click()
     rail = page.get_by_label("Change evidence")
     status = rail.get_by_text("modified", exact=True)
-    link = page.locator(".fg-code-note .fg-source-link")
-    check_text(status)
-    check_text(link)
-    assert contrast(status, rail) >= 4.5
-    assert contrast(link, page.locator(".fg-workspace")) >= 4.5
+    note = page.locator('.fg-code-note[data-side="after"]')
+    link = note.get_by_role("button", name=f"{path}:28", exact=True)
+    for theme in ("light", "dark"):
+        if page.locator(".studio").get_attribute("data-theme") != theme:
+            page.get_by_role("button", name=f"Use {theme} mode").click()
+        expect(page.locator(".studio")).to_have_attribute("data-theme", theme)
+        check_text(status)
+        check_text(link)
+        assert contrast(status, rail) >= 4.5
+        assert contrast(link, note) >= 4.5
     assert not errors, errors
     page.close()
 
