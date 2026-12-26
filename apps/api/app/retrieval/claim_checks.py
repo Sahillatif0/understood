@@ -3,6 +3,23 @@
 import re
 from decimal import Decimal
 
+from app.retrieval.index import terms
+
+_EFFECT = re.compile(
+    r"^(?:(?:it|this|the function)\s+)?(?:starts|stops|launches|restarts|creates|deletes)"
+    r"\s+(?:a|an|the)\s+(scheduler|worker|server|thread|process|timer|database|file)\b",
+    re.I,
+)
+_TARGETS = {
+    "scheduler": {"schedule", "scheduling", "cron"},
+    "thread": {"threading"},
+    "process": {"subprocess", "popen", "fork"},
+    "database": {"db", "sql"},
+    "file": {"open", "path", "fs", "unlink"},
+    "timer": {"timeout", "interval"},
+    "server": {"listen", "serve"},
+}
+
 _NUMBER = r"-?[0-9]{1,30}(?:\.[0-9]{1,15})?"
 _NAME = r"[A-Za-z_]\w{0,79}"
 _ASSIGN = re.compile(rf"^\s*(?:export\s+)?(?:const\s+)?({_NAME})\s*=\s*({_NUMBER})\s*;?\s*$", re.M)
@@ -24,6 +41,12 @@ def conflicts(claim, chosen) -> bool:
     assignments = _ASSIGN.findall(code)
     guards = _GUARD.findall(code)
     for text in (claim.text, claim.simple or ""):
+        # A direct resource action needs evidence of its target in the cited span.
+        if effect := _EFFECT.match(text.strip()):
+            target = effect[1].lower()
+            names = set(terms(code))
+            if names.isdisjoint({target, target + "s", *_TARGETS.get(target, ())}):
+                return True
         for name, value in _VALUE.findall(text):
             values = {Decimal(v) for key, v in assignments if key == name}
             if len(values) == 1 and Decimal(value) not in values:

@@ -21,6 +21,7 @@ from app.intelligence.providers import (
 from app.investigation.service import Turn, final_schema
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 from app.retrieval.answers import answer_question
+from app.retrieval.claim_checks import conflicts
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import ChunkEmbedding, CodeChunk
 from app.retrieval.search import Excerpt, _call_evidence, _expand, cited_calls, search
@@ -284,7 +285,7 @@ def test_question_answerability_keeps_candidate_source_separate(kind, status, ha
         ("foreign", "unverified", "citation_invalid"),
         ("grounded", "sufficient", "schema_valid"),
         ("partial", "partial", "schema_valid"),
-        ("wrong_with_valid_id", "sufficient", "schema_valid"),
+        ("wrong_with_valid_id", "unverified", "claim_conflict"),
     ],
 )
 def test_question_model_boundary(kind, expected, diagnostic):
@@ -330,8 +331,24 @@ def test_question_model_boundary(kind, expected, diagnostic):
     answer = answer_question(question, [source], Model(), version_id=uuid4())
     assert answer.evidence_status == expected
     assert answer.diagnostics.get("answerability", answer.diagnostics["validation"]) == diagnostic
-    # Membership is structural validation; a correct ID can still accompany a false claim.
-    assert ("Starts a scheduler." in answer.answer) == (kind == "wrong_with_valid_id")
+    assert "Starts a scheduler." not in answer.answer
+
+
+@pytest.mark.parametrize(
+    ("claim", "code"),
+    [
+        ("Starts a scheduler.", "startScheduler()"),
+        ("It launches a worker.", "launch_worker()"),
+        ("Creates a file.", "open(path, 'w')"),
+        ("This starts the server.", "app.listen(port)"),
+    ],
+)
+def test_resource_action_needs_support_in_its_own_excerpt(claim, code):
+    chosen = {"a": SimpleNamespace(text="return jobs.pop(0)"), "b": SimpleNamespace(text=code)}
+    item = SimpleNamespace(text=claim, simple=None, support="direct", citation_ids=["a"])
+    assert conflicts(item, chosen)
+    item.citation_ids = ["b"]
+    assert not conflicts(item, chosen)
 
 
 def test_question_preserves_wrapped_provider_diagnostics():
