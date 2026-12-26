@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from threading import Event, Lock, Thread
 from typing import Any
 
 import httpx
@@ -12,6 +13,7 @@ from filelock import Timeout
 from pydantic import BaseModel, Field
 
 from app.core.http import fail
+from app.intelligence import chatgpt
 from app.intelligence.provider_store import (
     ProviderSpec,
     chatgpt_signed_in,
@@ -130,6 +132,67 @@ def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
     store = _load_store()
     store["allow_source_sharing"] = body.enabled
     return _save_store(store)
+
+
+class ChatGPTLogin:
+    """One browser authorization per local app, independent of HTTP request timeouts."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.cancelled = Event()
+        self.status = {"state": "idle"}
+
+    def start(self):
+        with self.lock:
+            if self.status["state"] != "pending":
+                self.cancelled.clear()
+                self.status = {"state": "pending"}
+                Thread(target=self._run, daemon=True).start()
+            return self.status
+
+    def _run(self):
+        result = {
+            "state": "failed",
+            "message": "ChatGPT authorization could not be verified. Try again.",
+        }
+        try:
+            with httpx.Client(timeout=15, trust_env=False) as client:
+                chatgpt.sign_in(client, self.cancelled)
+            result = {"state": "complete"}
+        except ProviderUnavailable as exc:
+            result["message"] = str(exc)
+        except Timeout:
+            result["message"] = "Another ChatGPT session is busy. Try again shortly."
+        except httpx.HTTPError:
+            result["message"] = "Could not reach ChatGPT. Check your connection and try again."
+        except Exception:
+            # Never expose callback parameters, token responses or storage exceptions.
+            pass
+        finally:
+            with self.lock:
+                self.status = result
+
+
+_login = ChatGPTLogin()
+
+
+@router.post("/chatgpt/sign-in", status_code=202)
+def start_chatgpt_login():
+    return _login.start()
+
+
+@router.get("/chatgpt/sign-in")
+def chatgpt_login_status():
+    with _login.lock:
+        return _login.status
+
+
+@router.delete("/chatgpt/sign-in")
+def cancel_chatgpt_login():
+    with _login.lock:
+        if _login.status["state"] == "pending":
+            _login.cancelled.set()
+        return _login.status
 
 
 @router.post("/{provider_id}")
@@ -273,7 +336,7 @@ def _probe(
         if not chatgpt_signed_in():
             return {
                 "ok": False,
-                "message": "Not signed in yet. Run: python -m app.intelligence.chatgpt sign-in",
+                "message": "Choose Sign in with ChatGPT before testing the connection.",
             }
         try:
             from app.intelligence.chatgpt import _access_token, _models
