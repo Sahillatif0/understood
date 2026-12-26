@@ -20,6 +20,7 @@ from app.ingestion.local_authorization import authorized_local_root
 from app.ingestion.models import IngestionError, Language, Snapshot
 from app.ingestion.models import SourceFile as SnapshotFile
 from app.intelligence.providers import (
+    OpenAICompatible,
     configured_embedder,
     remote_source_allowed,
     remote_source_repository,
@@ -28,7 +29,13 @@ from app.intelligence.providers import (
 from app.learning.indexing import extract_concepts, persist_concepts
 from app.learning.models import ConceptEvidence
 from app.repositories.models import RepositoryVersion, SourceFile
-from app.retrieval.index import embed_snapshot, index_snapshot
+from app.retrieval.index import (
+    PUBLICATION_LIMIT,
+    embed_snapshot,
+    embedding_lock,
+    index_snapshot,
+    record_embedding_run,
+)
 from app.retrieval.models import CodeChunk
 
 logger = logging.getLogger(__name__)
@@ -147,18 +154,24 @@ def _embed_publication(factory: sessionmaker, claim: Claim, version_id: UUID) ->
     # GitHub is public. Only local worktrees require a repository-specific opt-in.
     local_id = str(claim.repository_id) if claim.source_key.startswith("local:") else None
     token = remote_source_repository.set(local_id)
+    embedder = None
     try:
         embedder = configured_embedder()
         if embedder is None or not source_sharing_permitted():
             return
         with factory.begin() as session:
+            if not embedding_lock(session, version_id):
+                return
             count = embed_snapshot(session, version_id, embedder)
+            record_embedding_run(session, version_id, embedder.key, count, PUBLICATION_LIMIT)
             if count:
                 logger.info("Embedded %s chunks for version %s", count, version_id)
     except Exception as exc:
         logger.warning("Background embedding skipped for %s (%s)", version_id, type(exc).__name__)
     finally:
         remote_source_repository.reset(token)
+        if isinstance(embedder, OpenAICompatible):
+            embedder.close()
 
 
 def main() -> None:

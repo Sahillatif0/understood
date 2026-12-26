@@ -45,10 +45,13 @@ from app.intelligence.next_entries import next_app_roots, next_entries
 from app.intelligence.project_knowledge import project_knowledge
 from app.intelligence.project_proposals import project_proposals
 from app.intelligence.providers import (
+    OpenAICompatible,
     ProviderUnavailable,
     automatic_generation_allowed,
+    configured_embedder,
     configured_v3_generator,
     resolved_provider_settings,
+    source_sharing_permitted,
     v3_provider_identity,
 )
 from app.intelligence.runtime_guide import extract_runtime_guide
@@ -63,9 +66,54 @@ from app.learning.models import ConceptEvidence, LearningEvent
 from app.parsing.javascript import GRAMMARS
 from app.repositories.models import IngestionJob, RepositoryVersion, SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
+from app.retrieval.index import (
+    EMBED_BATCH,
+    embed_snapshot,
+    embedding_coverage,
+    embedding_lock,
+    record_embedding_run,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["experience"])
 _generation_error: ContextVar[str | None] = ContextVar("generation_error", default=None)
+
+
+class ResumeEmbeddings(BaseModel):
+    provider_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: Literal[True]
+
+
+@router.get(VERSION_PATH + "/embeddings")
+def embeddings(repository_id: UUID, version_id: UUID, db: Database) -> dict:
+    get_version(db, repository_id, version_id)
+    embedder = configured_embedder() if source_sharing_permitted() else None
+    key = embedder.key if embedder else None
+    return {
+        **embedding_coverage(db, version_id, key),
+        "provider_key": key,
+        "batch": EMBED_BATCH,
+    }
+
+
+@router.post(VERSION_PATH + "/embeddings")
+def resume_embeddings(
+    repository_id: UUID, version_id: UUID, body: ResumeEmbeddings, db: Database
+) -> dict:
+    get_version(db, repository_id, version_id)
+    embedder = configured_embedder() if source_sharing_permitted() else None
+    if not embedder or embedder.key != body.provider_key:
+        raise fail(409, "sharing_changed", "Refresh embedding settings and check sharing.")
+    if not embedding_lock(db, version_id):
+        raise fail(409, "embedding_busy", "This snapshot is being embedded. Check again shortly.")
+    if isinstance(embedder, OpenAICompatible):
+        embedder.max_retries = 0
+    try:
+        count = embed_snapshot(db, version_id, embedder, max_chunks=EMBED_BATCH)
+        record_embedding_run(db, version_id, embedder.key, count, EMBED_BATCH)
+        return {"embedded": count}
+    finally:
+        if isinstance(embedder, OpenAICompatible):
+            embedder.close()
 
 
 @router.get(VERSION_PATH + "/function-lesson")
@@ -149,9 +197,7 @@ def _development(db, repository_id, version_id, baseline, *, generate):
                         .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
                         .limit(1)
                     )
-                    comparison = (
-                        {"previous_version_id": str(predecessor)} if predecessor else None
-                    )
+                    comparison = {"previous_version_id": str(predecessor)} if predecessor else None
         previous = (comparison or target.change_inventory or {}).get("previous_version_id")
         before = db.scalar(
             select(RepositoryVersion)

@@ -4,11 +4,12 @@ from collections.abc import Iterable, Iterator
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.architecture.models import GraphNode
+from app.experience.models import Briefing
 from app.intelligence.providers import Embedder, ProviderUnavailable
 from app.repositories.models import SourceFile
 from app.retrieval.models import ChunkEmbedding, CodeChunk
@@ -16,6 +17,7 @@ from app.retrieval.models import ChunkEmbedding, CodeChunk
 MAX_LINES = 45
 MAX_CHARS = 3200
 EMBED_BATCH = 16
+PUBLICATION_LIMIT = 512
 CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 WORD = re.compile(r"[^\W_]+", re.UNICODE)
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
@@ -116,13 +118,42 @@ def _bounded_spans(lines: list[str], start: int, stop: int) -> Iterator[tuple[in
         low = high
 
 
+def embedding_lock(session: Session, version_id: UUID) -> bool:
+    key = int.from_bytes(version_id.bytes[:8], "big", signed=True)
+    return bool(session.scalar(select(func.pg_try_advisory_xact_lock(key))))
+
+
+def embedding_coverage(session: Session, version_id: UUID, key: str | None) -> dict:
+    total, ready = session.execute(
+        select(func.count(CodeChunk.id), func.count(ChunkEmbedding.content_hash))
+        .join(SourceFile, SourceFile.id == CodeChunk.file_id)
+        .outerjoin(
+            ChunkEmbedding,
+            and_(
+                ChunkEmbedding.content_hash == CodeChunk.content_hash,
+                ChunkEmbedding.provider_key == key,
+            ),
+        )
+        .where(SourceFile.version_id == version_id)
+    ).one()
+    status = session.get(Briefing, (version_id, f"embedding-status:{key}")) if key else None
+    reason = status.document["reason"] if status and ready < total else None
+    return {"total": total, "ready": ready if key else None, "reason": reason}
+
+
+def record_embedding_run(session: Session, version_id: UUID, key: str, count: int, limit: int):
+    document = {"reason": "limit" if count == limit else "provider"}
+    session.merge(Briefing(version_id=version_id, key=f"embedding-status:{key}", document=document))
+    session.flush()
+
+
 def embed_snapshot(
     session: Session,
     version_id: UUID,
     embedder: Embedder,
     *,
     batch_size: int = EMBED_BATCH,
-    max_chunks: int = 512,
+    max_chunks: int = PUBLICATION_LIMIT,
 ) -> int:
     """Populate missing ChunkEmbedding rows for a published version.
 
