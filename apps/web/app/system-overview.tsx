@@ -150,7 +150,8 @@ export function SystemOverview({
             {coverage.subsystem_count}{" "}
             {coverage.subsystem_count === 1 ? "subsystem" : "subsystems"} ·{" "}
             {coverage.resolved_dependency_edges} of {coverage.dependency_edges}{" "}
-            {coverage.dependency_edges === 1 ? "dependency" : "dependencies"} resolved
+            {coverage.dependency_edges === 1 ? "dependency" : "dependencies"}{" "}
+            resolved
             {architecture.frameworks.length > 0 &&
               ` · ${architecture.frameworks.join(", ")}`}
           </p>
