@@ -18,8 +18,8 @@
 .studio.fg-workspace[data-theme]
   nav[aria-label="Change views"]
   .action[aria-current] {
-  background: var(--solid);
-  color: var(--ink);
+  background: var(--tab-surface, var(--solid));
+  color: var(--tab-ink, var(--ink));
   box-shadow: var(--shadow);
 }
 

@@ -42,6 +42,8 @@
   --fg-deep: var(--fg-paper);
   --fg-light: var(--solid);
   --studio-active: var(--wash);
+  --tab-surface: var(--wash);
+  --tab-ink: var(--violet);
   --color-warn: #ffc690;
 }
 

@@ -34,8 +34,8 @@
   box-shadow: none;
 }
 .studio [data-workbench-ask] [role="tablist"] .action[aria-selected="true"] {
-  background: var(--solid);
-  color: var(--ink);
+  background: var(--tab-surface, var(--solid));
+  color: var(--tab-ink, var(--ink));
   box-shadow: 0 3px 12px #392b5f10;
 }
 .studio [data-workbench-ask] .ask-composer {

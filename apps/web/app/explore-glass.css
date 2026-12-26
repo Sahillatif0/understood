@@ -89,8 +89,8 @@
     .fg-understand-overview > [role="tablist"]
   )
   > button:is([aria-selected="true"], [aria-pressed="true"]) {
-  background: var(--solid);
-  color: var(--ink);
+  background: var(--tab-surface, var(--solid));
+  color: var(--tab-ink, var(--ink));
   box-shadow: var(--shadow);
 }
 .studio .atlas-surfaces button span {
