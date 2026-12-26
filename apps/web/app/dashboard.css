@@ -222,6 +222,12 @@
   background: var(--solid);
   border-radius: 6px;
 }
+.studio[data-theme="dark"] .dash-progress {
+  background: var(--fg-rule);
+}
+.studio[data-theme="dark"] .dash-meter {
+  --meter-track: var(--fg-rule);
+}
 .studio .dash-progress i {
   display: block;
   height: 8px;
