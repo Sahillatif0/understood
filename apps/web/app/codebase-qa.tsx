@@ -304,7 +304,11 @@ function CallLinks({
   children,
 }: {
   response: AnswerResponse;
-  inspect: (citation: Citation, opener: HTMLButtonElement) => void;
+  inspect: (
+    citation: Citation,
+    opener: HTMLButtonElement,
+    line: number,
+  ) => void;
   children: React.ReactNode;
 }) {
   const links = response.diagnostics?.call_links ?? [];
@@ -320,12 +324,7 @@ function CallLinks({
       <button
         type="button"
         className="max-w-full text-left font-mono text-xs text-accent underline underline-offset-4 [overflow-wrap:anywhere]"
-        onClick={(event) =>
-          inspect(
-            { ...cite, start_line: line, end_line: line },
-            event.currentTarget,
-          )
-        }
+        onClick={(event) => inspect(cite, event.currentTarget, line)}
       >
         {path}:{line}
       </button>
@@ -689,15 +688,28 @@ export function CodebaseQA({
         ? evidence
         : undefined;
     const current = original?.id === version.id;
-    function inspect(citation: Citation, opener: HTMLButtonElement) {
+    function inspect(
+      citation: Citation,
+      opener: HTMLButtonElement,
+      line?: number,
+    ) {
       if (!original) return;
       setLastSource({ turnId: turn.id, citation });
       if (tab === "ask" && turn.id === thread[0]?.id)
-        rememberSource(turn.id, citation);
+        rememberSource(
+          turn.id,
+          line ? { ...citation, start_line: line } : citation,
+        );
       setEvidence(
         selected?.opener === opener
           ? undefined
-          : { turnId: turn.id, versionId: original.id, citation, opener },
+          : {
+              turnId: turn.id,
+              versionId: original.id,
+              citation,
+              opener,
+              assessed: line ? { start_line: line, end_line: line } : undefined,
+            },
       );
     }
     const watchCitation =
