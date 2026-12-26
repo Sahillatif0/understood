@@ -61,6 +61,7 @@ type AnswerResponse = {
 type Turn = {
   id: string;
   providerMode?: "free" | "local" | "provider";
+  priorQuestions?: string[];
   question: string;
   depth?: Depth;
   response: AnswerResponse;
@@ -93,6 +94,15 @@ export type Session = {
 const followUpStart =
   /^(?:if\b|what (?:if|about)\b|(?:why|how|what|(?:which|where|when))\b[^?]{0,90}\b(?:it|that|those|these)\b|(?:and|then)\b|(?:does|do|can|could|would|will|is|are) (?:it|that|they|these|those)\b)/i;
 const emptySession: Session = { input: "", thread: [] };
+
+// Keep the original topic and two recent follow-ups in the API's 240-character budget.
+export function followUpQuestions(turn: Turn) {
+  const previous = turn.priorQuestions ?? [];
+  const chain = previous.length > 2 ? [previous[0], previous.at(-1) as string] : previous;
+  const questions = [...chain, turn.question];
+  const budget = Math.floor((240 - (questions.length - 1) * 3) / questions.length);
+  return questions.map((question) => Array.from(question).slice(0, budget).join("").trim());
+}
 
 type SavedLesson = Turn & {
   savedAt: string;
@@ -191,6 +201,10 @@ export function readLessons(repoId: string): SavedLesson[] {
         typeof item?.id === "string" &&
         typeof item.question === "string" &&
         typeof item.savedAt === "string" &&
+        (item.priorQuestions === undefined ||
+          (Array.isArray(item.priorQuestions) &&
+            item.priorQuestions.length <= 3 &&
+            item.priorQuestions.every((q: unknown) => typeof q === "string"))) &&
         typeof item.response?.answer === "string" &&
         Array.isArray(item.response.citations) &&
         item.response.citations.every(
@@ -584,7 +598,7 @@ export function CodebaseQA({
     input.trim().length <= 160 &&
     followUpStart.test(input.trim()) &&
     !/\b[\w.-]+\.\w+\b|\w+\(|\//.test(input)
-      ? Array.from(recent.question).slice(0, 240).join("").trim()
+      ? followUpQuestions(recent)
       : undefined;
   function chooseScope(mode: LessonScope["mode"]) {
     if (usingLessonScope) {
@@ -869,13 +883,13 @@ export function CodebaseQA({
       source?: PreferredSource;
       mode: LessonScope["mode"];
       providerMode: typeof answerSource;
-      prior?: string;
+      prior?: string[];
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
         body: JSON.stringify({
           question,
-          prior_question: prior,
+          prior_question: prior?.join(" → "),
           director: true,
           ...(providerMode === "local" ? { local_only: true } : {}),
           ...(providerMode === "free" ? { hosted_free: true } : {}),
@@ -883,9 +897,10 @@ export function CodebaseQA({
           ...buildQuestionScopePayload(source, mode),
         }),
       }),
-    onSuccess: (response, { question, depth, providerMode }) => {
+    onSuccess: (response, { question, depth, providerMode, prior }) => {
       const reply = {
         id: crypto.randomUUID(),
+        priorQuestions: prior,
         question,
         depth,
         response,
@@ -1230,7 +1245,7 @@ export function CodebaseQA({
           )}
           {priorQuestion && (
             <p className="text-xs text-muted [overflow-wrap:anywhere]">
-              Including the previous question with this source: {priorQuestion}
+              Including the previous {priorQuestion.length === 1 ? "question" : "questions"} with this source: {priorQuestion.join(" → ")}
             </p>
           )}
           {sourceAvailable && activeSource && (
