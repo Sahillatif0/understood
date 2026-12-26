@@ -160,7 +160,7 @@ export function LearnHomeProgress({
       </p>
       {recallAttempts > 0 && (
         <p className="text-sm text-muted">
-          Delayed recall · {recallPasses} of {recallAttempts} repeated questions
+          Delayed recall Â· {recallPasses} of {recallAttempts} repeated questions
           answered correctly without hints after a gap of at least{" "}
           {evidence.data?.criteria_policy.min_spacing_hours} hours.
         </p>
