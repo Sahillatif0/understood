@@ -1631,9 +1631,7 @@ function ProjectExperience({
               {repository.source_kind === "demo" && (
                 <div className="watch-demo-step">
                   <p>
-                    This sample checks how far ahead you book and how many
-                    people can attend. Try a question below or compare the two
-                    rules.
+                    Ask about booking deadlines or party size.
                   </p>
                   <button
                     type="button"

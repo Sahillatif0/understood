@@ -318,8 +318,15 @@
   --watch-ok: #91e2be;
   --watch-ok-surface: #203f39;
 }
+.studio #atlas-panel-ask .watch-demo-step {
+  padding: 0;
+  margin-bottom: 16px;
+  background: none;
+  border: 0;
+  color: var(--quiet);
+}
 .studio .watch-page-heading,
-.studio .watch-demo-step {
+.studio .watch-page .watch-demo-step {
   background: var(--glass);
   border: 1px solid var(--edge);
   border-radius: 22px;
