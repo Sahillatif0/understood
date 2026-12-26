@@ -70,6 +70,16 @@ def verify(browser, url, width):
         path = urlsplit(request.url).path
         if not path.startswith("/api/"):
             return route.continue_()
+        if path == BASE + "/call-trace":
+            span = request.post_data_json
+            assert span["path"] == FILE["path"] and span["start_line"] == 28
+            assert set(span) == {"path", "start_line", "end_line"}
+            return route.fulfill(json=[
+                {"hop": 1, "caller": "Row", "path": FILE["path"], "line": 28,
+                 "callee": "link", "target_path": "link.ts", "target_line": 28, "inferred": False},
+                {"hop": 2, "caller": "link", "path": "link.ts", "line": 29,
+                 "callee": "render", "target_path": FILE["path"], "target_line": 28, "inferred": True},
+            ])
         if path == BASE + "/questions":
             questions.append(request.post_data_json)
             if len(questions) > 1:
@@ -187,6 +197,15 @@ def verify(browser, url, width):
     page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()
     expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
     page.keyboard.press("Escape")
+    page.get_by_role("button", name="Explore calls from this source").click()
+    expect(page.get_by_role("button", name="Previous call")).to_be_disabled()
+    page.get_by_role("button", name="Next call").click()
+    expect(page.get_by_text("Call 2 of 2", exact=False)).to_be_visible()
+    expect(page.get_by_role("button", name="Next call")).to_be_disabled()
+    page.get_by_role("button", name="render (").click()
+    expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
+    page.keyboard.press("Escape")
+    expect(page.get_by_text("Call 2 of 2", exact=False)).to_be_visible()
     prompt.fill("What if that fails?")
     context = page.get_by_text("Including the previous question", exact=False)
     expect(context).to_contain_text("How does the row work?")
