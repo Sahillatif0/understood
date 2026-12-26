@@ -286,20 +286,20 @@
   color: var(--violet);
   flex: none;
 }
-.studio .dash-entries span,
-.studio .dash-entries small {
+.studio .dash-entries .dash-question,
+.studio .dash-entries .dash-source {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.studio .dash-entries span {
+.studio .dash-entries .dash-question {
   flex: 1;
 }
-.studio .dash-entries button:only-child span {
+.studio .dash-entries .dash-prompt {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.studio .dash-entries small {
+.studio .dash-entries .dash-source {
   max-width: 32%;
   color: var(--quiet);
 }
@@ -361,7 +361,7 @@
   .studio .dash-numbers {
     gap: 15px;
   }
-  .studio .dash-entries small {
+  .studio .dash-entries .dash-source {
     display: none;
   }
 }

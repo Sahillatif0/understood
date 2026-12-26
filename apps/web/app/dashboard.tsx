@@ -104,15 +104,19 @@ export function Dashboard({
               onClick={() => open("Ask", index)}
             >
               <StudioIcon name="ask" />
-              <span>{turn.question}</span>
-              <small>{turn.response.citations[0]?.path.split("/").pop()}</small>
+              <span className="dash-question">{turn.question}</span>
+              <small className="dash-source">
+                {turn.response.citations[0]?.path.split("/").pop()}
+              </small>
               <StudioIcon name="jump" />
             </button>
           ))}
           {!thread.length && (
             <button type="button" onClick={() => open("Ask")}>
               <StudioIcon name="ask" />
-              <span>Ask about this snapshot</span>
+              <span className="dash-question dash-prompt">
+                Ask about this snapshot
+              </span>
               <StudioIcon name="jump" />
             </button>
           )}
