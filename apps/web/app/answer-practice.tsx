@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ApiError, api } from "./api";
+import { ComparisonExplorer } from "./comparison-explorer";
 import type {
   QuizAssessment,
   QuizEvaluation,
@@ -204,6 +205,12 @@ function Practice({ base, citation, open }: PracticeProps) {
                   : `Expected answer: ${result.expected_answer}`}
               </strong>
               <p>{result.feedback}</p>
+              {item.comparison && (
+                <ComparisonExplorer
+                  key={item.id}
+                  comparison={item.comparison}
+                />
+              )}
             </div>
           ) : (
             <>
