@@ -1523,7 +1523,18 @@ function ProjectExperience({
                   aria-selected={atlasView === id}
                   tabIndex={atlasView === id ? 0 : -1}
                   className={`action ${atlasView === id ? "fg-primary" : ""}`}
-                  onClick={() => setAtlasView(id)}
+                  onClick={() => {
+                    setAtlasView(id);
+                    // Move focus before a subsequent click can collapse the tab row
+                    // and shift the answer controls underneath the pointer.
+                    if (id === "ask") {
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLElement>("#atlas-panel-ask textarea")
+                          ?.focus(),
+                      );
+                    }
+                  }}
                   onKeyDown={(event) => {
                     if (event.altKey || event.ctrlKey || event.metaKey) return;
                     const count = atlasTabs.length;
