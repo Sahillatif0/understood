@@ -4,24 +4,25 @@ Start with the [quickstart](QUICKSTART.md) to launch the app and export a review
 
 ## Review a project you maintain
 
-1. Under **Import project**, enter a public GitHub repository URL or select an approved local repository. Wait for indexing.
+1. Under **Import project**, enter a public GitHub repository URL or choose **Browse folders**. Wait for indexing.
 2. Ask about a behavior that matters, such as how the project handles duplicates. Follow a citation to the code that implements the rule.
 3. In **Changes → Tracked Rules**, record the expected behavior, a concrete example and the source lines supporting it.
 4. After an edit, re-index the GitHub branch or choose **Refresh worktree**. Choose **Compare all with latest**. Use **Review newer snapshot** to inspect changed evidence and save your decision. Export important rules as Markdown.
 
 Comparisons run on demand. An unchanged excerpt can still depend on changed code elsewhere. A partial index can miss relevant files. Verify behavior with your own tests. The beta provides no automatic test runs, PR checks, shared rule accounts or notifications.
 
-## Approve a local Git working tree
+## Import a local project
 
-Use a trusted repository with at least one commit. Run `git rev-parse --show-toplevel` inside it. In Understood's root `.env`, list the exact canonical root, replacing the example path.
+1. Choose **Browse folders** on the computer running Understood. Select a trusted project folder, or the top-level folder of a Git working tree. Windows users can select a local drive directly. Git projects can include uncommitted edits and new files.
+2. Expand **Ready to index** and **Excluded**. Review sensitive files before continuing. Excluded directories appear as a single entry and Git can omit ignored paths entirely. Detection can miss secrets.
+3. Confirm folder access and choose **Import project** within ten minutes. The worker reads the folder again when indexing starts, so changes made after preview can be included. [External sharing](security.md) requires separate consent.
+4. Open **Latest revision** to refresh manually or enable **Auto-refresh**. While this project is visible, Understood checks every 30 seconds and queues indexing only if the snapshot changed. Switching projects or reloading turns automatic checks off.
+
+The picker needs a graphical session and Python Tk on the API computer. For a headless setup, list exact approved folders in the root `.env`, restart the launcher and select one under **Approved folders**.
 
 ```dotenv
 UNDERSTOOD_LOCAL_REPOSITORY_ROOTS=["/home/you/projects/my-repository"]
 ```
-
-Restart the launcher. Under **Local repository**, select the approved root, acknowledge local access and index it. Review uncommitted edits for sensitive data first. [Provider sharing](security.md) requires separate consent.
-
-Native Windows disables local registration. Use a WSL2 distribution, keep Understood and the repository on its Linux filesystem, and run the launcher with Linux tools inside WSL. Enable Docker Desktop integration for that distribution if you use it. Avoid Windows-mounted paths such as `/mnt/c`.
 
 ## Troubleshooting
 

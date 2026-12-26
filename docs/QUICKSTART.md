@@ -5,7 +5,7 @@ Run Understood on a private computer for one user. The booking demo needs no acc
 ## Start from the ZIP
 
 1. Extract the entire ZIP to a writable folder. Open a terminal in the folder containing `launch.py`.
-2. Install Python 3.12–3.14, uv, Node.js 22 or later with npm, and Docker with Compose. Start Docker. You need internet access to install dependencies and download the database image. Only local repository imports require Git.
+2. Install Python 3.12–3.14, uv, Node.js 22 or later with npm, and Docker with Compose. Start Docker. You need internet access to install dependencies and download the database image. Install Git to import Git working trees. Plain folders work without Git.
 3. Run the launcher and leave the terminal open. Use `python3` in place of `python` if needed.
 
 ```shell
@@ -48,4 +48,4 @@ docker compose cp db:/tmp/understood.dump ./understood.dump
 
 ## Next steps
 
-Import a public GitHub repository or use an approved local Git working tree. On Windows, local imports require WSL2 and a repository on its Linux filesystem. The demo and public GitHub imports work on native Windows. See the [beta guide](DEVELOPER_BETA.md) for setup, troubleshooting and comparison limits.
+Import a public GitHub repository or choose **Browse folders** to preview a local project. The desktop picker uses Python Tk and works with plain folders and Git projects. See the [beta guide](DEVELOPER_BETA.md) for setup, troubleshooting and comparison limits.

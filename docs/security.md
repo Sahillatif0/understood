@@ -5,7 +5,7 @@ Use Understood on a private machine with one trusted user. Keep the web app, API
 ## What gets indexed
 
 - Public GitHub imports contact GitHub to resolve a branch and download a commit archive. The worker limits archive size, decompression, file counts, source size and processing time. It reads eligible files in memory without extracting archive paths to disk.
-- Local imports require an approved Git root. Working tree snapshots can include uncommitted changes. The commit inspection CLI reads committed Git objects without checking them out.
+- Local imports require an approved folder. Selecting a trusted project in the desktop picker permits a local preview. Confirming import saves a directory identity under `~/.understood/folder-access` for future reads. Deleting the project removes that permission. Independently configured roots remain authorized until removed from the configuration. Working tree snapshots can include uncommitted changes. The commit inspection CLI reads committed Git objects without checking them out.
 - The worker parses source as data. It does not install imported dependencies or execute repository code. File exclusions and secret detection can miss sensitive material. Inspect repositories before importing or sharing them.
 
 ## Optional AI and source sharing

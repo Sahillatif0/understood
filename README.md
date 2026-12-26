@@ -35,7 +35,7 @@ Press Ctrl+C to stop the web app, API and worker. Run `docker compose stop db` t
 
 For any other database, set `UNDERSTOOD_DATABASE_URL` in the launcher shell and run `python launch.py --external-db`. Keep both on every restart, including `python launch.py --external-db --skip-build`. Verify the target first. Every launch runs migrations.
 
-See the [beta guide](docs/DEVELOPER_BETA.md) for public GitHub imports, approved local roots and troubleshooting. Local imports on Windows require WSL2 and a Linux filesystem.
+See the [beta guide](docs/DEVELOPER_BETA.md) for public GitHub imports, approved local roots and troubleshooting. Use **Browse folders** on Windows, macOS or Linux to preview a trusted project with or without Git.
 
 ## Explore a project
 
