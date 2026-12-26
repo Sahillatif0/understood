@@ -1,6 +1,6 @@
 .studio.fg-workspace[data-theme] {
   --ink: #22222c;
-  --quiet: #626171;
+  --quiet: #555466;
   --violet: #7051bd;
   --wash: #eee9fb;
   --solid: #fff;
@@ -59,7 +59,7 @@ body:has(.studio[data-theme="dark"]) {
   min-height: calc(100dvh - clamp(16px, 6vw, 96px));
   padding: clamp(12px, 2vw, 30px);
   border-radius: 30px;
-  background: linear-gradient(155deg, #faf9ffcf, #f6f5ff88 56%, #ebf3ff38);
+  background: linear-gradient(155deg, #faf9ffed, #f6f5ffd9 56%, #ebf3ffbd);
   backdrop-filter: blur(12px);
   box-shadow:
     0 26px 70px #49364d20,
