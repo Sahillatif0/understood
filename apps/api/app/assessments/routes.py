@@ -15,6 +15,7 @@ from app.assessments.generation import (
     EXPLAIN_AND_DEFEND,
     SUPPORTED_SOURCE_LANGUAGES,
     Category,
+    Comparison,
     Difficulty,
     difficulty_distance,
     graph_comprehension_drafts,
@@ -88,6 +89,7 @@ class PublicAssessment(BaseModel):
     hint_count: int
     evidence: list[Evidence]
     concept_ids: list[str]
+    comparison: Comparison | None = None
 
 
 class Hint(BaseModel):
@@ -424,6 +426,7 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             prompt=assessment.prompt,
             choices=[Choice.model_validate(choice) for choice in choices],
             hint_count=len(assessment.hints),
+            comparison=draft.comparison,
             evidence=[Evidence.model_validate(span) for span in evidence],
             concept_ids=concept_ids,
         )
