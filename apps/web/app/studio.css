@@ -528,8 +528,6 @@ body:has(.studio[data-theme="dark"]) {
     background: var(--fg-paper);
     backdrop-filter: none;
   }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .studio[data-theme="dark"] {
     --tab-surface: var(--wash);
   }
