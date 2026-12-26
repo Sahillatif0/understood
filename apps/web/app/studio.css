@@ -384,7 +384,14 @@ body:has(.studio[data-theme="dark"]) {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.studio.fg-workspace[data-theme] .fg-worktree:not([open]) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
 .studio .fg-worktree summary {
+  padding-block: 8px;
   font-size: 0.875rem;
   font-weight: 550;
   color: var(--ink);

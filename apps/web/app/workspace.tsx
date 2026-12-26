@@ -867,11 +867,11 @@ function Explorer() {
             {(repository.source_kind === "local" ||
               (snapshots.data?.length ?? 0) > 1) && (
               <details className="fg-worktree text-sm text-muted space-y-2">
-                <summary>
+                <summary title={version && revisionLabel(version, true)}>
                   {version && version.id !== latestVersion?.id
-                    ? "Viewing earlier snapshot"
-                    : "Latest index"}{" "}
-                  · {version ? revisionLabel(version, true) : "Not indexed"}
+                    ? "Earlier revision"
+                    : "Latest revision"}{" "}
+                  · {version ? revisionLabel(version) : "Not indexed"}
                 </summary>
                 {repository.source_kind === "local" && (
                   <>
