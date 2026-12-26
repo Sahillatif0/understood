@@ -335,6 +335,25 @@ def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> l
             row[0].start_line,
         )
     )
+    # Example values often rank a parameterized test first. Pair it with a
+    # unique same-language definition without claiming a verified call edge.
+    if rows and (rows[0][0].symbol or "").startswith("test_"):
+        test, source, _ = rows[0]
+        name = test.symbol.removeprefix("test_")
+        if name and name not in identifiers and test.symbol not in identifiers:
+            implementations = db.execute(
+                base.options(*EXCERPT_FIELDS)
+                .where(
+                    SourceFile.language == source.language,
+                    SourceFile.id != source.id,
+                    CodeChunk.symbol == name,
+                )
+                .order_by(SourceFile.path, CodeChunk.start_line)
+                .limit(8)
+            ).all()
+            if len(implementations) < 8 and len({f.id for _, f in implementations}) == 1:
+                chunk, file = implementations[0]
+                rows = [rows[0], (chunk, file, 0.0), *(r for r in rows[1:] if r[0].id != chunk.id)]
     return rows
 
 
