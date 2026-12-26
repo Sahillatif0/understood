@@ -72,6 +72,7 @@
 }
 
 .welcome-workbench .welcome-demo-action {
+  margin-block-start: 1rem;
   min-block-size: 44px;
   padding-inline: 1rem;
   border: 1px solid #fff2dd;
