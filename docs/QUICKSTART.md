@@ -14,22 +14,6 @@ python launch.py
 
 Wait for startup, then open <http://127.0.0.1:3000>. The API uses `127.0.0.1:8000` and PostgreSQL uses `127.0.0.1:5432`. No configuration file is required for the defaults.
 
-## Ask without a subscription
-
-Use the answer selector below the question in **Ask**. The browser remembers your selection.
-
-- **Free AI (on device)** runs Qwen2.5-Coder 1.5B on your CPU. It uses the local index and never switches to an external provider. Check the cited lines, especially for questions involving several files. A small model can misinterpret code.
-- **Local search (free)** shows matching code without running a model or calling a provider. It also works while Free AI is unavailable.
-- **Configured provider** uses your existing chat settings and sharing permissions. Your provider may charge for requests.
-
-On Windows x64, install Free AI once from the project root if the model is missing.
-
-```shell
-python apps/api/app/intelligence/local_model.py
-```
-
-The installer downloads about 1.15 GB of [Qwen model weights](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF) and the [llama.cpp CPU runtime](https://github.com/ggml-org/llama.cpp/releases/tag/b13721) into `artifacts/local-ai` and verifies both files. Refresh Ask when the installation finishes. Subsequent questions work offline. The model loads on demand and exits after each answer. While it is busy, another question can still return local matches. These options affect Ask only. Other features retain their existing provider and sharing settings.
-
 ## Review a booking change
 
 1. Choose **Open booking rules demo**. In an existing workspace, look under **Import project**.
