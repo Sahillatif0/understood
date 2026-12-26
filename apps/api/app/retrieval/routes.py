@@ -322,7 +322,7 @@ def ask_source(
     if request.director and results and not request.local_only:
         identity = digest(
             [
-                "cited-facts-v1",
+                "cited-facts-v2",
                 str(version_id),
                 question,
                 request.model_dump(mode="json"),
