@@ -124,7 +124,7 @@ def verify(browser, url, width):
         if path == "/api/v1/assessments/quiz/attempts":
             attempts.append(request.post_data_json)
             return route.fulfill(json={
-                "correct": True,
+                "correct": False,
                 "expected_answer": "False",
                 "feedback": "The limit excludes equality.",
                 "hints_used": 0,
@@ -218,12 +218,20 @@ def verify(browser, url, width):
     )
     explorer = page.get_by_text("Try another input", exact=True)
     expect(explorer).to_have_count(0)
-    page.get_by_role("radio", name="False", exact=True).check()
+    page.get_by_role("radio", name="True", exact=True).check()
     page.get_by_role("button", name="Submit answer", exact=True).click()
+    expect(page.get_by_text("You chose True. The strict comparison < excludes the boundary 3.")).to_be_visible()
     explorer.click()
     expect(page.get_by_text("3 < 3 evaluates to False")).to_be_visible()
     page.get_by_label("Value of seats").select_option(label="2")
+    expect(page.get_by_text("2 < 3 evaluates to True")).to_have_count(0)
+    page.get_by_role("button", name="Predict False").click()
     expect(page.get_by_text("2 < 3 evaluates to True")).to_be_visible()
+    expect(page.get_by_text("Your prediction was different.")).to_be_visible()
+    page.get_by_label("Value of seats").select_option(label="4")
+    expect(page.get_by_text("4 < 3 evaluates to False")).to_have_count(0)
+    page.get_by_role("button", name="Predict False").click()
+    expect(page.get_by_text("You predicted it.")).to_be_visible()
     expect(page.get_by_text("The limit excludes equality.")).to_be_visible()
     assert len(attempts) == 3
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
