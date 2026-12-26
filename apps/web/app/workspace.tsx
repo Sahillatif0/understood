@@ -1478,11 +1478,6 @@ function ProjectExperience({
           <section className="fg-lesson-entry" aria-label="Learn this project">
             <div className="workbench-masthead">
               <div>
-                <p className="fg-lesson-entry__label">
-                  {atlasView === "ask"
-                    ? "Source-grounded Q&A"
-                    : `${projectDisplayName(repository)} / Explore`}
-                </p>
                 <h1
                   tabIndex={-1}
                   className={
