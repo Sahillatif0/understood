@@ -647,11 +647,7 @@ function Explorer() {
       <main id="guide-main" tabIndex={-1}>
         {repository && !importOpen && (
           <div className="studio-context">
-            {tab === "Dashboard" ? (
-              <h1 tabIndex={-1}>Welcome back</h1>
-            ) : (
-              <strong>{projectDisplayName(repository)}</strong>
-            )}{" "}
+            {tab === "Dashboard" && <h1 tabIndex={-1}>Dashboard</h1>}
             {repository && (
               <label className="studio-project">
                 <GuideIcon name="Understand" />

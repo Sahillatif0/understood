@@ -217,6 +217,8 @@ body:has(.studio[data-theme="dark"]) {
   padding: 20px;
 }
 .studio-project {
+  margin-left: auto;
+  min-height: 40px;
   padding: 7px 12px;
   max-width: 100%;
   font-size: 14px;
@@ -233,11 +235,6 @@ body:has(.studio[data-theme="dark"]) {
   gap: 12px;
   margin: 0 2px 16px;
   flex-wrap: wrap;
-}
-.studio-context strong {
-  font-size: 20px;
-  letter-spacing: -0.6px;
-  font-weight: 600;
 }
 
 @media (max-width: 1050px) {
@@ -288,9 +285,6 @@ body:has(.studio[data-theme="dark"]) {
   }
   .studio-context {
     gap: 7px;
-  }
-  .studio-context strong {
-    font-size: 18px;
   }
 }
 
