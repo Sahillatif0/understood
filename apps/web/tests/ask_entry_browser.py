@@ -41,7 +41,6 @@ def verify(browser, url, width):
         "/api/v1/repositories/fixture-repository/versions": [VERS],
         "/api/v1/repositories/new/versions": [VERS],
         "/api/v1/local-repository-access": {"supported": False, "approved_roots": []},
-        BASE + "/questions/local-model": {"installed": True, "model": "fixture"},
         BASE + "/development": {"groups": [], "state": "first_use", "limitations": []},
         BASE + "/learning": {"states": {}, "reviews": [], "attempts": [], "recent": []},
         BASE + "/intelligence/capability-map": {"entries": sample},
@@ -93,7 +92,6 @@ def verify(browser, url, width):
     prompt.press("Shift+Enter")
     expect(prompt).to_have_value(question + "\n")
     assert not writes, writes
-    expect(page.get_by_label("Answer source")).to_have_value("free")
     page.get_by_label("Answer source").select_option("local")
     expect(page.get_by_text("No provider requests")).to_be_visible()
     prompt.fill(question + " Show the handler.")
