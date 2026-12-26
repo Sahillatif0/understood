@@ -807,6 +807,24 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
                 )
             db.flush()
             chain = search(db, current.id, "authorize", mode="graph", limit=5)
+            follow_up = search(
+                db,
+                current.id,
+                "What if that fails?",
+                mode="graph",
+                preferred_path=auth.path,
+                preferred_line=2,
+            )
+            assert follow_up.results[0].path == auth.path
+            assert {store.path, handler.path} <= {item.path for item in follow_up.results}
+            assert not search(
+                db,
+                current.id,
+                "unmatchedterm",
+                mode="graph",
+                preferred_path=auth.path,
+                preferred_line=999,
+            ).results
             links = cited_calls(db, current.id, chain.results)
             assert any(link["from_path"] == store.path and link["to_line"] == 3 for link in links)
             assert len({item.id for item in chain.results}) == len(chain.results) <= 5
