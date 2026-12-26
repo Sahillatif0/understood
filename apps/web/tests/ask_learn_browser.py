@@ -221,6 +221,7 @@ def verify(browser, url, width):
     page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()
     expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
     page.keyboard.press("Escape")
+    expect(note).to_have_value("I expect the URL to be optional.")
     page.get_by_role("button", name="Explore calls from this source").click()
     expect(page.get_by_role("button", name="Previous call")).to_be_disabled()
     page.get_by_role("button", name="Next call").click()
