@@ -87,6 +87,14 @@ def verify(browser, url, width):
                 {"hop": 2, "caller": "link", "path": "link.ts", "line": 29,
                  "callee": "render", "target_path": "render.ts", "target_line": 28, "inferred": True},
             ])
+        if path == BASE + "/mastery-evidence":
+            items = [] if len(attempts) < 3 else [{
+                "concept_id": "functions", "concept_name": "Functions", "state": "practiced",
+                "review": {"status": "scheduled"},
+                "evidence": {"assessment_attempts": 2, "assessment_passes": 0,
+                             "latest_attempt_correct": False, "latest_attempt_independent": True},
+            }]
+            return route.fulfill(json={"version_id": VERS["id"], "items": items})
         if path == BASE + "/questions":
             questions.append(request.post_data_json)
             if len(questions) == 3:
@@ -288,6 +296,12 @@ def verify(browser, url, width):
     page.get_by_role("button", name="Any concept").click()
     expect(explorer).to_have_count(0)
     expect(question).to_have_count(0)
+    expect(page.get_by_text("You missed 2 of 2", exact=False)).to_be_visible()
+    assert len(exercises) == 1
+    page.get_by_role("button", name="Try suggested exercise (easy)").click()
+    expect(question).to_be_visible()
+    assert exercises[-1] == {"version_id": VERS["id"], "concept_id": "functions",
+                             "category": "explain", "difficulty": "easy"}
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     page.close()
