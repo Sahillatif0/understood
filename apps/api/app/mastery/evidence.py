@@ -39,7 +39,7 @@ from app.assessments.models import (
 )
 from app.learning.models import Concept, ConceptEvidence, LearningEvent
 from app.mastery.scheduling import review_interval
-from app.repositories.models import RepositoryVersion
+from app.repositories.models import IngestionJob, RepositoryVersion
 
 ProgressState = Literal["encountered", "explored", "practiced", "demonstrated", "mastered"]
 ReviewStatus = Literal["not_scheduled", "scheduled", "due"]
@@ -462,6 +462,33 @@ def snapshot_boundary(session: Session, version: RepositoryVersion) -> tuple[boo
     """
     if version.published_at is None:
         return False, None
+    if version.snapshot_hash:
+        # Local imports reuse a version when its contents reappear. The first
+        # distinct publication after its last activation freezes that history.
+        jobs = select(IngestionJob.updated_at, IngestionJob.id).where(
+            IngestionJob.repository_id == version.repository_id,
+            IngestionJob.status == "succeeded",
+            IngestionJob.version_id.is_not(None),
+        )
+        activation = session.execute(
+            jobs.where(IngestionJob.version_id == version.id)
+            .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
+            .limit(1)
+        ).first()
+        if activation:
+            cutoff = session.scalar(
+                jobs.where(
+                    IngestionJob.version_id != version.id,
+                    (IngestionJob.updated_at > activation.updated_at)
+                    | (
+                        (IngestionJob.updated_at == activation.updated_at)
+                        & (IngestionJob.id > activation.id)
+                    ),
+                )
+                .order_by(IngestionJob.updated_at, IngestionJob.id)
+                .limit(1)
+            )
+            return cutoff is not None, cutoff
     next_published_at = session.scalar(
         select(func.min(RepositoryVersion.published_at)).where(
             RepositoryVersion.repository_id == version.repository_id,
@@ -470,6 +497,15 @@ def snapshot_boundary(session: Session, version: RepositoryVersion) -> tuple[boo
         )
     )
     return (next_published_at is not None), next_published_at
+
+
+def visible_publications(version: RepositoryVersion, cutoff: datetime | None):
+    """Include intervening publications when an older local snapshot is reactivated."""
+    if version.snapshot_hash:
+        if cutoff is None:
+            return RepositoryVersion.published_at.is_not(None)
+        return RepositoryVersion.published_at < cutoff
+    return RepositoryVersion.published_at <= version.published_at
 
 
 def _project_attempts(
@@ -495,8 +531,7 @@ def _project_attempts(
     )
     if version.published_at is not None:
         assessment_query = assessment_query.where(
-            RepositoryVersion.published_at.is_not(None),
-            RepositoryVersion.published_at <= version.published_at,
+            visible_publications(version, next_published_at),
         )
     else:
         assessment_query = assessment_query.where(Assessment.version_id == version.id)
@@ -599,8 +634,7 @@ def concept_progress_for_version(
             .join(RepositoryVersion, RepositoryVersion.id == LearningEvent.version_id)
             .where(
                 RepositoryVersion.repository_id == version.repository_id,
-                RepositoryVersion.published_at.is_not(None),
-                RepositoryVersion.published_at <= version.published_at,
+                visible_publications(version, next_published_at),
                 LearningEvent.concept_id.in_(concepts.keys()),
             )
         )

@@ -31,7 +31,13 @@ from app.mastery.evidence import (
 )
 from app.mastery.models import ConceptMastery
 from app.mastery.routes import router as mastery_router
-from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
+from app.repositories.models import (
+    IngestionJob,
+    Repository,
+    RepositoryVersion,
+    SourceFile,
+    Workspace,
+)
 
 
 @compiles(JSONB, "sqlite")
@@ -423,6 +429,7 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         Workspace,
         Repository,
         RepositoryVersion,
+        IngestionJob,
         SourceFile,
         GraphNode,
         Concept,
@@ -691,6 +698,47 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         )
         assert res_missing.status_code == 200
         assert res_missing.json()["items"] == []
+
+        # A -> B -> A -> A. The final no-op cannot move the historical B cutoff.
+        v1.snapshot_hash = "a" * 64
+        v2.snapshot_hash = "b" * 64
+        for hour, snapshot in ((0, v1), (30, v2), (36, v1), (50, v1)):
+            session.add(
+                IngestionJob(
+                    repository_id=repo.id,
+                    version_id=snapshot.id,
+                    status="succeeded",
+                    updated_at=BASE_TIME + timedelta(hours=hour),
+                )
+            )
+        fresh = AssessmentAttempt(
+            assessment_id=ex1.id,
+            idempotency_key=uuid4(),
+            answer="1",
+            hints_used=0,
+            created_at=BASE_TIME + timedelta(hours=41),
+        )
+        session.add(fresh)
+        session.flush()
+        session.add(
+            EvaluationResult(
+                attempt_id=fresh.id,
+                correct=True,
+                method="deterministic-choice-v1",
+                feedback="ok",
+            )
+        )
+        session.flush()
+        active = concept_progress_for_version(session, v1)[0]
+        frozen = concept_progress_for_version(session, v2)[0]
+        assert not active.is_historical_snapshot
+        assert active.evidence.assessment_attempts == 4
+        assert active.evidence.mastery_summary_attempts == 4
+        assert active.evidence.reflection_attempts == 1
+        assert frozen.is_historical_snapshot
+        assert frozen.evidence.assessment_attempts == 3
+        assert frozen.evidence.reflection_attempts == 0
+        assert frozen.review.status == "not_scheduled"
 
 
 def test_db_integration_reads_assessments_mastery_and_events_read_only() -> None:

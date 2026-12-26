@@ -1103,7 +1103,7 @@ def _event_focus(event):
 
 
 def knowledge_activity(db, version):
-    from app.mastery.evidence import snapshot_boundary
+    from app.mastery.evidence import snapshot_boundary, visible_publications
 
     if version.published_at is not None:
         _, next_published_at = snapshot_boundary(db, version)
@@ -1112,8 +1112,7 @@ def knowledge_activity(db, version):
             .join(RepositoryVersion)
             .where(
                 RepositoryVersion.repository_id == version.repository_id,
-                RepositoryVersion.published_at.is_not(None),
-                RepositoryVersion.published_at <= version.published_at,
+                visible_publications(version, next_published_at),
             )
         )
         if next_published_at is not None:
