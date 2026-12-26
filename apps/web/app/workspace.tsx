@@ -510,7 +510,7 @@ function Explorer() {
               <StudioIcon name="settings" />
               <span className="studio-settings-label">Settings</span>
             </summary>
-            <div className="absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-lg border border-line bg-panel p-4 text-sm">
+            <div className="absolute right-0 z-10 mt-2 max-h-[75dvh] w-64 space-y-3 overflow-y-auto rounded-lg border border-line bg-panel p-4 text-sm">
               <DepthSelect
                 value={defaultDepth}
                 label="Default explanation depth"
@@ -641,6 +641,12 @@ function Explorer() {
                   </button>
                   <Issue error={sharing.error} />
                 </div>
+              )}
+              {repository && version && repository.source_kind !== "demo" && (
+                <EmbeddingStatus
+                  key={version.id}
+                  path={`/repositories/${repository.id}/versions/${version.id}/embeddings`}
+                />
               )}
               {repository && <Issue error={refresh.error ?? remove.error} />}
             </div>
@@ -2079,5 +2085,82 @@ function ProjectExperience({
         />
       </details>
     </>
+  );
+}
+
+function EmbeddingStatus({ path }: { path: string }) {
+  const coverage = useQuery({
+    queryKey: [path],
+    queryFn: () =>
+      api<{
+        total: number;
+        ready: number | null;
+        reason: "limit" | "provider" | null;
+        provider_key: string | null;
+        batch: number;
+      }>(path),
+    enabled: false,
+    retry: false,
+  });
+  const resume = useMutation({
+    mutationFn: (key: string) =>
+      api(path, {
+        method: "POST",
+        body: JSON.stringify({ provider_key: key, confirm: true }),
+      }),
+    onSettled: () => coverage.refetch(),
+  });
+  const data = coverage.data;
+  const busy = coverage.isFetching || resume.isPending;
+  return (
+    <div className="space-y-2 border-t border-line pt-3 text-xs">
+      <button
+        type="button"
+        className="action"
+        disabled={busy}
+        onClick={() => coverage.refetch()}
+      >
+        Check semantic search
+      </button>
+      <div role="status">
+        {busy
+          ? "Checking this revision…"
+          : data &&
+            !coverage.error &&
+            (data.ready === null ? (
+              `Indexed ${data.total} sections. Check embedding settings and sharing permissions to see coverage.`
+            ) : (
+              <>
+                {data.ready} of {data.total} sections embedded.
+                {data.reason === "limit" && " Batch limit reached."}
+                {data.reason === "provider" &&
+                  " The provider could not complete the batch. Check settings or quota."}
+              </>
+            ))}
+      </div>
+      {data &&
+        !coverage.error &&
+        data.ready !== null &&
+        data.ready < data.total &&
+        data.provider_key && (
+          <button
+            type="button"
+            className="action"
+            disabled={busy}
+            onClick={() => {
+              if (
+                data.provider_key &&
+                window.confirm(
+                  `Send up to ${data.batch} missing source sections to your configured embedding provider? This may use quota or incur charges.`,
+                )
+              )
+                resume.mutate(data.provider_key);
+            }}
+          >
+            Resume embeddings
+          </button>
+        )}
+      <Issue error={coverage.error ?? resume.error} />
+    </div>
   );
 }
