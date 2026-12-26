@@ -312,6 +312,8 @@ def python_drafts(
             collector.add(_python_decorator_question(source.path, node, category))
         elif isinstance(node, ast.Await):
             collector.add(_python_await_question(source.path, node, category))
+            if category == "explain":
+                collector.add(_await_failure(source.path, *_line_range(node), python=True))
         elif isinstance(node, (ast.Try, ast.TryStar)):
             collector.add(_python_exception_question(source.path, node, category))
         elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
@@ -478,6 +480,8 @@ def _javascript_drafts(
             collector.add(_js_yield_question(source.path, node, category))
         elif node_type == "await_expression":
             collector.add(_js_await_question(source.path, node, category))
+            if category == "explain":
+                collector.add(_await_failure(source.path, *_node_lines(node), python=False))
         elif node_type in {"class_declaration", "class", "abstract_class_declaration"}:
             collector.add(_js_class_question(source.path, node, data, category))
         elif node_type == "extends_clause":
@@ -583,6 +587,29 @@ def _js_function_question(path: str, node: Node, category: Category) -> Draft | 
                 "easy",
             )
     return None
+
+
+def _await_failure(path: str, start: int, end: int, *, python: bool) -> Draft:
+    failure = "awaitable raises an exception" if python else "promise rejects"
+    effect = "raises the exception" if python else "throws the rejection reason"
+    handler = "except" if python else "catch"
+    return Draft(
+        f"If the {failure} at `await` in `{path}` on line {start}, "
+        "what happens at that expression?",
+        f"It {effect} at the await site.",
+        (
+            "It returns the error as an ordinary successful result.",
+            "It silently skips the failure and produces an empty string.",
+            "It automatically retries the operation until it succeeds.",
+        ),
+        f"The await expression {effect}. An applicable `{handler}` can handle it. "
+        "The expression alone does not establish that a handler runs.",
+        ("Separate the failure at the await site from what surrounding code handles.",),
+        start,
+        end,
+        "async",
+        "medium",
+    )
 
 
 def _js_await_question(path: str, node: Node, category: Category) -> Draft | None:
@@ -2238,14 +2265,13 @@ def _python_await_question(path: str, node: ast.Await, category: Category) -> Dr
     if category == "explain":
         return Draft(
             f"What happens when execution reaches `await` at line {start} in `{path}`?",
-            "The enclosing coroutine suspends until the awaited object completes, letting other "
-            "tasks run.",
+            "The coroutine waits for the result, and can suspend if the awaitable is pending.",
             (
                 "The entire Python process blocks until all background tasks exit.",
                 "The awaited coroutine is discarded without running.",
                 "Python spawns a new OS process to evaluate the expression.",
             ),
-            "`await` yields control back to the event loop until the awaitable completes.",
+            "A pending awaitable can yield control. A finished one can return immediately.",
             ("Distinguish cooperative suspension from blocking the event loop.",),
             start,
             end,

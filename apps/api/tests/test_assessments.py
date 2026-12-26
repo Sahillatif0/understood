@@ -1208,3 +1208,23 @@ def test_citation_span_precedes_draft_limits(language):
     )
     drafts = source_drafts(source, "predict", "medium", span=(50, 50))
     assert [draft.start_line for draft in drafts] == [50]
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "effect"),
+    [
+        ("python", "async def load():\n    return await fetch()", "raises the exception"),
+        ("typescript", "async function load(){ return await fetch(url); }", "throws the rejection"),
+        ("javascript", "function load(){ return fetch(url); }", None),
+    ],
+)
+def test_failure_at_real_await_site(language, text, effect):
+    drafts = source_drafts(
+        SourceFile(path="source", language=language, text=text), "explain", "medium"
+    )
+    failures = [item for item in drafts if "at the await site" in item.expected]
+    if effect:
+        assert effect in failures[0].expected
+        _assert_valid_draft(failures[0], text)
+    else:
+        assert not failures
