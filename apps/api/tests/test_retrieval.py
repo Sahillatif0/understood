@@ -21,6 +21,7 @@ from app.intelligence.providers import (
 from app.investigation.service import Turn, final_schema
 from app.repositories.models import Repository, RepositoryVersion, SourceFile, Workspace
 from app.retrieval.answers import answer_question
+from app.retrieval.call_trace import CallOrigin, trace_calls
 from app.retrieval.claim_checks import conflicts
 from app.retrieval.index import MAX_CHARS, _chunk_rows, index_snapshot
 from app.retrieval.models import ChunkEmbedding, CodeChunk
@@ -807,6 +808,17 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
                 )
             db.flush()
             chain = search(db, current.id, "authorize", mode="graph", limit=5)
+            origin = CallOrigin(path=auth.path, start_line=2, end_line=2)
+            trace = trace_calls(db, current.id, origin)
+            assert [(step.hop, step.target_path) for step in trace] == [
+                (1, store.path),
+                (2, handler.path),
+                (3, auth.path),
+            ]
+            assert not trace_calls(db, uuid4(), origin)
+            assert not trace_calls(
+                db, current.id, CallOrigin(path=auth.path, start_line=1, end_line=1)
+            )
             follow_up = search(
                 db,
                 current.id,
