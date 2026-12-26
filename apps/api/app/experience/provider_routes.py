@@ -25,6 +25,40 @@ from app.intelligence.provider_store import (
 from app.intelligence.providers import ProviderUnavailable, provider_settings
 
 router = APIRouter(prefix="/api/v1/experience/providers", tags=["providers"])
+MAX_PROBE_BYTES = 4 * 1024 * 1024
+_PROBE_TOO_LARGE = "Provider response exceeded the 4 MiB size limit."
+
+
+class _ProbeResponseError(Exception):
+    """A fixed, safe error message for a rejected probe response."""
+
+
+class _ProbeStream(httpx.SyncByteStream):
+    def __init__(self, stream: httpx.SyncByteStream):
+        self.stream = stream
+
+    def __iter__(self) -> Iterator[bytes]:
+        remaining = MAX_PROBE_BYTES
+        for chunk in self.stream:
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise _ProbeResponseError(_PROBE_TOO_LARGE)
+            yield chunk
+
+    def close(self) -> None:
+        self.stream.close()
+
+
+def _limit_probe_response(response: httpx.Response) -> None:
+    # Run before HTTPX buffers or decompresses any body, including OAuth refresh and errors.
+    if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+        raise _ProbeResponseError("Provider response used unsupported compression.")
+    if response.is_stream_consumed:
+        if len(response.content) > MAX_PROBE_BYTES:
+            raise _ProbeResponseError(_PROBE_TOO_LARGE)
+    else:
+        assert isinstance(response.stream, httpx.SyncByteStream)
+        response.stream = _ProbeStream(response.stream)
 
 
 class ProviderConnectBody(BaseModel):
@@ -216,6 +250,25 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
         or spec.default_chat_model
     )
 
+    try:
+        with httpx.Client(
+            timeout=15,
+            trust_env=False,
+            headers={"Accept-Encoding": "identity"},
+            event_hooks={"response": [_limit_probe_response]},
+        ) as client:
+            return _probe(client, spec, base_url, api_key, chat_model)
+    except _ProbeResponseError as exc:
+        return {"ok": False, "message": str(exc)}
+
+
+def _probe(
+    client: httpx.Client,
+    spec: ProviderSpec,
+    base_url: str | None,
+    api_key: str | None,
+    chat_model: str,
+) -> dict[str, Any]:
     if spec.protocol == "chatgpt_responses":
         if not chatgpt_signed_in():
             return {
@@ -225,9 +278,8 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
         try:
             from app.intelligence.chatgpt import _access_token, _models
 
-            with httpx.Client(timeout=15, trust_env=False) as client:
-                token = _access_token(client)
-                catalog = _models(client, token, use_cache=False)
+            token = _access_token(client)
+            catalog = _models(client, token, use_cache=False)
             return {
                 "ok": True,
                 "message": f"Connected to ChatGPT ({len(catalog)} models available).",
@@ -251,20 +303,19 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
 
     if spec.protocol == "anthropic_messages":
         try:
-            with httpx.Client(timeout=15, trust_env=False) as client:
-                resp = client.post(
-                    f"{base_url}/messages",
-                    headers={
-                        "x-api-key": api_key or "",
-                        "anthropic-version": "2023-06-01",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": chat_model,
-                        "max_tokens": 8,
-                        "messages": [{"role": "user", "content": "Reply OK."}],
-                    },
-                )
+            resp = client.post(
+                f"{base_url}/messages",
+                headers={
+                    "x-api-key": api_key or "",
+                    "anthropic-version": "2023-06-01",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": chat_model,
+                    "max_tokens": 8,
+                    "messages": [{"role": "user", "content": "Reply OK."}],
+                },
+            )
             if resp.is_success:
                 try:
                     content = resp.json()["content"]
@@ -287,8 +338,7 @@ def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     try:
-        with httpx.Client(timeout=15, trust_env=False) as client:
-            resp = client.get(f"{base_url}/models", headers=headers)
+        resp = client.get(f"{base_url}/models", headers=headers)
         if resp.is_success:
             try:
                 data = resp.json()["data"]
