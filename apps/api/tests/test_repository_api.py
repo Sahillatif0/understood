@@ -1,5 +1,7 @@
 import asyncio
 import os
+from statistics import median, quantiles
+from time import perf_counter
 from uuid import UUID, uuid4
 
 import pytest
@@ -161,6 +163,29 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 stream = await client.post(base + "/questions/stream", json=local)
                 assert stream.headers["cache-control"] == "no-store"
                 assert "event: complete" in stream.text and "lib.py" in stream.text
+                assert engine.pool.checkedout() == before
+
+                async def read(index):
+                    started = perf_counter()
+                    if index % 2:
+                        result = await client.post(base + "/questions", json=local)
+                        assert result.status_code == 200
+                        assert result.json()["citations"][0]["path"] == "lib.py"
+                    else:
+                        result = await client.get(base + f"/files/{data[0]['id']}?start=2")
+                        assert result.status_code == 200
+                        assert result.json()["text"] == "    return 1"
+                    assert result.headers["cache-control"] == "no-store"
+                    return (perf_counter() - started) * 1000
+
+                # Mixed local reads in three waves. Timings vary by runner.
+                timings = []
+                for _ in range(3):
+                    timings.extend(await asyncio.gather(*(read(i) for i in range(8))))
+                p95 = quantiles(timings, n=100, method="inclusive")[94]
+                print(
+                    f"24 local reads at concurrency 8: p50={median(timings):.1f}ms p95={p95:.1f}ms"
+                )
                 assert engine.pool.checkedout() == before
 
                 class Grounded:
