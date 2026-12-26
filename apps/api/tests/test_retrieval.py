@@ -713,6 +713,39 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
             assert local.results[0].path == path
         assert not search(db, current.id, "access", path_prefix=store.path).results
 
+        with db.begin_nested() as examples:
+            example = SourceFile(
+                version_id=current.id,
+                path="tests/test_store.py",
+                language="python",
+                text="def test_lookup():\n    assert lookup('42ms') == 'cached'",
+                content_hash="3" * 64,
+            )
+            db.add_all(
+                [
+                    example,
+                    GraphNode(
+                        version_id=current.id,
+                        id="4" * 64,
+                        path=example.path,
+                        kind="function",
+                        label="test_lookup",
+                        start_line=1,
+                        end_line=2,
+                        provenance="verified",
+                    ),
+                ]
+            )
+            db.flush()
+            index_snapshot(db, current.id)
+            matches = search(db, current.id, "What is cached for 42ms?", mode="keyword")
+            assert [item.path for item in matches.results[:2]] == [example.path, store.path]
+            restricted = search(db, current.id, "42ms", path_prefix="tests", mode="keyword")
+            assert [item.path for item in restricted.results] == [example.path]
+            explicit = search(db, current.id, "test_lookup", mode="keyword")
+            assert explicit.results[0].symbol == "test_lookup"
+            examples.rollback()
+
         # File-level imports point at the module header, not an implementation line.
         form = SourceFile(
             version_id=current.id,
