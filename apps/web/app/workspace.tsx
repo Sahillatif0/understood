@@ -1573,8 +1573,10 @@ function ProjectExperience({
                     document.getElementById(`atlas-tab-${target}`)?.focus();
                   }}
                 >
-                  {label}
-                  <span className="atlas-detail">{detail}</span>
+                  <span>
+                    {label}
+                    <span className="atlas-detail">{detail}</span>
+                  </span>
                 </button>
               ))}
             </div>
