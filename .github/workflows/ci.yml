@@ -129,6 +129,7 @@ jobs:
           curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/readyz
           curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ -o /dev/null
           python apps/web/tests/beta_demo_browser.py
+          python apps/web/tests/workspace_layout_browser.py
           python apps/web/tests/ask_entry_browser.py
           python apps/web/tests/workspace_navigation_browser.py
           python apps/web/tests/ask_learn_browser.py
