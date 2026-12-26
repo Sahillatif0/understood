@@ -204,6 +204,17 @@ def verify(browser, url, width):
         turns.nth(idx).locator("summary").click()
         expect(turns.nth(idx).locator("pre")).to_contain_text("Read more")
     assert len(sources) == 2
+    resume = qa.get_by_role("button", name="Continue in Ask")
+    expect(resume).to_have_count(1)
+    resume.click()
+    expect(prompt).to_be_focused()
+    expect(turns).to_have_count(1)
+    prompt.fill("What if that fails?")
+    expect(qa.get_by_text("Including the previous question", exact=False)).to_contain_text(
+        "What enables a link?"
+    )
+    tabs.get_by_role("tab", name="Saved Lessons (4)").click()
+    expect(resume).to_be_disabled()
     turns.first.get_by_role("button", name="Remove").click()
     expect(tabs.get_by_role("tab", name="Saved Lessons (3)")).to_be_visible()
     assert not pending and not errors, (pending, errors)
