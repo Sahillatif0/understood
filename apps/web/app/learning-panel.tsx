@@ -392,6 +392,13 @@ export function LearningPanel({
                   <ComparisonExplorer
                     key={create.data.id}
                     comparison={create.data.comparison}
+                    wrongChoice={
+                      evaluate.data.correct
+                        ? undefined
+                        : create.data.choices.find(
+                            (option) => option.id === choice,
+                          )?.label
+                    }
                   />
                 )}
                 <p className="text-muted">{evaluate.data.expected_answer}</p>
