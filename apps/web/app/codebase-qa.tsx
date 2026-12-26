@@ -13,6 +13,7 @@ import { AnswerPractice } from "./answer-practice";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
 import type { WatchSeed } from "./behavior-watch";
+import { CallExplorer } from "./call-explorer";
 import { CodeDrawer } from "./code-drawer";
 import { useDepth } from "./depth-context";
 import {
@@ -296,12 +297,13 @@ function AnswerEvidence({ response }: { response: AnswerResponse }) {
 function CallLinks({
   response,
   inspect,
+  children,
 }: {
   response: AnswerResponse;
   inspect: (citation: Citation, opener: HTMLButtonElement) => void;
+  children: React.ReactNode;
 }) {
-  const links = response.diagnostics?.call_links;
-  if (!Array.isArray(links)) return null;
+  const links = response.diagnostics?.call_links ?? [];
   function endpoint(path: string, line: number) {
     const cite = response.citations.find(
       (entry) =>
@@ -325,7 +327,7 @@ function CallLinks({
       </button>
     );
   }
-  const rows = links.map((link) => {
+  const rows = (Array.isArray(links) ? links : []).map((link) => {
     const from = endpoint(link.from_path, link.from_line);
     const to = endpoint(link.to_path, link.to_line);
     if (!from || !to) return null;
@@ -342,7 +344,6 @@ function CallLinks({
       </li>
     );
   });
-  if (!rows.some(Boolean)) return null;
   return (
     <details className="ask-trace">
       <summary className="cursor-pointer text-sm font-semibold">
@@ -351,7 +352,8 @@ function CallLinks({
       <p className="my-2 text-xs text-muted">
         These links come from source analysis. Runtime order may differ.
       </p>
-      <ul className="space-y-2">{rows}</ul>
+      {rows.some(Boolean) && <ul className="space-y-2">{rows}</ul>}
+      {children}
     </details>
   );
 }
@@ -659,7 +661,7 @@ export function CodebaseQA({
     turnId: string;
     versionId: string;
     citation: Citation;
-    assessed?: { start_line: number; end_line: number };
+    assessed?: { path?: string; start_line: number; end_line: number };
     opener: HTMLButtonElement;
   }>();
 
@@ -724,7 +726,33 @@ export function CodebaseQA({
             </div>
           )}
           <AnswerEvidence response={turn.response} />
-          {original && <CallLinks response={turn.response} inspect={inspect} />}
+          {original && watchCitation && (
+            <CallLinks response={turn.response} inspect={inspect}>
+              <CallExplorer
+                key={JSON.stringify([
+                  original.id,
+                  watchCitation.path,
+                  watchCitation.start_line,
+                  watchCitation.end_line,
+                ])}
+                base={
+                  current
+                    ? base
+                    : `/repositories/${repoId}/versions/${original.id}`
+                }
+                origin={watchCitation}
+                open={(path, line, opener) =>
+                  setEvidence({
+                    turnId: turn.id,
+                    versionId: original.id,
+                    citation: watchCitation,
+                    assessed: { path, start_line: line, end_line: line },
+                    opener,
+                  })
+                }
+              />
+            </CallLinks>
+          )}
           {original && watchCitation && (
             <AnswerPractice
               base={
@@ -823,7 +851,7 @@ export function CodebaseQA({
             }
             revision={`${original.id === latestPublishedId ? "Current" : "Historical"} · ${revisionLabel(original)}`}
             target={{
-              path: selected.citation.path,
+              path: selected.assessed?.path ?? selected.citation.path,
               line:
                 selected.assessed?.start_line ?? selected.citation.start_line,
               endLine:
