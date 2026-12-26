@@ -36,6 +36,10 @@ const testSafeOutput = outputText
   )
   .replace('import "./learning-quiz.css";', "")
   .replace(
+    'import { ComparisonExplorer } from "./comparison-explorer";',
+    "const ComparisonExplorer = () => null;",
+  )
+  .replace(
     'import { progressQueryKeysToInvalidate } from "./mastery-evidence-panel";',
     "const progressQueryKeysToInvalidate = (base) => [['practice'], ['mastery-evidence', base]];",
   );
