@@ -86,7 +86,7 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialogRef}
       aria-label="Connect AI provider"
-      className="m-auto max-h-[94dvh] w-[min(96vw,860px)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45 [scrollbar-width:thin]"
+      className="m-auto max-h-[94dvh] w-[min(96vw,860px)] max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45 [scrollbar-width:thin]"
       onClose={onClose}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-4 py-3">
@@ -423,7 +423,7 @@ function ProviderEditor({
                   placeholder={
                     selected.default_base_url || "https://example.com/v1"
                   }
-                  className={`${providerField} font-mono`}
+                  className={`${providerField} md:font-mono`}
                   required
                 />
               </label>
@@ -541,26 +541,26 @@ function ProviderEditor({
               </label>
             )}
 
-            <label className="flex items-start gap-2 rounded-lg border border-line bg-bg/60 p-3 text-xs">
+            <label className="flex items-start gap-2.5 rounded-lg border border-line bg-bg/60 p-3 text-[13px] leading-snug">
               <input
                 type="checkbox"
                 checked={sharingEnabled}
                 disabled={busy || sharingLocked}
                 onChange={(event) => setAllowSharing(event.target.checked)}
-                className="mt-0.5"
+                className="mt-0.5 size-4 shrink-0"
               />
               <span>
                 {sharingLocked
                   ? "Source sharing is disabled by your environment settings."
-                  : "Allow this provider to receive questions and indexed source when you save or activate it. Local projects also need separate permission in Settings."}
+                  : "Allow this provider to receive questions and indexed code after you save or activate it. Local projects also need permission in Settings."}
               </span>
             </label>
 
-            <p className="text-xs text-muted">
+            <p className="text-[13px] leading-snug text-muted">
               {selected.protocol === "anthropic_messages"
-                ? "Testing sends a short sample prompt and may incur a charge."
-                : "Testing checks the model list only. It does not verify generation access."}{" "}
-              No project source is sent during testing.
+                ? "Testing sends a short sample prompt and may cost money."
+                : "Testing checks the model list only."}{" "}
+              Tests never send project code.
             </p>
             {request.variables !== "disable" && !request.isIdle && (
               <div ref={feedbackRef} tabIndex={-1} className="scroll-mt-20">
@@ -585,8 +585,8 @@ function ProviderEditor({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 max-sm:flex-col max-sm:items-stretch max-sm:[&_button]:min-h-11!">
+              <div className="flex flex-wrap gap-2 max-sm:flex-col">
                 <button
                   type="submit"
                   className="action fg-primary text-xs"
