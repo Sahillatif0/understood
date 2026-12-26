@@ -38,7 +38,13 @@ def verify(browser, url, theme):
                 assert page.locator(selector).first.bounding_box()["x"] >= 0
             if query.startswith("atlas=") and query != "atlas=briefing":
                 tabs = page.get_by_role("tablist", name="Repository atlas views")
-                assert len({tab.bounding_box()["y"] for tab in tabs.get_by_role("tab").all()}) == 1
+                # A late project response can move the entire row between browser calls.
+                positions = tabs.get_by_role("tab").evaluate_all(
+                    "tabs => tabs.map(tab => tab.getBoundingClientRect().top)"
+                )
+                assert len(positions) == 3 and len(set(positions)) == 1, (
+                    theme, query, width, positions
+                )
     assert not errors, errors
     page.close()
 
