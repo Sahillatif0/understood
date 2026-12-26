@@ -19,7 +19,7 @@ import {
   type StudyFilter,
 } from "./change-helpers";
 import type { LessonFocus } from "./contextual-lesson";
-import { GuideIcon } from "./field-guide";
+import { FolderDiagram, GuideIcon } from "./field-guide";
 import { SourcePreview } from "./source-preview";
 import {
   type Depth,
