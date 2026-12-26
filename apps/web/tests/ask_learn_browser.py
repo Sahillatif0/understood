@@ -89,6 +89,15 @@ def verify(browser, url, width):
             ])
         if path == BASE + "/questions":
             questions.append(request.post_data_json)
+            if len(questions) == 3:
+                return route.fulfill(json={
+                    "mode": "extractive",
+                    "answer": "Local source matches.",
+                    "generation_error": "Rate limited",
+                    "diagnostics": {"provider_error": {"status": 429, "retry_after_seconds": 60}},
+                    "insufficient_evidence": True,
+                    "citations": [CITATION],
+                })
             if len(questions) > 1:
                 return route.fulfill(
                     json={
@@ -225,6 +234,20 @@ def verify(browser, url, width):
     assert questions[-1]["preferred_line"] == 28 and "path_prefix" not in questions[-1]
     assert questions[-1]["preferred_path"] == "render.ts"
     assert questions[-1]["prior_question"] == "How does the row work?"
+    expect(note).to_be_hidden()
+    page.get_by_role("button", name="Show earlier answers").click()
+    page.get_by_text("Practice this answer", exact=True).first.click()
+    expect(note).to_have_value("I expect the URL to be optional.")
+    page.get_by_role("button", name="Hide earlier answers").click()
+    prompt.fill("Explain link rendering")
+    prompt.press("Enter")
+    expect(page.get_by_text("Retry after", exact=False)).to_be_visible()
+    prompt.fill("Keep this draft")
+    page.get_by_role("button", name="Use local search for now").click()
+    expect(prompt).to_have_value("Keep this draft")
+    expect(page.get_by_label("Answer source")).to_have_value("local")
+    assert len(questions) == 3
+    assert page.evaluate("localStorage.getItem('understood.ask.hostedSource')") != "local"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
