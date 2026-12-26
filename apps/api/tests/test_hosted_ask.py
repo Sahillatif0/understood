@@ -1,14 +1,21 @@
 import json
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from uuid import uuid4
 
 import httpx
 import pytest
 
 from app.intelligence.provider_store import get_provider_spec
-from app.intelligence.providers import OpenAICompatible, ProviderSettings
+from app.intelligence.providers import OpenAICompatible, ProviderSettings, _retry_after_seconds
 from app.retrieval.answers import answer_question
 from app.retrieval.hosted_ask import HostedAsk
 from app.retrieval.search import Excerpt
+
+
+@pytest.fixture(autouse=True)
+def isolated_cooldowns(monkeypatch):
+    monkeypatch.setattr("app.retrieval.hosted_ask._cooldowns", {})
 
 
 def ask(
@@ -20,13 +27,15 @@ def ask(
     reply="[S1] The limit is six.",
     code="export const limit = 6;",
     depth=None,
+    headers=None,
+    key=None,
 ):
     calls = []
 
     def respond(request):
         calls.append(json.loads(request.content))
         if status != 200:
-            return httpx.Response(status, json={"error": {"message": "private"}})
+            return httpx.Response(status, headers=headers, json={"error": {"message": "private"}})
         return httpx.Response(
             200, json={"choices": [{"message": {"content": reply}, "finish_reason": "stop"}]}
         )
@@ -37,6 +46,7 @@ def ask(
             allow_source_sharing=True,
             model_base_url=get_provider_spec(provider).default_base_url,
             chat_model=model,
+            model_api_key=key,
         )
     )
     transport = httpx.Client(transport=httpx.MockTransport(respond))
@@ -101,6 +111,35 @@ def test_no_retries_or_fallback_provider(monkeypatch, status):
     assert len(calls) == 1 and answer.mode == "extractive"
     assert answer.diagnostics["provider_error"]["status"] == status
     assert "private" not in answer.generation_error
+
+
+def test_rate_limit_blocks_only_same_account_model_until_expiry(monkeypatch):
+    now = 100
+    monkeypatch.setattr("app.retrieval.hosted_ask.monotonic", lambda: now)
+    route = (monkeypatch, "openrouter", "openrouter/free")
+    calls, first = ask(*route, status=429, headers={"Retry-After": "43"}, key="first")
+    assert len(calls) == 1 and first.diagnostics["provider_error"]["retry_after_seconds"] == 43
+    now += 10
+    calls, second = ask(*route, key="first")
+    assert not calls and second.mode == "extractive" and second.citations
+    assert second.diagnostics["generation_attempts"] == 0
+    assert second.diagnostics["provider_error"] == {
+        "status": 429,
+        "code": "hosted_cooldown",
+        "retry_after_seconds": 33,
+    }
+    assert len(ask(*route, key="second")[0]) == 1
+    assert len(ask(monkeypatch, "openrouter", "example/model:free", key="first")[0]) == 1
+    now += 33
+    assert len(ask(*route, key="first")[0]) == 1
+
+
+def test_retry_after_bounds_dates_and_malformed_values():
+    assert _retry_after_seconds(None) == _retry_after_seconds("private") == 60
+    assert _retry_after_seconds("99999") == 3600
+    assert _retry_after_seconds("0") == 1
+    future = format_datetime(datetime.now(UTC) + timedelta(seconds=90), usegmt=True)
+    assert 88 <= _retry_after_seconds(future) <= 90
 
 
 @pytest.mark.parametrize(
