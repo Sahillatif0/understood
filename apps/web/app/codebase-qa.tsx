@@ -141,8 +141,10 @@ function AnswerEvidence({ response }: { response: AnswerResponse }) {
     <div className="space-y-1 border-l-2 border-line pl-3 text-sm text-muted">
       {insufficient ? (
         <p>
-          <strong>More evidence needed.</strong> Try naming a file, function or
-          route. If you searched one file, try searching the entire project.
+          <strong>More evidence needed.</strong>{" "}
+          {response.mode === "extractive" && response.citations.length > 0
+            ? "These matches may help, but they don’t confirm an answer. Select a source line to check the code."
+            : "Try naming a file, function or route. If you searched one file, try searching the entire project."}
         </p>
       ) : partial ? (
         <p>
@@ -504,6 +506,11 @@ export function CodebaseQA({
 
   function renderAnswer(turn: Turn, tab: typeof view, original?: Version) {
     const { answer, citations } = turn.response;
+    const matchesOnly =
+      original &&
+      turn.response.mode === "extractive" &&
+      turn.response.insufficient_evidence &&
+      citations.length > 0;
     const selected =
       tab === view &&
       evidence?.turnId === turn.id &&
@@ -529,9 +536,18 @@ export function CodebaseQA({
     return (
       <div className={styles.pair}>
         <div className="min-w-0 space-y-3">
-          <div className="ask-answer whitespace-pre-wrap text-sm leading-relaxed">
-            {answer}
-          </div>
+          {matchesOnly ? (
+            <details className="text-sm">
+              <summary>View search details</summary>
+              <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {answer}
+              </p>
+            </details>
+          ) : (
+            <div className="ask-answer whitespace-pre-wrap text-sm leading-relaxed">
+              {answer}
+            </div>
+          )}
           {turn.response.teaching &&
             turn.response.teaching.length > 0 &&
             turn.response.claims && (
@@ -573,7 +589,7 @@ export function CodebaseQA({
           {original && citations.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-2">
               <p className="text-xs font-semibold text-muted">
-                Cited source ({citations.length})
+                {matchesOnly ? "Matching source" : "Cited source"} ({citations.length})
               </p>
               <div className="flex flex-wrap gap-2">
                 {citations.map((cite) => (
