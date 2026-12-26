@@ -4,17 +4,17 @@ The first release is a single-user workspace on loopback. A new user should be a
 
 ## Local beta verification
 
-The Windows install check used the source ZIP built from `069beeb`. The [quickstart](QUICKSTART.md) covers installation, backups and recovery. The archive needs internet access for dependencies and the database image. The booking demo runs without a model account.
+The Windows install check used the source ZIP built from `b2753a7`. The [quickstart](QUICKSTART.md) covers installation, backups and recovery. The archive needs internet access for dependencies and the database image. The booking demo runs without a model account.
 
 | Check | Local result |
 | --- | --- |
 | Clean installation | Verified SHA-256 and the 261-file manifest, then launched the extracted copy with Docker Compose, Python 3.14 and Node 24. |
-| Restart | Stopping the launcher released both application ports and retained two snapshots. The same installation started against a second fresh database with `--skip-build --external-db`. |
-| Database and API | PostgreSQL 17 upgrade, schema check, downgrade and second upgrade passed. The API suite passed 676 tests on Windows. The seven skipped cases passed separately with the optional harness and a Linux container. |
-| Web | Production build, type checking, 127 unit tests and five offline Chromium suites passed. Biome reported warnings across the app. Both changed components passed individually. |
+| Backup and restart | Restored a PostgreSQL dump into an empty database and checked both snapshots and the graded attempt. Restarted with `--skip-build --external-db`. The web proxy returned a repository name changed only in the restored copy. Shutdown released both application ports. |
+| Database and API | PostgreSQL 17 upgrade, schema check, downgrade and second upgrade passed. The API suite passed 685 tests on Windows. The three optional harness cases and four Linux worktree cases passed separately with the harness installed and in Ubuntu WSL respectively. |
+| Web | Production build, type checking, 127 unit tests and six Chromium suites passed. Provider setup passed at 320, 360 and 1280 pixels. Biome reported 115 warnings across the app and none in the provider settings component. |
 | Real browser flow | Indexed both demo revisions, reviewed the cutoff, exported the Markdown history, followed a citation, and submitted an assessment through the running API and worker. |
 | Providers | Verified the web proxy, Windows credential storage, endpoint binding, switching, disconnect and offline lock with a temporary loopback model catalog. No paid or live provider accounts were tested. |
-| Other checks | 18 launcher and packaging tests and 10 offline benchmark tests passed. |
+| Other checks | 24 launcher and packaging tests passed. All 10 offline benchmark tests passed on Windows and on Ubuntu WSL with the release dependencies. |
 
 ## Build a candidate
 
