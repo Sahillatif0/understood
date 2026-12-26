@@ -137,6 +137,21 @@ def _development(db, repository_id, version_id, baseline, *, generate):
             ).first()
             if publication and publication.version_id == target.id:
                 comparison = publication.comparison
+                # A no-op refresh describes the job, not the learner's last change.
+                if (comparison or {}).get("previous_version_id") == str(target.id):
+                    predecessor = db.scalar(
+                        select(IngestionJob.version_id)
+                        .where(
+                            IngestionJob.repository_id == repository_id,
+                            IngestionJob.status == "succeeded",
+                            IngestionJob.version_id != target.id,
+                        )
+                        .order_by(IngestionJob.updated_at.desc(), IngestionJob.id.desc())
+                        .limit(1)
+                    )
+                    comparison = (
+                        {"previous_version_id": str(predecessor)} if predecessor else None
+                    )
         previous = (comparison or target.change_inventory or {}).get("previous_version_id")
         before = db.scalar(
             select(RepositoryVersion)

@@ -385,6 +385,14 @@ with Session(engine) as db:
             select(models.SourceFile).where(models.SourceFile.version_id == first_version)
         )
         assert old_source.text == "def value():\n    return 1\n"
+        enqueue_reindex(db, first.repository_id)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        from app.experience import routes
+
+        monkeypatch.setattr(routes, "explain_changes", lambda db, target, result, **kw: result)
+        changes = routes._development(db, first.repository_id, third_version, None, generate=False)
+        assert changes["baseline_id"] == str(first_version)
         revert = enqueue_reindex(db, first.repository_id)
 
     current[0] = snapshot("def value():\n    return 1\n", "b")
@@ -408,6 +416,11 @@ with Session(engine) as db:
         changes = routes._development(db, first.repository_id, first_version, None, generate=False)
         assert changes["baseline_id"] == str(third_version)
         assert changes["target_id"] == str(first_version)
+        enqueue_reindex(db, first.repository_id)
+    assert run_once(factory, prepare_projection=_prepare, index_revision=1)
+    with factory.begin() as db:
+        changes = routes._development(db, first.repository_id, first_version, None, generate=False)
+        assert changes["baseline_id"] == str(third_version)
         fourth = enqueue_reindex(db, first.repository_id)
 
     def fail_fetch(*args, **kwargs):
