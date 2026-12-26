@@ -714,7 +714,6 @@ function Explorer() {
             aria-label="Add a project"
           >
             <header className="welcome-intro">
-              <p className="workbench-eyebrow">Developer workspace</p>
               <h1 tabIndex={-1}>Understand a new project.</h1>
               <p>
                 Ask how the project works, trace an answer to its source, and
@@ -729,19 +728,9 @@ function Explorer() {
                 <p className="workbench-eyebrow">Built-in demo</p>
                 <h2 id="welcome-demo-heading">Explore a booking app.</h2>
                 <p>
-                  Start with a question, inspect the TypeScript behind the
-                  answer, then try a change.
+                  Find out how late you can book a table, see the code behind
+                  the answer, then check what happens when the cutoff changes.
                 </p>
-                <div className="welcome-example">
-                  <div className="welcome-example-row">
-                    <span>How late can I book?</span>
-                    <strong>Trace the cutoff</strong>
-                  </div>
-                  <div className="welcome-example-row">
-                    <span>Can I book for seven?</span>
-                    <strong>Check the limit</strong>
-                  </div>
-                </div>
                 <button
                   type="button"
                   className="action welcome-demo-action"
@@ -762,8 +751,8 @@ function Explorer() {
                 <p className="workbench-eyebrow">Your code</p>
                 <h2 id="welcome-import-heading">Import a repository</h2>
                 <p className="text-sm text-muted">
-                  Start with a public GitHub repository or an approved local
-                  working tree.
+                  Enter a public GitHub URL or choose an approved local folder
+                  below.
                 </p>
                 <form onSubmit={submit} className="welcome-import-fields">
                   <label className="field">
