@@ -387,6 +387,11 @@ def test_verified_status_follows_role_model_key_and_failed_retest(isolated_store
     assert "401" in result.text and "private-key" not in result.text
     assert not client.get(root).json()["embedding_check"]["ok"]
     assert client.post(url + "/test", json={}).json()["ok"]
-    assert client.get(root).json()["chat_check"]["ok"]
+    checks = client.get(root).json()
+    assert checks["chat_check"]["ok"]
+    settings = client.get("/api/v1/experience/settings")
+    assert settings.status_code == 200
+    for field in ("chat_check", "embedding_check"):
+        assert settings.json()[field] == checks[field]
     assert client.post(url, json={**chat, "chat_model": "changed"}).json()["chat_check"] is None
     assert client.post(url, json={**chat, "api_key": "new-key"}).json()["chat_check"] is None
