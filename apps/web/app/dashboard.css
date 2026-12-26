@@ -215,23 +215,20 @@
   margin-top: 22px;
   height: 44px;
 }
+.studio .dash-rules > strong {
+  margin-top: 14px;
+}
 .studio .dash-progress {
-  display: flex;
-  gap: 4px;
-  margin: 24px 0 17px;
+  margin-top: 16px;
+  background: var(--solid);
+  border-radius: 6px;
 }
 .studio .dash-progress i {
-  background: var(--solid);
-  height: 22px;
-  border-radius: 5px;
-  flex: 1;
+  display: block;
+  height: 8px;
+  border-radius: inherit;
+  background: var(--violet);
 }
-.studio .dash-progress i[data-current="true"] {
-  background:
-    repeating-linear-gradient(-30deg, #fff2 0 3px, transparent 3px 7px),
-    color-mix(in srgb, var(--violet) 82%, var(--solid));
-}
-
 .studio .dash-learning {
   flex: 1;
 }
