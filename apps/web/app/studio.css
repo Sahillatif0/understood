@@ -53,7 +53,7 @@ body:has(.studio) {
   min-height: 100dvh;
 }
 body:has(.studio[data-theme="dark"]) {
-  background: #090d12;
+  background: #111631 url(/studio-night.svg) center / 100% 100% fixed;
 }
 .studio.fg-workspace[data-theme] {
   --fg-nav: 0px;
@@ -71,9 +71,12 @@ body:has(.studio[data-theme="dark"]) {
     inset 0 1px 2px var(--edge);
 }
 .studio.fg-workspace[data-theme="dark"] {
-  background: var(--fg-paper);
-  backdrop-filter: none;
-  box-shadow: inset 0 0 0 1px var(--edge);
+  background: linear-gradient(148deg, #0e1127d9, #0a1028a8 55%, #0b1028b0);
+  backdrop-filter: blur(26px) saturate(125%);
+  box-shadow:
+    0 28px 80px #02051c73,
+    inset 0 0 0 1px #e3ecff36,
+    inset 0 2px 2px #fff2;
 }
 .studio.fg-workspace[data-theme] #guide-main {
   margin: 0;
