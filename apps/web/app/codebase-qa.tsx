@@ -39,6 +39,7 @@ type AnswerResponse = {
   evidence_status?: "sufficient" | "partial" | "insufficient" | "unverified";
   diagnostics?: {
     local_only?: boolean;
+    free_ai?: boolean;
     provider_error?: { status?: number; code?: string };
     semantic_coverage?: { indexed: number; total: number } | null;
     call_links?: {
@@ -410,12 +411,29 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
-  const [localOnly, setLocalOnly] = useState(() => {
+  const [answerSource, setAnswerSource] = useState<
+    "free" | "local" | "provider"
+  >(() => {
     try {
-      return localStorage.getItem("understood.ask.localOnly") === "true";
+      const saved = localStorage.getItem("understood.ask.source");
+      if (saved === "provider" || saved === "local" || saved === "free")
+        return saved;
+      if (localStorage.getItem("understood.ask.localOnly") === "true")
+        return "local";
     } catch {
-      return false;
+      // Default to on-device processing when storage is unavailable.
     }
+    return "free";
+  });
+  const model = useQuery({
+    queryKey: [base, "local-model"],
+    queryFn: () =>
+      api<{ installed: boolean; model: string }>(
+        `${base}/questions/local-model`,
+      ),
+    enabled: answerSource === "free",
+    retry: false,
+    staleTime: 60_000,
   });
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
@@ -727,18 +745,21 @@ export function CodebaseQA({
       depth,
       source,
       mode,
+      selectedSource,
     }: {
       question: string;
       depth: Depth;
       source?: PreferredSource;
       mode: LessonScope["mode"];
+      selectedSource: typeof answerSource;
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
         body: JSON.stringify({
           question,
           director: true,
-          ...(localOnly ? { local_only: true } : {}),
+          ...(selectedSource === "local" ? { local_only: true } : {}),
+          ...(selectedSource === "free" ? { free_ai: true } : {}),
           depth,
           ...buildQuestionScopePayload(source, mode),
         }),
@@ -775,6 +796,7 @@ export function CodebaseQA({
       depth,
       source: selectedMode !== "none" ? selectedSource : undefined,
       mode: selectedMode,
+      selectedSource: answerSource,
     });
   };
 
@@ -1034,26 +1056,30 @@ export function CodebaseQA({
               <span className="sr-only">Answer source</span>
               <select
                 className="action"
-                value={localOnly ? "local" : "auto"}
+                value={answerSource}
                 disabled={pending}
                 onChange={(event) => {
-                  const local = event.target.value === "local";
-                  setLocalOnly(local);
+                  const source = event.target.value;
+                  if (
+                    source !== "local" &&
+                    source !== "free" &&
+                    source !== "provider"
+                  )
+                    return;
+                  setAnswerSource(source);
                   try {
-                    localStorage.setItem(
-                      "understood.ask.localOnly",
-                      String(local),
-                    );
+                    localStorage.setItem("understood.ask.source", source);
                   } catch {
                     // Keep the selection for this view if storage is unavailable.
                   }
                 }}
               >
-                <option value="auto">AI when available</option>
+                <option value="free">Free AI (on device)</option>
+                <option value="provider">Configured provider</option>
                 <option value="local">Local search (free)</option>
               </select>
             </label>
-            {localOnly ? (
+            {answerSource === "local" ? (
               <span className="text-xs text-muted">No provider requests</span>
             ) : (
               <DepthSelect
@@ -1071,6 +1097,18 @@ export function CodebaseQA({
               />
             )}
           </div>
+          {answerSource === "free" && model.data?.installed === false && (
+            <p className="w-full text-xs text-muted">
+              Free AI is not installed. Ask will search locally. On Windows x64,
+              run <code>python apps/api/app/intelligence/local_model.py</code>{" "}
+              from the project folder, then refresh.
+            </p>
+          )}
+          {answerSource === "free" && pending && model.data?.installed && (
+            <p role="status" className="w-full text-xs text-muted">
+              Reading code on this device. The first answer may take a minute.
+            </p>
+          )}
           {sourceAvailable && activeSource && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               {sourceMode === "none" ? (
@@ -1177,6 +1215,12 @@ export function CodebaseQA({
                     {isSaved ? "Saved ✓" : "Save lesson"}
                   </button>
                 </div>
+                {turn.response.diagnostics?.free_ai &&
+                  turn.response.mode === "generated" && (
+                    <p className="text-xs text-muted">
+                      Free AI ? On this device
+                    </p>
+                  )}
                 {turn.response.generation_error && (
                   <p className="text-xs text-muted">
                     {providerNotice(turn.response)}
