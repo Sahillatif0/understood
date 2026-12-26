@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import styles from "./answer-evidence.module.css";
+import { AnswerPractice } from "./answer-practice";
 import { api, revisionLabel, type Version } from "./api";
 import { AskStarters } from "./ask-starters";
 import type { WatchSeed } from "./behavior-watch";
@@ -613,6 +614,17 @@ export function CodebaseQA({
           )}
           <AnswerEvidence response={turn.response} />
           {original && <CallLinks response={turn.response} inspect={inspect} />}
+          {original && watchCitation && (
+            <AnswerPractice
+              base={
+                current
+                  ? base
+                  : `/repositories/${repoId}/versions/${original.id}`
+              }
+              citation={watchCitation}
+              open={(opener) => inspect(watchCitation, opener)}
+            />
+          )}
           {original && citations.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-2">
               <p className="text-xs font-semibold text-muted">

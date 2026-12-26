@@ -89,6 +89,11 @@ export function AskStarters({
   return (
     <fieldset className="ask-starters min-w-0">
       <legend className="mb-2 text-sm text-muted">Try a question</legend>
+      <p className="mb-2 text-xs text-muted">
+        Pick a question, then press Ask. Inspect a source and choose Practice
+        this answer to test your prediction. Local search works without a
+        provider.
+      </p>
       <div className="grid gap-2 lg:grid-cols-2">
         {questions.map(({ question, source }) => (
           <button

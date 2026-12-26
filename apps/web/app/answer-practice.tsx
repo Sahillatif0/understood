@@ -13,7 +13,7 @@ import { progressQueryKeysToInvalidate } from "./mastery-evidence-panel";
 type PracticeProps = {
   base: string;
   citation: QuizEvidence;
-  open: () => void;
+  open: (opener: HTMLButtonElement) => void;
 };
 
 async function prepare(
@@ -187,7 +187,11 @@ function Practice({ base, citation, open }: PracticeProps) {
           )}
         </>
       )}
-      <button type="button" className="fg-source-link" onClick={open}>
+      <button
+        type="button"
+        className="fg-source-link"
+        onClick={(event) => open(event.currentTarget)}
+      >
         Inspect source at {citation.path}:{citation.start_line}–
         {citation.end_line}
       </button>
