@@ -71,29 +71,6 @@
   margin-block-start: 0.6rem;
 }
 
-.welcome-example {
-  margin-block: 1.25rem;
-  border-block: 1px solid #695476;
-}
-
-.welcome-example-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.35rem 0.85rem;
-  padding-block: 0.6rem;
-  font-size: 0.85rem;
-}
-
-.welcome-example-row + .welcome-example-row {
-  border-block-start: 1px solid #695476;
-}
-
-.welcome-example strong {
-  color: #fbe0b6;
-  font-family: var(--fg-mono);
-}
-
 .welcome-workbench .welcome-demo-action {
   min-block-size: 44px;
   padding-inline: 1rem;
