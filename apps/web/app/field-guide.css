@@ -761,11 +761,7 @@
 }
 .fg-change-date {
   display: block;
-  position: absolute;
-  left: -52px;
-  top: 0;
-  width: 44px;
-  text-align: right;
+  margin-bottom: 4px;
   font-size: 10px;
   font-weight: 650;
   text-transform: uppercase;
@@ -2033,12 +2029,6 @@
   }
   .fg-change-composition .fg-folder-diagram {
     display: none;
-  }
-  .fg-change-date {
-    position: static;
-    width: auto;
-    text-align: left;
-    margin-bottom: 4px;
   }
 }
 @media (max-width: 900px) {
