@@ -165,7 +165,7 @@
 .studio .learning-track li + li {
   border-top: 1px solid var(--learn-divider);
 }
-.studio .learning-track li button {
+.studio .learning-track > ul > li > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -549,6 +549,9 @@
   color: var(--ink);
   border-radius: 10px;
   margin: 4px 8px 4px 0;
+}
+.studio .learning-track .lesson-citation {
+  margin-inline-end: 0;
 }
 .studio .learn-library .lesson-citation:hover {
   background: var(--wash);
