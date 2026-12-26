@@ -20,6 +20,8 @@ export type EvidenceBreakdown = {
   distinct_assessments_passed: number;
   independent_assessment_attempts: number;
   independent_assessment_passes: number;
+  delayed_recall_attempts?: number;
+  delayed_recall_passes?: number;
   distinct_independent_exercises_passed: number;
   assisted_assessment_passes: number;
   distinct_evidence_paths: number;
