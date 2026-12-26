@@ -57,13 +57,18 @@ async def restrict_mutations(request: Request, call_next):
             allowed = False
         if not allowed or request.headers.get("sec-fetch-site") == "cross-site":
             return JSONResponse(
-                {"code": "invalid_origin", "message": "Use a local Understood client."}, 403
+                {"code": "invalid_origin", "message": "Use a local Understood client."},
+                403,
+                headers={"Cache-Control": "no-store"},
             )
     token = remote_source_allowed.set(True)
     repo_token = remote_source_repository.set(None)
     auto_token = automatic_generation_allowed.set(True)
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
     finally:
         automatic_generation_allowed.reset(auto_token)
         remote_source_repository.reset(repo_token)
