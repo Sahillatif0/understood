@@ -430,28 +430,36 @@ body:has(.studio[data-theme="dark"]) {
 }
 
 .studio.fg-workspace[data-theme] .workbench-atlas-tabs {
-  padding: 5px;
-  display: inline-flex;
-  flex-wrap: wrap;
-  background: var(--glass);
-  border-radius: 20px;
-  border: 1px solid var(--edge);
-  box-shadow: var(--shadow);
-  max-width: 100%;
-  gap: 3px;
+  display: flex;
+  gap: clamp(8px, 2vw, 24px);
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--fg-rule);
 }
 .studio.fg-workspace[data-theme] .workbench-atlas-tabs .action {
   background: transparent;
+  min-height: 44px;
+  min-width: 0;
   border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 6px 2px;
   box-shadow: none;
   color: var(--quiet);
 }
 .studio.fg-workspace[data-theme]
   .workbench-atlas-tabs
   .action[aria-selected="true"] {
-  background: var(--solid);
+  border-bottom-color: var(--violet);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  font-weight: 700;
+}
+@media (max-width: 640px) {
+  .studio .workbench-atlas-tabs {
+    justify-content: space-between;
+  }
+  .studio .atlas-detail {
+    display: none;
+  }
 }
 .studio.fg-workspace[data-theme] #guide-main .fg-advanced {
   margin: 18px 0;

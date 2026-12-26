@@ -248,38 +248,6 @@
   font-weight: 600;
 }
 
-.fg-workspace[data-theme="light"] .workbench-atlas-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.25rem;
-  margin-bottom: 1.12rem;
-  padding: 0.27rem;
-  border: 1px solid var(--fg-rule);
-  border-radius: 0.6rem;
-  background: #f0e9e0;
-}
-
-.fg-workspace[data-theme="light"] .workbench-atlas-tabs > .action {
-  min-width: 0;
-  min-height: 44px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--fg-muted);
-  text-align: center;
-  line-height: 1.24;
-  white-space: normal;
-}
-
-.fg-workspace[data-theme="light"]
-  .workbench-atlas-tabs
-  > .action[aria-selected="true"] {
-  border-color: #d9cddd;
-  background: #fffdf8;
-  color: #39284c;
-  box-shadow: 0 1px 2px #31204114;
-  font-weight: 700;
-}
-
 .fg-workspace[data-theme="light"]
   .atlas-feature-layout[data-started="false"]
   .atlas-feature-preview {
@@ -309,13 +277,6 @@
 
 .fg-workspace[data-theme="light"] [data-workbench-ask] .action {
   min-height: 40px;
-}
-
-@media (max-width: 640px) {
-  .fg-workspace[data-theme="light"] .workbench-atlas-tabs > .action {
-    padding-inline: 0.28rem;
-    font-size: 0.75rem;
-  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

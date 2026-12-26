@@ -1538,11 +1538,12 @@ function ProjectExperience({
               role="tablist"
               aria-label="Repository atlas views"
             >
-              {atlasTabs.map(({ id, label }, index) => (
+              {atlasTabs.map(({ id, label, detail }, index) => (
                 <button
                   key={id}
                   type="button"
                   id={`atlas-tab-${id}`}
+                  aria-label={label + detail}
                   role="tab"
                   aria-controls={`atlas-panel-${id}`}
                   aria-selected={atlasView === id}
@@ -1576,6 +1577,7 @@ function ProjectExperience({
                   }}
                 >
                   {label}
+                  <span className="atlas-detail">{detail}</span>
                 </button>
               ))}
             </div>

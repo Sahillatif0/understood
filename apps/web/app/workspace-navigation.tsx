@@ -24,9 +24,9 @@ export const pageLabels = {
   Watch: "Tracked Rules",
 };
 export const atlasTabs = [
-  { id: "features", label: "Features & Flows" },
-  { id: "system", label: "Architecture, Data & Runtime" },
-  { id: "ask", label: "Ask & Saved Lessons" },
+  { id: "features", label: "Features", detail: " & Flows" },
+  { id: "system", label: "Architecture", detail: ", Data & Runtime" },
+  { id: "ask", label: "Ask", detail: " & Saved Lessons" },
 ] as const;
 export type AtlasTab = (typeof atlasTabs)[number]["id"];
 export type AtlasView = AtlasTab | "briefing";
