@@ -33,7 +33,7 @@ def verify(browser, url, width):
     sample = {
         **entries,
         "screen": [{**entry, "navigation": {**entry, "roles": []}}],
-        "api": [{**entry, "label": "POST /links"}],
+        "api": [{**entry, "label": "POST /links", "handler_line": 32}],
     }
     fixtures = {
         "/api/v1/experience/settings": {"source_sharing": False},
@@ -95,11 +95,29 @@ def verify(browser, url, width):
     expect(page.get_by_label("Answer source")).to_have_value("free")
     page.get_by_label("Answer source").select_option("local")
     expect(page.get_by_text("No provider requests")).to_be_visible()
-    prompt.fill(question + " Show the handler.")
+    clear = page.get_by_role("button", name="Clear file preference")
+    expect(clear).to_be_visible()
+    if width == 320:
+        prompt.fill(question + " Show the handler.")
+        expect(clear).to_have_count(0)
+    else:
+        clear.click()
+        expect(clear).to_have_count(0)
+        prompt.fill("")
+        examples.last.click()
+        expect(clear).to_be_visible()
     prompt.press("Enter")
     expect(page.get_by_text("Fixture answer")).to_be_visible()
     assert writes[0][1]["local_only"] is True
-    assert writes[0][1]["question"] == question + " Show the handler."
+    payload = writes[0][1]
+    assert "path_prefix" not in payload
+    if width == 320:
+        assert payload["question"] == question + " Show the handler."
+        assert "preferred_path" not in payload and "preferred_line" not in payload
+    else:
+        assert payload["question"] == question
+        assert payload["preferred_path"] == FILE["path"]
+        assert payload["preferred_line"] == 32
 
     # Existing bookmarks must not get redirected into Ask.
     page.goto(url + "/?tab=Today")

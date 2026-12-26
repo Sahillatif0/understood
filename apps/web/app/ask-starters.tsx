@@ -12,9 +12,11 @@ const prompts = {
   function: (name: string) => `What does ${name} do?`,
 };
 
+type Starter = { question: string; source?: { path: string; line: number } };
+
 function entryQuestions(entries: MapResponse["entries"]) {
-  const questions: string[] = [];
-  let followUp = "";
+  const questions: Starter[] = [];
+  let followUp: Starter | undefined;
   // Prefer two different surfaces over the first two items of a long menu.
   for (const kind of Object.keys(prompts) as (keyof typeof prompts)[]) {
     const item = entries[kind]?.find(
@@ -22,9 +24,18 @@ function entryQuestions(entries: MapResponse["entries"]) {
     );
     if (!item) continue;
     const label = item.label.trim().replace(/\s+/g, " ");
-    questions.push(prompts[kind](label));
+    const line = item.handler_line ?? item.line;
+    const source =
+      item.path &&
+      item.path.length <= 512 &&
+      Number.isInteger(line) &&
+      line > 0 &&
+      line <= 1_000_000_000
+        ? { path: item.path, line }
+        : undefined;
+    questions.push({ question: prompts[kind](label), source });
     if (questions.length === 2) return questions;
-    followUp = `Where is “${label}” defined in the code?`;
+    followUp = { question: `Where is “${label}” defined in the code?`, source };
   }
   if (followUp) questions.push(followUp);
   return questions;
@@ -37,14 +48,14 @@ export function AskStarters({
 }: {
   isDemo: boolean;
   base: string;
-  choose: (question: string) => void;
+  choose: (starter: Starter) => void;
 }) {
   const map = useCapabilityMap(base);
-  const questions = isDemo
+  const questions: Starter[] = isDemo
     ? [
         "How far in advance does bookingAllowed require me to book?",
         "Can I book for seven people under the validPartySize rule?",
-      ]
+      ].map((question) => ({ question }))
     : map.data
       ? entryQuestions(map.data.entries)
       : [];
@@ -70,8 +81,8 @@ export function AskStarters({
       )?.path ?? usable?.[0]?.path;
     if (!path) return null;
     questions.push(
-      `What is the purpose of ${path}?`,
-      `How does ${path} connect to the rest of the project?`,
+      { question: `What is the purpose of ${path}?` },
+      { question: `How does ${path} connect to the rest of the project?` },
     );
   }
 
@@ -79,12 +90,12 @@ export function AskStarters({
     <fieldset className="ask-starters min-w-0">
       <legend className="mb-2 text-sm text-muted">Try a question</legend>
       <div className="grid gap-2 lg:grid-cols-2">
-        {questions.map((question) => (
+        {questions.map(({ question, source }) => (
           <button
             key={question}
             type="button"
             className="action min-w-0 justify-start py-2 text-left whitespace-normal [overflow-wrap:anywhere]"
-            onClick={() => choose(question)}
+            onClick={() => choose({ question, source })}
           >
             <span>{question}</span>
             <svg

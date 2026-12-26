@@ -75,6 +75,7 @@ export type PreferredSource = {
 };
 
 export type LessonScope = {
+  starterQuestion?: string;
   source: PreferredSource;
   mode: "prefer" | "only" | "none";
 };
@@ -499,7 +500,13 @@ export function CodebaseQA({
     if (usingLessonScope) {
       client.setQueryData<Session>(sessionKey, (prev = emptySession) =>
         prev.lessonScope
-          ? { ...prev, lessonScope: { ...prev.lessonScope, mode } }
+          ? {
+              ...prev,
+              lessonScope:
+                mode === "none" && prev.lessonScope.starterQuestion
+                  ? undefined
+                  : { source: prev.lessonScope.source, mode },
+            }
           : prev,
       );
       return;
@@ -516,11 +523,19 @@ export function CodebaseQA({
       inspected: { turnId, citation },
     }));
   }
-  function edit(value: string) {
+  function edit(value: string, starter?: PreferredSource) {
     setDraft(value);
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
       ...prev,
       input: value,
+      lessonScope:
+        prev.lessonScope?.starterQuestion &&
+        prev.lessonScope.starterQuestion !== value.trim()
+          ? undefined
+          : (prev.lessonScope ??
+            (starter
+              ? { source: starter, mode: "prefer", starterQuestion: value }
+              : undefined)),
     }));
   }
   const [saved, setSaved] = useState<SavedLesson[]>([]);
@@ -1150,8 +1165,8 @@ export function CodebaseQA({
           <AskStarters
             isDemo={isDemo}
             base={base}
-            choose={(question) => {
-              edit(question);
+            choose={({ question, source }) => {
+              edit(question, source);
               document.getElementById(`${id}-prompt`)?.focus();
             }}
           />
