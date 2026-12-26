@@ -22,6 +22,7 @@ from app.ingestion.local import load_worktree_snapshot, worktree_access_supporte
 from app.ingestion.local_authorization import (
     approve_selection,
     authorized_local_root,
+    revoke_selection,
     selection_token,
 )
 from app.ingestion.models import IngestionError
@@ -344,7 +345,13 @@ def repository(repository_id: UUID, db: Database) -> RepositorySummary:
 
 @router.delete("/repositories/{repository_id}", status_code=204)
 def delete_repository(repository_id: UUID, db: Database) -> None:
-    remove_repository_history(db, get_repository(db, repository_id))
+    project = get_repository(db, repository_id)
+    remove_repository_history(db, project)
+    if project.source_kind == "local" and project.local_path:
+        try:
+            revoke_selection(project.local_path)
+        except OSError as exc:
+            raise fail(409, "folder_access", "Could not remove folder access.") from exc
 
 
 @router.post("/repositories/{repository_id}/reindex", status_code=202)

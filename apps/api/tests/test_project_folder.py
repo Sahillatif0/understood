@@ -81,6 +81,10 @@ def test_picker_preview_requires_confirmation_and_binds_folder(tmp_path, monkeyp
     assert routes.preview_local_folder(fingerprint) == {
         "hash": load_worktree_snapshot(project).snapshot_hash
     }
+    auth.revoke_selection(str(project))
+    with pytest.raises(IngestionError):
+        auth.authorized_local_root(str(project))
+    auth.approve_selection(str(project), token)
     project.rename(tmp_path / "old")
     project.mkdir()
     with pytest.raises(IngestionError):

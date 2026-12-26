@@ -55,6 +55,10 @@ def approve_selection(path: str, token: str) -> None:
         raise IngestionError("Could not approve this selection. Browse again.") from exc
 
 
+def revoke_selection(path: str) -> None:
+    _grant_file(Path(path)).unlink(missing_ok=True)
+
+
 def authorized_local_root(requested: str) -> Path:
     if not worktree_access_supported():
         raise IngestionError("Safe local worktree access is unavailable on this platform.")
