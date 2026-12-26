@@ -86,6 +86,32 @@ Graph and hybrid search retry empty lexical results with a small set of related 
 
 The hosted answer checks now reject a direct claim that a scheduler starts when the only cited operation is removing a job from a list. Recognizing a resource name in a citation still cannot establish that the action occurred.
 
+### Follow-up review (2026-12-27)
+
+- Ask now traces calls from the inspected lines even when the follow-up has no matching keywords. Short follow-ups can include the original question and two recent questions within a shared 240-character budget. The composer shows the text that will be included. Saving a lesson retains that context. Continuing it requires the same snapshot and an empty draft.
+- The call explorer follows up to four levels and twelve resolved call sites on demand. It stays local and marks inferred relationships. Levels show graph distance. Branch order, runtime values, external calls and concurrent execution remain unknown.
+- Comparison practice uses the selected wrong answer to explain a specific mistake. Trying another input requires a fresh, ungraded prediction. Debug exercises ask which input would expose a changed cutoff or string literal. These checks do not execute repository code.
+- Direct claims that reverse recognizable operations such as starting and stopping a scheduler are rejected. This check cannot establish semantic correctness for arbitrary claims.
+
+### Real-project retrieval check
+
+From the API environment, put the API directory on the Python module path and run
+`python ../../benchmarks/humanize_retrieval.py VERSION_ID` against an indexed
+`python-humanize/humanize` snapshot. The local run used commit
+`4816b4628454a575df508c6b4e2eecd6fe47803b`. Each of the 15 questions requires
+both the expected implementation path and symbol. No embedding or chat provider is used.
+
+| Mode | First result before and after | Top five before | Top five after |
+| --- | --- | --- | --- |
+| Keyword | 10/15 | 12/15 | 14/15 |
+| Graph | 10/15 | 13/15 | 15/15 |
+
+Ranking now favors distinctive numeric examples and can pair a highly ranked
+test with a same-language definition based on its name. A name match alone
+does not establish a call. The same questions informed the fixes, so these
+results measure regression coverage. They do not estimate general accuracy,
+answer quality or learning outcomes.
+
 ### Remaining learner study
 
 Recruit consenting beginners and experienced developers. Give each a fresh copy of the booking demo. Ask them to explain the cutoff, locate its source and predict a boundary case before opening the solution. After at least 24 hours, test an unseen booking time and a changed revision. Record time to first supported answer, source inspection, first-attempt correctness, delayed correctness and points of confusion. Report task counts and outcomes separately by experience level. Keep source, prompts and personal notes out of the results. No participant data has been collected.
