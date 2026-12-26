@@ -9,7 +9,14 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
+export type ConnectionCheck = { ok: boolean; at: string };
+export function checkLabel(check?: ConnectionCheck | null) {
+  if (!check) return "Not tested";
+  return `${check.ok ? "Verified" : "Test failed"} · ${new Date(check.at).toLocaleString()}`;
+}
+
 export type ProviderEntry = {
+  last_check?: ConnectionCheck | null;
   id: string;
   name: string;
   description: string;
@@ -41,6 +48,8 @@ type ProvidersResponse = {
   sharing_locked: boolean;
   chatgpt_sharing_locked: boolean;
   providers: ProviderEntry[];
+  embedding_providers?: ProviderEntry[];
+  embedding_sharing?: boolean;
 };
 
 type TestResponse = {
@@ -57,7 +66,6 @@ type Action = "save" | "activate" | "disconnect" | "test" | "disable";
 type ProviderDraft = {
   baseUrl: string;
   chatModel: string;
-  embeddingModel: string;
   sharingOff: boolean;
 };
 
@@ -137,7 +145,9 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
     dialogRef.current?.showModal();
   }, []);
 
-  const providers = query.data?.providers ?? [];
+  const [embedding, setEmbedding] = useState(false);
+  const providers =
+    (embedding ? query.data?.embedding_providers : query.data?.providers) ?? [];
   const initial =
     providers.find((p) => p.active) ??
     providers.find((p) => p.configured) ??
@@ -157,7 +167,9 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
             <p role="status" className="text-xs text-muted sm:text-sm">
               Global source sharing ·{" "}
               <strong className="text-ink">
-                {query.data.source_sharing ? "Enabled" : "Off"}
+                {query.data.source_sharing || query.data.embedding_sharing
+                  ? "Enabled"
+                  : "Off"}
               </strong>
             </p>
           )}
@@ -188,7 +200,40 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       ) : query.data && initial ? (
-        <ProviderEditor data={query.data} initial={initial} />
+        <>
+          {query.data.embedding_providers?.length ? (
+            <div className="grid grid-cols-2 gap-2 px-4 pt-3">
+              {[false, true].map((vectors) => {
+                const active = (
+                  vectors
+                    ? query.data?.embedding_providers
+                    : query.data?.providers
+                )?.find((p) => p.active);
+                return (
+                  <button
+                    type="button"
+                    key={String(vectors)}
+                    disabled={busy}
+                    aria-pressed={embedding === vectors}
+                    className="rounded-lg border border-line px-3 py-2 text-left aria-pressed:border-accent aria-pressed:bg-accent/10"
+                    onClick={() => setEmbedding(vectors)}
+                  >
+                    <strong>{vectors ? "Embeddings" : "Chat"}</strong>
+                    <span className="block text-xs text-muted">
+                      {active?.name ?? "Choose provider"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <ProviderEditor
+            key={String(embedding)}
+            embedding={embedding}
+            data={query.data}
+            initial={initial}
+          />
+        </>
       ) : query.data ? (
         <p role="alert" className="p-5">
           No providers available.
@@ -199,25 +244,34 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
 }
 
 function ProviderEditor({
+  embedding,
   data,
   initial,
 }: {
+  embedding: boolean;
   data: ProvidersResponse;
   initial: ProviderEntry;
 }) {
   const client = useQueryClient();
-  const { providers } = data;
+  const entries = (response: ProvidersResponse) =>
+    embedding ? (response.embedding_providers ?? []) : response.providers;
+  const sharing = (response: ProvidersResponse) =>
+    embedding ? !!response.embedding_sharing : response.source_sharing;
+  const modelFor = (entry: ProviderEntry) =>
+    embedding
+      ? entry.embedding_model || entry.default_embedding_model || ""
+      : entry.chat_model;
+  const providers = entries(data);
   const [selectedId, setSelectedId] = useState(initial.id);
   const drafts = useRef(new Map<string, ProviderDraft>());
   const selected =
     providers.find((entry) => entry.id === selectedId) ?? initial;
   const [baseUrl, setBaseUrl] = useState(initial.base_url);
   const [apiKey, setApiKey] = useState("");
-  const [chatModel, setChatModel] = useState(initial.chat_model);
+  const [chatModel, setChatModel] = useState(modelFor(initial));
   const chatModelRef = useRef<HTMLInputElement>(null);
-  const [embeddingModel, setEmbeddingModel] = useState(initial.embedding_model);
   const [allowSharing, setAllowSharing] = useState(
-    initial.active && data.source_sharing,
+    initial.active && sharing(data),
   );
   const sharingLocked =
     data.sharing_locked ||
@@ -231,8 +285,7 @@ function ProviderEditor({
   ) {
     setSelectedId(entry.id);
     setBaseUrl(draft?.baseUrl ?? entry.base_url);
-    setChatModel(draft?.chatModel ?? entry.chat_model);
-    setEmbeddingModel(draft?.embeddingModel ?? entry.embedding_model);
+    setChatModel(draft?.chatModel ?? modelFor(entry));
     setApiKey("");
     setAllowSharing(
       entry.active &&
@@ -246,15 +299,17 @@ function ProviderEditor({
     mutationKey: providersKey,
     gcTime: 0,
     mutationFn: async (action: Action) => {
-      const path = `/experience/providers/${selected.id}`;
+      const path = (suffix = "") =>
+        `/experience/providers/${selected.id}${suffix}${embedding ? "?role=embedding" : ""}`;
       const connection = {
         base_url: baseUrl.trim() || undefined,
         api_key: apiKey.trim() || undefined,
-        chat_model: chatModel.trim() || undefined,
+        [embedding ? "embedding_model" : "chat_model"]:
+          chatModel.trim() || undefined,
       };
       switch (action) {
         case "test":
-          return api<TestResponse>(`${path}/test`, {
+          return api<TestResponse>(path("/test"), {
             method: "POST",
             body: JSON.stringify(connection),
           });
@@ -267,20 +322,17 @@ function ProviderEditor({
             },
           );
         case "activate":
-          return api<ProvidersResponse>(`${path}/activate`, {
+          return api<ProvidersResponse>(path("/activate"), {
             method: "POST",
             body: JSON.stringify({ enabled: sharingEnabled }),
           });
         case "disconnect":
-          return api<ProvidersResponse>(path, { method: "DELETE" });
+          return api<ProvidersResponse>(path(), { method: "DELETE" });
         case "save":
-          return api<ProvidersResponse>(path, {
+          return api<ProvidersResponse>(path(), {
             method: "POST",
             body: JSON.stringify({
               ...connection,
-              embedding_model: selected.supports_embeddings
-                ? embeddingModel.trim() || undefined
-                : undefined,
               allow_source_sharing: sharingEnabled,
               activate: true,
             }),
@@ -288,25 +340,26 @@ function ProviderEditor({
       }
     },
     onSuccess: (result, action) => {
-      if ("ok" in result) return;
+      if ("ok" in result) {
+        client.invalidateQueries({ queryKey: providersKey });
+        client.invalidateQueries({ queryKey: ["experience-settings"] });
+        return;
+      }
       client.setQueryData(providersKey, result);
       client.invalidateQueries({ queryKey: ["experience-settings"] });
       if (action === "disable") {
         setAllowSharing(false);
         return;
       }
-      const updated = result.providers.find((entry) => entry.id === selectedId);
-      if (updated) loadProfile(updated, result.source_sharing);
+      const updated = entries(result).find((entry) => entry.id === selectedId);
+      if (updated) loadProfile(updated, sharing(result));
     },
   });
   const busy = request.isPending;
   const needsSignIn = selected.auth_kind === "oauth" && !selected.oauth_ready;
   const endpointChanged = baseUrl.trim() !== selected.base_url;
   const edited =
-    endpointChanged ||
-    !!apiKey.trim() ||
-    chatModel !== selected.chat_model ||
-    embeddingModel !== selected.embedding_model;
+    endpointChanged || !!apiKey.trim() || chatModel !== modelFor(selected);
   const keyOptional =
     selected.auth_kind === "optional" || selected.id === "custom";
   const needsFreshKey = endpointChanged && selected.has_api_key;
@@ -336,10 +389,9 @@ function ProviderEditor({
     drafts.current.set(selected.id, {
       baseUrl,
       chatModel,
-      embeddingModel,
       sharingOff: !sharingEnabled,
     });
-    loadProfile(entry, data.source_sharing, drafts.current.get(entry.id));
+    loadProfile(entry, sharing(data), drafts.current.get(entry.id));
     drafts.current.delete(entry.id);
   }
 
@@ -353,7 +405,11 @@ function ProviderEditor({
 
   const modelSuggestions = Array.from(
     new Set([
-      ...(selected?.suggested_models ?? []),
+      ...(embedding
+        ? selected.default_embedding_model
+          ? [selected.default_embedding_model]
+          : []
+        : selected.suggested_models),
       ...(testResult?.models ?? []),
     ]),
   ).slice(0, 12);
@@ -361,7 +417,7 @@ function ProviderEditor({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere] empty:hidden">
-        {data.source_sharing && (
+        {(data.source_sharing || data.embedding_sharing) && (
           <button
             type="button"
             className="action"
@@ -447,6 +503,14 @@ function ProviderEditor({
             <div className="space-y-1">
               <h3 className="text-base font-semibold">{selected.name}</h3>
               <p className="text-sm text-muted">{selected.description}</p>
+              {!testResult && (
+                <p className="text-xs text-muted">
+                  Connection ·{" "}
+                  {edited
+                    ? "Untested changes"
+                    : checkLabel(selected.last_check)}
+                </p>
+              )}
             </div>
 
             {selected.auth_kind === "oauth" && (
@@ -526,13 +590,19 @@ function ProviderEditor({
 
             <div className="space-y-1.5">
               <label className="grid min-w-0 gap-1">
-                <span className="font-medium">Chat Model</span>
+                <span className="font-medium">
+                  {embedding ? "Embedding Model" : "Chat Model"}
+                </span>
                 <input
                   ref={chatModelRef}
                   type="text"
                   value={chatModel}
                   onChange={(event) => setChatModel(event.target.value)}
-                  placeholder={selected.default_chat_model || "model-id"}
+                  placeholder={
+                    (embedding
+                      ? selected.default_embedding_model
+                      : selected.default_chat_model) || "model-id"
+                  }
                   className={`${providerField} font-mono`}
                   required
                 />
@@ -561,30 +631,6 @@ function ProviderEditor({
               )}
             </div>
 
-            {selected.supports_embeddings && (
-              <label className="grid min-w-0 gap-1">
-                <span id="provider-embedding-label" className="font-medium">
-                  Embedding Model (optional)
-                </span>
-                <input
-                  type="text"
-                  aria-labelledby="provider-embedding-label"
-                  value={embeddingModel}
-                  onChange={(event) => setEmbeddingModel(event.target.value)}
-                  placeholder="Leave blank to skip"
-                  aria-describedby="provider-embedding-help"
-                  className={`${providerField} font-mono`}
-                />
-                <span
-                  id="provider-embedding-help"
-                  className="text-[13px] leading-snug text-muted"
-                >
-                  With sharing on, this sends code excerpts to the same endpoint
-                  to search by meaning.
-                </span>
-              </label>
-            )}
-
             <label className="flex items-start gap-2.5 rounded-lg border border-line bg-bg/60 p-3 text-[13px] leading-snug">
               <input
                 type="checkbox"
@@ -596,15 +642,15 @@ function ProviderEditor({
               <span>
                 {sharingLocked
                   ? "Source sharing is disabled by your environment settings."
-                  : "Allow this provider to receive questions and indexed code after you save or activate it. Local projects also need permission in Settings."}
+                  : embedding
+                    ? "Allow this embedding provider to receive indexed code and search queries. Local projects also need permission in Settings."
+                    : "Allow this provider to receive questions and indexed code after you save or activate it. Local projects also need permission in Settings."}
               </span>
             </label>
 
             <p className="text-[13px] leading-snug text-muted">
-              {selected.protocol === "anthropic_messages"
-                ? "Testing sends a short sample prompt and may cost money."
-                : "Testing checks the model list only."}{" "}
-              Tests never send project code.
+              Testing sends a short sample to the selected model and may use
+              paid quota. Tests never send project code.
             </p>
             {request.variables !== "disable" && !request.isIdle && (
               <div ref={feedbackRef} tabIndex={-1}>
@@ -613,9 +659,7 @@ function ProviderEditor({
                     role={testResult.ok ? "status" : "alert"}
                     className="text-sm font-medium"
                   >
-                    {testResult.ok && selected.protocol !== "anthropic_messages"
-                      ? "Model list reached. Generation has not been tested."
-                      : testResult.message}
+                    {testResult.message}
                   </p>
                 )}
 
