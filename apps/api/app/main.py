@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -75,6 +76,15 @@ async def restrict_mutations(request: Request, call_next):
         automatic_generation_allowed.reset(auto_token)
         remote_source_repository.reset(repo_token)
         remote_source_allowed.reset(token)
+
+
+@app.exception_handler(PoolTimeout)
+async def pool_busy(_request: Request, _exc: PoolTimeout) -> JSONResponse:
+    return JSONResponse(
+        {"code": "database_busy", "message": "Database busy. Try again shortly."},
+        status_code=503,
+        headers={"Retry-After": "3"},
+    )
 
 
 @app.exception_handler(HTTPException)
