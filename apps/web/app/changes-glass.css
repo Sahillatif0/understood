@@ -82,8 +82,8 @@
 }
 
 .studio.fg-workspace .fg-code-note[data-side] {
-  border: 1px solid var(--edge);
-  background: var(--glass);
+  border: 1px solid var(--fg-rule);
+  background: var(--solid);
   border-radius: 18px;
   color: var(--ink);
   box-shadow: var(--shadow);
@@ -125,6 +125,7 @@
 }
 .studio .fg-change-layout .fg-evidence {
   top: 20px;
+  background: var(--solid);
 }
 .studio .fg-change-layout .fg-rail-file {
   background: transparent;
