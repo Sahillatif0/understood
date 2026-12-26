@@ -22,6 +22,7 @@ Design constraints:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -117,6 +118,8 @@ class EvidenceBreakdown:
     distinct_assessments_passed: int
     independent_assessment_attempts: int
     independent_assessment_passes: int
+    delayed_recall_attempts: int
+    delayed_recall_passes: int
     distinct_independent_exercises_passed: int
     assisted_assessment_passes: int
     distinct_evidence_paths: int
@@ -177,6 +180,32 @@ def _iso(value: datetime | None) -> str | None:
     return _as_utc(value).isoformat()
 
 
+def _exercise_key(concept_id: str, assessment: Assessment) -> str:
+    """Regeneration and option shuffling do not create a new problem."""
+    spans = [
+        (span.get("path"), span.get("start_line"), span.get("end_line"))
+        for span in assessment.evidence
+        if isinstance(span, dict)
+    ]
+    return json.dumps([concept_id, assessment.category, " ".join(assessment.prompt.split()), spans])
+
+
+def _delayed_recall(attempts: list[ExerciseAttemptRecord], hours: float) -> tuple[int, int]:
+    """Count unassisted retests after a prior unassisted pass and a practice gap."""
+    previous: dict[str, ExerciseAttemptRecord] = {}
+    total = passed = 0
+    for attempt in attempts:
+        prior = previous.get(attempt.exercise_id)
+        previous[attempt.exercise_id] = attempt
+        if prior is None or not prior.correct or prior.hints_used or attempt.hints_used:
+            continue
+        elapsed = _as_utc(attempt.created_at) - _as_utc(prior.created_at)
+        if elapsed.total_seconds() >= hours * 3600:
+            total += 1
+            passed += int(attempt.correct)
+    return total, passed
+
+
 def _best_independent_by_exercise(
     attempts: list[ExerciseAttemptRecord],
 ) -> dict[str, ExerciseAttemptRecord]:
@@ -229,6 +258,7 @@ def evaluate_concept_progress(
     independent_passes = [item for item in assessment_passes if item.hints_used == 0]
     assisted_passes = [item for item in assessment_passes if item.hints_used > 0]
     independent_by_exercise = _best_independent_by_exercise(sorted_assessments)
+    recall_attempts, recall_passes = _delayed_recall(sorted_assessments, policy.min_spacing_hours)
 
     distinct_indep_times = sorted(
         _as_utc(item.created_at) for item in independent_by_exercise.values()
@@ -296,6 +326,8 @@ def evaluate_concept_progress(
         distinct_assessments_passed=len(distinct_assessments_passed),
         independent_assessment_attempts=len(independent_attempts),
         independent_assessment_passes=len(independent_passes),
+        delayed_recall_attempts=recall_attempts,
+        delayed_recall_passes=recall_passes,
         distinct_independent_exercises_passed=len(independent_by_exercise),
         assisted_assessment_passes=len(assisted_passes),
         distinct_evidence_paths=len(evidence_paths),
@@ -477,7 +509,7 @@ def _project_attempts(
         attempts_by_concept[cid].append(
             ExerciseAttemptRecord(
                 attempt_id=str(attempt.id),
-                exercise_id=str(assessment.id),
+                exercise_id=_exercise_key(cid, assessment),
                 created_at=attempt.created_at,
                 correct=outcome.correct,
                 hints_used=attempt.hints_used,

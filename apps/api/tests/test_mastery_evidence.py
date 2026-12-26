@@ -25,6 +25,7 @@ from app.mastery.evidence import (
     ExerciseAttemptRecord,
     MasterySummaryRecord,
     ReflectionEventRecord,
+    _exercise_key,
     concept_progress_for_version,
     evaluate_concept_progress,
 )
@@ -165,6 +166,44 @@ def test_single_independent_pass_is_demonstrated_not_mastered() -> None:
     assert "requires_spacing_hours:0.0/24.0" in report.unmet_mastery_criteria
 
 
+def test_regenerated_exercise_with_reordered_options_has_stable_identity() -> None:
+    evidence = [{"path": "a.py", "start_line": 1, "end_line": 5}]
+    first = Assessment(
+        id=uuid4(),
+        category="predict",
+        prompt="What happens?",
+        evidence=evidence,
+        choices=[{"label": "yes"}, {"label": "no"}],
+    )
+    second = Assessment(
+        id=uuid4(),
+        category="predict",
+        prompt="What  happens?",
+        evidence=evidence,
+        choices=list(reversed(first.choices)),
+    )
+    assert _exercise_key("guards", first) == _exercise_key("guards", second)
+    second.prompt = "Which guard fails?"
+    assert _exercise_key("guards", first) != _exercise_key("guards", second)
+
+
+def test_delayed_recall_excludes_immediate_retries_and_hints() -> None:
+    report = evaluate_concept_progress(
+        concept_id="guards",
+        concept_name="Guards",
+        indexed_in_version=True,
+        assessment_attempts=[
+            _attempt("a1", "ex1", 0, correct=True, hints_used=0),
+            _attempt("a2", "ex1", 24, correct=False, hints_used=0),
+            _attempt("a3", "ex1", 25, correct=True, hints_used=0),
+            _attempt("a4", "ex1", 50, correct=True, hints_used=1),
+            _attempt("a5", "ex1", 75, correct=True, hints_used=0),
+        ],
+    )
+    assert report.evidence.delayed_recall_attempts == 1
+    assert report.evidence.delayed_recall_passes == 0
+
+
 def test_repeating_same_exercise_spaced_apart_is_not_mastered() -> None:
     report = evaluate_concept_progress(
         concept_id="closures",
@@ -182,6 +221,8 @@ def test_repeating_same_exercise_spaced_apart_is_not_mastered() -> None:
     assert report.state == "demonstrated"
     assert report.mastery_supported is False
     assert report.evidence.distinct_independent_exercises_passed == 1
+    assert report.evidence.delayed_recall_attempts == 1
+    assert report.evidence.delayed_recall_passes == 1
     assert "requires_distinct_exercises:1/2" in report.unmet_mastery_criteria
 
 
