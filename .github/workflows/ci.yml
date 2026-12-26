@@ -96,31 +96,47 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: uv sync --locked && uv run --locked alembic upgrade head
-        working-directory: apps/api
-      - run: npm ci && npm run build
-        working-directory: apps/web
-      - name: Run offline benchmarks
-        run: uv run --locked pytest ../../benchmarks
-        working-directory: apps/api
+      - name: Extract the committed release outside the checkout
+        run: |
+          python scripts/package_release.py
+          (cd artifacts && sha256sum --check understood-local.zip.sha256)
+          unzip -q artifacts/understood-local.zip -d "$RUNNER_TEMP"
       - run: |
           python -m pip install playwright==1.62.0
           python -m playwright install --with-deps chromium
-      - name: Verify the booking demo and offline workspace flows
-        timeout-minutes: 8
+      - name: Build and verify the packaged booking demo and offline workspace flows
+        timeout-minutes: 20
+        env:
+          UNDERSTOOD_DATABASE_URL: postgresql+psycopg://understood:understood_local@127.0.0.1:5432/understood
         run: |
-          (cd apps/api && exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000) > api.log 2>&1 &
-          api=$!
-          (cd apps/api && exec .venv/bin/python -m app.ingestion.worker) > worker.log 2>&1 &
-          worker=$!
-          (cd apps/web && exec ./node_modules/.bin/next start --hostname 127.0.0.1) > web.log 2>&1 &
-          web=$!
-          trap 'kill "$api" "$worker" "$web" 2>/dev/null || true' EXIT
+          log="$RUNNER_TEMP/launch.log"
+          (cd "$RUNNER_TEMP/understood" && exec python launch.py --external-db) > "$log" 2>&1 &
+          launcher=$!
+          cleanup() {
+            status=$?
+            kill "$launcher" 2>/dev/null || status=1
+            wait "$launcher" || [ "$?" -eq 130 ] || status=1
+            if [ "$status" -ne 0 ]; then tail -n 40 "$log"; fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          deadline=$((SECONDS + 720))
+          until grep -q '^Understood ready at ' "$log"; do
+            kill -0 "$launcher" || exit 1
+            if (( SECONDS >= deadline )); then exit 1; fi
+            sleep 2
+          done
           curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/readyz
           curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ -o /dev/null
-          python apps/web/tests/beta_demo_browser.py || { cat api.log worker.log web.log; exit 1; }
+          python apps/web/tests/beta_demo_browser.py
           python apps/web/tests/ask_entry_browser.py
           python apps/web/tests/workspace_navigation_browser.py
           python apps/web/tests/ask_learn_browser.py
           python apps/web/tests/behavior_watch_browser.py
           python apps/web/tests/provider_settings_browser.py
+      - name: Run offline benchmarks with the release dependencies
+        working-directory: apps/api
+        run: |
+          ln -s "$RUNNER_TEMP/understood/apps/web/node_modules" ../web/node_modules
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/understood/apps/api/.venv"
+          uv run --locked pytest ../../benchmarks
