@@ -936,9 +936,10 @@ export function CodebaseQA({
                 !event.nativeEvent.isComposing
               ) {
                 event.preventDefault();
-                if (!pending && input.trim()) event.currentTarget.form?.requestSubmit();
+                if (!pending && input.trim())
+                  event.currentTarget.form?.requestSubmit();
               }
-            }
+            }}
             maxLength={800}
             value={input}
             onChange={(event) => edit(event.target.value)}
