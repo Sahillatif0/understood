@@ -29,6 +29,7 @@ from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
+from app.retrieval.screen_evidence import screen_evidence
 from app.retrieval.search import SearchMode, SearchResult, cited_calls, search
 from app.retrieval.teaching_images import ImageRequest, lesson_image
 from app.retrieval.teaching_visual import DIRECTOR
@@ -209,6 +210,18 @@ def ask_source(
         results = cover_question_parts(results, per_part)
         diagnostics["question_parts"] = len(parts)
     if matched_symbol is None:
+        screen = screen_evidence(
+            db,
+            version_id,
+            request.question,
+            language=request.language,
+            path_prefix=request.path_prefix,
+        )
+        if screen:
+            diagnostics["screen_anchors"] = [
+                {"path": item.path, "start_line": item.start_line} for item in screen
+            ]
+            results = [*screen, *results]
         anchors = option_evidence(
             db,
             version_id,
