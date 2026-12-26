@@ -177,6 +177,8 @@ def history(repository_id: UUID, version_id: UUID, db: Database) -> History:
                 raise fail(
                     409, "history_unavailable", "Local repository path is no longer available."
                 )
+            if version.commit_sha == "0" * 40:
+                return History(revisions=[])
             return _local_history(repo.local_path, version.commit_sha)
         return _remote(repo, lambda slug: _history(slug, version.commit_sha))
 

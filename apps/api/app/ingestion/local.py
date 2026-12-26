@@ -11,7 +11,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
-from app.ingestion.discovery import candidate, discover, validate_path
+from app.ingestion.discovery import _is_excluded_dir, candidate, discover, validate_path
 from app.ingestion.models import (
     DEFAULT_LIMITS,
     Deadline,
@@ -117,33 +117,9 @@ def _open_root(directory: Path) -> int | Path:
         raise IngestionError("Could not safely open the selected repository.") from exc
 
 
-def load_worktree_snapshot(
-    repository: Path, *, limits: Limits = DEFAULT_LIMITS, expected_root: Path | None = None
-) -> WorkingTreeSnapshot:
-    """Capture eligible files from an explicitly selected Git worktree without executing it."""
-    if not worktree_access_supported():
-        raise IngestionError("Safe local worktree access is unavailable on this platform.")
-    deadline = Deadline(limits.timeout_seconds)
-    directory = repository.resolve(strict=True)
-    if expected_root is not None and directory != expected_root:
-        raise IngestionError("The local repository no longer matches its authorized path.")
-    if not directory.is_dir():
-        raise IngestionError("The selected repository path is not a directory.")
-    root = _git(directory, deadline, "rev-parse", "--show-toplevel")
-    directory = Path(root.decode("utf-8").rstrip("\r\n")).resolve(strict=True)
-    if expected_root is not None and directory != expected_root:
-        raise IngestionError("The selected directory is not the authorized Git root.")
-    head = _git(directory, deadline, "rev-parse", "--verify", "HEAD^{commit}").strip()
-    if not SHA_PATTERN.fullmatch(head):
-        raise IngestionError("Local ingestion currently requires a SHA-1 Git repository.")
-    ref = _git(directory, deadline, "rev-parse", "--abbrev-ref", "HEAD").decode().strip()
-    branch = None if ref == "HEAD" else ref
-    listing = _git(
-        directory, deadline, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
-    )
-    if listing.count(b"\0") > limits.max_entries:
-        raise IngestionError("Repository exceeds the Git tree entry limit.")
+def _capture_files(directory, listing, limits, deadline, excluded):
     entries = []
+    paths = set()
     total = 0
     root_fd = _open_root(directory)
     try:
@@ -154,6 +130,7 @@ def load_worktree_snapshot(
             except UnicodeDecodeError:
                 continue
             validate_path(path)
+            paths.add(path)
             if not candidate(path, 0, limits):
                 continue
             data = _read_anchored(root_fd, path, limits.max_file_bytes)
@@ -167,6 +144,99 @@ def load_worktree_snapshot(
         if isinstance(root_fd, int):
             os.close(root_fd)
     files = discover(entries, limits, deadline)
+    if excluded is not None:
+        excluded.extend(sorted(paths - {file.path for file in files}))
+    return files
+
+
+def _folder_listing(directory, limits, deadline, excluded):
+    pending = [directory]
+    paths = bytearray()
+    count = 0
+    while pending:
+        parent = pending.pop()
+        with os.scandir(parent) as entries:
+            for item in entries:
+                deadline.remaining()
+                count += 1
+                if count > limits.max_entries:
+                    raise IngestionError("Folder exceeds the entry limit.")
+                path = Path(item.path)
+                relative = path.relative_to(directory).as_posix()
+                validate_path(relative)
+                if not item.is_symlink() and not path.is_junction():
+                    if item.is_file(follow_symlinks=False):
+                        paths.extend(relative.encode() + b"\0")
+                        continue
+                    if (
+                        item.is_dir(follow_symlinks=False)
+                        and not _is_excluded_dir(relative.lower().split("/"))
+                        and not (path / ".git").exists()
+                    ):
+                        pending.append(path)
+                        continue
+                if excluded is not None:
+                    excluded.append(relative)
+    return bytes(paths)
+
+
+def _folder_snapshot(directory, listing, limits, deadline, excluded):
+    files = _capture_files(directory, listing, limits, deadline, excluded)
+    key = sha256(os.path.normcase(str(directory)).encode()).hexdigest()
+    identity = [(file.path, file.content_hash) for file in files]
+    digest = sha256(json.dumps(["folder", identity]).encode()).hexdigest()
+    # The null Git object ID distinguishes folder snapshots from real commits.
+    return WorkingTreeSnapshot(
+        f"local:{key}", directory.name, str(directory), None, "0" * 40, digest, files, ()
+    )
+
+
+def load_worktree_snapshot(
+    repository: Path,
+    *,
+    limits: Limits = DEFAULT_LIMITS,
+    expected_root: Path | None = None,
+    excluded: list[str] | None = None,
+) -> WorkingTreeSnapshot:
+    """Capture eligible files from an explicitly selected project without executing it."""
+    if not worktree_access_supported():
+        raise IngestionError("Safe local worktree access is unavailable on this platform.")
+    deadline = Deadline(limits.timeout_seconds)
+    directory = repository.resolve(strict=True)
+    if expected_root is not None and directory != expected_root:
+        raise IngestionError("The local repository no longer matches its authorized path.")
+    if not directory.is_dir():
+        raise IngestionError("The selected repository path is not a directory.")
+    if not (directory / ".git").exists():
+        if any((parent / ".git").exists() for parent in directory.parents):
+            raise IngestionError("Choose the project?s top-level Git folder.")
+        listing = _folder_listing(directory, limits, deadline, excluded)
+        return _folder_snapshot(directory, listing, limits, deadline, excluded)
+    root = _git(directory, deadline, "rev-parse", "--show-toplevel")
+    directory = Path(root.decode("utf-8").rstrip("\r\n")).resolve(strict=True)
+    if expected_root is not None and directory != expected_root:
+        raise IngestionError("The selected directory is not the authorized Git root.")
+    listing = _git(
+        directory, deadline, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
+    )
+    if listing.count(b"\0") > limits.max_entries:
+        raise IngestionError("Repository exceeds the Git tree entry limit.")
+    head = _git(
+        directory,
+        deadline,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "HEAD^{commit}",
+        permitted_exit_codes=(0, 1),
+    ).strip()
+    if not head:
+        return _folder_snapshot(directory, listing, limits, deadline, excluded)
+    if not SHA_PATTERN.fullmatch(head):
+        raise IngestionError("Local ingestion currently requires a SHA-1 Git repository.")
+    ref = _git(directory, deadline, "rev-parse", "--abbrev-ref", "HEAD").decode().strip()
+    branch = None if ref == "HEAD" else ref
+    files = _capture_files(directory, listing, limits, deadline, excluded)
     captured_paths = {file.path for file in files}
     raw_status = _git(
         directory, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all"
