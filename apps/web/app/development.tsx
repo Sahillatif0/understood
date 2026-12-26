@@ -363,7 +363,6 @@ export function DevelopmentBrief({
       {detailed ? (
         <>
           <div className="fg-change-intro">
-            <p className="fg-kicker">Changes</p>
             <h1 tabIndex={-1}>{headline}</h1>
             {lesson && (
               <>
@@ -392,7 +391,7 @@ export function DevelopmentBrief({
                   leadBehavior?.after ||
                   (lead
                     ? metadata(lead)
-                    : "Inspect implementation changes between indexed snapshots.")}
+                    : "Compare two revisions to see what changed in the code.")}
               </p>
             )}
           </div>
@@ -459,8 +458,10 @@ export function DevelopmentBrief({
       {data?.state === "first_use" && !openDemoRules && (
         <div className="space-y-3">
           <p>
-            Only one snapshot is indexed so far. Choose a previous commit below
-            to index and compare against your current snapshot.
+            Only one revision is indexed so far.{" "}
+            {detailed
+              ? "Choose an earlier commit below to compare it with this revision."
+              : "Open Changes to index an earlier commit."}
           </p>
           {detailed && (
             <FirstUseCommitHistory
