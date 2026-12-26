@@ -866,7 +866,9 @@ function Explorer() {
             {(repository.source_kind === "local" ||
               (snapshots.data?.length ?? 0) > 1) && (
               <details className="fg-worktree text-sm text-muted space-y-2">
-                <summary title={version ? revisionLabel(version, true) : undefined}>
+                <summary
+                  title={version ? revisionLabel(version, true) : undefined}
+                >
                   {version && version.id !== latestVersion?.id
                     ? "Earlier revision"
                     : "Latest revision"}{" "}
