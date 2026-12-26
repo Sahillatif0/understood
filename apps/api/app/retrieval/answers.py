@@ -632,6 +632,10 @@ def answer_question(
             generation_error = str(exc)
             diagnostics["stream"] = exc.diagnostics or getattr(generator, "last_diagnostics", None)
             diagnostics["provider_error"] = {"status": exc.status, "code": exc.code}
+            if exc.retry_after_seconds is not None:
+                diagnostics["provider_error"]["retry_after_seconds"] = exc.retry_after_seconds
+            if exc.code == "hosted_cooldown":
+                diagnostics["generation_attempts"] = 0
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "provider_failed"
         except ValueError as exc:
