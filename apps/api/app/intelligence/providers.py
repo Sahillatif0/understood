@@ -178,6 +178,7 @@ class OpenAICompatible:
         self.request_deadline: float | None = None
         self.last_usage: dict | None = None
         self.last_finish_reason: str | None = None
+        self.max_retries = MAX_TRANSIENT_RETRIES
         self.last_retry_count: int = 0
         self._client: httpx.Client | None = None
 
@@ -211,7 +212,7 @@ class OpenAICompatible:
             headers["Authorization"] = f"Bearer {settings.model_api_key.get_secret_value()}"
         endpoint = str(settings.model_base_url).rstrip("/") + "/" + path
         self.last_retry_count = 0
-        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+        for attempt in range(self.max_retries + 1):
             remaining = (
                 45.0 if self.request_deadline is None else self.request_deadline - monotonic()
             )
@@ -247,7 +248,7 @@ class OpenAICompatible:
                             body.extend(response.content[: 4 * 1024 * 1024])
                         if (
                             response.status_code in TRANSIENT_STATUSES
-                            and attempt < MAX_TRANSIENT_RETRIES
+                            and attempt < self.max_retries
                         ):
                             delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
                             if self.request_deadline is None or (
@@ -269,7 +270,7 @@ class OpenAICompatible:
                 output = json.loads(body)
                 break
             except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
-                if attempt < MAX_TRANSIENT_RETRIES:
+                if attempt < self.max_retries:
                     delay = min(2.0, 0.25 * (2**attempt) + random.uniform(0.0, 0.1))
                     if self.request_deadline is None or (
                         monotonic() + delay < self.request_deadline - 1.0

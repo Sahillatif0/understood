@@ -286,6 +286,7 @@ def answer_question(
             diagnostics.get("question_parts")
             or diagnostics.get("cli_anchors")
             or diagnostics.get("screen_anchors")
+            or diagnostics.get("hosted_free")
         )
         if short_references:
             instructions += (

@@ -27,6 +27,7 @@ from app.repositories.routes import get_version
 from app.retrieval.answers import SYSTEM, Answer, answer_question
 from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
+from app.retrieval.hosted_ask import INSTRUCTIONS, HostedAsk
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
 from app.retrieval.screen_evidence import screen_evidence
@@ -59,6 +60,7 @@ class QuestionRequest(Filters):
     preferred_line: int | None = Field(default=None, ge=1, le=1_000_000_000)
     director: bool = False
     local_only: bool = False
+    hosted_free: bool = False
     prediction_pilot: bool = False
     depth: Literal["simple", "detailed", "technical"] | None = None
 
@@ -188,7 +190,9 @@ def ask_source(
         preferred_path=request.preferred_path,
         preferred_line=request.preferred_line,
         mode="graph",
-        embedder=None if request.local_only or request.director else configured_embedder(),
+        embedder=None
+        if request.hosted_free or request.local_only or request.director
+        else configured_embedder(),
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
@@ -279,6 +283,8 @@ def ask_source(
             )
     if request.local_only:
         diagnostics["local_only"] = True
+    if request.hosted_free and not request.local_only:
+        diagnostics["hosted_free"] = True
     provider_identity = (
         ("local", "source", "")
         if request.local_only
@@ -292,8 +298,7 @@ def ask_source(
                 str(version_id),
                 question,
                 request.model_dump(mode="json"),
-                SYSTEM
-                + DIRECTOR
+                (INSTRUCTIONS if request.hosted_free else SYSTEM + DIRECTOR)
                 + (COMPARISON_GUIDANCE if parts else "")
                 + ("cli-labels-v1" if diagnostics.get("cli_anchors") else ""),
                 Answer.model_json_schema(),
@@ -314,10 +319,13 @@ def ask_source(
         answer.diagnostics = {**diagnostics, "cache": "hit", "generation_attempts": 0}
     else:
         extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
+        generator = None if request.local_only else configured_v3_generator()
+        if request.hosted_free and not request.local_only:
+            generator = HostedAsk(generator)
         answer = answer_question(
             question,
             results,
-            None if request.local_only else configured_v3_generator(),
+            generator,
             diagnostics=diagnostics,
             version_id=version_id,
             director=request.director,
