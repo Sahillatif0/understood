@@ -28,16 +28,17 @@
 
 .studio.fg-workspace[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #f6f5fd;
-  --quiet: #c5c1d5;
-  --violet: #cab5ff;
-  --wash: #42365c;
-  --solid: #302e40;
-  --edge: #ffffff21;
-  --fg-rule: #b9b1d33b;
-  --glass: linear-gradient(145deg, #3f3a54db, #292739ba);
-  --shadow: 0 12px 28px #0a061f26;
-  --fg-paper: #242332;
+  --ink: #edf2f8;
+  --quiet: #a9b6c6;
+  --violet: #87c9ff;
+  --wash: #1c3850;
+  --solid: #222c38;
+  --edge: #2b3542;
+  --fg-rule: #3b4858;
+  --glass: #181f28;
+  --shadow: 0 2px 5px #0002;
+  --fg-paper: #10151c;
+  --fg-code: #0c1117;
   --color-warn: #ffc690;
 }
 
