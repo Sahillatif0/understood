@@ -426,6 +426,10 @@
     align-items: stretch;
     gap: 10px;
   }
+  .studio .watch-toolbar-actions > .action {
+    flex: none;
+    min-height: 44px;
+  }
   .studio .watch-status {
     align-self: flex-start;
   }
