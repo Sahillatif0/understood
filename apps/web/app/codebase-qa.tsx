@@ -38,6 +38,8 @@ type AnswerResponse = {
   insufficient_evidence: boolean;
   evidence_status?: "sufficient" | "partial" | "insufficient" | "unverified";
   diagnostics?: {
+    local_only?: boolean;
+    provider_error?: { status?: number; code?: string };
     semantic_coverage?: { indexed: number; total: number } | null;
     call_links?: {
       from_path: string;
@@ -126,8 +128,31 @@ export function readLessons(repoId: string): SavedLesson[] {
   return items;
 }
 
+function providerNotice(response: AnswerResponse) {
+  const error = response.generation_error;
+  if (!error) return null;
+  const status = response.diagnostics?.provider_error?.status;
+  if (status === 429)
+    return "The provider reached a usage limit. Try again later or use local search.";
+  if (status === 402)
+    return "The provider requires payment. Local search is free.";
+  if (status === 401 || status === 403)
+    return "Check the chat provider credentials and model access in Settings.";
+  if (error.includes("source sharing"))
+    return "Using local search. Check the chat provider and project sharing in Settings to enable AI.";
+  if (
+    status === 400 ||
+    status === 422 ||
+    /JSON|format|citations|truncated/i.test(error)
+  )
+    return "The chat model could not produce a verified answer. Try another model or use local search.";
+  return error;
+}
+
 function AnswerEvidence({ response }: { response: AnswerResponse }) {
   const coverage = response.diagnostics?.semantic_coverage;
+  if (response.mode === "extractive" && response.citations.length > 0)
+    return null;
   const insufficient =
     response.insufficient_evidence ||
     response.evidence_status === "insufficient";
@@ -141,10 +166,8 @@ function AnswerEvidence({ response }: { response: AnswerResponse }) {
     <div className="space-y-1 border-l-2 border-line pl-3 text-sm text-muted">
       {insufficient ? (
         <p>
-          <strong>More evidence needed.</strong>{" "}
-          {response.mode === "extractive" && response.citations.length > 0
-            ? "These matches may help, but they don’t confirm an answer. Select a source line to check the code."
-            : "Try naming a file, function or route. If you searched one file, try searching the entire project."}
+          <strong>More evidence needed.</strong> Try naming a file, function or
+          route, or search the entire project.
         </p>
       ) : partial ? (
         <p>
@@ -387,6 +410,13 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
+  const [localOnly, setLocalOnly] = useState(() => {
+    try {
+      return localStorage.getItem("understood.ask.localOnly") === "true";
+    } catch {
+      return false;
+    }
+  });
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
   const sessionKey = [base, "qa-session"];
@@ -536,6 +566,17 @@ export function CodebaseQA({
     return (
       <div className={styles.pair}>
         <div className="min-w-0 space-y-3">
+          {matchesOnly && (
+            <pre className="whitespace-pre-wrap rounded-lg bg-bg p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">
+              <code>
+                {citations[0].text
+                  .split("\n")
+                  .slice(0, 8)
+                  .join("\n")
+                  .slice(0, 600)}
+              </code>
+            </pre>
+          )}
           {matchesOnly ? (
             <details className="text-sm">
               <summary>View search details</summary>
@@ -697,6 +738,7 @@ export function CodebaseQA({
         body: JSON.stringify({
           question,
           director: true,
+          ...(localOnly ? { local_only: true } : {}),
           depth,
           ...buildQuestionScopePayload(source, mode),
         }),
@@ -988,26 +1030,46 @@ export function CodebaseQA({
             {pending ? "Searching source…" : "Ask"}
           </button>
           <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
-            <DepthSelect
-              label="Next answer"
-              value={depth}
-              change={(value) =>
-                client.setQueryData<Session>(
-                  sessionKey,
-                  (prev = emptySession) => ({
-                    ...prev,
-                    depth: value,
-                  }),
-                )
-              }
-            />
-            <span className="text-xs text-muted">
-              {depth === "simple"
-                ? "Start with the main idea in plain language."
-                : depth === "detailed"
-                  ? "Follow the steps and decisions."
-                  : "Focus on implementation details and edge cases."}
-            </span>
+            <label className="fg-teaching-depth">
+              <span className="sr-only">Answer source</span>
+              <select
+                className="action"
+                value={localOnly ? "local" : "auto"}
+                disabled={pending}
+                onChange={(event) => {
+                  const local = event.target.value === "local";
+                  setLocalOnly(local);
+                  try {
+                    localStorage.setItem(
+                      "understood.ask.localOnly",
+                      String(local),
+                    );
+                  } catch {
+                    // Keep the selection for this view if storage is unavailable.
+                  }
+                }}
+              >
+                <option value="auto">AI when available</option>
+                <option value="local">Local search (free)</option>
+              </select>
+            </label>
+            {localOnly ? (
+              <span className="text-xs text-muted">No provider requests</span>
+            ) : (
+              <DepthSelect
+                label="Next answer"
+                value={depth}
+                change={(value) =>
+                  client.setQueryData<Session>(
+                    sessionKey,
+                    (prev = emptySession) => ({
+                      ...prev,
+                      depth: value,
+                    }),
+                  )
+                }
+              />
+            )}
           </div>
           {sourceAvailable && activeSource && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -1117,7 +1179,7 @@ export function CodebaseQA({
                 </div>
                 {turn.response.generation_error && (
                   <p className="text-xs text-muted">
-                    {turn.response.generation_error}
+                    {providerNotice(turn.response)}
                   </p>
                 )}
                 {renderAnswer(turn, "ask", version)}
