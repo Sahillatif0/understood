@@ -1,10 +1,13 @@
 """Offline regression tests for provider destination, consent and credential handling."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from time import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from filelock import FileLock
 
 from app.experience import provider_routes
 from app.intelligence import chatgpt, provider_store
@@ -71,6 +74,59 @@ def test_inactive_save_cannot_retarget_an_active_connection_with_consent(client)
         url, json={"base_url": "https://example.com", "api_key": "second", "activate": False}
     )
     assert not result.json()["source_sharing"]
+
+
+def test_concurrent_profile_edit_cannot_restore_revoked_consent(client, monkeypatch):
+    assert client.post(ROOT + "/ollama", json={"allow_source_sharing": True}).is_success
+    ready, resume = Event(), Event()
+    save = provider_routes.save_provider_store
+    acquire = FileLock.acquire
+
+    def pause_edit(store):
+        if "custom" in store["profiles"] and store["allow_source_sharing"]:
+            ready.set()
+            assert resume.wait(10)
+        save(store)
+
+    def signal_lock_attempt(lock, *args, **kwargs):
+        resume.set()
+        return acquire(lock, *args, **kwargs)
+
+    monkeypatch.setattr(provider_routes, "save_provider_store", pause_edit)
+    profile = {"base_url": "https://one.example/v1", "chat_model": "m", "activate": False}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        edit = pool.submit(client.post, ROOT + "/custom", json=profile)
+        try:
+            assert ready.wait(10)
+            # A serialized writer must let the edit finish before it can read the store.
+            monkeypatch.setattr(FileLock, "acquire", signal_lock_attempt)
+            assert client.post(ROOT + "/source-sharing", json={"enabled": False}).is_success
+        finally:
+            resume.set()  # Unlocked writers would finish revoking before the stale edit.
+        assert edit.result().is_success
+    saved = provider_store.load_provider_store()
+    assert saved["allow_source_sharing"] is False
+    assert set(saved["profiles"]) == {"ollama", "custom"}
+
+
+def test_busy_store_rejects_mutations_without_changing_profiles(client, monkeypatch):
+    assert client.post(ROOT + "/ollama", json={}).is_success
+    before = provider_store._store_path().read_bytes()
+    contender = provider_store.provider_store_lock()
+    contender.timeout = 0
+    monkeypatch.setattr(provider_routes, "provider_store_lock", lambda: contender)
+    with provider_store.provider_store_lock():
+        responses = [
+            client.post(ROOT + "/source-sharing", json={"enabled": True}),
+            client.post(ROOT + "/ollama", json={"chat_model": "changed"}),
+            client.post(ROOT + "/ollama/activate", json={"enabled": True}),
+            client.delete(ROOT + "/ollama"),
+        ]
+        assert client.get(ROOT).is_success
+    for response in responses:
+        assert response.status_code == 503
+        assert response.json()["code"] == "provider_store_busy"
+    assert provider_store._store_path().read_bytes() == before
 
 
 @pytest.mark.parametrize(

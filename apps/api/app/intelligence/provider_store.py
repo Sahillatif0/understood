@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from filelock import FileLock
 from pydantic import HttpUrl, SecretStr, TypeAdapter, ValidationError
 
 from app.intelligence.chatgpt import _dpapi
@@ -231,6 +232,11 @@ def _storage_dir() -> Path:
 
 def _store_path() -> Path:
     return _storage_dir() / "config.json"
+
+
+def provider_store_lock() -> FileLock:
+    """Lock a stable sibling because saving atomically replaces the config file."""
+    return FileLock(str(_store_path()) + ".lock", timeout=5)
 
 
 def _empty_store() -> dict[str, Any]:

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
 from fastapi import APIRouter
+from filelock import Timeout
 from pydantic import BaseModel, Field
 
 from app.core.http import fail
@@ -15,6 +18,7 @@ from app.intelligence.provider_store import (
     get_provider_spec,
     list_providers,
     load_provider_store,
+    provider_store_lock,
     save_provider_store,
     validate_endpoint_url,
 )
@@ -34,6 +38,18 @@ class ProviderConnectBody(BaseModel):
 
 class SourceSharingBody(BaseModel):
     enabled: bool
+
+
+@contextmanager
+def _provider_write() -> Iterator[None]:
+    """Serialize each read-modify-write across API workers, including consent changes."""
+    try:
+        with provider_store_lock():
+            yield
+    except Timeout as exc:
+        raise fail(503, "provider_store_busy", "Provider settings are busy. Try again.") from exc
+    except (OSError, KeyError, ProviderUnavailable) as exc:
+        raise fail(503, "provider_store_unavailable", "Cannot access provider settings.") from exc
 
 
 def _load_store() -> dict[str, Any]:
@@ -75,6 +91,7 @@ def get_providers() -> dict[str, Any]:
 
 
 @router.post("/source-sharing")
+@_provider_write()
 def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
     store = _load_store()
     store["allow_source_sharing"] = body.enabled
@@ -82,6 +99,7 @@ def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
 
 
 @router.post("/{provider_id}")
+@_provider_write()
 def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
@@ -136,6 +154,7 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
 
 
 @router.post("/{provider_id}/activate")
+@_provider_write()
 def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
@@ -163,6 +182,7 @@ def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -
 
 
 @router.delete("/{provider_id}")
+@_provider_write()
 def disconnect_provider(provider_id: str) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
