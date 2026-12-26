@@ -124,7 +124,7 @@ body:has(.studio[data-theme="dark"]) {
   accent-color: var(--violet);
   color: var(--ink);
 }
-.studio[data-theme="dark"] :where(input, textarea, select) {
+.studio:where([data-theme="dark"]) :is(input, textarea, select) {
   background-color: var(--solid);
 }
 .studio option {
