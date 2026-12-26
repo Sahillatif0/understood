@@ -86,11 +86,21 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialogRef}
       aria-label="Connect AI provider"
-      className="m-auto max-h-[92dvh] w-[min(94vw,820px)] overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45"
+      className="m-auto max-h-[94dvh] w-[min(96vw,860px)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45 [scrollbar-width:thin]"
       onClose={onClose}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-4 py-3">
-        <h2 className="text-base font-semibold">AI providers</h2>
+        <div className="min-w-0 sm:flex sm:items-baseline sm:gap-4">
+          <h2 className="text-lg font-semibold">AI providers</h2>
+          {query.data && !query.error && (
+            <p role="status" className="text-xs text-muted sm:text-sm">
+              Global source sharing ·{" "}
+              <strong className="text-ink">
+                {query.data.source_sharing ? "Enabled" : "Off"}
+              </strong>
+            </p>
+          )}
+        </div>
         <button
           type="button"
           className="action"
@@ -289,10 +299,7 @@ function ProviderEditor({
 
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere]">
-        <p role="status">
-          Global source sharing · {data.source_sharing ? "Enabled" : "Off"}
-        </p>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 [overflow-wrap:anywhere] empty:hidden">
         {data.source_sharing && (
           <button
             type="button"
@@ -331,7 +338,7 @@ function ProviderEditor({
         </label>
         <nav
           aria-label="Supported AI providers"
-          className="hidden space-y-1 border-r border-line p-3 md:block"
+          className="hidden space-y-1 border-r border-line bg-bg/50 p-3 md:block"
         >
           {providers.map((entry) => {
             const isSelected = entry.id === selected.id;
@@ -342,9 +349,9 @@ function ProviderEditor({
                 disabled={busy}
                 onClick={() => selectProvider(entry)}
                 aria-current={isSelected ? "true" : undefined}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                   isSelected
-                    ? "border-accent bg-bg font-medium"
+                    ? "border-accent bg-accent/10 font-semibold"
                     : "border-transparent hover:border-line hover:bg-bg/60"
                 }`}
               >
@@ -360,10 +367,6 @@ function ProviderEditor({
                     <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
                       Saved
                     </span>
-                  ) : entry.local ? (
-                    <span className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted">
-                      Local
-                    </span>
                   ) : null}
                 </span>
               </button>
@@ -372,7 +375,7 @@ function ProviderEditor({
         </nav>
 
         <form
-          className="min-w-0 p-4 [overflow-wrap:anywhere] [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_button]:min-h-10"
+          className="min-w-0 p-4 [overflow-wrap:anywhere] md:px-5 [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_button]:min-h-10"
           onChange={() => request.reset()}
           onSubmit={(event) => {
             event.preventDefault();
@@ -382,7 +385,7 @@ function ProviderEditor({
           <fieldset disabled={busy} className="min-w-0 space-y-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">{selected.name}</h3>
+                <h3 className="text-base font-semibold">{selected.name}</h3>
                 {selected.key_url && (
                   <a
                     href={selected.key_url}
