@@ -129,6 +129,8 @@ def test_citation_placement_varies_by_free_model(monkeypatch, reply):
         ("return save();", "It calls `save()`", "schema_valid"),
         ("return save();", "It is in `other.ts`", "claim_conflict"),
         ("return save();", "It is in `booking.ts`", "schema_valid"),
+        ("return jobs.pop(0);", "Starts a scheduler.", "claim_conflict"),
+        ("startScheduler();", "Starts a scheduler.", "schema_valid"),
     ],
 )
 def test_cited_fact_holdout(monkeypatch, code, claim, expected):
