@@ -8,17 +8,26 @@ from app.intelligence.navigation_observations import MAX_OBJECTS, SKIP, _literal
 from app.intelligence.screen_walkthrough import parse_screen
 
 
-def jsx_links(path: str, source: str) -> list[dict]:
-    if "react-router-dom" not in source or SKIP.search(path):
+def jsx_links(path: str, source: str, *, include_next: bool = False) -> list[dict]:
+    if SKIP.search(path) or (
+        "react-router-dom" not in source and not (include_next and "next/link" in source)
+    ):
         return []
     root = parse_screen(path, source)
     if root is None:
         return []
-    tags = set()
+    tags = {}
     for entry in root.named_children:
         if entry.type != "import_statement" or any(c.type == "type" for c in entry.children):
             continue
-        if _literal(entry.child_by_field_name("source")) != "react-router-dom":
+        module = _literal(entry.child_by_field_name("source"))
+        if include_next and module == "next/link":
+            for clause in entry.named_children:
+                if clause.type == "import_clause" and clause.named_children:
+                    binding = clause.named_children[0]
+                    if binding.type == "identifier":
+                        tags[_text(binding)] = "href"
+        if module != "react-router-dom":
             continue
         for node in walk(entry):
             if (
@@ -26,10 +35,10 @@ def jsx_links(path: str, source: str) -> list[dict]:
                 and not any(c.type == "type" for c in node.children)
                 and _text(node.child_by_field_name("name")) in {"Link", "NavLink"}
             ):
-                tags.add(
+                tags[
                     _text(node.child_by_field_name("alias") or node.child_by_field_name("name"))
-                )
-    tags = {tag for tag in tags if _name_only(root, tag)}
+                ] = "to"
+    tags = {tag: prop for tag, prop in tags.items() if _name_only(root, tag)}
     out = []
     for node in walk(root):
         if node.type != "jsx_element":
@@ -39,12 +48,13 @@ def jsx_links(path: str, source: str) -> list[dict]:
             continue
         if any(c.type == "jsx_expression" for c in opening.named_children):
             continue
+        prop = tags[_text(opening.child_by_field_name("name"))]
         destinations = [
             _literal(attr.named_children[1])
             for attr in opening.named_children
             if attr.type == "jsx_attribute"
             and len(attr.named_children) == 2
-            and _text(attr.named_children[0]) == "to"
+            and _text(attr.named_children[0]) == prop
         ]
         if len(destinations) != 1 or not (dest := destinations[0]) or not dest.startswith("/"):
             continue
