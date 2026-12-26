@@ -25,7 +25,8 @@ Native Windows disables local registration. Use a WSL2 distribution, keep Unders
 
 ## Troubleshooting
 
-- **Startup fails.** Check that Docker is running and ports 3000, 8000 and 5432 are free. Run `python launch.py` without `--skip-build` if the web build is missing.
+- **Startup fails.** Check ports 3000 and 8000. For Compose, check Docker and make sure another service hasn't taken port 5432. If the build is missing or outdated, rerun your launch command without `--skip-build`.
+- **Compose rejects the database URL or login fails.** Check the shell for overrides before editing the root `.env`. Follow [database setup](QUICKSTART.md#choose-the-database) to match the local URL to the existing password. For another target, verify `UNDERSTOOD_DATABASE_URL` in the shell and use `--external-db` on every launch. Even `--skip-build` runs migrations.
 - **Cannot connect.** Check <http://127.0.0.1:8000/healthz> for the API and <http://127.0.0.1:8000/readyz> for database connectivity. Check `docker compose ps db` for the default database.
 - **Indexing stays queued.** Check the launcher terminal for worker errors. Restart the launcher if the worker exited. Choose **Retry indexing** for a failed job.
 - **No newer snapshot.** Wait for indexing to finish. An unchanged branch or working tree may reuse a snapshot.
