@@ -687,7 +687,10 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
             if mode != "keyword":
                 assert hits[3]
 
-        for query, path in (("Who has permissions?", auth.path), ("How do I retrieve?", store.path)):
+        for query, path in (
+            ("Who has permissions?", auth.path),
+            ("How do I retrieve?", store.path),
+        ):
             local = search(db, current.id, query, mode="hybrid")
             assert local.results[0].path == path
         assert not search(db, current.id, "access", path_prefix=store.path).results
