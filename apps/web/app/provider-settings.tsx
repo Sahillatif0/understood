@@ -61,6 +61,67 @@ type ProviderDraft = {
   sharingOff: boolean;
 };
 
+type LoginStatus = {
+  state: "idle" | "pending" | "complete" | "failed";
+  message?: string;
+};
+const loginPath = "/experience/providers/chatgpt/sign-in";
+const loginKey = ["chatgpt-login"];
+
+function ChatGPTSignIn({ ready }: { ready: boolean }) {
+  const client = useQueryClient();
+  const status = useQuery({
+    queryKey: loginKey,
+    queryFn: ({ signal }) => api<LoginStatus>(loginPath, { signal }),
+    refetchInterval: (query) =>
+      query.state.data?.state === "pending" ? 1000 : false,
+    gcTime: 0,
+    retry: 1,
+  });
+  const login = useMutation({
+    mutationFn: (method: "POST" | "DELETE") =>
+      api<LoginStatus>(loginPath, { method }),
+    onMutate: () => client.cancelQueries({ queryKey: loginKey }),
+    onSuccess: (result) => client.setQueryData(loginKey, result),
+  });
+  const state = status.data?.state;
+  useEffect(() => {
+    if (state === "complete") {
+      client.invalidateQueries({ queryKey: providersKey });
+    }
+  }, [client, state]);
+  const pending = state === "pending";
+  const error = login.error ?? status.error;
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-bg p-3 text-sm">
+      <p role="status">
+        {pending
+          ? "Complete sign-in in your browser, then return here. This may take up to three minutes."
+          : ready
+            ? "Signed in to ChatGPT. Test the connection before saving."
+            : "Sign-in required"}
+      </p>
+      <button
+        type="button"
+        className="action"
+        disabled={login.isPending || status.isPending}
+        onClick={() => login.mutate(pending ? "DELETE" : "POST")}
+      >
+        {pending
+          ? "Cancel sign-in"
+          : ready
+            ? "Sign in again"
+            : "Sign in with ChatGPT"}
+      </button>
+      {(error || state === "failed") && (
+        <p role="alert" className="text-warn">
+          {error?.message ?? status.data?.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const busy = useIsMutating({ mutationKey: providersKey }) > 0;
@@ -389,24 +450,7 @@ function ProviderEditor({
             </div>
 
             {selected.auth_kind === "oauth" && (
-              <div className="space-y-2 rounded-lg border border-line bg-bg p-3 text-xs">
-                <p>
-                  Local ChatGPT session:{" "}
-                  <strong>
-                    {selected.oauth_ready
-                      ? "Session found"
-                      : "Sign-in required"}
-                  </strong>
-                </p>
-                {!selected.oauth_ready && selected.env_hint && (
-                  <p className="text-muted">
-                    Run this command in a terminal, then reopen this dialog.{" "}
-                    <code className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px]">
-                      {selected.env_hint}
-                    </code>
-                  </p>
-                )}
-              </div>
+              <ChatGPTSignIn ready={selected.oauth_ready} />
             )}
 
             {selected.protocol !== "chatgpt_responses" && (
