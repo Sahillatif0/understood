@@ -7,6 +7,37 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+def verify_practice_and_ask(page, url):
+    page.goto(url + "/?atlas=ask", wait_until="domcontentloaded")
+    prompt = page.get_by_role("textbox", name="Ask a question about this repository")
+    prompt.fill("How does bookingAllowed use bookingCutoffMinutes?")
+    with page.expect_response(lambda response: response.url.endswith("/questions")) as response:
+        prompt.press("Enter")
+    assert response.value.ok, response.value.status
+    answer = response.value.json()
+    assert answer["mode"] == "extractive"
+    assert any(
+        citation["path"] == "src/booking.ts" and "bookingAllowed" in citation["text"]
+        for citation in answer["citations"]
+    )
+    page.get_by_role("button", name="src/booking.ts:").first.click()
+    expect(page.locator('[aria-current="location"]').first).to_be_visible()
+    page.keyboard.press("Escape")
+
+    page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Practice", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/assessments")) as response:
+        page.get_by_role("button", name="Generate assessment", exact=True).click()
+    assert response.value.status == 201
+    question = page.locator(".practice-question")
+    question.get_by_role("radio").first.check()
+    with page.expect_response(lambda response: response.url.endswith("/attempts")) as response:
+        question.get_by_role("button", name="Submit answer").click()
+    assert response.value.ok, response.value.status
+    expect(question.locator(".practice-feedback")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def verify(url, chromium):
     with sync_playwright() as runner:
         browser = runner.chromium.launch(executable_path=chromium)
@@ -76,9 +107,13 @@ def verify(url, chromium):
         assert "minutesBefore >= 60" in markdown
         assert "Behavior change confirmed" in markdown
         expect(watch.get_by_role("article")).to_have_count(2)
+        # A new browser profile exercises the indexed snapshot without stored rules.
+        fresh = browser.new_page(viewport={"width": 390, "height": 844})
+        fresh.on("pageerror", lambda error: errors.append(str(error)))
+        verify_practice_and_ask(fresh, url)
         assert not errors, errors
         browser.close()
-        print("Real stack passed from demo import through review and Markdown export.")
+        print("Demo import, review, Markdown export, cited answers and practice passed.")
 
 
 if __name__ == "__main__":
