@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Query
@@ -235,8 +235,13 @@ def practice_filter(
     return event_view(event)
 
 
+class ConnectionCheck(TypedDict):
+    ok: bool
+    at: str
+
+
 @router.get("/experience/settings")
-def experience_settings() -> dict[str, str | bool | None]:
+def experience_settings() -> dict[str, str | bool | ConnectionCheck | None]:
     from app.intelligence.provider_store import (
         chatgpt_signed_in,
         load_provider_store,
