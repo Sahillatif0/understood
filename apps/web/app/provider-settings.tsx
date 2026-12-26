@@ -51,6 +51,12 @@ type TestResponse = {
 
 const providersKey = ["experience-providers"];
 type Action = "save" | "activate" | "disconnect" | "test" | "disable";
+type ProviderDraft = {
+  baseUrl: string;
+  chatModel: string;
+  embeddingModel: string;
+  sharingOff: boolean;
+};
 
 export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -128,6 +134,7 @@ function ProviderEditor({
   const client = useQueryClient();
   const { providers } = data;
   const [selectedId, setSelectedId] = useState(initial.id);
+  const drafts = useRef(new Map<string, ProviderDraft>());
   const selected =
     providers.find((entry) => entry.id === selectedId) ?? initial;
   const [baseUrl, setBaseUrl] = useState(initial.base_url);
@@ -142,13 +149,22 @@ function ProviderEditor({
     (selected.auth_kind === "oauth" && data.chatgpt_sharing_locked);
   const sharingEnabled = !sharingLocked && allowSharing;
 
-  function loadProfile(entry: ProviderEntry, sharing: boolean) {
+  function loadProfile(
+    entry: ProviderEntry,
+    sharing: boolean,
+    draft?: ProviderDraft,
+  ) {
     setSelectedId(entry.id);
-    setBaseUrl(entry.base_url);
-    setChatModel(entry.chat_model);
-    setEmbeddingModel(entry.embedding_model);
+    setBaseUrl(draft?.baseUrl ?? entry.base_url);
+    setChatModel(draft?.chatModel ?? entry.chat_model);
+    setEmbeddingModel(draft?.embeddingModel ?? entry.embedding_model);
     setApiKey("");
-    setAllowSharing(entry.active && sharing);
+    setAllowSharing(
+      entry.active &&
+        sharing &&
+        !draft?.sharingOff &&
+        (!draft || draft.baseUrl.trim() === entry.base_url),
+    );
   }
 
   const request = useMutation({
@@ -241,7 +257,15 @@ function ProviderEditor({
   function selectProvider(entry: ProviderEntry) {
     if (entry.id === selectedId) return;
     request.reset();
-    loadProfile(entry, data.source_sharing);
+    // Keep edits only while the dialog is open. Never restore keys or a new opt-in.
+    drafts.current.set(selected.id, {
+      baseUrl,
+      chatModel,
+      embeddingModel,
+      sharingOff: !sharingEnabled,
+    });
+    loadProfile(entry, data.source_sharing, drafts.current.get(entry.id));
+    drafts.current.delete(entry.id);
   }
 
   const feedbackRef = useRef<HTMLDivElement>(null);
