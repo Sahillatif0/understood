@@ -1504,7 +1504,7 @@ function ProjectExperience({
             {atlasView !== "ask" && (
               <nav
                 aria-label="Explore code"
-                className="flex flex-wrap gap-2 mb-4"
+                className="grid grid-cols-2 gap-2 mb-4 sm:flex sm:flex-wrap"
               >
                 <button type="button" className="action" onClick={() => open()}>
                   Code Guide
