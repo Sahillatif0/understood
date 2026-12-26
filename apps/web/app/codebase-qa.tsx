@@ -941,6 +941,17 @@ export function CodebaseQA({
     });
   };
 
+  function resumeLesson(item: SavedLesson) {
+    if (pending || item.versionId !== version.id || input.trim()) return;
+    client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
+      input: "",
+      depth: item.depth ?? prev.depth,
+      thread: [item, ...prev.thread.filter((turn) => turn.id !== item.id).slice(0, 29)],
+    }));
+    setView("ask");
+    requestAnimationFrame(() => document.getElementById(`${id}-prompt`)?.focus());
+  }
+
   const toggleSave = (item: Turn) => {
     changeSaved((items) =>
       items.some((s) => s.id === item.id)
@@ -1394,6 +1405,16 @@ export function CodebaseQA({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold">{item.question}</h3>
+                    {item.versionId === version.id && (
+                      <button
+                        type="button"
+                        className="action text-xs"
+                        disabled={pending || !!input.trim()}
+                        onClick={() => resumeLesson(item)}
+                      >
+                        Continue in Ask
+                      </button>
+                    )}
                     <p className="text-[11px] text-muted">
                       Saved {new Date(item.savedAt).toLocaleString()}
                       {original && ` · ${revisionLabel(original)}`}
