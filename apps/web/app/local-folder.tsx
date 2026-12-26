@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Handle } from "./api";
 import { Issue } from "./issue";
 
@@ -130,5 +130,74 @@ export function LocalFolder({
         </>
       )}
     </div>
+  );
+}
+
+export function AutoRefresh({
+  id,
+  path,
+  hash,
+  paused,
+  refresh,
+}: {
+  id: string;
+  path: string;
+  hash: string;
+  paused: boolean;
+  refresh: (id: string) => void;
+}) {
+  const [enabled, setEnabled] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    if (!enabled || paused) return;
+    const controller = new AbortController();
+    let checking = false;
+    const timer = window.setInterval(async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      try {
+        const current = await api<{ hash: string }>(
+          "/local-repository-access/preview",
+          {
+            method: "POST",
+            body: JSON.stringify({ path, fingerprint_only: true }),
+            signal: controller.signal,
+          },
+        );
+        if (!controller.signal.aborted && current.hash !== hash) refresh(id);
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setEnabled(false);
+          setError(
+            reason instanceof Error
+              ? reason
+              : new Error("Folder check failed."),
+          );
+        }
+      } finally {
+        checking = false;
+      }
+    }, 30000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [enabled, paused, path, hash, refresh, id]);
+  return (
+    <>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => {
+            setError(null);
+            setEnabled(event.target.checked);
+          }}
+        />
+        Auto-refresh every 30 seconds while this project is open and visible
+      </label>
+      {enabled && paused && <p>Auto-refresh paused until indexing succeeds.</p>}
+      <Issue error={error} />
+    </>
   );
 }

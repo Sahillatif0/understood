@@ -39,7 +39,7 @@ import { GuideCommands, GuideIcon } from "./field-guide";
 import { Issue } from "./issue";
 import { Knowledge } from "./knowledge";
 import { LearningChanges } from "./learning-changes";
-import { LocalFolder } from "./local-folder";
+import { AutoRefresh, LocalFolder } from "./local-folder";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { ProjectIntro } from "./project-intro";
@@ -901,10 +901,20 @@ function Explorer() {
                           otherwise generate them again.
                         </p>
                       )}
-                    <p>
-                      Source changes after the last refresh are not reflected
-                      until indexing completes.
-                    </p>
+                    {repository.local_path && latestVersion?.snapshot_hash && (
+                      <AutoRefresh
+                        key={repository.id}
+                        id={repository.id}
+                        path={repository.local_path}
+                        hash={latestVersion.snapshot_hash}
+                        paused={
+                          refresh.isPending ||
+                          refresh.isError ||
+                          job?.status !== "succeeded"
+                        }
+                        refresh={refresh.mutate}
+                      />
+                    )}
                     <p>
                       Generated explanations are scoped to their indexed
                       snapshot; generate updated explanations when needed.
