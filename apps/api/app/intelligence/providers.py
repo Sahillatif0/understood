@@ -112,6 +112,24 @@ def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
                 code = raw_code
         raw_message = error.get("message", "")
         if isinstance(raw_message, str):
+            message = raw_message.casefold()
+            if (
+                status in (400, 422)
+                and any(key in message for key in ("response_format", "json_object", "json mode"))
+                and any(
+                    word in message
+                    for word in (
+                        "unsupported",
+                        "not supported",
+                        "does not support",
+                        "not available",
+                        "unknown parameter",
+                        "unrecognized",
+                        "not permitted",
+                    )
+                )
+            ):
+                diagnostics["json_mode_unsupported"] = True
             for known in (
                 "Failed to generate JSON.",
                 "Failed to call a function.",
@@ -319,25 +337,33 @@ class OpenAICompatible:
             raise ProviderUnavailable("A chat model has not been configured.")
         self.last_usage = None
         self.last_finish_reason = None
-        response = self._post(
-            "chat/completions",
-            {
-                "model": self.settings.chat_model,
-                "max_tokens": 650,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-                ],
-            },
-        )
+        body = {
+            "model": self.settings.chat_model,
+            "max_tokens": 650,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+        }
+        try:
+            response = self._post("chat/completions", body)
+        except ProviderUnavailable as exc:
+            if not exc.diagnostics.get("json_mode_unsupported"):
+                raise
+            # Keep the same instructions and downstream validation on plain chat endpoints.
+            body.pop("response_format")
+            response = self._post("chat/completions", body)
         self.last_usage = response.get("usage") if isinstance(response.get("usage"), dict) else None
         try:
             choice = response["choices"][0]
             self.last_finish_reason = choice.get("finish_reason")
             if choice.get("finish_reason") == "length":
                 raise ProviderUnavailable("Model response was truncated. Try again.")
-            return json.loads(choice["message"]["content"])
+            content = choice["message"]["content"]
+            if not isinstance(content, str):
+                raise ValueError("Missing completion content")
+            return json.loads(_strip_json_fence(content))
         except (KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
             raise ProviderUnavailable("Model answer was not valid JSON.") from exc
 
