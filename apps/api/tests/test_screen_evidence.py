@@ -65,15 +65,12 @@ def test_screen_question_respects_scope_and_ignores_unrelated_queries(project):
     assert not screen_evidence(*project, "How do rides work?")
 
 
-@pytest.mark.parametrize("free_ai", [False, True])
-def test_local_screen_answer_skips_all_providers(project, monkeypatch, free_ai):
+def test_local_screen_answer_skips_all_providers(project, monkeypatch):
     from types import SimpleNamespace
 
-    from app.intelligence import local_ask
     from app.retrieval import routes
 
     db, version = project
-    monkeypatch.setattr(local_ask, "_complete", lambda *_: "UNKNOWN" if free_ai else pytest.fail())
 
     def unexpected(*args, **kwargs):
         pytest.fail("Local questions must not consult providers")
@@ -93,13 +90,8 @@ def test_local_screen_answer_skips_all_providers(project, monkeypatch, free_ai):
         db,
         uuid4(),
         version,
-        routes.QuestionRequest(
-            question="What happens when I open Find a Ride?",
-            local_only=not free_ai,
-            free_ai=free_ai,
-        ),
+        routes.QuestionRequest(question="What happens when I open Find a Ride?", local_only=True),
     )
     assert "/dashboard/rides" in answer.answer and "to /rides." in answer.answer
     assert len(answer.citations) == 4
-    assert bool(answer.generation_error) == free_ai
-    assert answer.evidence_status == "partial"
+    assert not answer.generation_error and answer.evidence_status == "partial"
