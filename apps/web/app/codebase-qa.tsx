@@ -410,12 +410,19 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
-  const [localOnly, setLocalOnly] = useState(() => {
+  const [answerSource, setAnswerSource] = useState<
+    "free" | "local" | "provider"
+  >(() => {
     try {
-      return localStorage.getItem("understood.ask.localOnly") === "true";
+      const saved = localStorage.getItem("understood.ask.hostedSource");
+      if (saved === "provider" || saved === "local" || saved === "free")
+        return saved;
+      if (localStorage.getItem("understood.ask.localOnly") === "true")
+        return "local";
     } catch {
-      return false;
+      // Keep paid models opt-in if preferences cannot be read.
     }
+    return "free";
   });
   // Keep unsaved work only in this workspace's memory, scoped to this revision.
   const client = useQueryClient();
@@ -727,18 +734,21 @@ export function CodebaseQA({
       depth,
       source,
       mode,
+      providerMode,
     }: {
       question: string;
       depth: Depth;
       source?: PreferredSource;
       mode: LessonScope["mode"];
+      providerMode: typeof answerSource;
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
         body: JSON.stringify({
           question,
           director: true,
-          ...(localOnly ? { local_only: true } : {}),
+          ...(providerMode === "local" ? { local_only: true } : {}),
+          ...(providerMode === "free" ? { hosted_free: true } : {}),
           depth,
           ...buildQuestionScopePayload(source, mode),
         }),
@@ -775,6 +785,7 @@ export function CodebaseQA({
       depth,
       source: selectedMode !== "none" ? selectedSource : undefined,
       mode: selectedMode,
+      providerMode: answerSource,
     });
   };
 
@@ -1034,26 +1045,30 @@ export function CodebaseQA({
               <span className="sr-only">Answer source</span>
               <select
                 className="action"
-                value={localOnly ? "local" : "auto"}
+                value={answerSource}
                 disabled={pending}
                 onChange={(event) => {
-                  const local = event.target.value === "local";
-                  setLocalOnly(local);
+                  const source = event.target.value;
+                  if (
+                    source !== "local" &&
+                    source !== "free" &&
+                    source !== "provider"
+                  )
+                    return;
+                  setAnswerSource(source);
                   try {
-                    localStorage.setItem(
-                      "understood.ask.localOnly",
-                      String(local),
-                    );
+                    localStorage.setItem("understood.ask.hostedSource", source);
                   } catch {
                     // Keep the selection for this view if storage is unavailable.
                   }
                 }}
               >
-                <option value="auto">AI when available</option>
+                <option value="free">Hosted free tier</option>
+                <option value="provider">Configured AI (may cost)</option>
                 <option value="local">Local search (free)</option>
               </select>
             </label>
-            {localOnly ? (
+            {answerSource === "local" ? (
               <span className="text-xs text-muted">No provider requests</span>
             ) : (
               <DepthSelect
@@ -1071,6 +1086,11 @@ export function CodebaseQA({
               />
             )}
           </div>
+          {answerSource === "free" && (
+            <span className="text-xs text-muted">
+              Groq Free Plan or OpenRouter free models. Account limits apply.
+            </span>
+          )}
           {sourceAvailable && activeSource && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               {sourceMode === "none" ? (

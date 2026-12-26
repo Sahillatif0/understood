@@ -609,14 +609,16 @@ function ProviderEditor({
               </label>
               {!embedding && selected.id === "openrouter" && (
                 <p className="text-xs text-muted">
-                  {chatModel.trim() === "openrouter/free" || chatModel.trim().endsWith(":free")
+                  {chatModel.trim() === "openrouter/free" ||
+                  chatModel.trim().endsWith(":free")
                     ? "Free routing uses available providers. Model availability and daily limits vary."
                     : "This model may cost credits. Choose openrouter/free for free routing."}
                 </p>
               )}
               {!embedding && selected.id === "groq" && (
                 <p className="text-xs text-muted">
-                  Use a Groq Free Plan key to avoid charges. Your account sets the rate limits.
+                  Use a Groq Free Plan key to avoid charges. Your account sets
+                  the rate limits.
                 </p>
               )}
               {modelSuggestions.length > 0 && (

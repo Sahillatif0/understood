@@ -123,6 +123,7 @@ def verify(browser, url, width):
     prompt.press("Enter")
     expect(page.get_by_text("Semantic search covered", exact=False)).to_be_visible()
     assert questions[0]["depth"] == "technical"
+    assert questions[0]["hosted_free"] is True and "local_only" not in questions[0]
     page.get_by_text("Trace calls in the cited code").click()
     expect(page.get_by_text("may call (inferred)")).to_be_visible()
     page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()

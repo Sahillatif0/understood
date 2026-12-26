@@ -92,6 +92,7 @@ def verify(browser, url, width):
     prompt.press("Shift+Enter")
     expect(prompt).to_have_value(question + "\n")
     assert not writes, writes
+    expect(page.get_by_label("Answer source")).to_have_value("free")
     page.get_by_label("Answer source").select_option("local")
     expect(page.get_by_text("No provider requests")).to_be_visible()
     prompt.fill(question + " Show the handler.")
