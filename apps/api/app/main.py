@@ -44,11 +44,13 @@ async def restrict_mutations(request: Request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
         try:
-            parsed = urlsplit(origin) if origin else None
+            parsed = urlsplit(origin) if origin is not None else None
             allowed = parsed is None or (
                 parsed.scheme in {"http", "https"}
-                and parsed.hostname in set(_settings.allowed_origin_hosts)
-                and not parsed.username
+                and parsed.hostname in _settings.allowed_origin_hosts
+                and parsed.port in _settings.allowed_origin_ports
+                and parsed.username is None
+                and parsed.password is None
                 and not parsed.path
                 and not parsed.query
                 and not parsed.fragment
