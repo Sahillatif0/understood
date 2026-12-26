@@ -47,3 +47,43 @@ def test_git_before_first_commit(tmp_path):
     subprocess.run(["git", "init", str(tmp_path)], check=True)
     (tmp_path / "main.py").write_text("x = 1")
     assert load_worktree_snapshot(tmp_path).files[0].path == "main.py"
+
+
+def test_picker_preview_requires_confirmation_and_binds_folder(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.ingestion import local_authorization as auth
+    from app.repositories import routes
+
+    monkeypatch.setattr(auth, "_GRANTS", tmp_path / "access")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "hello.py").write_text("print('hello')")
+    monkeypatch.setattr(routes, "choose_folder", lambda: None)
+    assert routes.preview_local_folder(routes.LocalPreviewRequest()) is None
+    monkeypatch.setattr(routes, "choose_folder", lambda: project)
+    preview = routes.preview_local_folder(routes.LocalPreviewRequest())
+    assert preview["files"] == ["hello.py"]
+    assert not preview["git"]
+    token = preview["selection"]
+    with pytest.raises(IngestionError):
+        auth.authorized_local_root(str(project))
+    with pytest.raises(IngestionError):
+        auth.approve_selection(str(tmp_path), token)
+    with pytest.raises(HTTPException):
+        routes.import_local_repository(
+            routes.LocalImportRequest(path=str(project), authorized=False, selection=token), None
+        )
+    assert not auth._GRANTS.exists()
+    auth.approve_selection(str(project), token)
+    assert auth.authorized_local_root(str(project)) == project
+    fingerprint = routes.LocalPreviewRequest(path=str(project), fingerprint_only=True)
+    assert routes.preview_local_folder(fingerprint) == {
+        "hash": load_worktree_snapshot(project).snapshot_hash
+    }
+    project.rename(tmp_path / "old")
+    project.mkdir()
+    with pytest.raises(IngestionError):
+        auth.authorized_local_root(str(project))
+    with pytest.raises(IngestionError):
+        auth.approve_selection(str(project), token)
