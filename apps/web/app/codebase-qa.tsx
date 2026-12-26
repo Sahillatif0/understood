@@ -354,6 +354,7 @@ export function applyLessonQuestionToSession(
 }
 
 export function CodebaseQA({
+  isDemo = false,
   repoId,
   version,
   snapshots,
@@ -372,6 +373,7 @@ export function CodebaseQA({
   clearLessonQuestion?: () => void;
   lessonReturn?: LessonReturn;
   onBackToLesson?: () => void;
+  isDemo?: boolean;
   repoId: string;
   version: Version;
   snapshots: Version[];
@@ -1036,6 +1038,7 @@ export function CodebaseQA({
 
         {view === "ask" && !thread.length && !input.trim() && !pending && (
           <AskStarters
+            isDemo={isDemo}
             base={base}
             choose={(question) => {
               edit(question);

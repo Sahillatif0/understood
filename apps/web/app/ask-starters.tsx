@@ -31,14 +31,23 @@ function entryQuestions(entries: MapResponse["entries"]) {
 }
 
 export function AskStarters({
+  isDemo,
   base,
   choose,
 }: {
+  isDemo: boolean;
   base: string;
   choose: (question: string) => void;
 }) {
   const map = useCapabilityMap(base);
-  const questions = map.data ? entryQuestions(map.data.entries) : [];
+  const questions = isDemo
+    ? [
+        "How far in advance does bookingAllowed require me to book?",
+        "Can I book for seven people under the validPartySize rule?",
+      ]
+    : map.data
+      ? entryQuestions(map.data.entries)
+      : [];
   // An unsupported framework can still have a useful indexed file inventory.
   const files = useQuery({
     queryKey: [base, "files", "", ""],

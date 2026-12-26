@@ -1648,6 +1648,7 @@ function ProjectExperience({
                 </div>
               )}
               <CodebaseQA
+                isDemo={repository.source_kind === "demo"}
                 lessonQuestion={lessonQuestion}
                 clearLessonQuestion={() => {
                   setLessonQuestion(undefined);
