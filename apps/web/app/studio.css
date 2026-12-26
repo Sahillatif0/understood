@@ -385,6 +385,7 @@ body:has(.studio[data-theme="dark"]) {
   overflow-wrap: anywhere;
 }
 .studio .fg-worktree summary {
+  font-size: 0.875rem;
   font-weight: 550;
   color: var(--ink);
 }
