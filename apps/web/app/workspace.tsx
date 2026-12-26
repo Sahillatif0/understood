@@ -868,10 +868,7 @@ function Explorer() {
                   {version && version.id !== latestVersion?.id
                     ? "Viewing earlier snapshot"
                     : "Latest index"}{" "}
-                  ·{" "}
-                  {version
-                    ? revisionLabel(version, true)
-                    : "Not indexed"}
+                  · {version ? revisionLabel(version, true) : "Not indexed"}
                 </summary>
                 {repository.source_kind === "local" && (
                   <>
@@ -1635,9 +1632,7 @@ function ProjectExperience({
               )}
               {repository.source_kind === "demo" && (
                 <div className="watch-demo-step">
-                  <p>
-                    Ask about booking deadlines or party size.
-                  </p>
+                  <p>Ask about booking deadlines or party size.</p>
                   <button
                     type="button"
                     className="action"
