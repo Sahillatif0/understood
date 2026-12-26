@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import signal
 import socket
@@ -30,9 +31,45 @@ class LaunchError(Exception):
     """A launch failure with a user-facing explanation."""
 
 
+def check_compose_url(url: str) -> None:
+    # Allow a custom password, but no query options that could override the target.
+    if not re.fullmatch(
+        r"postgresql\+psycopg://understood:[^@/?#\s]+@127\.0\.0\.1:5432/understood", url
+    ):
+        raise LaunchError(
+            "Compose requires the local UNDERSTOOD_DATABASE_URL shown in .env.example. "
+            "For another database, set it in your shell and use --external-db."
+        )
+
+
+def compose_database_url() -> str:
+    # Use the installed API's settings loader so .env and shell precedence match Alembic.
+    result = subprocess.run(
+        [
+            PYTHON,
+            "-X",
+            "utf8",
+            "-c",
+            "from app.core.config import get_settings; "
+            "print(get_settings().database_url.get_secret_value(), end='')",
+        ],
+        cwd=API,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=15,
+    )
+    if result.returncode:
+        raise LaunchError("Cannot load API settings. Check your shell and root .env file.")
+    check_compose_url(result.stdout)
+    return result.stdout
+
+
 def preflight(external_db: bool, skip_build: bool) -> dict[str, str]:
-    if external_db and not os.environ.get("UNDERSTOOD_DATABASE_URL", "").strip():
+    url = os.environ.get("UNDERSTOOD_DATABASE_URL")
+    if external_db and not (url and url.strip()):
         raise LaunchError("Set UNDERSTOOD_DATABASE_URL in your shell before using --external-db.")
+    if not external_db and url is not None:
+        check_compose_url(url)
     if skip_build:
         for path in (PYTHON, NEXT, WEB / ".next/BUILD_ID"):
             if not path.is_file():
@@ -71,7 +108,7 @@ def preflight(external_db: bool, skip_build: bool) -> dict[str, str]:
     return tools
 
 
-def start(cwd: Path, command: list) -> subprocess.Popen:
+def start(cwd: Path, command: list, compose_url: str | None = None) -> subprocess.Popen:
     # Give each command its own process group, including build tools and their children.
     group = (
         {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -83,6 +120,11 @@ def start(cwd: Path, command: list) -> subprocess.Popen:
         env.update(NEXT_TELEMETRY_DISABLED="1", UNDERSTOOD_API_ORIGIN=API_URL)
     elif cwd == API:
         env["UV_PROJECT_ENVIRONMENT"] = str(API / ".venv")
+        if compose_url is not None:
+            # Pin the checked URL and prevent libpq from routing it elsewhere.
+            env["UNDERSTOOD_DATABASE_URL"] = compose_url
+            env.pop("PGHOSTADDR", None)
+            env.pop("PGSERVICE", None)
     return subprocess.Popen(command, cwd=cwd, env=env, **group)
 
 
@@ -117,9 +159,11 @@ def stop(children: list[subprocess.Popen]) -> None:
             child.wait()
 
 
-def run_step(label: str, cwd: Path, command: list, hint: str) -> None:
+def run_step(
+    label: str, cwd: Path, command: list, hint: str, compose_url: str | None = None
+) -> None:
     print(f"Understood | {label}...", flush=True)
-    child = start(cwd, command)
+    child = start(cwd, command, compose_url)
     try:
         # Timed waits keep Ctrl+C responsive on Windows.
         while child.poll() is None:
@@ -132,14 +176,7 @@ def run_step(label: str, cwd: Path, command: list, hint: str) -> None:
         raise LaunchError(f"{label} failed (exit {child.returncode}). {hint}")
 
 
-def prepare(tools: dict[str, str]) -> None:
-    if "docker" in tools:
-        run_step(
-            "Starting PostgreSQL",
-            ROOT,
-            [tools["docker"], "compose", "up", "-d", "--wait", "db"],
-            "Start Docker, check Compose supports --wait and verify port 5432 is free.",
-        )
+def prepare(tools: dict[str, str]) -> str | None:
     if "uv" in tools:
         run_step(
             "Installing API dependencies",
@@ -147,6 +184,16 @@ def prepare(tools: dict[str, str]) -> None:
             [tools["uv"], "sync", "--locked"],
             "Check uv, Python 3.12-3.14 availability and network access.",
         )
+    compose_url = None
+    if "docker" in tools:
+        compose_url = compose_database_url()
+        run_step(
+            "Starting PostgreSQL",
+            ROOT,
+            [tools["docker"], "compose", "up", "-d", "--wait", "db"],
+            "Start Docker, check Compose supports --wait and verify port 5432 is free.",
+        )
+    if "npm" in tools:
         run_step(
             "Installing web dependencies",
             WEB,
@@ -164,7 +211,9 @@ def prepare(tools: dict[str, str]) -> None:
         API,
         [PYTHON, "-m", "alembic", "upgrade", "head"],
         "Check UNDERSTOOD_DATABASE_URL, database access and pgvector availability.",
+        compose_url,
     )
+    return compose_url
 
 
 def reachable(port: int, path: str) -> bool:
@@ -180,7 +229,7 @@ def reachable(port: int, path: str) -> bool:
         connection.close()
 
 
-def supervise(node: str) -> None:
+def supervise(node: str, compose_url: str | None = None) -> None:
     services = {
         "API": (
             API,
@@ -193,7 +242,7 @@ def supervise(node: str) -> None:
     try:
         for name, (cwd, command) in services.items():
             print(f"Understood | Starting {name}...", flush=True)
-            children[name] = start(cwd, command)
+            children[name] = start(cwd, command, compose_url)
         deadline = time.monotonic() + 90
         ready = False
         while True:
@@ -219,12 +268,13 @@ def supervise(node: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build and run Understood locally. Ctrl+C stops the app and leaves PostgreSQL running."
+        description="Build and run Understood with the local Compose database. "
+        "Ctrl+C stops the app and leaves PostgreSQL running."
     )
     parser.add_argument(
         "--external-db",
         action="store_true",
-        help="Skip Docker Compose and migrate the database in UNDERSTOOD_DATABASE_URL.",
+        help="Skip Compose and migrate the database in your shell's UNDERSTOOD_DATABASE_URL.",
     )
     parser.add_argument(
         "--skip-build",
@@ -234,8 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         tools = preflight(args.external_db, args.skip_build)
-        prepare(tools)
-        supervise(tools["node"])
+        compose_url = prepare(tools)
+        supervise(tools["node"], compose_url)
     except KeyboardInterrupt:
         print("\nUnderstood stopped. PostgreSQL was left running.")
         return 130

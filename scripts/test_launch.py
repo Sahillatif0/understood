@@ -15,6 +15,8 @@ if not __package__:
 
 import launch
 
+LOCAL_URL = "postgresql+psycopg://understood:understood_local@127.0.0.1:5432/understood"
+
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
@@ -35,20 +37,68 @@ class LauncherTests(unittest.TestCase):
         self.killpg = self.enterContext(patch("launch.os.killpg", create=True))
 
     def test_fresh_release_orders_setup_before_services(self):
+        self.run.side_effect = [
+            self.run.return_value,
+            subprocess.CompletedProcess([], 0, LOCAL_URL),
+        ]
         with patch("launch.supervise") as supervise:
             launch.main([])
         npm = "npm.cmd" if launch.WINDOWS else "npm"
         self.assertEqual(
             [(c.kwargs["cwd"], c.args[0]) for c in self.popen.call_args_list],
             [
-                (launch.ROOT, ["docker", "compose", "up", "-d", "--wait", "db"]),
                 (launch.API, ["uv", "sync", "--locked"]),
+                (launch.ROOT, ["docker", "compose", "up", "-d", "--wait", "db"]),
                 (launch.WEB, [npm, "ci"]),
                 (launch.WEB, [npm, "run", "build"]),
                 (launch.API, [launch.PYTHON, "-m", "alembic", "upgrade", "head"]),
             ],
         )
-        supervise.assert_called_once_with("node")
+        supervise.assert_called_once_with("node", LOCAL_URL)
+
+    def test_non_compose_shell_url_fails_before_setup(self):
+        for target in (
+            "other.example:5432/understood",
+            "127.0.0.1:55438/understood",
+            "127.0.0.1:5432/other",
+            "127.0.0.1:5432/understood?host=other.example",
+            "other.example@127.0.0.1:5432/understood",
+        ):
+            with self.subTest(target=target):
+                os.environ["UNDERSTOOD_DATABASE_URL"] = (
+                    f"postgresql+psycopg://understood:secret@{target}"
+                )
+                self.assertEqual(launch.main([]), 1)
+                self.assertIn("--external-db", self.out.getvalue())
+                self.assertNotIn("secret", self.out.getvalue())
+                self.popen.assert_not_called()
+
+    def test_restart_rejects_external_dotenv_url_and_settings_errors(self):
+        for code in (0, 1):
+            self.run.side_effect = [
+                self.run.return_value,
+                subprocess.CompletedProcess([], code, LOCAL_URL.replace("127.0.0.1", "remote")),
+            ]
+            self.assertEqual(launch.main(["--skip-build"]), 1)
+            self.assertNotIn("understood_local", self.out.getvalue())
+            self.popen.assert_not_called()
+
+    def test_local_dotenv_password_is_pinned_for_migrations_api_and_worker(self):
+        custom = LOCAL_URL.replace("understood_local", "test%40password")
+        self.run.side_effect = [self.run.return_value, subprocess.CompletedProcess([], 0, custom)]
+        os.environ["PGHOSTADDR"] = "192.0.2.1"
+        os.environ["PGSERVICE"] = "other"
+        with patch("launch.stop"):
+            launch.main(["--skip-build"])
+        api_envs = [
+            c.kwargs["env"] for c in self.popen.call_args_list if c.kwargs["cwd"] == launch.API
+        ]
+        self.assertEqual(len(api_envs), 3)
+        for env in api_envs:
+            self.assertEqual(env["UNDERSTOOD_DATABASE_URL"], custom)
+            self.assertNotIn("PGHOSTADDR", env)
+            self.assertNotIn("PGSERVICE", env)
+        self.assertNotIn(custom, self.out.getvalue())
 
     def test_external_repeat_start_only_needs_node_and_still_migrates(self):
         os.environ["UNDERSTOOD_DATABASE_URL"] = "test-database"
@@ -178,8 +228,9 @@ class LauncherTests(unittest.TestCase):
         child = Mock(pid=456)
         child.poll.side_effect = [None, None, 1]
         child.wait.side_effect = subprocess.TimeoutExpired("node", 5)
-        with patch("launch.WINDOWS", True), patch.object(
-            signal, "CTRL_BREAK_EVENT", 1, create=True
+        with (
+            patch("launch.WINDOWS", True),
+            patch.object(signal, "CTRL_BREAK_EVENT", 1, create=True),
         ):
             launch.stop([child])
         child.send_signal.assert_called_once_with(1)
