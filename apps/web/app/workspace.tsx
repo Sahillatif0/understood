@@ -540,7 +540,7 @@ function Explorer() {
                 </div>
               )}
               {settings.data && (
-                <div className="space-y-1.5 break-all text-xs">
+                <div className="space-y-1.5 text-sm [overflow-wrap:anywhere]">
                   <p>
                     Provider ·{" "}
                     {settings.data.active_provider_name ??
@@ -571,7 +571,10 @@ function Explorer() {
                 Connect AI provider
               </button>
               {repository && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                  <h2 className="w-full font-semibold [overflow-wrap:anywhere]">
+                    {projectDisplayName(repository)}
+                  </h2>
                   {repository.source_kind !== "demo" && (
                     <button
                       type="button"
@@ -584,7 +587,7 @@ function Explorer() {
                   )}
                   <button
                     type="button"
-                    className="action"
+                    className="action studio-delete"
                     disabled={remove.isPending}
                     onClick={() => {
                       if (

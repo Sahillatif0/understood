@@ -519,6 +519,16 @@ body:has(.studio[data-theme="dark"]) {
   }
 }
 
+.studio.fg-workspace[data-theme] .studio-settings .studio-delete {
+  color: #9b2936;
+  border-color: currentColor;
+  box-shadow: none;
+  background: none;
+}
+.studio.fg-workspace[data-theme="dark"] .studio-settings .studio-delete {
+  color: #ffacb5;
+}
+
 .studio-settings-label {
   position: absolute;
   inset: 0;
