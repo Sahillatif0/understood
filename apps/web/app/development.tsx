@@ -19,7 +19,7 @@ import {
   type StudyFilter,
 } from "./change-helpers";
 import type { LessonFocus } from "./contextual-lesson";
-import { FolderDiagram, fieldGuideAssets, GuideIcon } from "./field-guide";
+import { GuideIcon } from "./field-guide";
 import { SourcePreview } from "./source-preview";
 import {
   type Depth,
@@ -653,7 +653,6 @@ export function DevelopmentBrief({
                       <GroupDetail
                         group={group}
                         annotation={annotation}
-                        illustration={index === 0}
                         beforeRevision={revision(data.baseline_id)}
                         afterRevision={chosenTarget}
                         onCitation={setCitation}
@@ -786,11 +785,6 @@ export function DevelopmentBrief({
                           {item.name} <span aria-hidden="true">↗</span>
                         </button>
                       ))}
-                      {/* biome-ignore lint/performance/noImgElement: local supplied illustration */}
-                      <img
-                        src={`${fieldGuideAssets}/illustrations/concept-cubes.svg`}
-                        alt=""
-                      />
                     </div>
                   ) : (
                     <p>No connected concept in this comparison.</p>
@@ -965,7 +959,6 @@ export function DevelopmentBrief({
 function GroupDetail({
   group,
   annotation,
-  illustration,
   beforeRevision,
   afterRevision,
   onCitation,
@@ -976,7 +969,6 @@ function GroupDetail({
 }: {
   group: Group;
   annotation?: Annotation;
-  illustration: boolean;
   beforeRevision?: Version;
   afterRevision?: Version;
   onCitation: (citation: Citation) => void;
@@ -994,7 +986,6 @@ function GroupDetail({
   const [wrapSource, setWrapSource] = useState(true);
   return (
     <>
-      <div className={illustration ? "fg-change-composition" : ""}>
         <div className="fg-diff-body">
           {group.evidence.length > 0 && (
             <button
@@ -1124,13 +1115,6 @@ function GroupDetail({
             </details>
           )}
         </div>
-        {illustration && (
-          <FolderDiagram
-            paths={Object.keys(group.paths)}
-            label="Changed source"
-          />
-        )}
-      </div>
       <section className="fg-impact">
         <h3>Impact</h3>
         {annotation && (
