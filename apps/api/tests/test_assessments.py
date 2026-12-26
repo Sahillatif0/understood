@@ -695,6 +695,26 @@ def test_routes_no_predict_debug_fallback_and_report_unsupported(monkeypatch) ->
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://localhost"
         ) as client:
+            span = {
+                "version_id": str(version_id),
+                "category": "explain",
+                "path": "package.json",
+                "start_line": 1,
+                "end_line": 5,
+            }
+            res = await client.post("/api/v1/assessments", json=span)
+            assert res.status_code == 201, res.text
+            assert res.json()["evidence"][0]["path"] == span["path"]
+            for invalid in (
+                {"start_line": 6},
+                {"path": None},
+                {"end_line": None},
+                {"start_line": 50, "end_line": 51},
+                {"path": "src/index.ts", "start_line": 50, "end_line": 51},
+            ):
+                res = await client.post("/api/v1/assessments", json=span | invalid)
+                assert res.status_code == 422, res.text
+
             # 1. Unsupported predict/debug must NOT silently fall back to modules.
             for category in ("predict", "debug"):
                 res = await client.post(

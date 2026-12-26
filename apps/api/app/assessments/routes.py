@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -45,6 +45,25 @@ class AssessmentRequest(BaseModel):
     difficulty: Difficulty = "easy"
     concept_id: str | None = Field(default=None, max_length=100)
     path: str | None = Field(default=None, max_length=1024)
+    start_line: int | None = Field(default=None, ge=1)
+    end_line: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def check_span(self) -> "AssessmentRequest":
+        if self.start_line is not None or self.end_line is not None:
+            if (
+                not self.path
+                or self.start_line is None
+                or self.end_line is None
+                or self.start_line > self.end_line
+            ):
+                raise ValueError("A source span requires a path and ordered start and end lines.")
+        return self
+
+    def overlaps(self, path: str, start: int, end: int) -> bool:
+        if self.start_line is None or self.end_line is None:
+            return True
+        return path == self.path and start <= self.end_line and end >= self.start_line
 
 
 class Evidence(BaseModel):
@@ -288,7 +307,8 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             for draft in source_drafts(
                 source, body.category, body.difficulty, concept_id=body.concept_id
             )
-            if body.concept_id is None or draft.concept_id == body.concept_id
+            if (body.concept_id is None or draft.concept_id == body.concept_id)
+            and body.overlaps(source.path, draft.start_line, draft.end_line)
         ]
         if (
             not generated
@@ -336,6 +356,16 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             )
             generated = graph_comprehension_drafts(
                 resolved_pairs, all_paths, body.category, body.difficulty
+            )
+            generated = [
+                (path, draft)
+                for path, draft in generated
+                if body.overlaps(path, draft.start_line, draft.end_line)
+            ]
+        if not generated and body.start_line is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"No supported {body.category} exercise overlaps these source lines.",
             )
         if not generated:
             raise HTTPException(
