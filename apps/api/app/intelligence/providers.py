@@ -3,6 +3,8 @@ import math
 import random
 import re
 from contextvars import ContextVar
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from functools import cache
 from hashlib import sha256
 from time import monotonic, sleep
@@ -89,6 +91,21 @@ class ProviderUnavailable(RuntimeError):
         self.status = status
         self.code = code
         self.diagnostics = diagnostics or {}
+        self.retry_after_seconds: int | None = None
+
+
+def _retry_after_seconds(header: str | None) -> int:
+    """Accept delay-seconds and HTTP dates without retaining provider header text."""
+    value = (header or "").strip()
+    if re.fullmatch(r"[0-9]{1,12}", value):
+        delay = int(value)
+    else:
+        try:
+            deadline = parsedate_to_datetime(value[:128])
+            delay = math.ceil((deadline - datetime.now(UTC)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return 60
+    return max(1, min(delay, 3600))
 
 
 def _provider_error(status: int, body: bytes) -> ProviderUnavailable:
@@ -257,7 +274,12 @@ class OpenAICompatible:
                                 self.last_retry_count += 1
                                 sleep(delay)
                                 continue
-                        raise _provider_error(response.status_code, body)
+                        error = _provider_error(response.status_code, body)
+                        if response.status_code == 429:
+                            error.retry_after_seconds = _retry_after_seconds(
+                                response.headers.get("Retry-After")
+                            )
+                        raise error
                     if not response.is_stream_consumed:
                         for chunk in response.iter_raw():
                             if monotonic() > deadline:
