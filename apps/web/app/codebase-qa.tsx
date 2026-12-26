@@ -514,6 +514,7 @@ export function CodebaseQA({
   const { depth: defaultDepth } = useDepth();
   const id = useId();
   const [view, setActiveView] = useState<"ask" | "saved">(initialView);
+  const [historyFor, setHistoryFor] = useState<string>();
   const [answerSource, setAnswerSource] = useState<
     "free" | "local" | "provider"
   >(() => {
@@ -1379,7 +1380,11 @@ export function CodebaseQA({
           {thread.map((turn, index) => {
             const isSaved = saved.some((s) => s.id === turn.id);
             return (
-              <article key={turn.id} className="ask-sheet space-y-3">
+              <article
+                key={turn.id}
+                hidden={index > 0 && historyFor !== recent.id}
+                className="ask-sheet space-y-3"
+              >
                 {thread.length > 1 && (
                   <p className="text-xs font-semibold text-muted">
                     Question {thread.length - index}
@@ -1415,6 +1420,22 @@ export function CodebaseQA({
                   </p>
                 )}
                 {renderAnswer(turn, "ask", version)}
+                {index === 0 && thread.length > 1 && (
+                  <button
+                    type="button"
+                    className="action text-xs"
+                    aria-expanded={historyFor === turn.id}
+                    onClick={() => {
+                      setEvidence(undefined);
+                      setHistoryFor(
+                        historyFor === turn.id ? undefined : turn.id,
+                      );
+                    }}
+                  >
+                    {historyFor === turn.id ? "Hide" : "Show"} earlier answers (
+                    {thread.length - 1})
+                  </button>
+                )}
               </article>
             );
           })}
