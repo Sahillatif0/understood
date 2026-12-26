@@ -104,6 +104,82 @@ export function storageKey(repoId: string) {
   return `understood:saved-lessons:${repoId}`;
 }
 
+function LessonChanges({
+  lesson,
+  latestBase,
+}: {
+  lesson: SavedLesson;
+  latestBase: string;
+}) {
+  const spans = lesson.response.citations.map(
+    ({ path, start_line, end_line }) => ({ path, start_line, end_line }),
+  );
+  const changes = useQuery({
+    queryKey: [latestBase, "lesson-changes", lesson.versionId, spans],
+    queryFn: () =>
+      api<
+        Array<
+          Pick<Citation, "path" | "start_line" | "end_line"> & {
+            status: "missing" | "changed" | "unavailable";
+            before?: string;
+            current?: string;
+          }
+        >
+      >(`${latestBase}/lesson-changes`, {
+        method: "POST",
+        body: JSON.stringify({ original: lesson.versionId, spans }),
+      }),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (changes.isError)
+    return (
+      <p role="status">
+        Could not compare the saved sources with the latest snapshot.
+      </p>
+    );
+  if (!changes.data?.length) return null;
+  return (
+    <details className="text-sm space-y-2">
+      <summary className="cursor-pointer font-semibold text-warn">
+        Review saved evidence · {changes.data.length} source locations need
+        attention
+      </summary>
+      {changes.data.map((change) => (
+        <div
+          key={`${change.path}:${change.start_line}:${change.end_line}`}
+          className="space-y-1"
+        >
+          <strong>
+            {change.path}:{change.start_line}–{change.end_line}
+          </strong>
+          {change.status === "unavailable" ? (
+            <p>Original lines unavailable.</p>
+          ) : (
+            <>
+              <p>Saved lines</p>
+              <pre className="overflow-auto text-xs">{change.before}</pre>
+              {change.status === "missing" ? (
+                <p>File removed or renamed. No replacement assumed.</p>
+              ) : (
+                <>
+                  <p>
+                    Same line numbers in the latest snapshot. Code may have
+                    moved.
+                  </p>
+                  <pre className="overflow-auto text-xs">
+                    {change.current || "No lines remain here."}
+                  </pre>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export function readLessons(repoId: string): SavedLesson[] {
   const raw = window.localStorage.getItem(storageKey(repoId));
   if (raw === null) return [];
@@ -1270,6 +1346,10 @@ export function CodebaseQA({
         className="space-y-3 [overflow-wrap:anywhere]"
         tabIndex={saved.length === 0 ? 0 : -1}
       >
+        <p className="text-xs text-muted">
+          Saved in this browser, up to 30 lessons per project. Saving does not
+          count as practice.
+        </p>
         {saved.length === 0 ? (
           <p className="ask-library-empty text-sm text-muted">
             No saved lessons for this repository yet. Ask a question and click{" "}
@@ -1303,6 +1383,16 @@ export function CodebaseQA({
                     Remove
                   </button>
                 </div>
+                {view === "saved" &&
+                  original &&
+                  latestPublishedId &&
+                  original.id !== latestPublishedId &&
+                  item.response.citations.length > 0 && (
+                    <LessonChanges
+                      lesson={item}
+                      latestBase={`/repositories/${repoId}/versions/${latestPublishedId}`}
+                    />
+                  )}
                 {renderAnswer(item, "saved", original)}
                 {item.response.citations.length > 0 && !original && (
                   <div className="space-y-2 text-sm">

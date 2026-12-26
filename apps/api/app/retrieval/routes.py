@@ -28,6 +28,7 @@ from app.retrieval.answers import SYSTEM, Answer, answer_question
 from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.hosted_ask import INSTRUCTIONS, HostedAsk
+from app.retrieval.lesson_changes import LessonComparison, compare_lesson
 from app.retrieval.proposal_lessons import compiled_excerpt, teach_proposal
 from app.retrieval.question_parts import cover_question_parts, multipart_questions
 from app.retrieval.screen_evidence import screen_evidence
@@ -69,6 +70,13 @@ class QuestionRequest(Filters):
 class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=800)
+
+
+@router.post("/lesson-changes")
+def lesson_changes(db: Database, repository_id: UUID, version_id: UUID, request: LessonComparison):
+    get_version(db, repository_id, version_id)
+    get_version(db, repository_id, request.original)
+    return compare_lesson(db, version_id, request)
 
 
 @router.post("/teaching/illustrations")
