@@ -121,13 +121,23 @@ def verify(browser, url, width):
                 "choices": [{"id": "1", "label": "A blank link"}, {"id": "2", "label": "Nothing"}],
                 "evidence": [CITATION],
             })
+        if path == "/api/v1/assessments/quiz/attempts":
+            attempts.append(request.post_data_json)
+            return route.fulfill(json={
+                "correct": True,
+                "expected_answer": "False",
+                "feedback": "The limit excludes equality.",
+                "hints_used": 0,
+                "rubric": [],
+            })
         if path == "/api/v1/assessments":
             exercises.append(request.post_data_json)
             return route.fulfill(
                 json={
                     "id": "quiz",
-                    "prompt": "What does the function return?",
-                    "choices": [{"id": "1", "label": "A link"}],
+                    "prompt": "Is seats < 3 when seats is 3?",
+                    "comparison": {"operand": "seats", "operator": "<", "target": 3},
+                    "choices": [{"id": "1", "label": "False"}, {"id": "2", "label": "True"}],
                     "evidence": [],
                     "hint_count": 0,
                 }
@@ -200,13 +210,25 @@ def verify(browser, url, width):
     ).click()
     page.get_by_label("Difficulty").first.select_option("hard")
     page.get_by_role("button", name="Generate assessment").click()
-    question = page.get_by_text("What does the function return?")
+    question = page.get_by_text("Is seats < 3 when seats is 3?")
     expect(question).to_be_visible()
     assert (
         exercises[0]["difficulty"] == "hard"
         and exercises[0]["concept_id"] == "functions"
     )
+    explorer = page.get_by_text("Try another input", exact=True)
+    expect(explorer).to_have_count(0)
+    page.get_by_role("radio", name="False", exact=True).check()
+    page.get_by_role("button", name="Submit answer", exact=True).click()
+    explorer.click()
+    expect(page.get_by_text("3 < 3 evaluates to False")).to_be_visible()
+    page.get_by_label("Value of seats").select_option(label="2")
+    expect(page.get_by_text("2 < 3 evaluates to True")).to_be_visible()
+    expect(page.get_by_text("The limit excludes equality.")).to_be_visible()
+    assert len(attempts) == 3
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="Any concept").click()
+    expect(explorer).to_have_count(0)
     expect(question).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
