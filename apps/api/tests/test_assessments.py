@@ -588,7 +588,7 @@ class _FakeSession:
     def execute(self, stmt):
         entities = [col.get("entity") for col in stmt.column_descriptions]
         if RepositoryVersion in entities:
-            return _FakeResult([(object(), self.workspace_id)])
+            return _FakeResult([(RepositoryVersion(id=self.version_id), self.workspace_id)])
         if GraphNode in entities:
             return _FakeResult(self.graph_nodes)
         if GraphEdge in entities:

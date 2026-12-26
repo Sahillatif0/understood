@@ -8,7 +8,12 @@ import pytest
 from sqlalchemy import select
 
 from app.architecture.indexing import persist_projection, prepare_snapshot
-from app.assessments.models import Assessment, AssessmentAttempt
+from app.assessments.models import (
+    Assessment,
+    AssessmentAttempt,
+    AssessmentConcept,
+    EvaluationResult,
+)
 from app.core.database import get_session_factory
 from app.experience.models import Briefing
 from app.ingestion.models import Language, Snapshot, SourceFile
@@ -239,6 +244,13 @@ def test_learning_reads_repository_evidence_and_unassessed_prerequisites(monkeyp
         session.add(attempt)
         session.flush()
         now = datetime.now(UTC)
+        attempt.created_at = now
+        session.add(AssessmentConcept(assessment_id=assessment.id, concept_id="async"))
+        session.add(
+            EvaluationResult(
+                attempt_id=attempt.id, correct=True, method="deterministic-choice-v1", feedback="ok"
+            )
+        )
         record_practice(
             session,
             workspace.id,
@@ -259,6 +271,10 @@ def test_learning_reads_repository_evidence_and_unassessed_prerequisites(monkeyp
         progress = session.get(ConceptMastery, (workspace.id, "async"))
         assert progress is not None
         progress.due_at = now - timedelta(seconds=1)
+        session.flush()
+        nodes = {node.id: node for node in knowledge_map(repository.id, version.id, session).nodes}
+        assert nodes["async"].mastery == "demonstrated"
+        attempt.created_at = now - timedelta(days=2)
         session.flush()
         nodes = {node.id: node for node in knowledge_map(repository.id, version.id, session).nodes}
         assert nodes["async"].mastery == "retention_review_due"

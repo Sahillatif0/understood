@@ -18,9 +18,8 @@ from app.learning.grounded import digest, structured_learning
 from app.learning.indexing import _ranked_evidence
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite, LearningEvent
 from app.learning.taxonomy import ALIASES
-from app.mastery.evidence import snapshot_boundary
-from app.mastery.models import ConceptMastery
-from app.repositories.models import Repository, SourceFile
+from app.mastery.evidence import MasterySummaryRecord, project_schedules, snapshot_boundary
+from app.repositories.models import SourceFile
 from app.repositories.routes import VERSION_PATH, get_version
 
 router = APIRouter(prefix="/api/v1", tags=["learning"])
@@ -438,7 +437,7 @@ def curriculum_project(repository_id: UUID, version_id: UUID, db: Database) -> d
 
 @router.get(VERSION_PATH + "/knowledge-map")
 def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> KnowledgeMap:
-    get_version(db, repository_id, version_id)
+    version = get_version(db, repository_id, version_id)
     detected = set(
         db.scalars(
             select(ConceptEvidence.concept_id)
@@ -458,14 +457,7 @@ def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> Knowle
     nodes = db.scalars(
         select(Concept).where(Concept.id.in_(included)).order_by(Concept.name, Concept.id)
     )
-    mastery = {
-        state.concept_id: state
-        for state in db.scalars(
-            select(ConceptMastery)
-            .join(Repository, Repository.workspace_id == ConceptMastery.workspace_id)
-            .where(Repository.id == repository_id, ConceptMastery.concept_id.in_(included))
-        )
-    }
+    mastery = project_schedules(db, version, included)
     evidence_groups: dict[tuple[str, str | int], set[str]] = defaultdict(set)
     for evidence in db.scalars(
         select(ConceptEvidence).where(ConceptEvidence.version_id == version_id)
@@ -494,7 +486,7 @@ def knowledge_map(repository_id: UUID, version_id: UUID, db: Database) -> Knowle
 
 
 def _knowledge_node(
-    topic: Concept, detected: bool, progress: ConceptMastery | None, now: datetime
+    topic: Concept, detected: bool, progress: MasterySummaryRecord | None, now: datetime
 ) -> KnowledgeNode:
     if progress is None or progress.attempts == 0:
         return KnowledgeNode(topic.id, topic.name, topic.description, topic.category, detected)

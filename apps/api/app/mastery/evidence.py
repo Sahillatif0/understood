@@ -22,10 +22,10 @@ Design constraints:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
-from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -37,8 +37,8 @@ from app.assessments.models import (
     EvaluationResult,
 )
 from app.learning.models import Concept, ConceptEvidence, LearningEvent
-from app.mastery.models import ConceptMastery
-from app.repositories.models import Repository, RepositoryVersion
+from app.mastery.scheduling import review_interval
+from app.repositories.models import RepositoryVersion
 
 ProgressState = Literal["encountered", "explored", "practiced", "demonstrated", "mastered"]
 ReviewStatus = Literal["not_scheduled", "scheduled", "due"]
@@ -97,7 +97,7 @@ class ReflectionEventRecord:
 
 @dataclass(frozen=True, slots=True)
 class MasterySummaryRecord:
-    """Read-only snapshot of the existing ``ConceptMastery`` row."""
+    """Review state reconstructed from the selected practice history."""
 
     attempts: int
     successes: int
@@ -440,67 +440,13 @@ def snapshot_boundary(session: Session, version: RepositoryVersion) -> tuple[boo
     return (next_published_at is not None), next_published_at
 
 
-def concept_progress_for_version(
+def _project_attempts(
     session: Session,
     version: RepositoryVersion,
-    *,
-    concept_ids: list[str] | tuple[str, ...] | None = None,
-    now: datetime | None = None,
-    policy: ProgressPolicy = DEFAULT_POLICY,
-) -> list[ConceptProgressReport]:
-    """Load persisted evidence for a repository version and evaluate each concept.
-
-    Read-only: reads ``Concept``, ``ConceptEvidence``, ``ConceptMastery`` (only
-    on non-historical snapshots), ``Assessment`` / ``AssessmentAttempt`` /
-    ``EvaluationResult`` (scoped to avoid future-version leakage), and
-    ``LearningEvent`` (repository history through ``version.published_at`` and
-    before any newer published version).
-    """
-    workspace_id: UUID | None = session.scalar(
-        select(Repository.workspace_id).where(Repository.id == version.repository_id)
-    )
-    if workspace_id is None:
-        return []
-
-    is_historical, next_published_at = snapshot_boundary(session, version)
-
-    indexed_ids = set(
-        session.scalars(
-            select(ConceptEvidence.concept_id)
-            .where(ConceptEvidence.version_id == version.id)
-            .distinct()
-        ).all()
-    )
-    target_ids = set(concept_ids) if concept_ids is not None else set(indexed_ids)
-    if not target_ids:
-        return []
-
-    concepts = {
-        row.id: row.name
-        for row in session.scalars(
-            select(Concept).where(Concept.id.in_(target_ids)).order_by(Concept.name, Concept.id)
-        ).all()
-    }
-    if not concepts:
-        return []
-
-    # Exclude current workspace-wide ConceptMastery summary from historical snapshots.
-    mastery_by_concept: dict[str, MasterySummaryRecord] = {}
-    if not is_historical and version.published_at is not None:
-        for state in session.scalars(
-            select(ConceptMastery).where(
-                ConceptMastery.workspace_id == workspace_id,
-                ConceptMastery.concept_id.in_(concepts.keys()),
-            )
-        ).all():
-            mastery_by_concept[state.concept_id] = MasterySummaryRecord(
-                attempts=state.attempts,
-                successes=state.successes,
-                streak=state.streak,
-                last_practiced_at=state.last_practiced_at,
-                due_at=state.due_at,
-            )
-
+    concepts: Iterable[str],
+    next_published_at: datetime | None,
+) -> dict[str, list[ExerciseAttemptRecord]]:
+    concepts = set(concepts)
     # Assessment attempt history scoped to prevent future-version or future-time leakage.
     attempts_by_concept: dict[str, list[ExerciseAttemptRecord]] = {cid: [] for cid in concepts}
     assessment_query = (
@@ -510,10 +456,9 @@ def concept_progress_for_version(
         .join(AssessmentAttempt, AssessmentAttempt.assessment_id == Assessment.id)
         .join(EvaluationResult, EvaluationResult.attempt_id == AssessmentAttempt.id)
         .join(RepositoryVersion, RepositoryVersion.id == Assessment.version_id)
-        .join(Repository, Repository.id == RepositoryVersion.repository_id)
         .where(
-            Repository.workspace_id == workspace_id,
-            AssessmentConcept.concept_id.in_(concepts.keys()),
+            RepositoryVersion.repository_id == version.repository_id,
+            AssessmentConcept.concept_id.in_(concepts),
         )
     )
     if version.published_at is not None:
@@ -541,6 +486,78 @@ def concept_progress_for_version(
                 evidence_paths=_extract_assessment_evidence_paths(assessment.evidence),
             )
         )
+
+    return attempts_by_concept
+
+
+def _replay_schedule(attempts: list[ExerciseAttemptRecord]) -> MasterySummaryRecord:
+    streak = 0
+    for attempt in attempts:
+        streak, interval = review_interval(attempt.correct, attempt.hints_used, streak)
+    last = _as_utc(attempts[-1].created_at)
+    return MasterySummaryRecord(
+        attempts=len(attempts),
+        successes=sum(item.correct for item in attempts),
+        streak=streak,
+        last_practiced_at=last,
+        due_at=last + interval,
+    )
+
+
+def project_schedules(
+    session: Session, version: RepositoryVersion, concepts: Iterable[str]
+) -> dict[str, MasterySummaryRecord]:
+    """Project-only priorities for practice selection and the knowledge map."""
+    historical, cutoff = snapshot_boundary(session, version)
+    if historical or version.published_at is None:
+        return {}
+    history = _project_attempts(session, version, concepts, cutoff)
+    return {cid: _replay_schedule(rows) for cid, rows in history.items() if rows}
+
+
+def concept_progress_for_version(
+    session: Session,
+    version: RepositoryVersion,
+    *,
+    concept_ids: list[str] | tuple[str, ...] | None = None,
+    now: datetime | None = None,
+    policy: ProgressPolicy = DEFAULT_POLICY,
+) -> list[ConceptProgressReport]:
+    """Load persisted evidence for a repository version and evaluate each concept.
+
+    Read-only: reads ``Concept``, ``ConceptEvidence``, ``Assessment`` / ``AssessmentAttempt`` /
+    ``EvaluationResult`` (scoped to avoid future-version leakage), and
+    ``LearningEvent`` (repository history through ``version.published_at`` and
+    before any newer published version).
+    """
+    is_historical, next_published_at = snapshot_boundary(session, version)
+
+    indexed_ids = set(
+        session.scalars(
+            select(ConceptEvidence.concept_id)
+            .where(ConceptEvidence.version_id == version.id)
+            .distinct()
+        ).all()
+    )
+    target_ids = set(concept_ids) if concept_ids is not None else set(indexed_ids)
+    if not target_ids:
+        return []
+
+    concepts = {
+        row.id: row.name
+        for row in session.scalars(
+            select(Concept).where(Concept.id.in_(target_ids)).order_by(Concept.name, Concept.id)
+        ).all()
+    }
+    if not concepts:
+        return []
+
+    attempts_by_concept = _project_attempts(session, version, concepts, next_published_at)
+    mastery_by_concept = {
+        cid: _replay_schedule(rows)
+        for cid, rows in attempts_by_concept.items()
+        if rows and not is_historical and version.published_at is not None
+    }
 
     # Repository-scoped learning events up to this version and before any newer version.
     events_by_concept: dict[str, list[ReflectionEventRecord]] = {cid: [] for cid in concepts}

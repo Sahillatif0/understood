@@ -587,6 +587,29 @@ def test_sqlite_historical_snapshot_blocks_future_attempts_events_and_summary() 
         assert r2.evidence.reflection_attempts == 1
         assert r2.evidence.mastery_summary_attempts == 3
 
+        other = Repository(
+            workspace_id=ws.id,
+            source_kind="github",
+            source_key="github:example/other",
+            name="other",
+        )
+        session.add(other)
+        session.flush()
+        other_version = RepositoryVersion(
+            repository_id=other.id,
+            commit_sha="3" * 40,
+            published_at=BASE_TIME + timedelta(hours=40),
+        )
+        session.add(other_version)
+        session.flush()
+        isolated = concept_progress_for_version(session, other_version, concept_ids=["functions"])[
+            0
+        ]
+        assert isolated.state == "encountered"
+        assert isolated.evidence.assessment_attempts == 0
+        assert isolated.evidence.mastery_summary_attempts is None
+        assert isolated.review.status == "not_scheduled"
+
         # Verify FastAPI read-only endpoint wiring & criteria_policy note.
         app = FastAPI()
         app.include_router(mastery_router)

@@ -31,6 +31,7 @@ from app.assessments.models import (
 from app.core.database import get_session_factory
 from app.ingestion.jobs import LOCAL_WORKSPACE
 from app.learning.models import Concept, ConceptEvidence, ConceptPrerequisite
+from app.mastery.evidence import MasterySummaryRecord, project_schedules
 from app.mastery.models import ConceptMastery
 from app.mastery.scheduling import record_practice
 from app.parsing.javascript import GRAMMARS
@@ -186,7 +187,7 @@ def _locked_assessment(session: Session, assessment_id: UUID):
     return result
 
 
-def _practice_priority(state: ConceptMastery | None, now: datetime) -> tuple[int, float]:
+def _practice_priority(state: MasterySummaryRecord | None, now: datetime) -> tuple[int, float]:
     if state is None:
         return 1, 0
     accuracy = state.successes / max(1, state.attempts)
@@ -372,17 +373,8 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 _unsupported_assessment_detail(session, body),
             )
-        _, workspace_id = version
         concepts = {draft.concept_id for _, draft in generated}
-        mastery = {
-            state.concept_id: state
-            for state in session.scalars(
-                select(ConceptMastery).where(
-                    ConceptMastery.workspace_id == workspace_id,
-                    ConceptMastery.concept_id.in_(concepts),
-                )
-            )
-        }
+        mastery = project_schedules(session, version[0], concepts)
         now = datetime.now(UTC)
         ranked = [
             (
