@@ -41,7 +41,11 @@ type AnswerResponse = {
   evidence_status?: "sufficient" | "partial" | "insufficient" | "unverified";
   diagnostics?: {
     local_only?: boolean;
-    provider_error?: { status?: number; code?: string };
+    provider_error?: {
+      status?: number;
+      code?: string;
+      retry_after_seconds?: number;
+    };
     semantic_coverage?: { indexed: number; total: number } | null;
     call_links?: {
       from_path: string;
@@ -61,6 +65,7 @@ type AnswerResponse = {
 
 type Turn = {
   id: string;
+  retryAt?: number;
   providerMode?: "free" | "local" | "provider";
   priorQuestions?: string[];
   question: string;
@@ -233,8 +238,7 @@ function providerNotice(response: AnswerResponse) {
   const error = response.generation_error;
   if (!error) return null;
   const status = response.diagnostics?.provider_error?.status;
-  if (status === 429)
-    return "The provider reached a usage limit. Try again later or use local search.";
+  if (status === 429) return "The provider reached a usage limit.";
   if (status === 402)
     return "The provider requires payment. Local search is free.";
   if (status === 401 || status === 403)
@@ -936,8 +940,10 @@ export function CodebaseQA({
         }),
       }),
     onSuccess: (response, { question, depth, providerMode, prior }) => {
+      const wait = response.diagnostics?.provider_error?.retry_after_seconds;
       const reply = {
         id: crypto.randomUUID(),
+        retryAt: wait ? Date.now() + 1000 * wait : undefined,
         priorQuestions: prior,
         question,
         depth,
@@ -1415,9 +1421,34 @@ export function CodebaseQA({
                   </button>
                 </div>
                 {turn.response.generation_error && (
-                  <p className="text-xs text-muted">
+                  <div className="text-xs text-muted">
                     {providerNotice(turn.response)}
-                  </p>
+                    {turn.response.diagnostics?.provider_error?.status ===
+                      429 && (
+                      <>
+                        {turn.retryAt && (
+                          <span>
+                            {" "}
+                            Retry after{" "}
+                            {new Date(turn.retryAt).toLocaleTimeString()}.
+                          </span>
+                        )}
+                        {index === 0 && answerSource !== "local" && (
+                          <button
+                            type="button"
+                            className="action ml-2 text-xs"
+                            disabled={pending}
+                            onClick={() => {
+                              setAnswerSource("local");
+                              document.getElementById(`${id}-prompt`)?.focus();
+                            }}
+                          >
+                            Use local search for now
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 )}
                 {renderAnswer(turn, "ask", version)}
                 {index === 0 && thread.length > 1 && (
