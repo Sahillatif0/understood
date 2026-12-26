@@ -28,6 +28,7 @@ from app.investigation.service import Investigation, investigate
 from app.learning.grounded import digest
 from app.repositories.routes import get_version
 from app.retrieval.answers import SYSTEM, Answer, answer_question
+from app.retrieval.call_trace import CallOrigin, CallStep, trace_calls
 from app.retrieval.cli_evidence import option_evidence
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.hosted_ask import INSTRUCTIONS, HostedAsk
@@ -446,6 +447,16 @@ def ask_question_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/call-trace")
+def trace_source(
+    db: Database, repository_id: UUID, version_id: UUID, request: CallOrigin
+) -> list[CallStep]:
+    get_version(db, repository_id, version_id)
+    if request.end_line < request.start_line:
+        raise fail(422, "invalid_span", "The end line must follow the start line.")
+    return trace_calls(db, version_id, request)
 
 
 @router.post("/investigations")
