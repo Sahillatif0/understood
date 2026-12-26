@@ -76,9 +76,6 @@
   }
   .studio .learn-quiz-field select.action {
     width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    font-size: 1rem;
   }
 }
 

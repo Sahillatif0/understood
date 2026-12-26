@@ -853,10 +853,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .studio .learn-home nav.learn-mode .action {
-    min-height: 44px;
     padding-inline: 6px;
-    white-space: normal;
     line-height: 1.25;
+  }
+  .studio[data-theme] .learn-library :is(button.action, select.action),
+  .studio .learn-topics li > button,
+  .studio .learn-quiz-step-btn {
+    min-height: 44px;
+    min-width: 44px;
   }
   .studio .learn-search input {
     font-size: 1rem;
@@ -871,7 +875,7 @@
   .studio .learn-library .fg-knowledge-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .studio .practice-board .practice-controls select.action {
+  .studio[data-theme] .learn-library select.action {
     font-size: 1rem;
   }
 }
