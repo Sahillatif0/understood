@@ -589,7 +589,8 @@ export function CodebaseQA({
           {original && citations.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-2">
               <p className="text-xs font-semibold text-muted">
-                {matchesOnly ? "Matching source" : "Cited source"} ({citations.length})
+                {matchesOnly ? "Matching source" : "Cited source"} (
+                {citations.length})
               </p>
               <div className="flex flex-wrap gap-2">
                 {citations.map((cite) => (
