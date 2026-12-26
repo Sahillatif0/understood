@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
+from time import monotonic
 from typing import Any, Literal
 
 import httpx
@@ -25,7 +26,7 @@ from app.intelligence.provider_store import (
     save_provider_store,
     validate_endpoint_url,
 )
-from app.intelligence.providers import ProviderUnavailable, provider_settings
+from app.intelligence.providers import OpenAICompatible, ProviderUnavailable, provider_settings
 
 router = APIRouter(prefix="/api/v1/experience/providers", tags=["providers"])
 MAX_PROBE_BYTES = 4 * 1024 * 1024
@@ -333,125 +334,135 @@ def test_provider(
     except ValueError as exc:
         return {"ok": False, "message": str(exc)}
 
-    chat_model = (
-        body.chat_model.strip()
-        if body.chat_model is not None and body.chat_model.strip()
-        else (existing.get("chat_model") if isinstance(existing, dict) else None)
-        or spec.default_chat_model
-    )
+    field = "embedding_model" if role == "embedding" else "chat_model"
+    default = spec.default_embedding_model if role == "embedding" else spec.default_chat_model
+    model = (getattr(body, field) or (existing or {}).get(field) or default or "").strip()
+    if not model:
+        return {"ok": False, "message": "Enter a model ID to test."}
+    if not base_url or (spec.auth_kind == "api_key" and not api_key):
+        return {"ok": False, "message": "Check the provider URL and API key."}
 
     try:
         with httpx.Client(
-            timeout=15,
+            timeout=25,
             trust_env=False,
             headers={"Accept-Encoding": "identity"},
             event_hooks={"response": [_limit_probe_response]},
         ) as client:
-            return _probe(client, spec, base_url, api_key, chat_model)
-    except _ProbeResponseError as exc:
-        return {"ok": False, "message": str(exc)}
+            result = _probe(client, spec, base_url, api_key, model, role)
+    except (_ProbeResponseError, ProviderUnavailable) as exc:
+        result = {"ok": False, "message": str(exc)}
+    except httpx.TimeoutException:
+        result = {"ok": False, "message": "The model request timed out. Try again."}
+    except httpx.HTTPError:
+        result = {
+            "ok": False,
+            "message": "Could not reach the provider. Check the URL and network.",
+        }
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+    ):
+        result = {"ok": False, "message": "The provider returned an invalid model response."}
+    return result
 
 
 def _probe(
     client: httpx.Client,
     spec: ProviderSpec,
-    base_url: str | None,
+    base_url: str,
     api_key: str | None,
-    chat_model: str,
+    model: str,
+    role: Role,
 ) -> dict[str, Any]:
-    if spec.protocol == "chatgpt_responses":
+    prompt = "Reply with just OK."
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    payload = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+    models = []
+    if role == "embedding":
+        path = "embeddings"
+        payload = {
+            "model": model,
+            "input": ["Understood connection test"],
+            "encoding_format": "float",
+        }
+    elif spec.protocol == "chatgpt_responses":
         if not chatgpt_signed_in():
+            raise ProviderUnavailable("Sign in to ChatGPT before testing the connection.")
+        token = chatgpt._access_token(client)
+        catalog = chatgpt._models(client, token, use_cache=False)
+        models = sorted(catalog)[:25]
+        if model not in catalog:
             return {
                 "ok": False,
-                "message": "Choose Sign in with ChatGPT before testing the connection.",
+                "message": "This model is unavailable for your ChatGPT account.",
+                "models": models,
             }
-        try:
-            from app.intelligence.chatgpt import _access_token, _models
+        path = "responses"
+        headers = {"Authorization": f"Bearer {token}"}
+        payload = {
+            "model": model,
+            "instructions": prompt,
+            "input": payload["messages"],
+            "stream": True,
+            "store": False,
+        }
+    elif spec.protocol == "anthropic_messages":
+        path = "messages"
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
+        payload["max_tokens"] = 32
+    else:
+        path = "chat/completions"
+        payload["max_completion_tokens"] = 256
 
-            token = _access_token(client)
-            catalog = _models(client, token, use_cache=False)
-            return {
-                "ok": True,
-                "message": f"Connected to ChatGPT ({len(catalog)} models available).",
-                "models": sorted(catalog.keys())[:25],
-            }
-        except (
-            ProviderUnavailable,
-            httpx.HTTPError,
-            OSError,
-            KeyError,
-            TypeError,
-            ValueError,
-            RecursionError,
-        ):
-            return {"ok": False, "message": "Could not verify the ChatGPT session or model list."}
-
-    if not base_url:
-        return {"ok": False, "message": "Enter a valid base URL."}
-    if spec.auth_kind == "api_key" and not api_key:
-        return {"ok": False, "message": f"Enter an API key for {spec.name}."}
-
-    if spec.protocol == "anthropic_messages":
-        try:
-            resp = client.post(
-                f"{base_url}/messages",
-                headers={
-                    "x-api-key": api_key or "",
-                    "anthropic-version": "2023-06-01",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": chat_model,
-                    "max_tokens": 8,
-                    "messages": [{"role": "user", "content": "Reply OK."}],
-                },
-            )
-            if resp.is_success:
-                try:
-                    content = resp.json()["content"]
-                    if not isinstance(content, list) or not content:
-                        raise ValueError
-                except (KeyError, ValueError, TypeError, RecursionError):
-                    return {"ok": False, "message": "Invalid Anthropic response."}
-                return {"ok": True, "message": f"Connected to {spec.name}."}
-            return {
-                "ok": False,
-                "message": (
-                    f"{spec.name} returned HTTP {resp.status_code}. Check your API key and model."
-                ),
-            }
-        except httpx.HTTPError:
-            return {"ok": False, "message": f"Could not reach {spec.name} at {base_url}."}
-
-    # OpenAI-compatible: probe /models first (cheap, no tokens consumed).
-    headers = {"Accept": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    try:
-        resp = client.get(f"{base_url}/models", headers=headers)
-        if resp.is_success:
-            try:
-                data = resp.json()["data"]
-                if not isinstance(data, list):
-                    raise ValueError
-                models = []
-                for item in data:
-                    name = item["id"]
-                    if (
-                        not isinstance(name, str)
-                        or not name.strip()
-                        or (api_key and api_key in name)
-                    ):
-                        raise ValueError
-                    if len(models) < 25:
-                        models.append(name)
-            except (KeyError, ValueError, TypeError, RecursionError):
-                return {"ok": False, "message": f"{spec.name} returned an invalid model list."}
-            suffix = f" ({len(models)} models found)." if models else "."
-            return {"ok": True, "message": f"Connected to {spec.name}{suffix}", "models": models}
+    response = client.post(f"{base_url}/{path}", headers=headers, json=payload)
+    if not response.is_success:
+        reason = {
+            400: "Check the model and request format.",
+            401: "Check your credentials.",
+            403: "Check your account permissions.",
+            404: "Check the endpoint and model ID.",
+            429: "Check quota and rate limits.",
+        }.get(response.status_code, "Try again later.")
         return {
             "ok": False,
-            "message": f"{spec.name} returned HTTP {resp.status_code}. Check your URL and API key.",
+            "message": f"{spec.name} returned HTTP {response.status_code}. {reason}",
         }
-    except httpx.HTTPError:
-        return {"ok": False, "message": f"Could not reach {spec.name} at {base_url}."}
+    if path == "embeddings":
+        vector = OpenAICompatible.validate_embeddings(response.json(), 1)[0]
+        return {
+            "ok": True,
+            "message": f"Embedding verified. Received a {len(vector)}-dimensional vector.",
+        }
+    if path == "responses":
+        text = ""
+        for event in chatgpt._events(response.iter_lines(), monotonic() + 5):
+            kind = event.get("type")
+            if kind == "response.output_text.delta":
+                text += event["delta"]
+            elif kind == "response.completed":
+                break
+            elif kind in {"response.failed", "response.incomplete", "error"}:
+                raise ProviderUnavailable(
+                    "ChatGPT could not complete the test. Check access and quota."
+                )
+        else:
+            raise ValueError
+    elif path == "messages":
+        text = next(
+            (part["text"] for part in response.json()["content"] if part.get("type") == "text"), ""
+        )
+    else:
+        text = response.json()["choices"][0]["message"]["content"]
+    if not isinstance(text, str) or not text.strip():
+        raise ProviderUnavailable("The selected model returned no chat text.")
+    return {
+        "ok": True,
+        "message": "Chat verified. The selected model returned a reply.",
+        "models": models,
+    }

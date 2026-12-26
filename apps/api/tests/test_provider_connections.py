@@ -194,9 +194,7 @@ def test_provider_test_endpoint_openai_compatible(isolated_store, monkeypatch):
         "Client",
         lambda **kwargs: real_client(
             transport=httpx.MockTransport(
-                lambda req: httpx.Response(
-                    200, json={"data": [{"id": "gpt-4.1-mini"}, {"id": "gpt-4.1"}]}
-                )
+                lambda req: httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
             ),
             **kwargs,
         ),
@@ -209,7 +207,7 @@ def test_provider_test_endpoint_openai_compatible(isolated_store, monkeypatch):
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert "gpt-4.1-mini" in body["models"]
+    assert "verified" in body["message"]
 
 
 @pytest.mark.parametrize("url", ["https://other.example/v1", "https://proxy.example/v2"])
@@ -222,7 +220,7 @@ def test_key_stays_at_saved_endpoint(isolated_store, monkeypatch, url):
 
     def probe(request):
         seen.append((str(request.url), request.headers.get("Authorization")))
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
 
     real = httpx.Client
     monkeypatch.setattr(
@@ -235,10 +233,10 @@ def test_key_stays_at_saved_endpoint(isolated_store, monkeypatch, url):
     assert client.post(route + "/test", json={"base_url": "https://PROXY.example:443/v1"}).json()[
         "ok"
     ]
-    assert seen == [("https://proxy.example/v1/models", "Bearer old-secret")]
+    assert seen == [("https://proxy.example/v1/chat/completions", "Bearer old-secret")]
     assert client.post(route, json={"base_url": url, "api_key": "new-secret"}).is_success
     assert client.post(route + "/test", json={}).json()["ok"]
-    assert seen[-1] == (url + "/models", "Bearer new-secret")
+    assert seen[-1] == (url + "/chat/completions", "Bearer new-secret")
 
 
 def test_session_status_checks_cli_format_without_network(tmp_path, monkeypatch):

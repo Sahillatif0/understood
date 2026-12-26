@@ -141,7 +141,7 @@ def test_busy_store_rejects_mutations_without_changing_profiles(client, monkeypa
         b'{"data":[{"id":"reflected-test-secret"}]}',
     ],
 )
-def test_invalid_catalog_is_not_a_connection(client, monkeypatch, body):
+def test_invalid_reply_is_not_a_connection(client, monkeypatch, body):
     monkeypatch.setattr(
         httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=body)
     )
@@ -186,7 +186,11 @@ def test_probe_stops_reading_oversized_streams(client, monkeypatch, provider, st
     )
     monkeypatch.setattr(provider_routes, "chatgpt_signed_in", lambda: True)
     monkeypatch.setattr(chatgpt, "_access_token", lambda _: "test-secret")
-    payload = {"base_url": "https://one.example/v1", "api_key": "test-secret"}
+    payload = {
+        "base_url": "https://one.example/v1",
+        "api_key": "test-secret",
+        "chat_model": "sample",
+    }
     result = client.post(ROOT + f"/{provider}/test", json=payload)
     assert stream.closed and not stream.exhausted
     assert result.status_code == 200 and not result.json()["ok"]
@@ -211,14 +215,14 @@ def test_probe_disallows_compressed_responses(client, monkeypatch):
 
 @pytest.mark.parametrize("extra", [0, 1])
 def test_probe_size_boundary(client, monkeypatch, extra):
-    body = b'{"data":[{"id":"m"}]}'.ljust(4 * 1024 * 1024 + extra)
+    body = b'{"choices":[{"message":{"content":"OK"}}]}'.ljust(4 * 1024 * 1024 + extra)
     monkeypatch.setattr(
         httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=body)
     )
     result = client.post(ROOT + "/openai/test", json={"api_key": "test-secret"}).json()
     assert result["ok"] is (extra == 0)
     if extra == 0:
-        assert result["models"] == ["m"]
+        assert "verified" in result["message"]
 
 
 def test_session_needs_usable_tokens_and_scopes(client):

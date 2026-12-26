@@ -279,15 +279,23 @@ class OpenAICompatible:
         if self.settings.embedding_dimensions is not None:
             payload["dimensions"] = self.settings.embedding_dimensions
         response = self._post("embeddings", payload)
+        return self.validate_embeddings(response, len(texts), self.settings.embedding_dimensions)
+
+    @staticmethod
+    def validate_embeddings(
+        response: dict, count: int, dimensions: int | None = None
+    ) -> list[list[float]]:
         try:
             items = response["data"]
+            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+                raise ValueError
             # Gemini omits index zero from its JSON response.
             indexes = [item.get("index", 0) for item in items]
-            if sorted(indexes) != list(range(len(texts))):
+            if sorted(indexes) != list(range(count)):
                 raise ValueError("Unexpected vector indexes.")
             ordered = [item for _, item in sorted(zip(indexes, items, strict=True))]
             vectors = [item["embedding"] for item in ordered]
-            width = self.settings.embedding_dimensions or len(vectors[0])
+            width = dimensions or len(vectors[0])
             if not 1 <= width <= 4096:
                 raise ValueError("Unexpected embedding dimensions.")
             normalized = []
@@ -295,7 +303,7 @@ class OpenAICompatible:
                 if not isinstance(vector, list) or len(vector) != width:
                     raise ValueError("Unexpected embedding dimensions.")
                 if not all(
-                    isinstance(value, (int, float)) and math.isfinite(value) for value in vector
+                    type(value) in (int, float) and math.isfinite(value) for value in vector
                 ):
                     raise ValueError("Unexpected embedding value.")
                 magnitude = math.hypot(*vector)
