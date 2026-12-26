@@ -112,7 +112,7 @@ export function Dashboard({
           {!thread.length && (
             <button type="button" onClick={() => open("Ask")}>
               <StudioIcon name="ask" />
-              <span>Ask your first question about this snapshot</span>
+              <span>Ask about this snapshot</span>
               <StudioIcon name="jump" />
             </button>
           )}

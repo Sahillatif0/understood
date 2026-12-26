@@ -272,7 +272,6 @@
 
 .studio .dash-entries {
   padding: 5px 18px;
-  flex: 1;
 }
 .studio .dash-entries button {
   display: flex;
@@ -298,6 +297,10 @@
 }
 .studio .dash-entries span {
   flex: 1;
+}
+.studio .dash-entries button:only-child span {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .studio .dash-entries small {
   max-width: 32%;
