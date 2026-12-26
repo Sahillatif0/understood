@@ -14,6 +14,15 @@ python launch.py
 
 Wait for startup, then open <http://127.0.0.1:3000>. The API uses `127.0.0.1:8000` and PostgreSQL uses `127.0.0.1:5432`. No configuration file is required for the defaults.
 
+## Ask with hosted free models
+
+In **Settings → Connect AI provider → Chat**, choose one provider, paste its API key, test the connection and activate it.
+
+- For **Groq**, use a [Free Plan](https://console.groq.com/docs/rate-limits) account and a suggested chat model. A paid Groq account may incur charges for the same model ID.
+- For **OpenRouter**, select [`openrouter/free`](https://openrouter.ai/openrouter/free) or a specific model ID ending in `:free`. The free router can choose a different model for each request.
+
+Enable sharing only for code you want to send to that provider. Local projects also need project permission. **Hosted free tier** uses the active chat provider and the local search index. It needs no embedding key. If the provider reaches its limit, Ask shows source matches without switching to a paid model. **Configured AI** lets you use other models and may incur charges. **Local search** sends no model requests.
+
 ## Review a booking change
 
 1. Choose **Open booking rules demo**. In an existing workspace, look under **Import project**.
