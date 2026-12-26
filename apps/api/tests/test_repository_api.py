@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -42,6 +43,26 @@ def test_local_api_rejects_untrusted_host_and_origin() -> None:
                 )
                 assert invalid.status_code == 422
                 assert invalid.headers["cache-control"] == "no-store"
+
+    asyncio.run(scenario())
+
+
+def test_busy_database_response(monkeypatch: pytest.MonkeyPatch):
+    def unavailable():
+        raise PoolTimeout("private database diagnostics")
+
+    monkeypatch.setattr("app.core.http.get_session_factory", unavailable)
+
+    async def scenario():
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
+            response = await client.get(PREFIX + "/repositories")
+            assert response.status_code == 503
+            assert response.headers["retry-after"] == "3"
+            assert response.headers["cache-control"] == "no-store"
+            assert response.json()["code"] == "database_busy"
+            assert "private" not in response.text
 
     asyncio.run(scenario())
 
