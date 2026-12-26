@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.config import get_settings
 from app.core.http import Database, fail
+from app.ingestion.folder_picker import choose_folder
 from app.ingestion.jobs import (
     IngestionConflict,
     enqueue_demo,
@@ -17,7 +18,12 @@ from app.ingestion.jobs import (
     enqueue_reindex,
     scoped_job,
 )
-from app.ingestion.local import worktree_access_supported
+from app.ingestion.local import load_worktree_snapshot, worktree_access_supported
+from app.ingestion.local_authorization import (
+    approve_selection,
+    authorized_local_root,
+    selection_token,
+)
 from app.ingestion.models import IngestionError
 from app.intelligence.providers import (
     automatic_generation_allowed,
@@ -58,6 +64,13 @@ class LocalImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=1024)
     authorized: bool
+    selection: str | None = Field(default=None, max_length=256)
+
+
+class LocalPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str | None = Field(default=None, min_length=1, max_length=1024)
+    fingerprint_only: bool = False
 
 
 class LocalSharingRequest(BaseModel):
@@ -246,6 +259,30 @@ def import_demo_repository(db: Database) -> JobHandle:
     return JobHandle(repository_id=job.repository_id, job_id=job.id)
 
 
+@router.post("/local-repository-access/preview")
+def preview_local_folder(body: LocalPreviewRequest) -> dict | None:
+    try:
+        root = authorized_local_root(body.path) if body.path else choose_folder()
+        if root is None:
+            return None
+        token = None if body.path else selection_token(root)
+        excluded = []
+        snapshot = load_worktree_snapshot(root, expected_root=root, excluded=excluded)
+        if body.fingerprint_only:
+            return {"hash": snapshot.snapshot_hash}
+        return {
+            "path": str(root),
+            "selection": token,
+            "git": (root / ".git").exists(),
+            "files": [file.path for file in snapshot.files],
+            "excluded": excluded,
+        }
+    except IngestionError as exc:
+        raise fail(422, "invalid_repository", str(exc)) from exc
+    except OSError as exc:
+        raise fail(422, "unreadable_folder", "Check the folder and its read permissions.") from exc
+
+
 @router.post("/repositories/local", status_code=202)
 def import_local_repository(body: LocalImportRequest, db: Database) -> JobHandle:
     if not body.authorized:
@@ -253,6 +290,8 @@ def import_local_repository(body: LocalImportRequest, db: Database) -> JobHandle
             403, "local_authorization_required", "Explicit local access authorization is required."
         )
     try:
+        if body.selection is not None:
+            approve_selection(body.path, body.selection)
         job = enqueue_local_import(db, body.path)
     except IngestionConflict as exc:
         raise fail(409, "ingestion_in_progress", str(exc)) from exc
