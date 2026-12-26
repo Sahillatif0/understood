@@ -16,6 +16,11 @@ Use only supplied IDs. No headings, lists, JSON, or code fences.
 If the sources cannot answer the question, reply only UNKNOWN."""
 
 
+# Free routers may return citations before or after a claim, grouped or adjacent.
+_REFERENCE = r"\[S[0-9]+(?:, *S[0-9]+)*\]"
+_LINE = re.compile(rf"(?:(?:[-*] )?((?:{_REFERENCE} *)+)(.+?)|(.+?) *((?:{_REFERENCE} *)+)\.?)")
+
+
 def eligible(client: OpenAICompatible) -> bool:
     endpoint = str(client.settings.model_base_url or "").rstrip("/")
     model = client.settings.chat_model or ""
@@ -59,13 +64,19 @@ class HostedAsk:
         for line in text.strip().splitlines():
             if not line.strip():
                 continue
-            match = re.fullmatch(r"((?:\[S\d+\]\s*)+)(.{1,500})", line.strip())
+            match = _LINE.fullmatch(line.strip())
             if not match or len(claims) == 5:
                 raise ProviderUnavailable("The model returned an uncited or incomplete answer.")
-            ids = list(dict.fromkeys(re.findall(r"\[(S\d+)\]", match[1])))
-            if len(ids) > 5 or not allowed.issuperset(ids):
+            references = match[1] or match[4]
+            content = (match[2] or match[3]).strip()
+            ids = list(dict.fromkeys(re.findall(r"S[0-9]+", references)))
+            if (
+                len(ids) > 5
+                or not allowed.issuperset(ids)
+                or len(content) > 500
+                or re.search(r"\[S[0-9]+", content)
+            ):
                 raise ProviderUnavailable("The model returned invalid source citations.")
-            content = match[2].strip()
             inferred = content.casefold().startswith("inference:")
             if inferred:
                 content = content.partition(":")[2].strip()

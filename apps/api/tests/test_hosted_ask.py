@@ -93,7 +93,16 @@ def test_no_retries_or_fallback_provider(monkeypatch, status):
     assert "private" not in answer.generation_error
 
 
-@pytest.mark.parametrize("reply", ["[S2] Invented.", "No source.", "[S1] Good.\nUncited."])
+@pytest.mark.parametrize(
+    "reply", ["[S2] Invented.", "No source.", "[S1] Good.\nUncited.", "[S1] Unverified [S99]"]
+)
 def test_unverified_claims_are_not_shown(monkeypatch, reply):
     calls, answer = ask(monkeypatch, "groq", "openai/gpt-oss-120b", reply=reply)
     assert len(calls) == 1 and not answer.claims and answer.insufficient_evidence
+
+
+@pytest.mark.parametrize("reply", ["The limit is six [S1].", "- [S1] The limit is six."])
+def test_citation_placement_varies_by_free_model(monkeypatch, reply):
+    calls, answer = ask(monkeypatch, "openrouter", "openrouter/free", reply=reply)
+    assert len(calls) == 1 and answer.mode == "generated"
+    assert answer.claims[0].citation_ids == [answer.citations[0].id]
