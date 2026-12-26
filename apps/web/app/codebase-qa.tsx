@@ -70,7 +70,7 @@ type Turn = {
 
 type AskScope = {
   turnId: string;
-  citation: Citation;
+  citation: Pick<Citation, "path" | "start_line" | "symbol">;
 };
 export type PreferredSource = {
   path: string;
@@ -630,7 +630,7 @@ export function CodebaseQA({
       scopeChoice: { turnId: recent.id, mode },
     }));
   }
-  function rememberSource(turnId: string, citation: Citation) {
+  function rememberSource(turnId: string, citation: AskScope["citation"]) {
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
       ...prev,
       inspected: { turnId, citation },
@@ -741,15 +741,17 @@ export function CodebaseQA({
                     : `/repositories/${repoId}/versions/${original.id}`
                 }
                 origin={watchCitation}
-                open={(path, line, opener) =>
+                open={(path, line, opener) => {
+                  if (tab === "ask" && turn.id === thread[0]?.id)
+                    rememberSource(turn.id, { path, start_line: line });
                   setEvidence({
                     turnId: turn.id,
                     versionId: original.id,
                     citation: watchCitation,
                     assessed: { path, start_line: line, end_line: line },
                     opener,
-                  })
-                }
+                  });
+                }}
               />
             </CallLinks>
           )}
