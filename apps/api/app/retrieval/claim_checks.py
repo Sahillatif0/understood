@@ -10,7 +10,11 @@ _EFFECT = re.compile(
     r"\s+(?:a|an|the)\s+(scheduler|worker|server|thread|process|timer|database|file)\b",
     re.I,
 )
-_CALL = re.compile(r"^[ \t]*(?:return\s+)?(?:await\s+)?((?:\w+\.)*\w+)\s*\(", re.M)
+_CALL = re.compile(
+    r"^[ \t]*(?:return\s+|(?:(?:const|let|var)\s+)?[\w.]+\s*=\s*)?"
+    r"(?:await\s+)?((?:\w+\.)*\w+)\s*\(",
+    re.M,
+)
 _START = {"start", "launch", "restart", "run", "listen", "spawn"}
 _STOP = {"stop", "terminate", "shutdown", "kill"}
 _CREATE = {"create", "make", "touch"}
