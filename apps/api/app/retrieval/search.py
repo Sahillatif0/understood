@@ -120,12 +120,31 @@ def search(
         selected = keywords
         effective = "keyword"
 
+    preferred_row = None
+    if preferred_path and not path_prefix and limit > 1:
+        # Keep one previous excerpt near the top without restricting repository-wide search.
+        # The exact cited line also works for follow-ups with no useful lexical overlap.
+        preferred = base.options(*EXCERPT_FIELDS).where(SourceFile.path == preferred_path)
+        if preferred_line is not None:
+            preferred = preferred.where(
+                CodeChunk.start_line <= preferred_line, CodeChunk.end_line >= preferred_line
+            )
+        preferred_row = db.execute(
+            preferred.order_by(CodeChunk.symbol.is_(None), CodeChunk.start_line).limit(1)
+        ).first()
+
     follow_calls = mode == "hybrid" and bool(
         re.search(r"\b(?:calls?|called|callers?|callees?|invokes?|invoked)\b", query, re.I)
     )
-    if (mode == "graph" or follow_calls) and selected and limit > 1:
+    if (mode == "graph" or follow_calls) and (selected or preferred_row is not None) and limit > 1:
         # Follow calls from relevant candidates even if prose or file headers rank higher.
         callers = selected[: min(limit, CALL_SEED_LIMIT)]
+        if preferred_row is not None:
+            # Follow calls even when a short follow-up has no lexical overlap.
+            anchor = (*preferred_row, 0.0)
+            callers = [anchor, *(r for r in callers if r[0].id != anchor[0].id)][:CALL_SEED_LIMIT]
+            if not selected:
+                selected = [anchor]
         focused = [
             row
             for row in selected
@@ -163,18 +182,9 @@ def search(
             ]
             effective = "graph"
 
-    if preferred_path and not path_prefix and limit > 1:
-        # Keep one previous excerpt near the top without restricting repository-wide search.
-        # The exact cited line also works for follow-ups with no useful lexical overlap.
-        preferred = base.options(*EXCERPT_FIELDS).where(SourceFile.path == preferred_path)
-        if preferred_line is not None:
-            preferred = preferred.where(
-                CodeChunk.start_line <= preferred_line, CodeChunk.end_line >= preferred_line
-            )
-        row = db.execute(
-            preferred.order_by(CodeChunk.symbol.is_(None), CodeChunk.start_line).limit(1)
-        ).first()
-        if row is not None and (not selected or selected[0][0].id != row[0].id):
+    if preferred_row is not None:
+        row = preferred_row
+        if not selected or selected[0][0].id != row[0].id:
             # When the top hit is a copy, keep the requested location as its provenance.
             if selected and selected[0][0].content_hash == row[0].content_hash:
                 selected[0] = (*row, selected[0][2])
