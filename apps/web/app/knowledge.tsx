@@ -165,7 +165,7 @@ export function Knowledge({
         </div>
       ) : (
         <section className="learn-home space-y-3">
-          <h2 className="text-xl font-semibold">Learn this project</h2>
+          <h2 className="sr-only">Learn this project</h2>
           <nav
             className="learn-mode flex flex-wrap gap-2"
             aria-label="Learning sections"
@@ -205,21 +205,21 @@ export function Knowledge({
             />
           )}
           {mode === "path" && (
-            <LearningProject
-              base={base}
-              open={open}
-              openCapability={openCapability}
-              ask={(question, source) => askProject(question, depth, source)}
-            />
-          )}
-          {mode === "path" && (
-            <LearningPath
-              base={base}
-              activity={activity.data}
-              evidenceReports={evidence.data?.items}
-              choose={choose}
-              open={open}
-            />
+            <>
+              <LearningPath
+                base={base}
+                activity={activity.data}
+                evidenceReports={evidence.data?.items}
+                choose={choose}
+                open={open}
+              />
+              <LearningProject
+                base={base}
+                open={open}
+                openCapability={openCapability}
+                ask={(question, source) => askProject(question, depth, source)}
+              />
+            </>
           )}
           {mode === "practice" && !versionId && (
             <div className="learn-mode flex flex-wrap gap-2 pt-2">
@@ -238,7 +238,7 @@ export function Knowledge({
               />
             </div>
           )}
-          {!!activity.data?.recent.length && (
+          {mode === "path" && !!activity.data?.recent.length && (
             <details className="fg-teaching-check">
               <summary>Recently encountered</summary>
               <div className="flex flex-wrap gap-2">
@@ -257,6 +257,17 @@ export function Knowledge({
           )}
           {mode === "concepts" && (
             <>
+              {Boolean(concepts.data?.concepts.length) && (
+                <label className="field learn-search">
+                  Find a concept
+                  <input
+                    type="search"
+                    placeholder="Name or alias"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </label>
+              )}
               <details className="fg-lesson-reading">
                 <summary>Explore concept relationships</summary>
                 <LearningConceptMap base={base} choose={choose} />
@@ -272,18 +283,8 @@ export function Knowledge({
               {concepts.data?.concepts.length === 0 && (
                 <p>No concepts have been indexed in this snapshot.</p>
               )}
-              {Boolean(concepts.data?.concepts.length) && (
-                <label className="field learn-search">
-                  Find a concept
-                  <input
-                    placeholder="Name or alias"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                </label>
-              )}
               {search && topics.length === 0 && (
-                <p>No concept matches this search.</p>
+                <p role="status">No concept matches this search.</p>
               )}
               {categories.map((category) => (
                 <section key={category} aria-label={`${category} concepts`}>
