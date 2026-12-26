@@ -19,7 +19,7 @@ The booking demo, keyword search, extractive answers and practice work without p
 
 ## ChatGPT sign-in
 
-From `apps/api`, run `uv run --locked python -m app.intelligence.chatgpt sign-in` and complete browser authorization. Disconnecting a profile leaves the separate local OAuth session in place. Remove that session from the same directory with `uv run --locked python -m app.intelligence.chatgpt sign-out`.
+Open **Settings → Connect AI provider → ChatGPT (Sign in)** and select **Sign in with ChatGPT**. Complete authorization in the default browser on the computer running Understood. Return to the dialog, test the connection, choose an available model and select **Save & activate**. Signing in leaves source-sharing settings unchanged. Disconnecting a profile leaves the separate local OAuth session in place. Remove that session from `apps/api` with `uv run --locked python -m app.intelligence.chatgpt sign-out`.
 
 ## Local storage
 
