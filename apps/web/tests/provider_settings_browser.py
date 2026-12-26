@@ -32,7 +32,8 @@ def provider(identifier, name, auth="api_key", **options):
 
 def verify(browser, url, width):
     mobile = width < 768
-    page = browser.new_page(viewport={"width": width, "height": 680 if mobile else 900})
+    height = 568 if width == 320 else 680 if mobile else 900
+    page = browser.new_page(viewport={"width": width, "height": height})
     errors, writes = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     entries = [
@@ -130,11 +131,24 @@ def verify(browser, url, width):
     test = dialog.get_by_role("button", name="Test connection")
     activate = dialog.get_by_role("button", name="Make active")
     key = dialog.get_by_label("API Key")
+    endpoint = dialog.get_by_label("Base URL")
     model = dialog.get_by_label("Chat Model")
     sharing = dialog.get_by_role("checkbox")
 
+    def tab_to(target, reverse=False):
+        for _ in range(20):
+            if target.evaluate("el => el === document.activeElement"):
+                break
+            page.keyboard.press("Shift+Tab" if reverse else "Tab")
+        expect(target).to_be_focused()
+        assert target.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        }"""), "Focused control is obscured"
+
     def open_dialog():
-        settings.press("Enter")
+        tab_to(settings)
+        page.keyboard.press("Enter")
         expect(
             page.get_by_role(
                 "button",
@@ -143,7 +157,8 @@ def verify(browser, url, width):
                 ),
             )
         ).to_have_count(0)
-        page.get_by_role("button", name="Connect AI provider").press("Enter")
+        tab_to(page.get_by_role("button", name="Connect AI provider"))
+        page.keyboard.press("Enter")
         expect(close).to_be_focused()
         expect(save).to_be_visible()
 
@@ -159,8 +174,67 @@ def verify(browser, url, width):
 
     open_dialog()
     expect(save).to_be_disabled()
-    key.fill("fixture-only")
+    tab_to(key)
+    page.keyboard.type("fixture-only")
     expect(key).to_have_attribute("type", "password")
+    tab_to(model)
+    page.keyboard.press("Control+a")
+    page.keyboard.type("bad")
+    tab_to(sharing)
+    page.keyboard.press("Space")
+    tab_to(test)
+    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("alert")).to_have_text("Check the model")
+    expect(dialog.get_by_role("alert")).to_be_in_viewport()
+    expect(key).to_have_value("fixture-only")
+    expect(sharing).to_be_checked()
+    assert writes == [
+        (
+            "POST",
+            "openai/test",
+            {
+                "base_url": "https://fixture.invalid/v1",
+                "api_key": "fixture-only",
+                "chat_model": "bad",
+            },
+        )
+    ]
+    if mobile:
+        tab_to(dialog.get_by_role("combobox", name="Provider"), reverse=True)
+        page.keyboard.press("ArrowDown")
+    else:
+        tab_to(
+            dialog.get_by_role("button", name="Custom OpenAI-Compatible"), reverse=True
+        )
+        page.keyboard.press("Enter")
+    expect(
+        dialog.get_by_role("heading", name="Custom OpenAI-Compatible")
+    ).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    expect(key).to_have_value("")
+    expect(sharing).not_to_be_checked()
+    if mobile:
+        page.keyboard.press("ArrowUp")
+    else:
+        tab_to(dialog.get_by_role("button", name="OpenAI", exact=True), reverse=True)
+        page.keyboard.press("Enter")
+    expect(model).to_have_value("bad")
+    expect(key).to_have_value("")
+    expect(sharing).not_to_be_checked()
+    tab_to(key)
+    page.keyboard.type("unsaved")
+    tab_to(test)
+    page.keyboard.press("Enter")
+    expect(dialog.get_by_role("alert")).to_have_text("Check the model")
+    page.keyboard.press("Escape")
+    expect(settings).to_be_focused()
+    open_dialog()
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    expect(key).to_have_value("")
+    expect(model).to_have_value("sample")
+    expect(sharing).not_to_be_checked()
+    assert len(writes) == 2 and writes[-1][1] == "openai/test"
+    key.fill("fixture-only")
     model.fill("bad")
     test.click()
     expect(dialog.get_by_role("alert")).to_have_text("Check the model")
@@ -171,7 +245,9 @@ def verify(browser, url, width):
     assert dialog.evaluate(
         "d => d.scrollWidth <= d.clientWidth && d.clientHeight <= innerHeight"
     )
-    dialog.get_by_role("button", name="returned-model").click()
+    tab_to(dialog.get_by_role("button", name="returned-model"), reverse=True)
+    page.keyboard.press("Enter")
+    expect(model).to_be_focused()
     expect(dialog.get_by_text("Model list reached.", exact=False)).to_have_count(0)
     sharing.check()
     save.click()
@@ -188,8 +264,13 @@ def verify(browser, url, width):
         },
     )
     expect(key).to_have_value("")
+    sharing.uncheck()
+    select("custom")
+    select("openai")
+    expect(sharing).not_to_be_checked()
+    sharing.check()
     key.fill("temporary")
-    dialog.get_by_label("Base URL").fill("https://other.invalid/v1")
+    endpoint.fill("https://other.invalid/v1")
     expect(key).to_have_value("")
     expect(sharing).not_to_be_checked()
     expect(test).to_be_disabled()
@@ -197,13 +278,13 @@ def verify(browser, url, width):
     dialog.get_by_role("button", name="Turn off global sharing").click()
     expect(dialog.get_by_text("Global source sharing is off.")).to_be_visible()
     assert writes[-1] == ("POST", "source-sharing", {"enabled": False})
-    expect(dialog.get_by_label("Base URL")).to_have_value("https://other.invalid/v1")
+    expect(endpoint).to_have_value("https://other.invalid/v1")
     select("chatgpt")
     expect(dialog.get_by_text("Sign-in required")).to_be_visible()
     expect(save).to_be_disabled()
     expect(activate).to_have_count(0)
     select("custom")
-    dialog.get_by_label("Base URL").fill("http://127.0.0.1:9999/v1")
+    endpoint.fill("http://127.0.0.1:9999/v1")
     model.fill("local")
     save.click()
     expect(
@@ -211,6 +292,10 @@ def verify(browser, url, width):
     ).to_be_visible()
     assert "api_key" not in writes[-1][2] and not writes[-1][2]["allow_source_sharing"]
     select("openai")
+    expect(endpoint).to_have_value("https://other.invalid/v1")
+    expect(activate).to_have_count(0)
+    expect(save).to_be_disabled()
+    endpoint.fill("https://fixture.invalid/v1")
     model.fill("edited")
     expect(activate).to_have_count(0)
     model.fill("returned-model")
@@ -247,7 +332,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
-            for size in (1280, 360):
+            for size in (320, 360, 1280):
                 verify(browser, args.url.rstrip("/"), size)
                 print(f"Provider settings passed at {size}px")
         finally:
