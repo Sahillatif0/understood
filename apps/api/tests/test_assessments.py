@@ -1198,3 +1198,13 @@ def test_predict_only_static_comparisons(language, text, expected):
     else:
         assert drafts[0].expected == expected
         _assert_valid_draft(drafts[0], text)
+
+
+@pytest.mark.parametrize("language", ["python", "typescript"])
+def test_citation_span_precedes_draft_limits(language):
+    template = "def f{}(n): return n < 6" if language == "python" else "const f{} = n => n < 6;"
+    source = SourceFile(
+        path="example", language=language, text="\n".join(template.format(i) for i in range(50))
+    )
+    drafts = source_drafts(source, "predict", "medium", span=(50, 50))
+    assert [draft.start_line for draft in drafts] == [50]

@@ -156,7 +156,9 @@ class _DraftCollector:
         per_concept: int = MAX_DRAFTS_PER_CONCEPT,
         total: int = MAX_DRAFTS_PER_FILE,
         concept_id: str | None = None,
+        span: tuple[int, int] | None = None,
     ) -> None:
+        self._span = span
         self._per_concept = per_concept
         self._total = total
         self._concept_id = concept_id
@@ -165,6 +167,8 @@ class _DraftCollector:
 
     def add(self, draft: Draft | None) -> None:
         if draft is None or len(self.items) >= self._total:
+            return
+        if self._span and (draft.start_line > self._span[1] or draft.end_line < self._span[0]):
             return
         if self._concept_id is not None and draft.concept_id != self._concept_id:
             return
@@ -238,13 +242,14 @@ def python_drafts(
     category: Category,
     difficulty: Difficulty,
     concept_id: str | None = None,
+    span: tuple[int, int] | None = None,
 ) -> list[Draft]:
     try:
         tree = ast.parse(source.text)
     except (SyntaxError, RecursionError):
         return []
 
-    collector = _DraftCollector(concept_id=concept_id)
+    collector = _DraftCollector(concept_id=concept_id, span=span)
     if category in {"predict", "debug"}:
         if concept_id not in {None, "functions"}:
             return []
@@ -414,14 +419,15 @@ def source_drafts(
     category: Category,
     difficulty: Difficulty,
     concept_id: str | None = None,
+    span: tuple[int, int] | None = None,
 ) -> list[Draft]:
     if source.language == Language.PYTHON:
-        return python_drafts(source, category, difficulty, concept_id=concept_id)
+        return python_drafts(source, category, difficulty, concept_id=concept_id, span=span)
     if is_manifest_source(source.path, source.language):
         return _manifest_drafts(source, category, difficulty, concept_id=concept_id)
     if source.language not in GRAMMARS:
         return []
-    return _javascript_drafts(source, category, difficulty, concept_id=concept_id)
+    return _javascript_drafts(source, category, difficulty, concept_id=concept_id, span=span)
 
 
 def _javascript_drafts(
@@ -429,13 +435,14 @@ def _javascript_drafts(
     category: Category,
     difficulty: Difficulty,
     concept_id: str | None = None,
+    span: tuple[int, int] | None = None,
 ) -> list[Draft]:
     data = source.text.encode("utf-8")
     tree = Parser(GRAMMARS[Language(source.language)]).parse(data)
     if tree.root_node.has_error:
         return []
 
-    collector = _DraftCollector(concept_id=concept_id)
+    collector = _DraftCollector(concept_id=concept_id, span=span)
     if category in {"predict", "debug"}:
         if concept_id not in {None, "functions"}:
             return []

@@ -306,7 +306,13 @@ def create_assessment(body: AssessmentRequest, session: DBSession) -> PublicAsse
             (source.path, draft)
             for source in sources
             for draft in source_drafts(
-                source, body.category, body.difficulty, concept_id=body.concept_id
+                source,
+                body.category,
+                body.difficulty,
+                concept_id=body.concept_id,
+                span=(body.start_line, body.end_line)
+                if body.start_line and body.end_line
+                else None,
             )
             if (body.concept_id is None or draft.concept_id == body.concept_id)
             and body.overlaps(source.path, draft.start_line, draft.end_line)
