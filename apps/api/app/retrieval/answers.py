@@ -259,13 +259,24 @@ def answer_question(
             if practice_requested:
                 instructions += PRACTICE_PRIORITY
         references: dict[str, UUID] = {}
-        short_references = bool(diagnostics.get("question_parts") or diagnostics.get("cli_anchors"))
+        short_references = bool(
+            diagnostics.get("question_parts")
+            or diagnostics.get("cli_anchors")
+            or diagnostics.get("screen_anchors")
+        )
         if short_references:
             instructions += (
                 " In citation_ids, copy the short evidence labels exactly as supplied, "
                 'for example ["S1"]. Do not invent labels or use source paths as IDs.'
             )
-            instructions += COMPARISON_GUIDANCE
+            if diagnostics.get("screen_anchors"):
+                instructions += (
+                    " Trace each matching navigation link to its route and page separately. "
+                    "Describe only the loading, checks and visible states shown by those excerpts. "
+                    "Do not assume identical labels have the same destination."
+                )
+            if diagnostics.get("question_parts") or diagnostics.get("cli_anchors"):
+                instructions += COMPARISON_GUIDANCE
         evidence = []
         chosen: dict[UUID, Excerpt] = {}
         covered: dict[str, dict[int, str]] = {}
@@ -602,7 +613,7 @@ def answer_question(
             diagnostics["stream"] = getattr(generator, "last_diagnostics", None)
             diagnostics["usage"] = getattr(generator, "last_usage", None)
             diagnostics["validation"] = "schema_invalid"
-    else:
+    elif not diagnostics.get("local_only"):
         generation_error = "AI generation is not configured or source sharing is disabled."
 
     citations = results[:3]

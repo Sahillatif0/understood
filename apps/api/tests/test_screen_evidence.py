@@ -63,3 +63,35 @@ def test_screen_question_respects_scope_and_ignores_unrelated_queries(project):
     assert not screen_evidence(*project, question, language="python")
     assert not screen_evidence(*project, "What happens when I open “Find”?")
     assert not screen_evidence(*project, "How do rides work?")
+
+
+def test_local_screen_answer_skips_all_providers(project, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.retrieval import routes
+
+    db, version = project
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Local questions must not consult providers")
+
+    for name in ("configured_v3_generator", "configured_embedder", "resolved_provider_settings"):
+        monkeypatch.setattr(routes, name, unexpected)
+    monkeypatch.setattr(routes, "get_version", lambda *args: None)
+    monkeypatch.setattr(routes, "record_generation_usage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "cited_calls", lambda *args: [])
+    monkeypatch.setattr(routes, "option_evidence", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        routes,
+        "search",
+        lambda *args, **kwargs: SimpleNamespace(results=[], mode="keyword", semantic_coverage=None),
+    )
+    answer = routes.ask_source(
+        db,
+        uuid4(),
+        version,
+        routes.QuestionRequest(question="What happens when I open Find a Ride?", local_only=True),
+    )
+    assert "/dashboard/rides" in answer.answer and "to /rides." in answer.answer
+    assert len(answer.citations) == 4
+    assert not answer.generation_error and answer.evidence_status == "partial"

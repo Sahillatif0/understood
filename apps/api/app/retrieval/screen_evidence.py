@@ -52,6 +52,7 @@ def screen_evidence(
     version_id: UUID,
     question: str,
     *,
+    destinations: dict[UUID, list[str]] | None = None,
     language: str | None = None,
     path_prefix: str | None = None,
 ) -> list[Excerpt]:
@@ -109,6 +110,8 @@ def screen_evidence(
     for route, (file, line) in list(links.items())[:2]:
         if anchor := _excerpt(file, line):
             results.append(anchor)
+            if destinations is not None:
+                destinations.setdefault(anchor.id, []).append(route)
         if len(pages) > 500:
             continue
         manifests = [str(parent / "package.json") for parent in PurePosixPath(file.path).parents]
@@ -134,6 +137,8 @@ def screen_evidence(
             for entry in next_entries(version_id, page.path, page.text, roots):
                 if excerpt := _excerpt(page, entry["line"], page=True):
                     results.append(excerpt)
+                    if destinations is not None:
+                        destinations.setdefault(excerpt.id, []).append(route)
                     # A page export often wraps the component that loads data.
                     if excerpt.end_line < len(page.text.splitlines()):
                         if more := _excerpt(

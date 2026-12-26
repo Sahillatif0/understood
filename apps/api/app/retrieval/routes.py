@@ -58,6 +58,7 @@ class QuestionRequest(Filters):
     preferred_path: str | None = Field(default=None, min_length=1, max_length=512)
     preferred_line: int | None = Field(default=None, ge=1, le=1_000_000_000)
     director: bool = False
+    local_only: bool = False
     prediction_pilot: bool = False
     depth: Literal["simple", "detailed", "technical"] | None = None
 
@@ -187,7 +188,7 @@ def ask_source(
         preferred_path=request.preferred_path,
         preferred_line=request.preferred_line,
         mode="graph",
-        embedder=None if request.director else configured_embedder(),
+        embedder=None if request.local_only or request.director else configured_embedder(),
     )
     results = evidence.results
     diagnostics = {"query": question, "retrieval_mode": evidence.mode, "compiler": None}
@@ -209,11 +210,13 @@ def ask_source(
         ]
         results = cover_question_parts(results, per_part)
         diagnostics["question_parts"] = len(parts)
+    destinations: dict[UUID, list[str]] = {}
     if matched_symbol is None:
         screen = screen_evidence(
             db,
             version_id,
             request.question,
+            destinations=destinations,
             language=request.language,
             path_prefix=request.path_prefix,
         )
@@ -274,10 +277,16 @@ def ask_source(
                 if prefix
                 else package.diagnostics
             )
-    provider_identity = v3_provider_identity(resolved_provider_settings())
+    if request.local_only:
+        diagnostics["local_only"] = True
+    provider_identity = (
+        ("local", "source", "")
+        if request.local_only
+        else v3_provider_identity(resolved_provider_settings())
+    )
     key = None
     saved = None
-    if request.director and results:
+    if request.director and results and not request.local_only:
         identity = digest(
             [
                 str(version_id),
@@ -308,12 +317,30 @@ def ask_source(
         answer = answer_question(
             question,
             results,
-            configured_v3_generator(),
+            None if request.local_only else configured_v3_generator(),
             diagnostics=diagnostics,
             version_id=version_id,
             director=request.director,
             depth=request.depth,
             **extra_kwargs,
+        )
+    if destinations and (answer.insufficient_evidence or answer.generation_error):
+        # Keep navigation facts available even if generation abstains.
+        citations = list({item.id: item for item in screen if item.id in destinations}.values())
+        routes: dict[str, list[str]] = {}
+        for number, item in enumerate(citations, 1):
+            for route in destinations[item.id]:
+                routes.setdefault(route, []).append(f"{item.path} [{number}]")
+        answer = Answer(
+            mode="extractive",
+            answer="\n\n".join(
+                f"The link points to {route}. Source: {', '.join(paths)}"
+                for route, paths in routes.items()
+            ),
+            citations=citations,
+            evidence_status="partial",
+            diagnostics=answer.diagnostics,
+            generation_error=answer.generation_error,
         )
     answer.diagnostics["call_links"] = cited_calls(db, version_id, answer.citations)
     if key and saved is None and answer.mode == "generated" and answer.claims:
