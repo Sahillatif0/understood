@@ -142,11 +142,6 @@ export function LearningPanel({
   const attempts = progress.data?.items ?? [];
   const correctAttempts = attempts.filter((attempt) => attempt.correct).length;
   const dueReviews = reviews.data?.items.filter((item) => item.due).length ?? 0;
-  const nextReview = reviews.data?.items.find(
-    (item) =>
-      item.due &&
-      concepts.data?.concepts.some((entry) => entry.id === item.concept_id),
-  );
 
   function resetExercise() {
     create.reset();
@@ -456,12 +451,6 @@ export function LearningPanel({
               workspace — not scoped to this snapshot. For snapshot-scoped
               progress and due reviews, see Learning progress above.
             </p>
-            {nextReview && (
-              <p className="text-sm">
-                Suggested next review in this snapshot ·{" "}
-                {nextReview.concept_name}
-              </p>
-            )}
             {reviews.error && (
               <p role="alert" className="text-sm text-warn">
                 {reviews.error.message}
