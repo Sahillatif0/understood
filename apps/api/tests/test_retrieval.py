@@ -724,6 +724,13 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
             db.add_all(
                 [
                     example,
+                    SourceFile(
+                        version_id=current.id,
+                        path="docs/cache.md",
+                        language="markdown",
+                        text="cached " * 30,
+                        content_hash="5" * 64,
+                    ),
                     GraphNode(
                         version_id=current.id,
                         id="4" * 64,
