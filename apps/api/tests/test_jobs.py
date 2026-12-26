@@ -2,6 +2,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -875,7 +876,8 @@ def test_embedding_follows_claim_even_when_reusing_an_older_commit(factory, monk
     from app.intelligence.providers import remote_source_repository
 
     embedded = []
-    monkeypatch.setattr(worker, "configured_embedder", object)
+    monkeypatch.setattr(worker, "configured_embedder", lambda: SimpleNamespace(key="test"))
+    monkeypatch.setattr(worker, "record_embedding_run", lambda *args: None)
     monkeypatch.setattr(
         worker,
         "embed_snapshot",
@@ -929,7 +931,8 @@ def test_local_embeddings_recheck_consent_and_restore_context(factory, monkeypat
     claim = Claim(uuid4(), uuid4(), uuid4(), "local:sample", None)
     version = uuid4()
     embedded = []
-    monkeypatch.setattr(worker, "configured_embedder", object)
+    monkeypatch.setattr(worker, "configured_embedder", lambda: SimpleNamespace(key="test"))
+    monkeypatch.setattr(worker, "record_embedding_run", lambda *args: None)
     monkeypatch.setattr(
         worker,
         "embed_snapshot",
@@ -942,3 +945,77 @@ def test_local_embeddings_recheck_consent_and_restore_context(factory, monkeypat
     worker._embed_publication(factory, claim, version)
     assert embedded == [str(claim.repository_id)]
     assert providers.remote_source_repository.get() is None
+
+
+def test_manual_embedding_resume_checks_coverage_consent_and_provider(factory, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.experience import routes
+    from app.intelligence.providers import ProviderUnavailable
+
+    class Fake:
+        key = "b" * 64
+        sent = []
+        offline = False
+
+        def embed(self, texts):
+            if self.offline:
+                raise ProviderUnavailable("offline")
+            self.sent.extend(texts)
+            return [[1.0] for _ in texts]
+
+    fake = Fake()
+    monkeypatch.setattr(routes, "configured_embedder", lambda: fake)
+    with factory.begin() as db:
+        repo = enqueue_import(db, URL).repository_id
+        version = models.RepositoryVersion(
+            repository_id=repo, commit_sha="a" * 40, published_at=datetime.now(UTC)
+        )
+        db.add(version)
+        db.flush()
+        source = models.SourceFile(
+            version_id=version.id, path="main.py", language="python", content_hash="c" * 64, text=""
+        )
+        db.add(source)
+        db.flush()
+        db.add_all(
+            CodeChunk(
+                file_id=source.id,
+                start_line=i,
+                end_line=i,
+                text=str(i),
+                search_text=str(i),
+                content_hash=sha256(str(i).encode()).hexdigest(),
+            )
+            for i in range(1, 514)
+        )
+        db.flush()
+        from app.ingestion import worker
+
+        monkeypatch.setattr(worker, "configured_embedder", lambda: fake)
+        claim = Claim(uuid4(), repo, uuid4(), "github:example/job-fixture", None)
+    worker._embed_publication(factory, claim, version.id)
+    with factory.begin() as db:
+        assert len(fake.sent) == 512
+        assert routes.embeddings(repo, version.id, db)["reason"] == "limit"
+        body = routes.ResumeEmbeddings(provider_key=fake.key, confirm=True)
+        assert routes.embeddings(repo, version.id, db)["ready"] == 512
+        fake.offline = True
+        assert routes.resume_embeddings(repo, version.id, body, db)["embedded"] == 0
+        assert routes.embeddings(repo, version.id, db)["reason"] == "provider"
+        fake.offline = False
+        with monkeypatch.context() as blocked:
+            blocked.setattr(routes, "source_sharing_permitted", lambda: False)
+            with pytest.raises(HTTPException) as denied:
+                routes.resume_embeddings(repo, version.id, body, db)
+            assert denied.value.status_code == 409
+        with pytest.raises(HTTPException):
+            routes.resume_embeddings(
+                repo, version.id, body.model_copy(update={"provider_key": "d" * 64}), db
+            )
+        assert len(fake.sent) == 512
+        assert routes.resume_embeddings(repo, version.id, body, db)["embedded"] == 1
+        assert routes.resume_embeddings(repo, version.id, body, db)["embedded"] == 0
+        assert routes.embeddings(repo, version.id, db)["ready"] == 513
+        assert len(set(fake.sent)) == len(fake.sent) == 513
+        assert db.scalar(select(func.count()).select_from(models.RepositoryVersion)) == 1
