@@ -396,7 +396,10 @@
   }
 }
 
-.studio .practice-board .practice-question {
+.studio .practice-board > .practice-question {
+  grid-column: 1 / -1;
+}
+.studio .practice-board article.practice-question {
   max-width: 72ch;
   margin-top: 22px;
 }

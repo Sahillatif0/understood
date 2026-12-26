@@ -649,9 +649,8 @@ export function LearningQuiz({
             Multi-question quiz
           </h3>
           <p className="learn-quiz-subtitle">
-            Build a short set of graded questions from this snapshot using the
-            existing assessment endpoints. Each submitted answer updates your
-            review schedule and progress evidence.
+            Practice with questions about this version of the code. Each answer
+            you submit updates your progress and review schedule.
           </p>
         </div>
         <p className="learn-quiz-scope">
@@ -1171,12 +1170,8 @@ export function LearningQuiz({
       )}
 
       <p className="learn-quiz-note">
-        Questions are generated individually from indexed static source patterns
-        via <code>/assessments</code> and graded deterministically via{" "}
-        <code>/assessments/&#123;id&#125;/attempts</code>. Some categories only
-        apply to supported source patterns (for example, arithmetic
-        predict/debug uses Python functions), so mixed quizzes may return fewer
-        questions than requested.
+        You may get fewer questions if the code has too few examples for the
+        selected category.
       </p>
     </section>
   );

@@ -405,7 +405,7 @@ export function LearningPanel({
           </article>
         )}
       </section>
-      <details className="fg-lesson-reading" open>
+      <details className="fg-lesson-reading col-span-full min-w-0">
         <summary>Start a multi-question quiz</summary>
         <LearningQuiz
           base={base}
