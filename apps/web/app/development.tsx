@@ -450,7 +450,11 @@ export function DevelopmentBrief({
             To compare the two demo revisions, load the sample rules and index
             the update in Tracked Rules.
           </p>
-          <button type="button" className="action fg-primary" onClick={openDemoRules}>
+          <button
+            type="button"
+            className="action fg-primary"
+            onClick={openDemoRules}
+          >
             Review sample rules
           </button>
         </div>
@@ -986,135 +990,130 @@ function GroupDetail({
   const [wrapSource, setWrapSource] = useState(true);
   return (
     <>
-        <div className="fg-diff-body">
-          {group.evidence.length > 0 && (
-            <button
-              type="button"
-              className="fg-wrap-source"
-              aria-pressed={wrapSource}
-              onClick={() => setWrapSource(!wrapSource)}
-            >
-              Wrap source lines
-            </button>
-          )}
-          <div className="fg-before-after">
-            {(["before", "after"] as const).map((side) => {
-              const selected = annotation?.[`${side}_ids`];
-              const version =
-                side === "before" ? beforeRevision : afterRevision;
-              const evidence = group.evidence.filter(
-                (item) =>
-                  item.side === side &&
-                  (!selected || selected.includes(item.id)),
-              );
-              const excerpt =
-                evidence.find((item) => item.path === behavior?.path) ??
-                evidence[0];
-              return (
-                <section key={side} className="fg-code-note" data-side={side}>
-                  <h4>
-                    {side === "before" ? "Before" : "After"}{" "}
-                    <code>{version && revisionLabel(version)}</code>
-                  </h4>
-                  {(annotation?.[side] || behavior?.[side]) && (
-                    <p>{annotation?.[side] || behavior?.[side]}</p>
-                  )}
-                  {!evidence.length && (
-                    <p className="text-sm text-muted">
-                      No source excerpt in this snapshot for this group.
-                    </p>
-                  )}
-                  {excerpt && (
-                    <CodeEvidence
-                      citation={excerpt}
-                      diff={group.diffs[excerpt.path]?.text}
-                      wrap={wrapSource}
-                    />
-                  )}
-                  {evidence.slice(0, selected ? 6 : 4).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="fg-source-link"
-                      onClick={() => onCitation(item)}
-                    >
-                      {item.path}:{item.start_line}
-                    </button>
-                  ))}
-                  {excerpt && (openSource || askSource) && (
-                    <div className="fg-code-note-actions">
-                      {openSource && (
-                        <button
-                          type="button"
-                          className="fg-source-link"
-                          onClick={() =>
-                            openSource(
-                              excerpt.path,
-                              excerpt.start_line,
-                              excerpt.version_id,
-                            )
-                          }
-                        >
-                          Open in source ↗
-                        </button>
-                      )}
-                      {askSource && (
-                        <button
-                          type="button"
-                          className="fg-source-link"
-                          onClick={() =>
-                            askSource(
-                              `Explain the ${side} source for ${changeTitle(group)} in this snapshot. What can it establish?`,
-                              activeDepth,
-                              {
-                                path: excerpt.path,
-                                line: excerpt.start_line,
-                              },
-                              excerpt.version_id,
-                            )
-                          }
-                        >
-                          Ask about {side} source
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
-          {Object.keys(group.diffs).length > 0 && (
-            <details
-              className="fg-full-diff"
-              open={activeDepth === "technical"}
-            >
-              <summary>
-                {(() => {
-                  const diffPaths = Object.keys(group.diffs);
-                  const first = diffPaths[0]
-                    ? fileBasename(diffPaths[0])
-                    : undefined;
-                  return (
-                    <>
-                      See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
-                      <code>{first}</code>
-                      {diffPaths.length > 1 && ` +${diffPaths.length - 1} more`}
-                    </>
-                  );
-                })()}
-              </summary>
-              {Object.entries(group.diffs).map(([path, diff]) => (
-                <div className="my-2" key={path}>
-                  <p className="text-sm">
-                    {path}
-                    {diff.truncated ? " · truncated" : ""}
+      <div className="fg-diff-body">
+        {group.evidence.length > 0 && (
+          <button
+            type="button"
+            className="fg-wrap-source"
+            aria-pressed={wrapSource}
+            onClick={() => setWrapSource(!wrapSource)}
+          >
+            Wrap source lines
+          </button>
+        )}
+        <div className="fg-before-after">
+          {(["before", "after"] as const).map((side) => {
+            const selected = annotation?.[`${side}_ids`];
+            const version = side === "before" ? beforeRevision : afterRevision;
+            const evidence = group.evidence.filter(
+              (item) =>
+                item.side === side && (!selected || selected.includes(item.id)),
+            );
+            const excerpt =
+              evidence.find((item) => item.path === behavior?.path) ??
+              evidence[0];
+            return (
+              <section key={side} className="fg-code-note" data-side={side}>
+                <h4>
+                  {side === "before" ? "Before" : "After"}{" "}
+                  <code>{version && revisionLabel(version)}</code>
+                </h4>
+                {(annotation?.[side] || behavior?.[side]) && (
+                  <p>{annotation?.[side] || behavior?.[side]}</p>
+                )}
+                {!evidence.length && (
+                  <p className="text-sm text-muted">
+                    No source excerpt in this snapshot for this group.
                   </p>
-                  <DiffBlock text={diff.text} />
-                </div>
-              ))}
-            </details>
-          )}
+                )}
+                {excerpt && (
+                  <CodeEvidence
+                    citation={excerpt}
+                    diff={group.diffs[excerpt.path]?.text}
+                    wrap={wrapSource}
+                  />
+                )}
+                {evidence.slice(0, selected ? 6 : 4).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="fg-source-link"
+                    onClick={() => onCitation(item)}
+                  >
+                    {item.path}:{item.start_line}
+                  </button>
+                ))}
+                {excerpt && (openSource || askSource) && (
+                  <div className="fg-code-note-actions">
+                    {openSource && (
+                      <button
+                        type="button"
+                        className="fg-source-link"
+                        onClick={() =>
+                          openSource(
+                            excerpt.path,
+                            excerpt.start_line,
+                            excerpt.version_id,
+                          )
+                        }
+                      >
+                        Open in source ↗
+                      </button>
+                    )}
+                    {askSource && (
+                      <button
+                        type="button"
+                        className="fg-source-link"
+                        onClick={() =>
+                          askSource(
+                            `Explain the ${side} source for ${changeTitle(group)} in this snapshot. What can it establish?`,
+                            activeDepth,
+                            {
+                              path: excerpt.path,
+                              line: excerpt.start_line,
+                            },
+                            excerpt.version_id,
+                          )
+                        }
+                      >
+                        Ask about {side} source
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
+        {Object.keys(group.diffs).length > 0 && (
+          <details className="fg-full-diff" open={activeDepth === "technical"}>
+            <summary>
+              {(() => {
+                const diffPaths = Object.keys(group.diffs);
+                const first = diffPaths[0]
+                  ? fileBasename(diffPaths[0])
+                  : undefined;
+                return (
+                  <>
+                    See full {diffPaths.length === 1 ? "diff" : "diffs"}{" "}
+                    <code>{first}</code>
+                    {diffPaths.length > 1 && ` +${diffPaths.length - 1} more`}
+                  </>
+                );
+              })()}
+            </summary>
+            {Object.entries(group.diffs).map(([path, diff]) => (
+              <div className="my-2" key={path}>
+                <p className="text-sm">
+                  {path}
+                  {diff.truncated ? " · truncated" : ""}
+                </p>
+                <DiffBlock text={diff.text} />
+              </div>
+            ))}
+          </details>
+        )}
+      </div>
       <section className="fg-impact">
         <h3>Impact</h3>
         {annotation && (
