@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "./api";
 import type { Comparison } from "./comparison";
 import { ComparisonExplorer } from "./comparison-explorer";
+import { recommendPractice } from "./learn-practice-coach";
 import { LearningProgress } from "./learning-progress";
 import { LearningQuiz } from "./learning-quiz";
 import {
@@ -86,6 +87,12 @@ export function LearningPanel({
       ),
   });
   const evidence = useMasteryEvidence(base);
+  const coaching = recommendPractice(
+    evidence.data,
+    versionId,
+    concepts.data?.concepts ?? [],
+    concept?.id,
+  );
   const evidenceByConcept = buildEvidenceByConcept(evidence.data?.items);
   const knowledge = useQuery({
     queryKey: ["practice", base, "map"],
@@ -100,14 +107,14 @@ export function LearningPanel({
     queryFn: () => api<{ items: Attempt[] }>("/progress"),
   });
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (plan: typeof coaching) =>
       api<Assessment>("/assessments", {
         method: "POST",
         body: JSON.stringify({
           version_id: versionId,
-          category,
-          difficulty,
-          concept_id: concept?.id,
+          category: plan?.category ?? category,
+          difficulty: plan?.difficulty ?? difficulty,
+          concept_id: plan?.topic.id ?? concept?.id,
           path: sourcePath || undefined,
         }),
       }),
@@ -268,10 +275,31 @@ export function LearningPanel({
       </section>
       <section className="space-y-3 border-t border-line pt-5">
         <h2 className="text-lg font-semibold">Single exercise</h2>
-        <p className="text-sm text-muted">
-          Choose a question type and difficulty. Use the linked code to check
-          your reasoning.
-        </p>
+        {coaching && (!create.data || evaluate.data) ? (
+          <div className="space-y-2 text-sm">
+            <p className="text-muted">
+              <strong>{coaching.topic.name}</strong> · {coaching.reason}
+            </p>
+            <button
+              type="button"
+              className="action"
+              disabled={busy}
+              onClick={() => {
+                setConcept(coaching.topic);
+                setCategory(coaching.category);
+                setDifficulty(coaching.difficulty);
+                create.mutate(coaching);
+              }}
+            >
+              Try suggested exercise ({coaching.difficulty})
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">
+            Choose a question type and difficulty. Use the linked code to check
+            your reasoning.
+          </p>
+        )}
         <div className="practice-controls">
           <label className="flex items-center gap-2 text-xs text-muted">
             Category
@@ -310,7 +338,7 @@ export function LearningPanel({
             type="button"
             className="action primary"
             disabled={busy}
-            onClick={() => create.mutate()}
+            onClick={() => create.mutate(undefined)}
           >
             {create.isPending
               ? "Preparing…"
