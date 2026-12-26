@@ -134,8 +134,18 @@ export function Knowledge({
       {focus ? (
         <div className="fg-knowledge-layout">
           <aside className="fg-atlas" aria-label="Concept atlas">
+            <button
+              type="button"
+              className="fg-source-link"
+              onClick={() => choose()}
+            >
+              {mode === "concepts"
+                ? "Back to concepts"
+                : mode === "changes"
+                  ? "Back to changes"
+                  : "Back to learning path"}
+            </button>
             <h2>Concept atlas</h2>
-            <p>Explore concepts from this project.</p>
             <ul>
               {(concepts.data?.concepts ?? []).map((concept) => (
                 <li key={concept.id}>

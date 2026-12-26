@@ -264,9 +264,12 @@
 .studio .fg-atlas li button[aria-current="page"]::before {
   content: none;
 }
-.studio .fg-atlas p {
-  font-size: 0.82rem;
-  color: var(--quiet);
+.studio .fg-atlas > .fg-source-link {
+  min-height: 40px;
+  margin-bottom: 6px;
+}
+.studio .learn-library .fg-atlas h2 {
+  font-style: normal;
 }
 .studio .fg-atlas ul {
   border: 0;
@@ -293,11 +296,21 @@
   color: var(--violet);
 }
 @media (max-width: 760px) {
+  .studio .learn-library .fg-atlas {
+    padding: 8px 12px;
+  }
+  .studio .learn-library .fg-atlas h2 {
+    display: none;
+  }
   .studio .fg-atlas ul {
     display: flex;
-    max-height: none;
+    flex-wrap: wrap;
+    max-height: 9.5rem;
     overflow: auto;
     gap: 4px;
+  }
+  .studio .fg-atlas li button {
+    padding-inline: 6px;
   }
   .studio .fg-atlas li {
     flex: none;
