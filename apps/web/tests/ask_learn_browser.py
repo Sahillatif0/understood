@@ -78,7 +78,7 @@ def verify(browser, url, width):
                 {"hop": 1, "caller": "Row", "path": FILE["path"], "line": 28,
                  "callee": "link", "target_path": "link.ts", "target_line": 28, "inferred": False},
                 {"hop": 2, "caller": "link", "path": "link.ts", "line": 29,
-                 "callee": "render", "target_path": FILE["path"], "target_line": 28, "inferred": True},
+                 "callee": "render", "target_path": "render.ts", "target_line": 28, "inferred": True},
             ])
         if path == BASE + "/questions":
             questions.append(request.post_data_json)
@@ -211,11 +211,12 @@ def verify(browser, url, width):
     expect(context).to_contain_text("How does the row work?")
     page.get_by_role("button", name="Clear file preference").click()
     expect(context).to_have_count(0)
-    page.get_by_role("button", name="Prefer " + FILE["path"]).click()
+    page.get_by_role("button", name="Prefer render.ts").click()
     expect(context).to_be_visible()
     prompt.press("Enter")
     expect(page.get_by_text("More evidence needed.")).to_be_visible()
     assert questions[-1]["preferred_line"] == 28 and "path_prefix" not in questions[-1]
+    assert questions[-1]["preferred_path"] == "render.ts"
     assert questions[-1]["prior_question"] == "How does the row work?"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
