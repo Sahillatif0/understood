@@ -2,6 +2,26 @@
 
 The first release is a single-user workspace on loopback. A new user should be able to run the booking demo, inspect cited source, practice, compare two revisions and export a review without signing in or paying a provider. Optional AI must respect both workspace and repository consent.
 
+## Local beta verification
+
+The Windows install check used the source ZIP built from `069beeb`. The [quickstart](QUICKSTART.md) covers installation, backups and recovery. The archive needs internet access for dependencies and the database image. The booking demo runs without a model account.
+
+| Check | Local result |
+| --- | --- |
+| Clean installation | Verified SHA-256 and the 261-file manifest, then launched the extracted copy with Docker Compose, Python 3.14 and Node 24. |
+| Restart | Stopping the launcher released both application ports and retained two snapshots. The same installation started against a second fresh database with `--skip-build --external-db`. |
+| Database and API | PostgreSQL 17 upgrade, schema check, downgrade and second upgrade passed. The API suite passed 676 tests on Windows. The seven skipped cases passed separately with the optional harness and a Linux container. |
+| Web | Production build, type checking, 127 unit tests and five offline Chromium suites passed. Biome reported warnings across the app. Both changed components passed individually. |
+| Real browser flow | Indexed both demo revisions, reviewed the cutoff, exported the Markdown history, followed a citation, and submitted an assessment through the running API and worker. |
+| Providers | Verified the web proxy, Windows credential storage, endpoint binding, switching, disconnect and offline lock with a temporary loopback model catalog. No paid or live provider accounts were tested. |
+| Other checks | 18 launcher and packaging tests and 10 offline benchmark tests passed. |
+
+## Build a candidate
+
+Run `python -m unittest discover -s scripts` and `python scripts/package_release.py` from the checkout. The packaging script reads committed files at `HEAD`. It writes `artifacts/understood-local.zip` and `artifacts/understood-local.zip.sha256`. Compare the archive hash with the checksum before extraction. The checksum detects corruption. Distribution still needs a trusted channel.
+
+Repeat the [browser check](../README.md#verify) from the checkout against the extracted app with a fresh database. Confirm the [CI workflow](../.github/workflows/ci.yml) passes on the intended release commit before publishing.
+
 ## Project review
 
 The review follows the main data flows from import through practice and export. It covers the product code, tests, migrations, build workflow and setup guides. Historical design studies, local operator scripts and personal configuration are outside the release.
