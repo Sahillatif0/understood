@@ -63,6 +63,26 @@ class ReleaseTests(unittest.TestCase):
             f"{digest}  understood-local.zip\n",
         )
 
+    def test_cli_help_and_invalid_arguments_preserve_existing_release(self):
+        script = self.root / "scripts/package_release.py"
+        script.parent.mkdir(exist_ok=True)
+        script.write_bytes(Path(__file__).with_name(script.name).read_bytes())
+        archive = self.root / "artifacts/understood-local.zip"
+        archive.parent.mkdir()
+        archive.write_bytes(b"verified release")
+        for argument, status in (("--help", 0), ("--unknown", 2)):
+            with self.subTest(argument=argument):
+                result = subprocess.run(
+                    [sys.executable, "-I", script, argument],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn("usage:", result.stdout + result.stderr)
+                self.assertEqual(archive.read_bytes(), b"verified release")
+                self.assertFalse(archive.with_suffix(".zip.sha256").exists())
+
     def test_extracted_launcher_runs_outside_checkout(self):
         launcher = Path(__file__).resolve().parents[1] / "launch.py"
         (self.root / "launch.py").write_bytes(launcher.read_bytes())
