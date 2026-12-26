@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import UTC, datetime
+from time import perf_counter
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -656,6 +657,36 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert len(embedder.batches[0]) == 3
         assert embedder.batches[1] == ["authorize"]
 
+        # Same fixture and five-result budget for each retrieval mode. The mock
+        # embedding isolates routing and ranking from provider speed and quality.
+        cases = [
+            ("authorize", {auth.path}),
+            ("src/store.py", {store.path}),
+            ("access", {auth.path}),
+            ("What does authorize call?", {auth.path, store.path}),
+        ]
+        for mode in ("keyword", "graph", "hybrid"):
+            hits = []
+            started = perf_counter()
+            for query, expected in cases:
+                result = search(
+                    db,
+                    current.id,
+                    query,
+                    mode=mode,
+                    limit=5,
+                    embedder=embedder if mode == "hybrid" else None,
+                )
+                hits.append(expected <= {item.path for item in result.results})
+            print(
+                f"{mode} complete@5 {sum(hits)}/{len(cases)} "
+                f"mean {(perf_counter() - started) * 1000 / len(cases):.2f} ms"
+            )
+            assert hits[:2] == [True, True]
+            assert hits[2] == (mode == "hybrid")
+            if mode == "graph":
+                assert hits[3]
+
         # File-level imports point at the module header, not an implementation line.
         form = SourceFile(
             version_id=current.id,
@@ -787,6 +818,35 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         )
         assert [(hit.path, hit.start_line) for hit in copied.results] == [(form.path, 1200)]
         assert search(db, current.id, "authorize", mode="keyword").results[0].path == auth.path
+
+        # Exact locations and camelCase symbols survive a crowded keyword pool.
+        db.add_all(
+            CodeChunk(
+                file_id=form.id,
+                start_line=i,
+                end_line=i,
+                text=f"noise {i}",
+                search_text="resolve fare store py " * 10,
+                content_hash=uuid4().hex * 2,
+            )
+            for i in range(1300, 1350)
+        )
+        db.add(
+            CodeChunk(
+                file_id=files[0].id,
+                start_line=1400,
+                end_line=1400,
+                symbol="resolveFare",
+                text="resolveFare",
+                search_text="resolve fare",
+                content_hash=uuid4().hex * 2,
+            )
+        )
+        db.flush()
+        assert (
+            search(db, current.id, "resolveFare", mode="keyword").results[0].symbol == "resolveFare"
+        )
+        assert search(db, current.id, "src/store.py", mode="keyword").results[0].path == store.path
 
 
 @pytest.mark.parametrize(

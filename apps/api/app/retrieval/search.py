@@ -254,14 +254,23 @@ def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> l
         dict.fromkeys(
             word
             for word in re.findall(r"\b[A-Za-z][\w]*(?:\.[A-Za-z_]\w*)?\b", query)
-            if "_" in word or "." in word
+            if "_" in word
+            or "." in word
+            or any(c.isupper() for c in word[1:])
+            or word.casefold() in terms
         )
-    )[:8]
-    if identifiers:
+    )[:24]
+    paths = re.findall(r"(?<![\w./-])(?:[\w.-]+/)*[\w.-]+\.\w+\b", query)[:8]
+    if identifiers or paths:
         exact = db.execute(
             base.options(*EXCERPT_FIELDS)
-            .where(CodeChunk.symbol.in_(identifiers))
-            .order_by(SourceFile.path, CodeChunk.start_line)
+            .where(or_(CodeChunk.symbol.in_(identifiers), SourceFile.path.in_(paths)))
+            .order_by(
+                SourceFile.path.in_(paths).desc(),
+                CodeChunk.symbol.in_(identifiers).desc(),
+                SourceFile.path,
+                CodeChunk.start_line,
+            )
             .limit(8)
         )
         exact_rows = [(chunk, file, 1.0) for chunk, file in exact]
@@ -276,6 +285,7 @@ def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> l
     )
     rows.sort(
         key=lambda row: (
+            row[1].path not in paths,
             not bool(phrase and phrase.search(row[0].text.casefold())),
             not bool(
                 row[0].symbol and len(row[0].symbol) >= 4 and row[0].symbol.casefold() in normalized
