@@ -30,6 +30,8 @@ def test_opposite_action_cannot_support_a_direct_claim(text, source):
     [
         "scheduler.start()",
         "scheduler.stop()\nstartScheduler()",
+        "const scheduler = startScheduler();\nscheduler.stop();",
+        "scheduler = await start_scheduler()\nscheduler.stop()",
         "scheduler = get_scheduler()\nworker.stop()",
         "# scheduler.stop()\nreturn scheduler",
         "logger.info('scheduler.stop()')",
