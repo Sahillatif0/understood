@@ -262,7 +262,7 @@ def test_unsupported_platform_fails_closed(tmp_path, monkeypatch):
         load_worktree_snapshot(tmp_path)
 
 
-@pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptors")
 def test_anchored_reads_reject_links_substitution_special_files_and_oversize(tmp_path):
     import os
 
@@ -348,9 +348,10 @@ def test_staged_index_identity_changes_even_when_working_file_does_not(tmp_path,
     assert load_worktree_snapshot(tmp_path) == second
 
 
-@pytest.mark.skipif(not worktree_access_supported(), reason="Requires safe Linux worktree access")
+@pytest.mark.skipif(not worktree_access_supported(), reason="safe worktree access unavailable")
 def test_patches_cover_rename_deletion_and_additions_without_excluded_source(tmp_path):
     git(tmp_path, "init")
+    git(tmp_path, "config", "core.autocrlf", "false")
     git(tmp_path, "config", "user.email", "test@example.invalid")
     git(tmp_path, "config", "user.name", "Test")
     (tmp_path / "old.py").write_text("x = 1\n")

@@ -25,8 +25,8 @@ SHA_PATTERN = re.compile(rb"[0-9a-f]{40}")
 
 
 def worktree_access_supported() -> bool:
-    return (
-        sys.platform == "linux"
+    return sys.platform == "win32" or (
+        sys.platform in {"linux", "darwin"}
         and os.name == "posix"
         and hasattr(os, "O_NOFOLLOW")
         and hasattr(os, "O_DIRECTORY")
@@ -34,8 +34,41 @@ def worktree_access_supported() -> bool:
     )
 
 
-def _read_anchored(root_fd: int, path: str, limit: int) -> bytes | None:
+def _read_windows(root: Path, path: str, limit: int) -> bytes | None:
+    """Verify the opened handle before reading, even if a junction was swapped in."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    target = root
+    for part in path.split("/"):
+        if os.path.isreserved(part) if sys.version_info >= (3, 13) else Path(part).is_reserved():
+            return None
+        target /= part
+        info = target.lstat()
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        return None
+    with target.open("rb") as stream:
+        handle = wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+        buf = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetFinalPathNameByHandleW(handle, buf, len(buf), 0)
+        if not 0 < length < len(buf) or buf.value != "\\\\?\\" + str(target):
+            return None
+        data = stream.read(limit + 1)
+        return data if len(data) <= limit else None
+
+
+def _read_anchored(root_fd: int | Path, path: str, limit: int) -> bytes | None:
     """Open each component relative to the authorized root without following links."""
+    if isinstance(root_fd, Path):
+        try:
+            return _read_windows(root_fd, path, limit)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError as exc:
+            raise IngestionError("Could not safely read a local source file.") from exc
     parts = path.split("/")
     directory_fd = os.dup(root_fd)
     try:
@@ -66,8 +99,12 @@ def _read_anchored(root_fd: int, path: str, limit: int) -> bytes | None:
         os.close(directory_fd)
 
 
-def _open_root(directory: Path) -> int:
+def _open_root(directory: Path) -> int | Path:
     """Anchor the canonical root without following substituted path components."""
+    if sys.platform == "win32":
+        if len(directory.drive) != 2:
+            raise IngestionError("Choose a project on a local drive.")
+        return directory
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for part in directory.parts[1:]:
@@ -127,7 +164,8 @@ def load_worktree_snapshot(
                 raise IngestionError("Repository exceeds the source byte limit.")
             entries.append((path, data))
     finally:
-        os.close(root_fd)
+        if isinstance(root_fd, int):
+            os.close(root_fd)
     files = discover(entries, limits, deadline)
     captured_paths = {file.path for file in files}
     raw_status = _git(
@@ -251,6 +289,7 @@ def _git(
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(
         GIT_NO_LAZY_FETCH="1",
+        GIT_OPTIONAL_LOCKS="0",
         GIT_ALLOW_PROTOCOL="",
         GIT_TERMINAL_PROMPT="0",
         GIT_CONFIG_NOSYSTEM="1",
