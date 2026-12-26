@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 960" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x2=".85" y2=".4">
+      <stop stop-color="#151735"/>
+      <stop offset=".56" stop-color="#202b60"/>
+      <stop offset="1" stop-color="#174581"/>
+    </linearGradient>
+    <radialGradient id="sunset" cx="0" cy=".64" r=".69">
+      <stop stop-color="#fc8569"/>
+      <stop offset=".32" stop-color="#bc426e"/>
+      <stop offset=".65" stop-color="#623a91" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#342762" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridge" x1="0" y1=".7" x2="1" y2=".3">
+      <stop stop-color="#ff916f"/>
+      <stop offset=".25" stop-color="#d55aa4"/>
+      <stop offset=".58" stop-color="#6556e7"/>
+      <stop offset=".85" stop-color="#3483f9"/>
+      <stop offset="1" stop-color="#56cdff"/>
+    </linearGradient>
+    <linearGradient id="swell" x1=".1" y1=".68" x2="1" y2=".24">
+      <stop stop-color="#451449"/>
+      <stop offset=".39" stop-color="#4e258c"/>
+      <stop offset=".72" stop-color="#243bbb"/>
+      <stop offset="1" stop-color="#188ad9"/>
+    </linearGradient>
+    <linearGradient id="shore" x1=".15" y1=".65" x2="1" y2=".5">
+      <stop stop-color="#151233"/>
+      <stop offset=".44" stop-color="#1f195b"/>
+      <stop offset=".78" stop-color="#112a72"/>
+      <stop offset="1" stop-color="#1249a6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1440V960H0z"/>
+  <path fill="url(#sunset)" d="M0 0H1440V960H0z"/>
+  <path fill="url(#ridge)" d="M0 523C479 831 719 214 1440 166V960H0z"/>
+  <path fill="url(#swell)" d="M0 590C537 863 955 169 1440 238V960H0z"/>
+  <path fill="url(#shore)" d="M0 755C545 925 811 268 1440 431V960H0z"/>
+  <path fill="#080d2c" opacity=".54" d="M0 900C576 1000 877 496 1440 682V960H0z"/>
+</svg>
