@@ -48,6 +48,8 @@ export function revisionLabel(
   },
   includeBranch = false,
 ) {
+  if (version.snapshot_hash && version.commit_sha === "0".repeat(40))
+    return `Folder ${version.snapshot_hash.slice(0, 10)}`;
   const identity = version.snapshot_hash
     ? `Worktree ${version.snapshot_hash.slice(0, 10)}`
     : `Commit ${version.commit_sha.slice(0, 10)}`;

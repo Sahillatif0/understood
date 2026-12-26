@@ -814,17 +814,22 @@ function Explorer() {
                 </summary>
                 {repository.source_kind === "local" && (
                   <>
-                    <p>Local repository · {repository.local_path}</p>
-                    <p>
-                      Branch · {latestVersion?.branch ?? "detached"} · HEAD ·{" "}
-                      {latestVersion?.commit_sha.slice(0, 10) ?? "not indexed"}
+                    <p className="[overflow-wrap:anywhere]">
+                      Local folder · {repository.local_path}
                     </p>
+                    {latestVersion &&
+                      latestVersion.commit_sha !== "0".repeat(40) && (
+                        <p>
+                          Branch · {latestVersion.branch ?? "detached"} · HEAD ·{" "}
+                          {latestVersion.commit_sha.slice(0, 10)} ·{" "}
+                          {latestVersion.worktree_changes?.length ?? 0} recorded
+                          changes
+                        </p>
+                      )}
                     <p>
-                      Indexed worktree ·{" "}
+                      Indexed snapshot ·{" "}
                       {latestVersion?.snapshot_hash?.slice(0, 12) ??
-                        "not indexed"}{" "}
-                      · {latestVersion?.worktree_changes?.length ?? 0} recorded
-                      changes
+                        "not indexed"}
                     </p>
                   </>
                 )}
@@ -910,7 +915,9 @@ function Explorer() {
                       disabled={refresh.isPending}
                       onClick={() => refresh.mutate(repository.id)}
                     >
-                      Refresh worktree
+                      {latestVersion?.commit_sha === "0".repeat(40)
+                        ? "Refresh folder"
+                        : "Refresh worktree"}
                     </button>
                     <Issue error={refresh.error} />
                   </>
