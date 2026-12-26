@@ -98,7 +98,8 @@ def verify(browser, url, width):
                              "reflection_attempts": 0, "reflection_passes": 0,
                              "latest_attempt_correct": False, "latest_attempt_independent": True},
             }]
-            return route.fulfill(json={"version_id": VERS["id"], "items": items})
+            return route.fulfill(json={"version_id": VERS["id"], "items": items,
+                                       "criteria_policy": {"note": "Practice evidence only."}})
         if path == BASE + "/questions":
             questions.append(request.post_data_json)
             if len(questions) == 3:
