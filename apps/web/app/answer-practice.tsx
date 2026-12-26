@@ -209,6 +209,12 @@ function Practice({ base, citation, open }: PracticeProps) {
                 <ComparisonExplorer
                   key={item.id}
                   comparison={item.comparison}
+                  wrongChoice={
+                    result.correct
+                      ? undefined
+                      : item.choices.find((option) => option.id === choice)
+                          ?.label
+                  }
                 />
               )}
             </div>
