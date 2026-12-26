@@ -1,0 +1,99 @@
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app.intelligence.provider_store import get_provider_spec
+from app.intelligence.providers import OpenAICompatible, ProviderSettings
+from app.retrieval.answers import answer_question
+from app.retrieval.hosted_ask import HostedAsk
+from app.retrieval.search import Excerpt
+
+
+def ask(monkeypatch, provider, model, *, status=200, reply="[S1] The limit is six."):
+    calls = []
+
+    def respond(request):
+        calls.append(json.loads(request.content))
+        if status != 200:
+            return httpx.Response(status, json={"error": {"message": "private"}})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": reply}, "finish_reason": "stop"}]}
+        )
+
+    client = OpenAICompatible(
+        ProviderSettings(
+            _env_file=None,
+            allow_source_sharing=True,
+            model_base_url=get_provider_spec(provider).default_base_url,
+            chat_model=model,
+        )
+    )
+    transport = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(client, "_get_client", lambda *_: transport)
+    source = Excerpt(
+        id=uuid4(),
+        file_id=uuid4(),
+        path="booking.ts",
+        language="typescript",
+        start_line=1,
+        end_line=1,
+        symbol="limit",
+        text="export const limit = 6;",
+        score=1,
+    )
+    with transport:
+        answer = answer_question(
+            "What is the limit?",
+            [source],
+            HostedAsk(client),
+            diagnostics={"hosted_free": True},
+            director=True,
+        )
+    return calls, answer
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("groq", "openai/gpt-oss-120b"),
+        ("groq", "openai/gpt-oss-20b"),
+        ("openrouter", "openrouter/free"),
+        ("openrouter", "example/code:free"),
+    ],
+)
+def test_hosted_chat_is_one_plain_request_with_checked_source(monkeypatch, provider, model):
+    calls, answer = ask(monkeypatch, provider, model)
+    assert len(calls) == 1 and calls[0]["model"] == model
+    assert "response_format" not in calls[0]
+    assert answer.mode == "generated"
+    assert answer.claims[0].citation_ids == [answer.citations[0].id]
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("openrouter", "openai/gpt-4.1"),
+        ("openrouter", "example/code:free:online"),
+        ("openai", "openrouter/free"),
+        ("groq", "unknown"),
+    ],
+)
+def test_paid_or_unknown_route_never_receives_source(monkeypatch, provider, model):
+    calls, answer = ask(monkeypatch, provider, model)
+    assert calls == [] and answer.mode == "extractive"
+
+
+@pytest.mark.parametrize("status", [401, 402, 429, 503])
+def test_no_retries_or_fallback_provider(monkeypatch, status):
+    calls, answer = ask(monkeypatch, "openrouter", "openrouter/free", status=status)
+    assert len(calls) == 1 and answer.mode == "extractive"
+    assert answer.diagnostics["provider_error"]["status"] == status
+    assert "private" not in answer.generation_error
+
+
+@pytest.mark.parametrize("reply", ["[S2] Invented.", "No source.", "[S1] Good.\nUncited."])
+def test_unverified_claims_are_not_shown(monkeypatch, reply):
+    calls, answer = ask(monkeypatch, "groq", "openai/gpt-oss-120b", reply=reply)
+    assert len(calls) == 1 and not answer.claims and answer.insufficient_evidence
