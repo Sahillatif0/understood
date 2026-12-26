@@ -140,6 +140,7 @@ function ProviderEditor({
   const [baseUrl, setBaseUrl] = useState(initial.base_url);
   const [apiKey, setApiKey] = useState("");
   const [chatModel, setChatModel] = useState(initial.chat_model);
+  const chatModelRef = useRef<HTMLInputElement>(null);
   const [embeddingModel, setEmbeddingModel] = useState(initial.embedding_model);
   const [allowSharing, setAllowSharing] = useState(
     initial.active && data.source_sharing,
@@ -468,6 +469,7 @@ function ProviderEditor({
               <label className="block space-y-1 text-xs">
                 <span className="font-medium">Chat Model</span>
                 <input
+                  ref={chatModelRef}
                   type="text"
                   value={chatModel}
                   onChange={(event) => setChatModel(event.target.value)}
@@ -483,7 +485,11 @@ function ProviderEditor({
                       key={model}
                       type="button"
                       className="min-h-8 max-w-full rounded border border-line px-2 py-1 font-mono text-xs hover:bg-bg"
-                      onClick={() => {
+                      onClick={(event) => {
+                        // Test-only suggestions disappear when the request resets.
+                        if (event.detail === 0 && testResult) {
+                          chatModelRef.current?.focus();
+                        }
                         request.reset();
                         setChatModel(model);
                       }}
