@@ -1197,6 +1197,14 @@ def test_predict_only_static_comparisons(language, text, expected):
         assert drafts == []
     else:
         assert drafts[0].expected == expected
+        comparison = drafts[0].comparison
+        if expected in {"True", "False"}:
+            assert comparison is not None
+            assert comparison.operand in {"u.role", "n"}
+            assert comparison.target in {"admin", "staff", 6, 0}
+            assert comparison.operator in text
+        else:
+            assert comparison is None
         _assert_valid_draft(drafts[0], text)
 
 
