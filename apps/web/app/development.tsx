@@ -778,7 +778,7 @@ export function DevelopmentBrief({
                     <GuideIcon name="Knowledge" /> Engineering concepts
                   </h2>
                   {concepts.length ? (
-                    <div className="fg-rail-concepts">
+                    <div>
                       {concepts.map((item) => (
                         <button
                           type="button"
