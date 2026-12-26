@@ -78,11 +78,13 @@ Run `python -m pytest -s tests/test_retrieval.py -k postgres` in the API environ
 
 | Mode | Complete cases | Mean time per query |
 | --- | --- | --- |
-| Keyword | 2/4 | 8.40 ms |
-| Graph | 3/4 | 20.56 ms |
-| Hybrid with fixture vectors | 3/4 | 22.31 ms |
+| Keyword | 2/4 | 11.54 ms |
+| Graph | 4/4 | 29.85 ms |
+| Hybrid with fixture vectors | 4/4 | 32.18 ms |
 
-The graph identified the call, while the fixture vectors supplied the paraphrase. This small regression fixture cannot estimate real provider latency or general search accuracy.
+Graph and hybrid search retry empty lexical results with a small set of related programming terms. Hybrid search also follows graph edges for explicit call questions. Both modes previously matched three cases. The expansion adds local query time and can introduce irrelevant matches. This small regression fixture cannot estimate real provider latency or general search accuracy.
+
+The hosted answer checks now reject a direct claim that a scheduler starts when the only cited operation is removing a job from a list. Recognizing a resource name in a citation still cannot establish that the action occurred.
 
 ### Remaining learner study
 
