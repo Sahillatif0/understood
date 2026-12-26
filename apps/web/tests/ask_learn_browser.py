@@ -11,6 +11,7 @@ def verify(browser, url, width):
     page = browser.new_page(viewport={"width": width, "height": 844})
     page.set_default_timeout(10000)
     errors, questions, exercises = [], [], []
+    practice, attempts = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     topic = {
         "id": "functions",
@@ -100,6 +101,26 @@ def verify(browser, url, width):
                     },
                 }
             )
+        if path == "/api/v1/assessments/answer-quiz/attempts":
+            attempts.append(request.post_data_json)
+            if len(attempts) == 1:
+                return route.fulfill(status=503, json={"message": "Lost response"})
+            return route.fulfill(json={
+                "correct": False,
+                "expected_answer": "Nothing",
+                "feedback": "The false branch returns null.",
+            })
+        if path == "/api/v1/assessments" and "start_line" in request.post_data_json:
+            practice.append(request.post_data_json)
+            if len(practice) == 1:
+                return route.fulfill(status=422, json={"detail": "No prediction."})
+            return route.fulfill(json={
+                "id": "answer-quiz",
+                "version_id": VERS["id"],
+                "prompt": "What renders without a URL?",
+                "choices": [{"id": "1", "label": "A blank link"}, {"id": "2", "label": "Nothing"}],
+                "evidence": [CITATION],
+            })
         if path == "/api/v1/assessments":
             exercises.append(request.post_data_json)
             return route.fulfill(
@@ -124,6 +145,28 @@ def verify(browser, url, width):
     expect(page.get_by_text("Semantic search covered", exact=False)).to_be_visible()
     assert questions[0]["depth"] == "technical"
     assert questions[0]["hosted_free"] is True and "local_only" not in questions[0]
+    assert not practice
+    page.get_by_text("Practice this answer", exact=True).first.click()
+    note = page.get_by_label("Explain the outcome in your own words").first
+    note.fill("I expect the URL to be optional.")
+    page.get_by_label("A blank link").check()
+    assert practice == [
+        {"category": category, "version_id": VERS["id"], "path": FILE["path"],
+         "start_line": 28, "end_line": 28}
+        for category in ("predict", "explain")
+    ]
+    assert not attempts
+    page.get_by_role("button", name="Submit answer", exact=True).click()
+    page.get_by_role("button", name="Retry submission").click()
+    expect(page.get_by_text("The false branch returns null.")).to_be_visible()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert attempts[0]["answer"] == "1" and attempts[0]["idempotency_key"]
+    page.get_by_role("button", name="Inspect source at").first.click()
+    expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
+    page.keyboard.press("Escape")
+    expect(note).to_have_value("I expect the URL to be optional.")
+    expect(page.get_by_text("Expected answer: Nothing")).to_be_visible()
+    page.get_by_text("Practice this answer", exact=True).first.click()
     page.get_by_text("Trace calls in the cited code").click()
     expect(page.get_by_text("may call (inferred)")).to_be_visible()
     page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()
