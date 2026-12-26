@@ -31,7 +31,9 @@ python launch.py
 
 Open <http://127.0.0.1:3000> and choose **Open booking rules demo**. The [quickstart](docs/QUICKSTART.md) takes you from a cited answer through practice, comparison and Markdown export without an account or model key.
 
-Press Ctrl+C to stop the web app, API and worker. PostgreSQL retains its data. Run `docker compose stop db` to stop it. For repeat starts after a successful build, use `python launch.py --skip-build`. For an existing dedicated database, set `UNDERSTOOD_DATABASE_URL` in your shell and run `python launch.py --external-db`.
+Press Ctrl+C to stop the web app, API and worker. Run `docker compose stop db` to stop the default database and retain its data. After a successful build, restart with `python launch.py --skip-build`. Compose accepts only the local URL in `.env.example` with an optional password change. See [database setup](docs/QUICKSTART.md#choose-the-database) for custom passwords.
+
+For any other database, set `UNDERSTOOD_DATABASE_URL` in the launcher shell and run `python launch.py --external-db`. Keep both on every restart, including `python launch.py --external-db --skip-build`. Verify the target first. Every launch runs migrations.
 
 See the [beta guide](docs/DEVELOPER_BETA.md) for public GitHub imports, approved local roots and troubleshooting. Local imports on Windows require WSL2 and a Linux filesystem.
 
