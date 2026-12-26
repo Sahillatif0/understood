@@ -382,22 +382,10 @@ function ProviderEditor({
             if (!busy && !incomplete) request.mutate("save");
           }}
         >
-          <fieldset disabled={busy} className="min-w-0 space-y-4">
+          <fieldset disabled={busy} className="min-w-0 space-y-3.5">
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold">{selected.name}</h3>
-                {selected.key_url && (
-                  <a
-                    href={selected.key_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-accent underline underline-offset-2"
-                  >
-                    Get API key
-                  </a>
-                )}
-              </div>
-              <p className="text-xs text-muted">{selected.description}</p>
+              <h3 className="text-base font-semibold">{selected.name}</h3>
+              <p className="text-sm text-muted">{selected.description}</p>
             </div>
 
             {selected.auth_kind === "oauth" && (
@@ -422,7 +410,7 @@ function ProviderEditor({
             )}
 
             {selected.protocol !== "chatgpt_responses" && (
-              <label className="block space-y-1 text-xs">
+              <label className="grid min-w-0 gap-1">
                 <span className="font-medium">Base URL</span>
                 <input
                   type="url"
@@ -443,14 +431,30 @@ function ProviderEditor({
 
             {(selected.auth_kind === "api_key" ||
               selected.auth_kind === "optional") && (
-              <label className="block space-y-1 text-xs">
-                <span id="provider-key-label" className="font-medium">
-                  API Key
-                  {keyOptional && !needsFreshKey ? " (optional)" : ""}
-                </span>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <label htmlFor="provider-key" className="font-medium">
+                    API Key
+                    {keyRequired
+                      ? " (required)"
+                      : keyOptional
+                        ? " (optional)"
+                        : ""}
+                  </label>
+                  {selected.key_url && (
+                    <a
+                      href={selected.key_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-6 items-center text-accent underline underline-offset-2"
+                    >
+                      Get API key
+                    </a>
+                  )}
+                </div>
                 <input
+                  id="provider-key"
                   type="password"
-                  aria-labelledby="provider-key-label"
                   autoComplete="off"
                   required={keyRequired}
                   aria-describedby="provider-key-help"
@@ -458,21 +462,26 @@ function ProviderEditor({
                   onChange={(event) => setApiKey(event.target.value)}
                   placeholder={
                     selected.has_api_key && !endpointChanged
-                      ? "Saved — leave blank to keep existing key"
+                      ? "Saved key"
                       : "Paste your API key"
                   }
                   className={`${providerField} font-mono`}
                 />
-                <span id="provider-key-help" className="block text-muted">
+                <span
+                  id="provider-key-help"
+                  className="block text-[13px] leading-snug text-muted"
+                >
                   {needsFreshKey
                     ? "Enter a new key for this URL. The saved key stays with the previous URL."
-                    : "Keys are saved on this machine. Only enter a key for a URL you trust."}
+                    : selected.has_api_key
+                      ? "Leave blank to keep the key saved on this machine."
+                      : "Keys are saved on this machine. Only enter a key for a URL you trust."}
                 </span>
-              </label>
+              </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="block space-y-1 text-xs">
+              <label className="grid min-w-0 gap-1">
                 <span className="font-medium">Chat Model</span>
                 <input
                   ref={chatModelRef}
@@ -490,7 +499,8 @@ function ProviderEditor({
                     <button
                       key={model}
                       type="button"
-                      className="min-h-8 max-w-full rounded border border-line px-2 py-1 font-mono text-xs hover:bg-bg"
+                      aria-pressed={model === chatModel}
+                      className="min-h-8 max-w-full rounded-md border border-line px-2 py-1 font-mono text-xs hover:bg-bg aria-pressed:border-accent aria-pressed:bg-accent/10"
                       onClick={(event) => {
                         // Test-only suggestions disappear when the request resets.
                         if (event.detail === 0 && testResult) {
@@ -508,7 +518,7 @@ function ProviderEditor({
             </div>
 
             {selected.supports_embeddings && (
-              <label className="block space-y-1 text-xs">
+              <label className="grid min-w-0 gap-1">
                 <span id="provider-embedding-label" className="font-medium">
                   Embedding Model (optional)
                 </span>
@@ -517,13 +527,16 @@ function ProviderEditor({
                   aria-labelledby="provider-embedding-label"
                   value={embeddingModel}
                   onChange={(event) => setEmbeddingModel(event.target.value)}
-                  placeholder="Leave blank to skip embeddings"
+                  placeholder="Leave blank to skip"
                   aria-describedby="provider-embedding-help"
                   className={`${providerField} font-mono`}
                 />
-                <span id="provider-embedding-help" className="block text-muted">
-                  With sharing enabled, embeddings send source excerpts to the
-                  same endpoint for semantic search.
+                <span
+                  id="provider-embedding-help"
+                  className="text-[13px] leading-snug text-muted"
+                >
+                  With sharing on, this sends code excerpts to the same endpoint
+                  to search by meaning.
                 </span>
               </label>
             )}
