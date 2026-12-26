@@ -117,6 +117,14 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("UNDERSTOOD_DATABASE_URL", self.out.getvalue())
         self.popen.assert_not_called()
 
+    def test_explicit_external_database_cannot_be_shadowed_by_case_variant(self):
+        shell = {"UNDERSTOOD_DATABASE_URL": "chosen", "understood_database_url": "other"}
+        with patch("launch.os.environ", shell), patch("launch.supervise"):
+            self.assertEqual(launch.main(["--external-db", "--skip-build"]), 0)
+        env = self.popen.call_args.kwargs["env"]
+        self.assertEqual(env["UNDERSTOOD_DATABASE_URL"], "chosen")
+        self.assertNotIn("understood_database_url", env)
+
     def test_repeat_start_requires_existing_build(self):
         self.files.side_effect = [True, True, False]
         self.assertEqual(launch.main(["--skip-build"]), 1)

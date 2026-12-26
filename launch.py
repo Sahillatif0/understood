@@ -125,6 +125,11 @@ def start(cwd: Path, command: list, compose_url: str | None = None) -> subproces
             env["UNDERSTOOD_DATABASE_URL"] = compose_url
             env.pop("PGHOSTADDR", None)
             env.pop("PGSERVICE", None)
+        # API settings are case-insensitive even on case-sensitive shells.
+        if "UNDERSTOOD_DATABASE_URL" in env:
+            for key in list(env):
+                if key.upper() == "UNDERSTOOD_DATABASE_URL" and key != "UNDERSTOOD_DATABASE_URL":
+                    del env[key]
     return subprocess.Popen(command, cwd=cwd, env=env, **group)
 
 
