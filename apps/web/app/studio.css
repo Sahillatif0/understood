@@ -39,6 +39,9 @@
   --shadow: 0 2px 5px #0002;
   --fg-paper: #10151c;
   --fg-code: #0c1117;
+  --fg-deep: var(--fg-paper);
+  --fg-light: var(--solid);
+  --studio-active: var(--wash);
   --color-warn: #ffc690;
 }
 
@@ -118,6 +121,9 @@ body:has(.studio[data-theme="dark"]) {
 .studio.fg-workspace[data-theme] :is(input, textarea, select) {
   accent-color: var(--violet);
   color: var(--ink);
+}
+.studio[data-theme="dark"] :where(input, textarea, select) {
+  background-color: var(--solid);
 }
 .studio option {
   background: var(--solid);
