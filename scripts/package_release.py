@@ -1,5 +1,6 @@
 """Build the local release from a single committed Git snapshot."""
 
+import argparse
 import hashlib
 import subprocess
 from pathlib import Path
@@ -112,6 +113,10 @@ def build(root: Path) -> Path:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Replaces artifacts/understood-local.zip and its SHA-256 checksum.",
+    ).parse_args()
     try:
         print(build(Path(__file__).resolve().parents[1]))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
