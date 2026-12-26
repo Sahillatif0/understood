@@ -209,7 +209,7 @@ def load_worktree_snapshot(
         raise IngestionError("The selected repository path is not a directory.")
     if not (directory / ".git").exists():
         if any((parent / ".git").exists() for parent in directory.parents):
-            raise IngestionError("Choose the project?s top-level Git folder.")
+            raise IngestionError("Choose the top-level Git folder for this project.")
         listing = _folder_listing(directory, limits, deadline, excluded)
         return _folder_snapshot(directory, listing, limits, deadline, excluded)
     root = _git(directory, deadline, "rev-parse", "--show-toplevel")
