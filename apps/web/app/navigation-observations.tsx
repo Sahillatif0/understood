@@ -151,17 +151,17 @@ export function CapabilityMap({
             </button>
           </figcaption>
         </figure>
-      ) : (
+      ) : available.length > 0 ? (
         <p className="atlas-purpose">
           Choose an entry point to see how the project works.
         </p>
-      )}
+      ) : null}
       {available.length === 0 ? (
         <div className="atlas-start">
           <h3>Start with the project files</h3>
           <p>
-            This snapshot has no entry points Understood can identify. Open the
-            README or search for something you want to learn about.
+            No entry points were found in this revision. Try searching for a
+            file or function you recognize.
           </p>
           {readme_path && (
             <button
