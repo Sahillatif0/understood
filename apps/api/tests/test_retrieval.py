@@ -765,6 +765,23 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert coverage.total - coverage.indexed == 4
         assert not partial.results
 
+        # Exercise multiple source fetches with chunk inserts between them.
+        extra = [
+            SourceFile(
+                version_id=other.id,
+                path=f"batch/{i}.py",
+                language="python",
+                text=f"value = {i}",
+                content_hash=f"{i:064x}",
+            )
+            for i in range(33)
+        ]
+        db.add_all(extra)
+        db.flush()
+        index_snapshot(db, other.id)
+        ids = {file.id for file in extra}
+        assert set(db.scalars(select(CodeChunk.file_id).where(CodeChunk.file_id.in_(ids)))) == ids
+
 
 @pytest.mark.parametrize(
     "condition",
