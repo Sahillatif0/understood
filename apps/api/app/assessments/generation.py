@@ -96,6 +96,13 @@ MAX_DRAFTS_PER_FILE = 32
 
 
 @dataclass(frozen=True)
+class Comparison:
+    operand: str
+    operator: Literal["<", ">", "<=", ">=", "==", "!=", "===", "!=="]
+    target: int | str
+
+
+@dataclass(frozen=True)
 class Draft:
     prompt: str
     expected: str
@@ -106,6 +113,7 @@ class Draft:
     end_line: int
     concept_id: str = "functions"
     difficulty: Difficulty = "easy"
+    comparison: Comparison | None = None
 
     def numbered_choices(self, random: Random) -> tuple[list[dict[str, str]], str]:
         values = list(dict.fromkeys((self.expected, *self.distractors)))[:4]
@@ -215,10 +223,12 @@ def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draf
     role = re.fullmatch(rf"""({operand})\s*(===?|!==?)\s*(['"])([\w-]{{1,40}})\3""", expression)
     if numeric:
         name, op, value = numeric.groups()
+        target: int | str = int(value)
         result = op in {"<=", ">="}
         reason = f"The operator {op} {'includes' if result else 'excludes'} equality."
     elif role:
         name, op, _, literal = role.groups()
+        target = literal
         value = repr(literal)
         result = op.startswith("=")
         reason = f"The strings match. {op} tests for {'equality' if result else 'inequality'}."
@@ -234,6 +244,7 @@ def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draf
         start,
         end,
         difficulty="medium",
+        comparison=Comparison(name, op, target),
     )
 
 
