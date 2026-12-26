@@ -54,7 +54,12 @@
     0 0 0 3px color-mix(in srgb, var(--violet) 14%, transparent),
     var(--shadow);
 }
-.studio [data-workbench-ask] .ask-composer input[type="text"] {
+.studio [data-workbench-ask] .ask-composer textarea {
+  field-sizing: content;
+  min-height: 44px;
+  max-height: 10rem;
+  line-height: 1.5;
+  resize: vertical;
   font-size: 1rem;
   color: var(--ink);
   padding: 6px;
@@ -62,10 +67,10 @@
   border: 0;
   box-shadow: none;
 }
-.studio [data-workbench-ask] .ask-composer input[type="text"]:focus {
+.studio [data-workbench-ask] .ask-composer textarea:focus {
   outline: none;
 }
-.studio [data-workbench-ask] .ask-composer input::placeholder {
+.studio [data-workbench-ask] .ask-composer textarea::placeholder {
   color: var(--quiet);
   opacity: 1;
 }
@@ -251,7 +256,7 @@
   .studio .ask-composer button[aria-busy="true"] {
     flex-basis: 100%;
   }
-  .studio [data-workbench-ask] .ask-composer input[type="text"] {
+  .studio [data-workbench-ask] .ask-composer textarea {
     font-size: 16px;
     padding-inline: 0;
   }

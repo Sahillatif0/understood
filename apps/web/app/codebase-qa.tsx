@@ -926,9 +926,19 @@ export function CodebaseQA({
             );
           })()}
         <form onSubmit={submit} className="ask-composer flex flex-wrap gap-2">
-          <input
+          <textarea
             id={`${id}-prompt`}
-            type="text"
+            rows={2}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                if (!pending && input.trim()) event.currentTarget.form?.requestSubmit();
+              }
+            }
             maxLength={800}
             value={input}
             onChange={(event) => edit(event.target.value)}
