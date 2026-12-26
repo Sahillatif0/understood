@@ -48,8 +48,7 @@ body:has(.studio) {
   min-height: 100dvh;
 }
 body:has(.studio[data-theme="dark"]) {
-  background-color: #343145;
-  background-blend-mode: multiply;
+  background: #090d12;
 }
 .studio.fg-workspace[data-theme] {
   --fg-nav: 0px;
@@ -67,7 +66,9 @@ body:has(.studio[data-theme="dark"]) {
     inset 0 1px 2px var(--edge);
 }
 .studio.fg-workspace[data-theme="dark"] {
-  background: #181628b5;
+  background: var(--fg-paper);
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .studio.fg-workspace[data-theme] #guide-main {
   margin: 0;
