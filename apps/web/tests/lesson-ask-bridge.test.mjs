@@ -79,7 +79,7 @@ test("change Ask selects each side only from its available snapshot", () => {
 });
 
 const { followUpQuestions } = await import(
-  loadExportedHelpers("../app/codebase-qa.tsx", new Set(["followUpQuestions"])),
+  loadExportedHelpers("../app/codebase-qa.tsx", new Set(["followUpQuestions"]))
 );
 
 test("follow-ups retain the original topic and newest questions within the wire limit", () => {
@@ -87,9 +87,16 @@ test("follow-ups retain the original topic and newest questions within the wire 
     priorQuestions: ["Where is booking?", "And the UI?", "What if it fails?"],
     question: "Then what?",
   });
-  assert.deepEqual(chain, ["Where is booking?", "What if it fails?", "Then what?"]);
+  assert.deepEqual(chain, [
+    "Where is booking?",
+    "What if it fails?",
+    "Then what?",
+  ]);
   const long = "🚗".repeat(300);
-  const payload = followUpQuestions({ priorQuestions: [long, long], question: long }).join(" → ");
+  const payload = followUpQuestions({
+    priorQuestions: [long, long],
+    question: long,
+  }).join(" → ");
   assert.equal(Array.from(payload).length, 240);
   assert.ok(!payload.includes("�"));
 });

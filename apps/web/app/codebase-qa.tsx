@@ -98,10 +98,15 @@ const emptySession: Session = { input: "", thread: [] };
 // Keep the original topic and two recent follow-ups in the API's 240-character budget.
 export function followUpQuestions(turn: Turn) {
   const previous = turn.priorQuestions ?? [];
-  const chain = previous.length > 2 ? [previous[0], previous.at(-1) as string] : previous;
+  const chain =
+    previous.length > 2 ? [previous[0], previous.at(-1) as string] : previous;
   const questions = [...chain, turn.question];
-  const budget = Math.floor((240 - (questions.length - 1) * 3) / questions.length);
-  return questions.map((question) => Array.from(question).slice(0, budget).join("").trim());
+  const budget = Math.floor(
+    (240 - (questions.length - 1) * 3) / questions.length,
+  );
+  return questions.map((question) =>
+    Array.from(question).slice(0, budget).join("").trim(),
+  );
 }
 
 type SavedLesson = Turn & {
@@ -204,7 +209,9 @@ export function readLessons(repoId: string): SavedLesson[] {
         (item.priorQuestions === undefined ||
           (Array.isArray(item.priorQuestions) &&
             item.priorQuestions.length <= 3 &&
-            item.priorQuestions.every((q: unknown) => typeof q === "string"))) &&
+            item.priorQuestions.every(
+              (q: unknown) => typeof q === "string",
+            ))) &&
         typeof item.response?.answer === "string" &&
         Array.isArray(item.response.citations) &&
         item.response.citations.every(
@@ -946,10 +953,15 @@ export function CodebaseQA({
     client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
       input: "",
       depth: item.depth ?? prev.depth,
-      thread: [item, ...prev.thread.filter((turn) => turn.id !== item.id).slice(0, 29)],
+      thread: [
+        item,
+        ...prev.thread.filter((turn) => turn.id !== item.id).slice(0, 29),
+      ],
     }));
     setView("ask");
-    requestAnimationFrame(() => document.getElementById(`${id}-prompt`)?.focus());
+    requestAnimationFrame(() =>
+      document.getElementById(`${id}-prompt`)?.focus(),
+    );
   }
 
   const toggleSave = (item: Turn) => {
@@ -1256,7 +1268,9 @@ export function CodebaseQA({
           )}
           {priorQuestion && (
             <p className="text-xs text-muted [overflow-wrap:anywhere]">
-              Including the previous {priorQuestion.length === 1 ? "question" : "questions"} with this source: {priorQuestion.join(" → ")}
+              Including the previous{" "}
+              {priorQuestion.length === 1 ? "question" : "questions"} with this
+              source: {priorQuestion.join(" → ")}
             </p>
           )}
           {sourceAvailable && activeSource && (
