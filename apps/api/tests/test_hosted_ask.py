@@ -11,7 +11,16 @@ from app.retrieval.hosted_ask import HostedAsk
 from app.retrieval.search import Excerpt
 
 
-def ask(monkeypatch, provider, model, *, status=200, reply="[S1] The limit is six."):
+def ask(
+    monkeypatch,
+    provider,
+    model,
+    *,
+    status=200,
+    reply="[S1] The limit is six.",
+    code="export const limit = 6;",
+    depth=None,
+):
     calls = []
 
     def respond(request):
@@ -40,7 +49,7 @@ def ask(monkeypatch, provider, model, *, status=200, reply="[S1] The limit is si
         start_line=1,
         end_line=1,
         symbol="limit",
-        text="export const limit = 6;",
+        text=code,
         score=1,
     )
     with transport:
@@ -50,6 +59,7 @@ def ask(monkeypatch, provider, model, *, status=200, reply="[S1] The limit is si
             HostedAsk(client),
             diagnostics={"hosted_free": True},
             director=True,
+            depth=depth,
         )
     return calls, answer
 
@@ -106,3 +116,32 @@ def test_citation_placement_varies_by_free_model(monkeypatch, reply):
     calls, answer = ask(monkeypatch, "openrouter", "openrouter/free", reply=reply)
     assert len(calls) == 1 and answer.mode == "generated"
     assert answer.claims[0].citation_ids == [answer.citations[0].id]
+
+
+@pytest.mark.parametrize(
+    ("code", "claim", "expected"),
+    [
+        ("export const limit = 6;", "The limit is 7.", "claim_conflict"),
+        ("export const limit = 6;", "The limit is 6.", "schema_valid"),
+        ("return size <= 6;", "It checks size < 6.", "claim_conflict"),
+        ("return size <= 6;", "It checks size <= 6", "schema_valid"),
+        ("return save();", "It calls `erase()`", "claim_conflict"),
+        ("return save();", "It calls `save()`", "schema_valid"),
+        ("return save();", "It is in `other.ts`", "claim_conflict"),
+        ("return save();", "It is in `booking.ts`", "schema_valid"),
+    ],
+)
+def test_cited_fact_holdout(monkeypatch, code, claim, expected):
+    calls, answer = ask(
+        monkeypatch, "openrouter", "openrouter/free", code=code, reply="[S1] " + claim
+    )
+    assert len(calls) == 1
+    assert answer.diagnostics["validation"] == expected
+    assert (answer.mode == "generated") == (expected == "schema_valid")
+
+
+@pytest.mark.parametrize("depth", ["simple", "detailed", "technical"])
+def test_depth_and_abstention(monkeypatch, depth):
+    calls, answer = ask(monkeypatch, "openrouter", "openrouter/free", depth=depth, reply="UNKNOWN")
+    assert depth in calls[0]["messages"][-1]["content"]
+    assert answer.insufficient_evidence and not answer.claims

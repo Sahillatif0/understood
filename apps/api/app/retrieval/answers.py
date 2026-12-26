@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from app.intelligence.context_compiler import uncovered_ranges
 from app.intelligence.providers import Generator, ProviderUnavailable
+from app.retrieval.claim_checks import conflicts
 from app.retrieval.comparisons import GUIDANCE as COMPARISON_GUIDANCE
 from app.retrieval.comparisons import ExampleComparison, predicates
 from app.retrieval.question_parts import (
@@ -558,6 +559,9 @@ def answer_question(
             elif not all(key in chosen for key in identifiers):
                 generation_error = "Model response contained invalid or missing source citations."
                 diagnostics["validation"] = "citation_invalid"
+            elif any(conflicts(claim, chosen) for claim in generated.claims):
+                generation_error = "A claim conflicts with its cited code. Inspect the excerpts."
+                diagnostics["validation"] = "claim_conflict"
             elif all(claim.support == "unresolved" for claim in generated.claims):
                 diagnostics["answerability"] = "unresolved_only"
                 return _missing(mode="generated").model_copy(update={"diagnostics": diagnostics})
