@@ -184,14 +184,13 @@ PROVIDER_CATALOG: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         id="chatgpt",
         name="ChatGPT (Sign in)",
-        description="Use your local ChatGPT plan session via OAuth CLI sign-in.",
+        description="Connect your ChatGPT plan using your default browser.",
         protocol="chatgpt_responses",
         auth_kind="oauth",
         default_base_url="https://api.openai.com/v1",
         default_chat_model="gpt-6.2-sol",
         suggested_models=("gpt-6.2-sol", "gpt-6.1-terra"),
         supports_embeddings=False,
-        env_hint="python -m app.intelligence.chatgpt sign-in",
     ),
 )
 

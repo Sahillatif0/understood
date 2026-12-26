@@ -305,7 +305,7 @@ def _sign_in(client: httpx.Client, path: Path, saved: dict, cancelled: Event | N
 
 
 def session_ready(saved: dict) -> bool:
-    """Check whether the CLI session can supply a token, without refreshing it."""
+    """Check whether the local session can supply a token, without refreshing it."""
     if not isinstance(saved, dict):
         return False
     scopes = saved.get("scopes")
@@ -331,7 +331,7 @@ def _access_token(client: httpx.Client) -> str:
         with FileLock(str(path) + ".lock", timeout=5):
             saved = _read(path)
             if not session_ready(saved):
-                raise ProviderUnavailable("Run python -m app.intelligence.chatgpt sign-in first.")
+                raise ProviderUnavailable("Sign in to ChatGPT in AI providers first.")
             if saved["expires_at"] <= time() + 60:
                 try:
                     fresh = _tokens(
@@ -350,7 +350,7 @@ def _access_token(client: httpx.Client) -> str:
                             {k: saved[k] for k in ("host", "client_id", "subject") if k in saved},
                         )
                         raise ProviderUnavailable(
-                            "ChatGPT session can no longer renew. Run sign-in again.",
+                            "ChatGPT session can no longer renew. Sign in again in AI providers.",
                             status=exc.status,
                             code=exc.code,
                         ) from exc
