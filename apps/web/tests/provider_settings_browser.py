@@ -45,7 +45,6 @@ def verify(browser, url, width):
             "oauth",
             protocol="chatgpt_responses",
             supports_embeddings=False,
-            env_hint="example sign-in",
         ),
     ]
     data = {
@@ -56,6 +55,8 @@ def verify(browser, url, width):
         "source": "none",
     }
 
+    login = {"state": "idle"}
+
     def replay(route):
         req = route.request
         path = urlsplit(req.url).path
@@ -64,6 +65,12 @@ def verify(browser, url, width):
             return route.abort()
         if not path.startswith("/api/"):
             return route.continue_()
+        if path == PROVIDERS + "/chatgpt/sign-in":
+            if req.method == "POST":
+                login["state"] = "pending"
+            elif req.method == "DELETE":
+                login.update(state="failed", message="ChatGPT sign-in cancelled.")
+            return route.fulfill(json=login)
         if req.method == "GET":
             fixtures = {
                 "/api/v1/repositories": [],
@@ -281,8 +288,19 @@ def verify(browser, url, width):
     expect(endpoint).to_have_value("https://other.invalid/v1")
     select("chatgpt")
     expect(dialog.get_by_text("Sign-in required")).to_be_visible()
+    signin = dialog.get_by_role("button", name="Sign in with ChatGPT")
+    signin.click()
+    dialog.get_by_role("button", name="Cancel sign-in").click()
+    expect(dialog.get_by_text("ChatGPT sign-in cancelled.")).to_be_visible()
     expect(save).to_be_disabled()
     expect(activate).to_have_count(0)
+    signin.click()
+    expect(dialog.get_by_role("button", name="Cancel sign-in")).to_be_visible()
+    entries[2]["oauth_ready"] = True
+    login.update(state="complete")
+    expect(dialog.get_by_text("Signed in to ChatGPT.", exact=False)).to_be_visible()
+    expect(save).to_be_enabled()
+    expect(sharing).not_to_be_checked()
     select("custom")
     endpoint.fill("http://127.0.0.1:9999/v1")
     model.fill("local")
