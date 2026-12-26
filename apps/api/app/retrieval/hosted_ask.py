@@ -1,6 +1,10 @@
 """Small cited answers for hosted free tiers, without provider JSON mode."""
 
 import re
+from hashlib import sha256
+from math import ceil
+from threading import Lock
+from time import monotonic
 
 from app.intelligence.provider_store import get_provider_spec
 from app.intelligence.providers import OpenAICompatible, ProviderUnavailable
@@ -39,6 +43,33 @@ def eligible(client: OpenAICompatible) -> bool:
     return False
 
 
+# Local to this API process. No raw credentials or project data are stored.
+_cooldowns: dict[tuple[str, str, bytes], float] = {}
+_cooldown_lock = Lock()
+
+
+def _cooldown(client: OpenAICompatible, delay: int = 0) -> int:
+    settings = client.settings
+    token = settings.model_api_key
+    identity = (
+        str(settings.model_base_url).rstrip("/"),
+        settings.chat_model or "",
+        sha256(token.get_secret_value().encode() if token else b"").digest(),
+    )
+    with _cooldown_lock:
+        now = monotonic()
+        remaining = _cooldowns.get(identity, 0) - now
+        if delay > max(remaining, 0):
+            if identity not in _cooldowns and len(_cooldowns) >= 128:
+                del _cooldowns[min(_cooldowns, key=_cooldowns.get)]
+            _cooldowns[identity] = now + delay
+            return delay
+        if remaining <= 0:
+            _cooldowns.pop(identity, None)
+            return 0
+        return ceil(remaining)
+
+
 class HostedAsk:
     def __init__(self, client: object):
         self.client = client
@@ -56,10 +87,22 @@ class HostedAsk:
             )
         self.client.max_retries = 0
         try:
+            if remaining := _cooldown(self.client):
+                error = ProviderUnavailable(
+                    "The hosted model is rate limited. Local source matches are still available.",
+                    status=429,
+                    code="hosted_cooldown",
+                )
+                error.retry_after_seconds = remaining
+                raise error
             text = self.client.generate_plain_completion(
                 INSTRUCTIONS, payload, max_completion_tokens=1400, reasoning_effort="low"
             )
             self.last_usage = self.client.last_usage
+        except ProviderUnavailable as exc:
+            if exc.status == 429 and exc.code != "hosted_cooldown":
+                exc.retry_after_seconds = _cooldown(self.client, exc.retry_after_seconds or 60)
+            raise
         finally:
             self.client.close()
         if text.strip() == "UNKNOWN":
