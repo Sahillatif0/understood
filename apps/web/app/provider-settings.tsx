@@ -86,7 +86,7 @@ export function ProviderSettingsDialog({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialogRef}
       aria-label="Connect AI provider"
-      className="m-auto max-h-[94dvh] w-[min(96vw,860px)] max-w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45 [scrollbar-width:thin]"
+      className="m-auto max-h-[94dvh] w-[min(96vw,860px)] max-w-[calc(100%-1rem)] scroll-pt-24 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-0 text-sm text-ink shadow-xl backdrop:bg-black/45 [scrollbar-width:thin]"
       onClose={onClose}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel px-4 py-3">
@@ -311,7 +311,7 @@ function ProviderEditor({
           </button>
         )}
         {request.variables === "disable" && (
-          <div ref={feedbackRef} tabIndex={-1} className="scroll-mt-20">
+          <div ref={feedbackRef} tabIndex={-1}>
             {request.error && <p role="alert">{request.error.message}</p>}
             {statusMessage && <p role="status">{statusMessage}</p>}
           </div>
@@ -375,7 +375,7 @@ function ProviderEditor({
         </nav>
 
         <form
-          className="min-w-0 p-4 [overflow-wrap:anywhere] md:px-5 [&_input]:scroll-mt-20 [&_button]:scroll-mt-20 max-md:[&_button]:min-h-10"
+          className="min-w-0 p-4 [overflow-wrap:anywhere] md:px-5 max-md:[&_button]:min-h-10"
           onChange={() => request.reset()}
           onSubmit={(event) => {
             event.preventDefault();
@@ -563,7 +563,7 @@ function ProviderEditor({
               Tests never send project code.
             </p>
             {request.variables !== "disable" && !request.isIdle && (
-              <div ref={feedbackRef} tabIndex={-1} className="scroll-mt-20">
+              <div ref={feedbackRef} tabIndex={-1}>
                 {testResult && (
                   <p
                     role={testResult.ok ? "status" : "alert"}
