@@ -1208,6 +1208,37 @@ def test_predict_only_static_comparisons(language, text, expected):
         _assert_valid_draft(drafts[0], text)
 
 
+@pytest.mark.parametrize(
+    ("language", "text", "replacement", "expected"),
+    [
+        ("python", "def ok(n):\n    return n < 3", "n <= 3", "3"),
+        ("typescript", "const ok = (n: number) => n >= 0;", "n > 0", "0"),
+        (
+            "javascript",
+            "const ok = u => u.role !== 'staff';",
+            "u.role !== 'staff_changed'",
+            "'staff'",
+        ),
+        ("python", "if u.role == 'admin': pass", "u.role == 'admin_changed'", "'admin'"),
+        ("python", "if n > limit(): pass", None, None),
+        ("javascript", "const clean = s => s.trim();", None, None),
+    ],
+)
+def test_debug_changed_guard(language, text, replacement, expected):
+    drafts = source_drafts(
+        SourceFile(path="guard", language=language, text=text), "debug", "medium"
+    )
+    if expected is None:
+        assert not drafts
+        return
+    (draft,) = drafts
+    _assert_valid_draft(draft, text)
+    assert replacement in draft.prompt
+    assert draft.expected == expected
+    assert "True" in draft.explanation and "False" in draft.explanation
+    assert draft.comparison is None
+
+
 @pytest.mark.parametrize("language", ["python", "typescript"])
 def test_citation_span_precedes_draft_limits(language):
     template = "def f{}(n): return n < 6" if language == "python" else "const f{} = n => n < 6;"
