@@ -59,4 +59,31 @@ Start with source selection because each downstream explanation and exercise dep
 
 ### Delivery notes
 
-The Ask starter now passes a removable source preference. The browser fixture verifies handler selection, editing, clearing and reselecting at phone and desktop widths. TypeScript and 127 web unit tests passed. The fixture intercepts requests, so duplicate-content ranking, live answer quality and the remaining findings are still open.
+The tables above record the original findings. The following notes describe what shipped locally and the limits of the checks.
+
+| Area | Implemented | Limits |
+| --- | --- | --- |
+| Retrieval | Preferred source survives duplicate text. Exact paths and identifiers can enter the candidate set outside the first 40 hits. Short follow-ups display the prior question with a clearable preference. | The previous question is limited to 240 characters and the same revision and answer mode. Topic detection uses wording and may miss ambiguous follow-ups. |
+| Explanations | Local screen answers separate navigation links, page exports and visible fetch calls. The existing expandable call trace links cited endpoints and labels inferred calls. Hosted prompts give distinct depth instructions. | A static call does not establish execution. The screen resolver follows up to two literal destinations for supported Next.js pages. Dynamic routing and indirect data access may remain unknown. |
+| Factual support | Checked examples cover numeric constants, boundary operators, explicit paths, named calls and abstention. Invalid answers fall back to evidence. Missing providers and blocked project sharing receive different guidance. | These are narrow contradiction checks. A claim can pass while still being wrong. Provider replies in the holdout are simulated. |
+| Practice | Suggested questions lead to source inspection, an optional self-check and an overlapping exercise. Grading retries reuse the same key. Predictions include comparisons, roles and string operations. Explanation exercises cover failures at await sites. | Practice is template-based. Unsupported excerpts offer self-review. The checklist relies on the learner's judgment. |
+| Progress | Project attempts drive project recommendations and review dates. Workspace summaries remain labeled separately. Stable question identity resists choice reshuffling. Changes, due reviews and recent mistakes inform the dismissible recommendation. | Identical prompts at different source locations may still be distinct. A delayed repeat measures recall of that exercise. Transfer to another task requires separate evaluation. |
+| Updates | Unchanged refreshes preserve the last distinct comparison. Returning to an earlier snapshot restores active practice. Saved lessons compare original spans to the latest snapshot and flag missing files. | The comparison skips unchanged and uniquely relocated text in the same file. It does not infer renames or prove that a changed line alters behavior. |
+| Indexing | Settings reports semantic coverage and offers a confirmed batch of up to 16 missing sections. Tests cover 513 unique sections, a provider interruption, a provider change and revoked consent. | Account balance and remote quotas are provider-controlled. No live requests were made for this review. |
+| Regression coverage | CI now includes the existing learning journey and saved-session scripts. Browser fixtures cover source inspection, retry, draft preservation, changed evidence and missing versions. PostgreSQL tests exercise publication order and delayed recall separately. | Local browser checks use simulated API responses. Remote CI has not run on these local commits. |
+
+### Retrieval baseline
+
+Run `python -m pytest -s tests/test_retrieval.py -k postgres` in the API environment with a migrated test database and `UNDERSTOOD_TEST_DATABASE=1`. Each case requires all expected paths in the first five results. The four cases use a symbol, a path, a paraphrase and a cross-file call. A local run measured the following means.
+
+| Mode | Complete cases | Mean time per query |
+| --- | --- | --- |
+| Keyword | 2/4 | 8.40 ms |
+| Graph | 3/4 | 20.56 ms |
+| Hybrid with fixture vectors | 3/4 | 22.31 ms |
+
+The graph identified the call, while the fixture vectors supplied the paraphrase. This small regression fixture cannot estimate real provider latency or general search accuracy.
+
+### Remaining learner study
+
+Recruit consenting beginners and experienced developers. Give each a fresh copy of the booking demo. Ask them to explain the cutoff, locate its source and predict a boundary case before opening the solution. After at least 24 hours, test an unseen booking time and a changed revision. Record time to first supported answer, source inspection, first-attempt correctness, delayed correctness and points of confusion. Report task counts and outcomes separately by experience level. Keep source, prompts and personal notes out of the results. No participant data has been collected.

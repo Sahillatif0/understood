@@ -23,6 +23,18 @@ In **Settings → Connect AI provider → Chat**, choose one provider, paste its
 
 Enable sharing only for code you want to send to that provider. Local projects also need project permission. **Hosted free tier** uses the active chat provider and the local search index. It needs no embedding key. If the provider reaches its limit, Ask shows source matches without switching to a paid model. **Configured AI** lets you use other models and may incur charges. **Local search** sends no model requests.
 
+## Practice an answer
+
+1. Open **Ask**, pick a suggested question and press **Ask**. Check the preferred file above the suggestions. Editing the question clears its automatic preference.
+2. Open a cited line. When the answer includes a call trace, inspect both ends. Inferred calls may resolve differently at runtime.
+3. Choose **Practice this answer**. Write your prediction and open **Check my explanation**. The note and checklist stay in the open exercise. Neither affects your grade.
+4. Select an answer and submit. If the grade cannot be confirmed, use **Retry submission** in that exercise. The app reuses the attempt ID. Inspect the assessed lines to understand the feedback. Some excerpts only support a self-check.
+5. Visit **Learn** for a suggested next step. Repeating a question after an unassisted pass and a gap of at least 24 hours can contribute to delayed recall. Mastery requires multiple distinct exercises.
+
+**Saved Lessons** keeps the original evidence in this browser. After a refresh, expand **Review saved evidence** to compare changed lines. A missing path may have been renamed. Understood does not automatically associate it with another file.
+
+For semantic search, open **Settings → Check semantic search**. **Resume embeddings** asks for confirmation before sending up to 16 missing sections to the selected embedding provider. Repeat only if you want to use more quota. This is optional for Ask.
+
 ## Review a booking change
 
 1. Choose **Open booking rules demo**. In an existing workspace, look under **Import project**.
