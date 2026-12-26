@@ -145,9 +145,12 @@ export function SystemOverview({
             System Architecture, Data &amp; Runtime
           </h2>
           <p className="mt-1 text-xs text-muted">
-            {coverage.total_files} indexed files · {coverage.subsystem_count}{" "}
-            subsystems · {coverage.resolved_dependency_edges}/
-            {coverage.dependency_edges} resolved dependency links
+            {coverage.total_files} indexed{" "}
+            {coverage.total_files === 1 ? "file" : "files"} ·{" "}
+            {coverage.subsystem_count}{" "}
+            {coverage.subsystem_count === 1 ? "subsystem" : "subsystems"} ·{" "}
+            {coverage.resolved_dependency_edges} of {coverage.dependency_edges}{" "}
+            {coverage.dependency_edges === 1 ? "dependency" : "dependencies"} resolved
             {architecture.frameworks.length > 0 &&
               ` · ${architecture.frameworks.join(", ")}`}
           </p>
