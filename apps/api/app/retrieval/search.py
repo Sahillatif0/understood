@@ -149,11 +149,15 @@ def search(
             preferred.order_by(CodeChunk.symbol.is_(None), CodeChunk.start_line).limit(1)
         ).first()
         if row is not None and (not selected or selected[0][0].id != row[0].id):
-            selected = [
-                *selected[:1],
-                (*row, 0.0),
-                *(item for item in selected[1:] if item[0].id != row[0].id),
-            ]
+            # When the top hit is a copy, keep the requested location as its provenance.
+            if selected and selected[0][0].content_hash == row[0].content_hash:
+                selected[0] = (*row, selected[0][2])
+            else:
+                selected = [
+                    *selected[:1],
+                    (*row, 0.0),
+                    *(item for item in selected[1:] if item[0].id != row[0].id),
+                ]
 
     seen = set()
     excerpts = []

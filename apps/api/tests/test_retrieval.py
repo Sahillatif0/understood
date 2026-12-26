@@ -765,6 +765,29 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert coverage.total - coverage.indexed == 4
         assert not partial.results
 
+        original = db.scalar(select(CodeChunk).where(CodeChunk.file_id == files[0].id))
+        db.add(
+            CodeChunk(
+                file_id=form.id,
+                start_line=1200,
+                end_line=1201,
+                text=original.text,
+                search_text="copy",
+                content_hash=original.content_hash,
+            )
+        )
+        db.flush()
+        copied = search(
+            db,
+            current.id,
+            "authorize",
+            mode="keyword",
+            preferred_path=form.path,
+            preferred_line=1200,
+        )
+        assert [(hit.path, hit.start_line) for hit in copied.results] == [(form.path, 1200)]
+        assert search(db, current.id, "authorize", mode="keyword").results[0].path == auth.path
+
 
 @pytest.mark.parametrize(
     "condition",
