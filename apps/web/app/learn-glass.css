@@ -165,7 +165,7 @@
 .studio .learning-track li + li {
   border-top: 1px solid var(--learn-divider);
 }
-.studio .learning-track > ul > li > button {
+.studio .learning-track > :where(ul) > li > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
