@@ -39,6 +39,7 @@ import { GuideCommands, GuideIcon } from "./field-guide";
 import { Issue } from "./issue";
 import { Knowledge } from "./knowledge";
 import { LearningChanges } from "./learning-changes";
+import { LocalFolder } from "./local-folder";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { ProjectIntro } from "./project-intro";
@@ -237,8 +238,6 @@ function Explorer() {
   });
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
-  const [localRoot, setLocalRoot] = useState("");
-  const [localAuthorized, setLocalAuthorized] = useState(false);
   const {
     repositories,
     sharing,
@@ -301,18 +300,6 @@ function Explorer() {
       ),
     enabled:
       importOpen || (repositories.isSuccess && !repositories.data?.length),
-  });
-  const enqueueLocal = useMutation({
-    mutationFn: () =>
-      api<Handle>("/repositories/local", {
-        method: "POST",
-        body: JSON.stringify({ path: localRoot, authorized: localAuthorized }),
-      }),
-    onSuccess: async (result) => {
-      await client.invalidateQueries({ queryKey: ["repositories"] });
-      openRepository(result.repository_id);
-      setLocalAuthorized(false);
-    },
   });
   const repository = selectedId
     ? repositories.data?.find((item) => item.id === selectedId)
@@ -753,8 +740,7 @@ function Explorer() {
                 <p className="workbench-eyebrow">Your code</p>
                 <h2 id="welcome-import-heading">Import a repository</h2>
                 <p className="text-sm text-muted">
-                  Enter a public GitHub URL or choose an approved local folder
-                  below.
+                  Enter a public GitHub URL or choose a local folder below.
                 </p>
                 <form onSubmit={submit} className="welcome-import-fields">
                   <label className="field">
@@ -784,79 +770,24 @@ function Explorer() {
                   </button>
                   <Issue error={enqueue.error} />
                 </form>
-                <details
-                  className="welcome-local"
-                  open={
-                    localAccess.data?.approved_roots.length ? true : undefined
-                  }
-                >
-                  <summary>Use a local repository</summary>
-                  <div className="space-y-3 pt-3">
-                    {localAccess.data?.supported === false ? (
-                      <p className="text-muted">
-                        Safe local repository access is unavailable on this
-                        platform.
-                      </p>
-                    ) : localAccess.data?.approved_roots.length ? (
-                      <form
-                        className="grid gap-3"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          enqueueLocal.mutate();
-                        }}
-                      >
-                        <label className="field">
-                          Approved repository
-                          <select
-                            required
-                            value={localRoot}
-                            onChange={(event) =>
-                              setLocalRoot(event.target.value)
-                            }
-                          >
-                            <option value="">Select a repository</option>
-                            {localAccess.data.approved_roots.map((root) => (
-                              <option key={root} value={root}>
-                                {root}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="flex gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={localAuthorized}
-                            onChange={(event) =>
-                              setLocalAuthorized(event.target.checked)
-                            }
-                          />
-                          I authorize Understood to read this repository.
-                          External source sharing is a separate setting.
-                        </label>
-                        <button
-                          type="submit"
-                          className="action primary justify-self-start"
-                          disabled={
-                            !localRoot ||
-                            !localAuthorized ||
-                            enqueueLocal.isPending
-                          }
-                        >
-                          {enqueueLocal.isPending
-                            ? "Registering…"
-                            : "Register local repository"}
-                        </button>
-                        <Issue error={enqueueLocal.error} />
-                      </form>
-                    ) : (
-                      <p className="text-muted">
-                        Configure approved local repository roots before
-                        registering one.
-                      </p>
-                    )}
+                <section className="welcome-local" aria-label="Local folder">
+                  {localAccess.data?.supported === false ? (
+                    <p>Local folder access is unavailable on this platform.</p>
+                  ) : localAccess.data ? (
+                    <LocalFolder
+                      roots={localAccess.data.approved_roots}
+                      onImport={async (id) => {
+                        await client.invalidateQueries({
+                          queryKey: ["repositories"],
+                        });
+                        openRepository(id);
+                        setDestination("heading");
+                      }}
+                    />
+                  ) : (
                     <Issue error={localAccess.error} />
-                  </div>
-                </details>
+                  )}
+                </section>
               </section>
             </div>
           </section>
