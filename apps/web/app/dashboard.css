@@ -24,12 +24,11 @@
   min-width: 0;
 }
 .studio .dash-stat {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
   align-items: start;
   text-align: left;
   gap: 5px;
-  justify-content: space-between;
   padding: 18px;
   min-height: 148px;
 }
