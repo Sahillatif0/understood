@@ -156,6 +156,12 @@ def test_publish_explore_and_delete_snapshot(monkeypatch: pytest.MonkeyPatch) ->
                 assert offline.json()["evidence_status"] == "unverified"
                 assert offline.json()["insufficient_evidence"]
                 assert offline.json()["citations"][0]["path"] == "lib.py"
+                local = {**question, "local_only": True}
+                before = engine.pool.checkedout()
+                stream = await client.post(base + "/questions/stream", json=local)
+                assert stream.headers["cache-control"] == "no-store"
+                assert "event: complete" in stream.text and "lib.py" in stream.text
+                assert engine.pool.checkedout() == before
 
                 class Grounded:
                     def generate_structured(self, _system, payload):
