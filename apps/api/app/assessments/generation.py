@@ -190,7 +190,9 @@ class _DraftCollector:
         return len(self.items) >= self._total
 
 
-def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draft | None:
+def _branch_exercise(
+    path: str, expression: str, start: int, end: int, category: Category
+) -> Draft | None:
     """Only ask about the expression itself. No project code runs."""
     if len(expression) > 160:
         return None
@@ -199,6 +201,8 @@ def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draf
         rf"({operand})\.(strip|trim|lower|toLowerCase|upper|toUpperCase)\(\)", expression
     )
     if transform:
+        if category != "predict":
+            return None
         name, method = transform.groups()
         outputs = {
             "strip": "Ab",
@@ -234,6 +238,29 @@ def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draf
         reason = f"The strings match. {op} tests for {'equality' if result else 'inequality'}."
     else:
         return None
+    if category == "debug":
+        if isinstance(target, int):
+            changed = op[0] if op.endswith("=") else op + "="
+            replacement = f"{name} {changed} {target}"
+            alternatives = tuple(str(target + offset) for offset in (-1, 1, 2))
+            hint = "Try the cutoff and the values on either side."
+        else:
+            replacement = f"{name} {op} {target + '_changed'!r}"
+            alternatives = tuple(repr(target + suffix) for suffix in ("1", "2", "3"))
+            hint = "Which string matches exactly one of the two literals?"
+        return Draft(
+            f"In `{path}` at line {start}, suppose `{expression}` changes to "
+            f"`{replacement}`. Which listed value of `{name}` would make a test "
+            "detect a different comparison result?",
+            value,
+            alternatives,
+            f"With {name} set to {value}, the original returns {result} and the change "
+            f"returns {not result}. {reason}",
+            (hint,),
+            start,
+            end,
+            difficulty="medium",
+        )
     return Draft(
         f"In `{path}` at line {start}, what does `{expression}` evaluate to when "
         f"`{name}` is {value}?",
@@ -267,7 +294,7 @@ def python_drafts(
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef):
                 collector.add(_arithmetic(source.path, node, category, difficulty))
-            if category == "predict" and isinstance(node, (ast.If, ast.Return)):
+            if isinstance(node, (ast.If, ast.Return)):
                 expr = node.test if isinstance(node, ast.If) else node.value
                 if (
                     isinstance(expr, ast.Call)
@@ -280,7 +307,9 @@ def python_drafts(
                     )
                 ):
                     collector.add(
-                        _branch_prediction(source.path, ast.unparse(expr), *_line_range(expr))
+                        _branch_exercise(
+                            source.path, ast.unparse(expr), *_line_range(expr), category
+                        )
                     )
                 elif (
                     isinstance(expr, ast.Compare)
@@ -300,7 +329,9 @@ def python_drafts(
                     )
                 ):
                     collector.add(
-                        _branch_prediction(source.path, ast.unparse(expr), *_line_range(expr))
+                        _branch_exercise(
+                            source.path, ast.unparse(expr), *_line_range(expr), category
+                        )
                     )
             if collector.full:
                 break
@@ -466,15 +497,16 @@ def _javascript_drafts(
             if node.type in {"function_declaration", "function_expression", "arrow_function"}:
                 collector.add(_js_arithmetic(source.path, node, data, category, difficulty))
             if (
-                category == "predict"
-                and node.type in {"binary_expression", "call_expression"}
+                node.type in {"binary_expression", "call_expression"}
                 and node.end_byte - node.start_byte <= 160
             ):
                 expression = _node_text(node, data)
                 if node.type == "binary_expression" or expression.endswith(
                     (".trim()", ".toLowerCase()", ".toUpperCase()")
                 ):
-                    collector.add(_branch_prediction(source.path, expression, *_node_lines(node)))
+                    collector.add(
+                        _branch_exercise(source.path, expression, *_node_lines(node), category)
+                    )
         return collector.items
 
     stack = [tree.root_node]
