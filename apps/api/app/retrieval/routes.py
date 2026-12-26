@@ -1,5 +1,6 @@
 import json
 import re
+from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select, text
 
 from app.architecture.models import GraphNode
-from app.core.http import Database, fail
+from app.core.http import Database, fail, session
 from app.experience.models import Briefing
 from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
@@ -435,7 +436,9 @@ def ask_question_stream(
     def events():
         yield _sse("stage", {"stage": "retrieving"})
         try:
-            answer = ask_source(db, repository_id, version_id, request)
+            # The function-scoped dependency has closed before streaming starts.
+            with contextmanager(session)() as stream_db:
+                answer = ask_source(stream_db, repository_id, version_id, request)
         except Exception as exc:
             yield _sse("error", {"code": "stream_failed", "message": type(exc).__name__})
             return
