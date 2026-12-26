@@ -11,6 +11,8 @@ import {
   useState,
 } from "react";
 import { ApiError, api } from "./api";
+import type { Comparison } from "./comparison";
+import { ComparisonExplorer } from "./comparison-explorer";
 import "./learning-quiz.css";
 import { progressQueryKeysToInvalidate } from "./mastery-evidence-panel";
 
@@ -38,6 +40,7 @@ export type QuizAssessment = {
   prompt: string;
   choices: QuizChoice[];
   hint_count: number;
+  comparison?: Comparison | null;
   evidence: QuizEvidence[];
   concept_ids?: string[];
 };
@@ -981,6 +984,12 @@ export function LearningQuiz({
                     · Score: {currentItem.evaluation.score} / 1
                   </p>
                   <p className="m-0">{currentItem.evaluation.feedback}</p>
+                  {currentItem.assessment.comparison && (
+                    <ComparisonExplorer
+                      key={currentItem.assessment.id}
+                      comparison={currentItem.assessment.comparison}
+                    />
+                  )}
                   <p className="m-0 text-muted">
                     Expected answer: {currentItem.evaluation.expected_answer}
                   </p>
