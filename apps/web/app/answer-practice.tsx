@@ -13,7 +13,7 @@ import { progressQueryKeysToInvalidate } from "./mastery-evidence-panel";
 type PracticeProps = {
   base: string;
   citation: QuizEvidence;
-  open: (opener: HTMLButtonElement) => void;
+  open: (opener: HTMLButtonElement, span: QuizEvidence) => void;
 };
 
 async function prepare(
@@ -66,6 +66,13 @@ function Practice({ base, citation, open }: PracticeProps) {
     retry: false,
   });
   const item = question.data;
+  const assessed =
+    item?.evidence.find(
+      (span) =>
+        span.path === citation.path &&
+        span.start_line <= citation.end_line &&
+        span.end_line >= citation.start_line,
+    ) ?? citation;
   const attempt = useMutation({
     mutationFn: ({
       id,
@@ -190,10 +197,10 @@ function Practice({ base, citation, open }: PracticeProps) {
       <button
         type="button"
         className="fg-source-link"
-        onClick={(event) => open(event.currentTarget)}
+        onClick={(event) => open(event.currentTarget, assessed)}
       >
-        Inspect source at {citation.path}:{citation.start_line}–
-        {citation.end_line}
+        Inspect source at {assessed.path}:{assessed.start_line}–
+        {assessed.end_line}
       </button>
     </details>
   );

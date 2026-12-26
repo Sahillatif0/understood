@@ -84,7 +84,7 @@ def verify(browser, url, width):
                 json={
                     "answer": "The row links to its destination.",
                     "citations": [
-                        CITATION,
+                        {**CITATION, "end_line": 29},
                         {**CITATION, "path": "link.ts", "id": "target"},
                     ],
                     "diagnostics": {
@@ -152,7 +152,7 @@ def verify(browser, url, width):
     page.get_by_label("A blank link").check()
     assert practice == [
         {"category": category, "version_id": VERS["id"], "path": FILE["path"],
-         "start_line": 28, "end_line": 28}
+         "start_line": 28, "end_line": 29}
         for category in ("predict", "explain")
     ]
     assert not attempts
@@ -161,7 +161,9 @@ def verify(browser, url, width):
     expect(page.get_by_text("The false branch returns null.")).to_be_visible()
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     assert attempts[0]["answer"] == "1" and attempts[0]["idempotency_key"]
-    page.get_by_role("button", name="Inspect source at").first.click()
+    inspect = page.get_by_role("button", name="Inspect source at").first
+    expect(inspect).to_contain_text(":28–28")
+    inspect.click()
     expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
     page.keyboard.press("Escape")
     expect(note).to_have_value("I expect the URL to be optional.")

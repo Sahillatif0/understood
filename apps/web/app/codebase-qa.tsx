@@ -636,6 +636,7 @@ export function CodebaseQA({
     turnId: string;
     versionId: string;
     citation: Citation;
+    assessed?: { start_line: number; end_line: number };
     opener: HTMLButtonElement;
   }>();
 
@@ -709,7 +710,15 @@ export function CodebaseQA({
                   : `/repositories/${repoId}/versions/${original.id}`
               }
               citation={watchCitation}
-              open={(opener) => inspect(watchCitation, opener)}
+              open={(opener, assessed) =>
+                setEvidence({
+                  turnId: turn.id,
+                  versionId: original.id,
+                  citation: watchCitation,
+                  assessed,
+                  opener,
+                })
+              }
             />
           )}
           {original && citations.length > 0 && (
@@ -792,8 +801,10 @@ export function CodebaseQA({
             revision={`${original.id === latestPublishedId ? "Current" : "Historical"} · ${revisionLabel(original)}`}
             target={{
               path: selected.citation.path,
-              line: selected.citation.start_line,
-              endLine: selected.citation.end_line,
+              line:
+                selected.assessed?.start_line ?? selected.citation.start_line,
+              endLine:
+                selected.assessed?.end_line ?? selected.citation.end_line,
             }}
             onClose={() => setEvidence(undefined)}
             onOpenFullWorkspace={current ? openInWorkspace : undefined}
