@@ -60,6 +60,7 @@ type AnswerResponse = {
 
 type Turn = {
   id: string;
+  providerMode?: "free" | "local" | "provider";
   question: string;
   depth?: Depth;
   response: AnswerResponse;
@@ -497,6 +498,16 @@ export function CodebaseQA({
             ? "prefer"
             : "none"
         : "none";
+  const priorQuestion =
+    recent &&
+    !usingLessonScope &&
+    sourceMode !== "none" &&
+    recent.providerMode === answerSource &&
+    input.trim().length <= 160 &&
+    followUpStart.test(input.trim()) &&
+    !/\b[\w.-]+\.\w+\b|\w+\(|\//.test(input)
+      ? Array.from(recent.question).slice(0, 240).join("").trim()
+      : undefined;
   function chooseScope(mode: LessonScope["mode"]) {
     if (usingLessonScope) {
       client.setQueryData<Session>(sessionKey, (prev = emptySession) =>
@@ -762,17 +773,20 @@ export function CodebaseQA({
       source,
       mode,
       providerMode,
+      prior,
     }: {
       question: string;
       depth: Depth;
       source?: PreferredSource;
       mode: LessonScope["mode"];
       providerMode: typeof answerSource;
+      prior?: string;
     }) =>
       api<AnswerResponse>(`${base}/questions`, {
         method: "POST",
         body: JSON.stringify({
           question,
+          prior_question: prior,
           director: true,
           ...(providerMode === "local" ? { local_only: true } : {}),
           ...(providerMode === "free" ? { hosted_free: true } : {}),
@@ -780,8 +794,14 @@ export function CodebaseQA({
           ...buildQuestionScopePayload(source, mode),
         }),
       }),
-    onSuccess: (response, { question, depth }) => {
-      const reply = { id: crypto.randomUUID(), question, depth, response };
+    onSuccess: (response, { question, depth, providerMode }) => {
+      const reply = {
+        id: crypto.randomUUID(),
+        question,
+        depth,
+        response,
+        providerMode,
+      };
       client.setQueryData<Session>(sessionKey, (prev = emptySession) => ({
         depth: prev.depth,
         thread: [reply, ...prev.thread.slice(0, 29)],
@@ -813,6 +833,7 @@ export function CodebaseQA({
       source: selectedMode !== "none" ? selectedSource : undefined,
       mode: selectedMode,
       providerMode: answerSource,
+      prior: selectedMode === "none" ? undefined : priorQuestion,
     });
   };
 
@@ -1117,6 +1138,11 @@ export function CodebaseQA({
             <span className="text-xs text-muted">
               Groq Free Plan or OpenRouter free models. Account limits apply.
             </span>
+          )}
+          {priorQuestion && (
+            <p className="text-xs text-muted [overflow-wrap:anywhere]">
+              Including the previous question with this source: {priorQuestion}
+            </p>
           )}
           {sourceAvailable && activeSource && (
             <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">

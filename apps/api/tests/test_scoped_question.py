@@ -109,3 +109,6 @@ def test_scoped_question_compiles_selected_symbol_without_leaking_other_paths(mo
             request.model_copy(update={"preferred_path": "frontend/staff/page.tsx"}),
         )
         assert seen["seed"][2]["seed_symbol_id"] == "helper"
+        follow_up = request.model_copy(update={"prior_question": "How does save work?"})
+        routes.ask_source(db, repository, version, follow_up)
+        assert seen["diagnostics"]["query"].startswith("Previous question: How does save work?")

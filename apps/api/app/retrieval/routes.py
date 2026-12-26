@@ -55,6 +55,7 @@ class SearchRequest(Filters):
 
 class QuestionRequest(Filters):
     question: str = Field(min_length=1, max_length=800)
+    prior_question: str | None = Field(default=None, min_length=1, max_length=240)
     context: str | None = Field(default=None, min_length=1, max_length=160)
     preferred_path: str | None = Field(default=None, min_length=1, max_length=512)
     preferred_line: int | None = Field(default=None, ge=1, le=1_000_000_000)
@@ -181,6 +182,8 @@ def ask_source(
     question = (
         f"About {request.context}: {request.question}" if request.context else request.question
     )
+    if request.prior_question and (request.preferred_path or request.path_prefix):
+        question = f"Previous question: {request.prior_question}\nFollow-up: {question}"
     evidence = search(
         db,
         version_id,

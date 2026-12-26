@@ -172,11 +172,17 @@ def verify(browser, url, width):
     page.get_by_role("button", name=FILE["path"] + ":28", exact=True).click()
     expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
     page.keyboard.press("Escape")
+    prompt.fill("What if that fails?")
+    context = page.get_by_text("Including the previous question", exact=False)
+    expect(context).to_contain_text("How does the row work?")
+    page.get_by_role("button", name="Clear file preference").click()
+    expect(context).to_have_count(0)
     page.get_by_role("button", name="Prefer " + FILE["path"]).click()
-    prompt.fill("Explain the implementation.")
+    expect(context).to_be_visible()
     prompt.press("Enter")
     expect(page.get_by_text("More evidence needed.")).to_be_visible()
     assert questions[-1]["preferred_line"] == 28 and "path_prefix" not in questions[-1]
+    assert questions[-1]["prior_question"] == "How does the row work?"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
