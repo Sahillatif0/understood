@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Event, Lock, Thread
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter
@@ -17,6 +17,7 @@ from app.intelligence import chatgpt
 from app.intelligence.provider_store import (
     ProviderSpec,
     chatgpt_signed_in,
+    embedding_store,
     get_provider_spec,
     list_providers,
     load_provider_store,
@@ -131,6 +132,8 @@ def get_providers() -> dict[str, Any]:
 def set_source_sharing(body: SourceSharingBody) -> dict[str, Any]:
     store = _load_store()
     store["allow_source_sharing"] = body.enabled
+    if not body.enabled and "embeddings" in store:
+        store["embeddings"]["allow_source_sharing"] = False
     return _save_store(store)
 
 
@@ -195,14 +198,29 @@ def cancel_chatgpt_login():
         return _login.status
 
 
+Role = Literal["chat", "embedding"]
+
+
+def _section(root: dict, spec: ProviderSpec, role: Role) -> dict:
+    if role == "chat":
+        return root
+    if not spec.supports_embeddings:
+        raise fail(422, "unsupported_role", "Choose a provider that supports embeddings.")
+    root["embeddings"] = embedding_store(root)
+    return root["embeddings"]
+
+
 @router.post("/{provider_id}")
 @_provider_write()
-def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]:
+def connect_provider(
+    provider_id: str, body: ProviderConnectBody, role: Role = "chat"
+) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
 
-    store = _load_store()
+    root = _load_store()
+    store = _section(root, spec, role)
     try:
         base_url, api_key = _connection(spec, body, store["profiles"].get(provider_id))
     except ValueError as exc:
@@ -216,7 +234,7 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
         if body.chat_model is not None and body.chat_model.strip()
         else spec.default_chat_model or None
     )
-    if not chat_model:
+    if role == "chat" and not chat_model:
         raise fail(422, "missing_model", "Enter a chat model ID.")
 
     embedding_model = (
@@ -225,6 +243,8 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
         else None
     )
 
+    if role == "embedding" and not embedding_model:
+        raise fail(422, "missing_model", "Enter an embedding model ID.")
     if spec.auth_kind == "api_key" and not api_key:
         raise fail(422, "missing_api_key", f"Enter an API key for {spec.name}.")
 
@@ -243,20 +263,23 @@ def connect_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, A
     store["profiles"][provider_id] = {
         "base_url": base_url,
         "api_key": api_key,
-        "chat_model": chat_model,
+        "chat_model": chat_model if role == "chat" else None,
         "embedding_model": embedding_model,
     }
 
-    return _save_store(store)
+    return _save_store(root)
 
 
 @router.post("/{provider_id}/activate")
 @_provider_write()
-def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -> dict[str, Any]:
+def activate_provider(
+    provider_id: str, body: SourceSharingBody | None = None, role: Role = "chat"
+) -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
-    store = _load_store()
+    root = _load_store()
+    store = _section(root, spec, role)
     if spec.auth_kind == "oauth" and not chatgpt_signed_in():
         raise fail(409, "sign_in_required", "Sign in to ChatGPT before activating.")
     profile = store["profiles"].get(provider_id)
@@ -275,31 +298,35 @@ def activate_provider(provider_id: str, body: SourceSharingBody | None = None) -
     elif store.get("active_provider") != provider_id:
         store["allow_source_sharing"] = False
     store["active_provider"] = provider_id
-    return _save_store(store)
+    return _save_store(root)
 
 
 @router.delete("/{provider_id}")
 @_provider_write()
-def disconnect_provider(provider_id: str) -> dict[str, Any]:
+def disconnect_provider(provider_id: str, role: Role = "chat") -> dict[str, Any]:
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
-    store = _load_store()
+    root = _load_store()
+    store = _section(root, spec, role)
     store["profiles"].pop(provider_id, None)
     if store.get("active_provider") == provider_id:
         store["active_provider"] = None
         store["allow_source_sharing"] = False
-    return _save_store(store)
+    return _save_store(root)
 
 
 @router.post("/{provider_id}/test")
-def test_provider(provider_id: str, body: ProviderConnectBody) -> dict[str, Any]:
+def test_provider(
+    provider_id: str, body: ProviderConnectBody, role: Role = "chat"
+) -> dict[str, Any]:
     """Run a minimal connectivity check without sending any repository source."""
     spec = get_provider_spec(provider_id)
     if spec is None:
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
 
-    store = _load_store()
+    root = _load_store()
+    store = _section(root, spec, role)
     existing = store["profiles"].get(provider_id)
     try:
         base_url, api_key = _connection(spec, body, existing)

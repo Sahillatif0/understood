@@ -314,3 +314,42 @@ def test_local_label_cannot_target_a_hosted_server(isolated_store):
         "/api/v1/experience/providers/ollama", json={"base_url": "https://remote.example"}
     )
     assert resp.status_code == 422
+
+
+def test_split_roles_use_distinct_endpoints_and_permissions(isolated_store, monkeypatch):
+    from app.intelligence import providers
+
+    client = TestClient(app, base_url="http://127.0.0.1")
+    root = "/api/v1/experience/providers"
+    monkeypatch.setattr(providers, "provider_settings", ProviderSettings.model_construct)
+    assert client.post(
+        root + "/groq", json={"api_key": "chat-only", "allow_source_sharing": True}
+    ).is_success
+    url = root + "/gemini?role=embedding"
+    result = client.post(
+        url,
+        json={
+            "api_key": "vector-only",
+            "embedding_model": "gemini-embedding-2",
+            "allow_source_sharing": True,
+        },
+    )
+    assert result.is_success
+    assert "vector-only" not in result.text and "chat-only" not in result.text
+    data = result.json()
+    assert data["active_provider"] == "groq" and data["embedding_provider"] == "gemini"
+    assert data["embedding_sharing"] and data["source_sharing"]
+    generator = providers.configured_generator().settings
+    embedder = providers.configured_embedder().settings
+    assert generator.model_base_url.host == "api.groq.com"
+    assert generator.model_api_key.get_secret_value() == "chat-only"
+    assert embedder.model_base_url.host == "generativelanguage.googleapis.com"
+    assert embedder.model_api_key.get_secret_value() == "vector-only"
+    assert not client.post(root + "/gemini", json={}).is_success
+    assert not client.post(root + "/groq?role=embedding", json={"embedding_model": "x"}).is_success
+    assert client.post(root + "/groq/activate", json={"enabled": False}).is_success
+    assert providers.configured_generator() is None
+    assert providers.configured_embedder() is not None
+    assert client.post(root + "/source-sharing", json={"enabled": False}).is_success
+    assert providers.configured_embedder() is None
+    assert client.delete(url).json()["active_provider"] == "groq"
