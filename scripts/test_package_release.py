@@ -75,6 +75,7 @@ class ReleaseTests(unittest.TestCase):
                 result = subprocess.run(
                     [sys.executable, "-I", script, argument],
                     cwd=self.root,
+                    check=False,
                     capture_output=True,
                     text=True,
                 )
