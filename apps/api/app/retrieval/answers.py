@@ -179,7 +179,30 @@ def _call_generator(
             generated_answer_schema(short_references=short_references),
             max_completion_tokens=1200,
         )
-    return generator.generate_structured(instructions, payload)
+    try:
+        return generator.generate_structured(instructions, payload)
+    except ProviderUnavailable as exc:
+        plain = getattr(generator, "generate_plain_completion", None)
+        if (
+            not director
+            or exc.code != "json_validate_failed"
+            or exc.status != 400
+            or not callable(plain)
+            or "validation_repair" in payload
+        ):
+            raise
+        # A rejected generation is untrusted. Retry from the original evidence only.
+        compact = instructions.replace(DIRECTOR, "") + (
+            " Return only one JSON object, without markdown, teaching or visuals. "
+            "Use at most three short claims. Example shape: "
+            '{"insufficient_evidence":false,"claims":[{"text":"...","support":"direct",'
+            '"citation_ids":["<copy an evidence id>"]}]}'
+        )
+        content = plain(compact, payload, max_completion_tokens=1500, reasoning_effort="low")
+        try:
+            return json.loads(content)
+        except (ValueError, RecursionError, TypeError) as error:
+            raise ProviderUnavailable("Model answer was not valid JSON.") from error
 
 
 def answer_cache_schema() -> dict:
