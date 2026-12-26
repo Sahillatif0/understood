@@ -90,8 +90,12 @@ def verify(browser, url, width):
         if path == BASE + "/mastery-evidence":
             items = [] if len(attempts) < 3 else [{
                 "concept_id": "functions", "concept_name": "Functions", "state": "practiced",
-                "review": {"status": "scheduled"},
+                "mastery_supported": False, "unmet_mastery_criteria": [], "limitations": [],
+                "review": {"status": "scheduled", "due_at": None, "overdue_hours": None},
                 "evidence": {"assessment_attempts": 2, "assessment_passes": 0,
+                             "independent_spacing_hours": None, "assisted_assessment_passes": 0,
+                             "distinct_independent_exercises_passed": 0,
+                             "reflection_attempts": 0, "reflection_passes": 0,
                              "latest_attempt_correct": False, "latest_attempt_independent": True},
             }]
             return route.fulfill(json={"version_id": VERS["id"], "items": items})
