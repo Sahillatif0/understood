@@ -37,13 +37,12 @@ export function LearningProgress({
   );
   return (
     <section
-      className="practice-question space-y-2"
+      className="learn-progress col-span-full"
       aria-label="Learning progress for this project"
     >
       <h3 className="font-semibold">Learning progress</h3>
       <p className="text-sm text-muted">
-        Snapshot-scoped progress for concepts indexed in this version, combining
-        graded assessments and recorded lesson activity.
+        Lessons and graded exercises for this version of the project.
       </p>
       {evidence.data?.is_historical_snapshot && (
         <p className="text-xs text-muted">
@@ -59,7 +58,7 @@ export function LearningProgress({
       <p>
         {summary.started} of {topics.length} concepts started
       </p>
-      <ul className="text-sm text-muted">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
         <li>{summary.counts.explored} explored</li>
         <li>{summary.counts.practiced} practiced</li>
         <li>{summary.counts.demonstrated} demonstrated</li>
@@ -67,9 +66,10 @@ export function LearningProgress({
         <li>{summary.reviewsDue} reviews due</li>
       </ul>
       <p className="text-sm text-muted">
-        Demonstrated means at least one verified correct exercise. Meeting
-        criteria means configured product criteria for repeated, unassisted,
-        spaced practice are met — not a guarantee of true understanding.
+        “Demonstrated” means you answered correctly at least once. “Meeting
+        criteria” means you met the practice targets for repeated correct
+        answers without hints over time. These results alone can’t confirm
+        understanding.
       </p>
       {activity.error && (
         <p className="text-xs text-muted" role="status">

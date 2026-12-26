@@ -173,11 +173,8 @@ export function LearningPanel({
 
   return (
     <div className="practice-board">
-      {concepts.data && (
-        <LearningProgress base={base} topics={concepts.data.concepts} />
-      )}
       <section>
-        <h2 className="mb-3 text-lg font-semibold">Concepts</h2>
+        <h2 className="mb-3 text-lg font-semibold">Choose a concept</h2>
         {concepts.isPending && (
           <p className="text-sm text-muted">Loading concepts…</p>
         )}
@@ -272,14 +269,9 @@ export function LearningPanel({
         )}
       </section>
       <section className="space-y-3 border-t border-line pt-5">
-        <h2 className="text-lg font-semibold">Practice</h2>
+        <h2 className="text-lg font-semibold">Single exercise</h2>
         <p className="text-sm text-muted">
-          All-workspace graded assessments (across all projects) ·{" "}
-          {attempts.length} attempts · {correctAttempts} correct · {dueReviews}{" "}
-          workspace reviews due
-        </p>
-        <p className="text-sm text-muted">
-          Pick a concept and exercise type, then use the linked source to check
+          Choose a question type and difficulty. Use the linked code to check
           your reasoning.
         </p>
         <div className="practice-controls">
@@ -430,6 +422,13 @@ export function LearningPanel({
       {concepts.data && (
         <SourcePractice concepts={concepts.data.concepts} open={open} />
       )}
+      {concepts.data && (
+        <LearningProgress base={base} topics={concepts.data.concepts} />
+      )}
+      <p className="col-span-full text-sm text-muted">
+        Across all projects · {attempts.length} graded attempts ·{" "}
+        {correctAttempts} correct · {dueReviews} reviews due
+      </p>
       <section className="space-y-2 border-t border-line pt-5">
         <details>
           <summary className="cursor-pointer text-lg font-semibold">
