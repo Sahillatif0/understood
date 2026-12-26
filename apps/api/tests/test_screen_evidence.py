@@ -30,7 +30,7 @@ def project():
         add("src/app/layout.tsx", "const items = [{label:'Find a Ride', href:'/dashboard/rides'}];")
         add(
             "src/app/(private)/dashboard/rides/page.tsx",
-            "export default function RideList() { return <List/>; }",
+            "export default function RideList() { fetch('/api/rides'); return <List/>; }",
         )
         add(
             "src/Header.tsx",
@@ -94,4 +94,20 @@ def test_local_screen_answer_skips_all_providers(project, monkeypatch):
     )
     assert "/dashboard/rides" in answer.answer and "to /rides." in answer.answer
     assert len(answer.citations) == 4
+    assert answer.answer.count("Page export") == 2
+    assert answer.answer.count("Navigation link") == 2
+    assert answer.answer.count("contains fetch calls at lines 1") == 1
+    assert "unconfirmed" in answer.answer
+    scoped = routes.ask_source(
+        db,
+        uuid4(),
+        version,
+        routes.QuestionRequest(
+            question="What happens when I open Find a Ride?",
+            local_only=True,
+            path_prefix="src/Header.tsx",
+        ),
+    )
+    assert "destination page could not be confirmed" in scoped.answer
+    assert "/dashboard" not in scoped.answer
     assert not answer.generation_error and answer.evidence_status == "partial"

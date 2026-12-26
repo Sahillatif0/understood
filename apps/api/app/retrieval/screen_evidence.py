@@ -8,9 +8,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.intelligence.capability_map import is_product_source
+from app.intelligence.form_actions import _text, walk
 from app.intelligence.jsx_navigation import jsx_links
 from app.intelligence.navigation_observations import navigation_observations
 from app.intelligence.next_entries import next_app_roots, next_entries, next_route
+from app.intelligence.screen_walkthrough import parse_screen
 from app.repositories.models import SourceFile
 from app.retrieval.search import Excerpt
 
@@ -53,6 +55,7 @@ def screen_evidence(
     question: str,
     *,
     destinations: dict[UUID, list[str]] | None = None,
+    page_calls: dict[UUID, list[int]] | None = None,
     language: str | None = None,
     path_prefix: str | None = None,
 ) -> list[Excerpt]:
@@ -139,6 +142,16 @@ def screen_evidence(
                     results.append(excerpt)
                     if destinations is not None:
                         destinations.setdefault(excerpt.id, []).append(route)
+                    if page_calls is not None:
+                        root = parse_screen(page.path, page.text)
+                        page_calls[excerpt.id] = [
+                            node.start_point.row + 1
+                            for node in (walk(root) if root else ())
+                            if node.type == "call_expression"
+                            and excerpt.start_line <= node.start_point.row + 1 <= excerpt.end_line
+                            and _text(node.child_by_field_name("function"))
+                            in {"fetch", "window.fetch"}
+                        ][:3]
                     # A page export often wraps the component that loads data.
                     if excerpt.end_line < len(page.text.splitlines()):
                         if more := _excerpt(

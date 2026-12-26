@@ -226,12 +226,14 @@ def ask_source(
         results = cover_question_parts(results, per_part)
         diagnostics["question_parts"] = len(parts)
     destinations: dict[UUID, list[str]] = {}
+    page_calls: dict[UUID, list[int]] = {}
     if matched_symbol is None:
         screen = screen_evidence(
             db,
             version_id,
             request.question,
             destinations=destinations,
+            page_calls=page_calls,
             language=request.language,
             path_prefix=request.path_prefix,
         )
@@ -348,14 +350,28 @@ def ask_source(
         # Keep navigation facts available even if generation abstains.
         citations = list({item.id: item for item in screen if item.id in destinations}.values())
         routes: dict[str, list[str]] = {}
+        pages = set()
         for number, item in enumerate(citations, 1):
             for route in destinations[item.id]:
-                routes.setdefault(route, []).append(f"{item.path} [{number}]")
+                steps = routes.setdefault(route, [])
+                if item.id not in page_calls:
+                    steps.append(f"Navigation link in {item.path} [{number}].")
+                    continue
+                pages.add(route)
+                steps.append(f"Page export in {item.path} [{number}].")
+                if lines := page_calls[item.id]:
+                    locations = ", ".join(str(line) for line in lines)
+                    steps.append(
+                        f"Page source contains fetch calls at lines {locations} [{number}]."
+                    )
+                steps.append("Runtime requests and rendering order are unconfirmed.")
+        for route, steps in routes.items():
+            if route not in pages:
+                steps.append("The destination page could not be confirmed in this scope.")
         answer = Answer(
             mode="extractive",
             answer="\n\n".join(
-                f"The link points to {route}. Source: {', '.join(paths)}"
-                for route, paths in routes.items()
+                f"The link points to {route}. {' '.join(paths)}" for route, paths in routes.items()
             ),
             citations=citations,
             evidence_status="partial",
