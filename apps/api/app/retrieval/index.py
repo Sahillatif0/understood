@@ -47,9 +47,14 @@ def index_snapshot(session: Session, version_id: UUID) -> None:
         if path is not None and start is not None and end is not None:
             symbols[path].append((start, end, label))
 
-    files = session.scalars(select(SourceFile).where(SourceFile.version_id == version_id))
+    # Bound the number of full source texts buffered by the ORM during indexing.
+    files = session.scalars(
+        select(SourceFile)
+        .where(SourceFile.version_id == version_id)
+        .execution_options(yield_per=16)
+    )
     for file in files:
-        rows = list(_chunk_rows(file, symbols[file.path]))
+        rows = list(_chunk_rows(file, symbols.get(file.path, ())))
         if rows:
             session.execute(
                 insert(CodeChunk).on_conflict_do_nothing(constraint="uq_code_chunks_file_line"),
