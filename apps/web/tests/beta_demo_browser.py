@@ -20,6 +20,11 @@ def verify_practice_and_ask(page, url):
         citation["path"] == "src/booking.ts" and "bookingAllowed" in citation["text"]
         for citation in answer["citations"]
     )
+    expect(page.get_by_text("Matching source", exact=False)).to_be_visible()
+    search_details = page.locator(".ask-sheet details").filter(has_text="View search details")
+    expect(search_details.locator("p")).to_be_hidden()
+    search_details.locator("summary").click()
+    expect(search_details.locator("p")).to_contain_text("bookingAllowed")
     page.get_by_role("button", name="src/booking.ts:").first.click()
     expect(page.locator('[aria-current="location"]').first).to_be_visible()
     page.keyboard.press("Escape")
@@ -54,6 +59,10 @@ def verify(url, chromium):
             page.set_viewport_size({"width": 390, "height": 844})
         page.get_by_role("button", name="Open booking rules demo").click()
         expect(page.get_by_role("textbox", name="Ask a question about this repository")).to_be_visible(timeout=30000)
+        expect(page.locator(".ask-starters button").first).to_contain_text("bookingAllowed")
+        page.get_by_role("button", name="Menu", exact=True).click()
+        page.get_by_role("navigation", name="Project navigation").get_by_role("button", name="Changes").click()
+        expect(page.get_by_role("heading", name="Choose a commit to index")).to_have_count(0)
         page.get_by_role("button", name="Review sample rules").click()
         watch = page.get_by_role("region", name="Tracked Rules")
         expect(watch).to_be_visible(timeout=30000)
