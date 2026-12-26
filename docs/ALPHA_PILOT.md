@@ -52,6 +52,41 @@ Score explanation, prediction, and source independently as pass/fail/not attempt
 answer without the causal reason is not a transfer pass. Track feedback without names or
 screenshots unless separately agreed. Do not substitute scripted browser actions for users.
 
+## Run the booking transfer pilot
+
+Use a fresh, disposable local workspace. Get the owner's approval before recruitment
+and obtain consent at each visit. The facilitator runs the following from the checkout
+and keeps this guide and the terminal out of the learner's view.
+
+1. Run `python scripts/learner_pilot.py --start beginner` or use `--start experienced`.
+   Read the first scenario aloud. Explain that time and party size are separate
+   decisions in two revisions. Allow “I don't know”. Mark each decision correct only
+   when the learner predicts both revisions unaided. Score the reason separately.
+2. Let the participant open the booking demo, inspect its rules, index the sample update
+   and compare the two revisions. Mark source success only if they locate both checks
+   in `src/booking.ts` without help. Close the app before reading the second scenario.
+3. Give the learner the random return code. At least 24 hours later run
+   `python scripts/learner_pilot.py --return-code CODE` with the app closed.
+   Avoid discussing the delayed scenario ahead of time.
+4. Run `python scripts/learner_pilot.py --report`. Compare the counts and denominators
+   for each cohort. A missing return is pending, not a failure. Each pass requires
+   both predictions and a correct explanation. Baseline responses can be guesses.
+   The pilot measures performance on these cases and cannot establish causality.
+
+Facilitator key for the two immediate forms and the delayed case
+
+| Minutes / size | Time before → after | Size before → after |
+| --- | --- | --- |
+| 45 / 6 | No → Yes | Yes → Yes |
+| 50 / 7 | No → Yes | No → No |
+| 30 / 2.5 | No → Yes | No → No |
+
+Require an explanation of the inclusive cutoff changing from 60 to 30 minutes
+and the unchanged integer requirement from 1 through 6. Keep codes private.
+Only cohort, task order, timestamps and scores are stored in the ignored
+`artifacts/learner-pilot/CODE.json`. Delete the corresponding record on withdrawal.
+No recordings, learner answers or source snippets are stored by the scoring script.
+
 ## Gate decisions
 
 | Gate | Minimum evidence for personal alpha |
