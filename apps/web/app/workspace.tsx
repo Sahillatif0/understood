@@ -872,7 +872,14 @@ function Explorer() {
                   {version && version.id !== latestVersion?.id
                     ? "Earlier revision"
                     : "Latest revision"}{" "}
-                  · {version ? revisionLabel(version) : "Not indexed"}
+                  ·{" "}
+                  {tab === "Today" && atlasView !== "briefing" && version
+                    ? snapshots.data && snapshots.data.length > 1
+                      ? `${snapshots.data.length} snapshots`
+                      : "Index details"
+                    : version
+                      ? revisionLabel(version)
+                      : "Not indexed"}
                 </summary>
                 {repository.source_kind === "local" && (
                   <>
