@@ -6,10 +6,41 @@ from decimal import Decimal
 from app.retrieval.index import terms
 
 _EFFECT = re.compile(
-    r"^(?:(?:it|this|the function)\s+)?(?:starts|stops|launches|restarts|creates|deletes)"
+    r"^(?:(?:it|this|the function)\s+)?(starts|stops|launches|restarts|creates|deletes)"
     r"\s+(?:a|an|the)\s+(scheduler|worker|server|thread|process|timer|database|file)\b",
     re.I,
 )
+_CALL = re.compile(r"^[ \t]*(?:return\s+)?(?:await\s+)?((?:\w+\.)*\w+)\s*\(", re.M)
+_START = {"start", "launch", "restart", "run", "listen", "spawn"}
+_STOP = {"stop", "terminate", "shutdown", "kill"}
+_CREATE = {"create", "make", "touch"}
+_DELETE = {"delete", "remove", "unlink", "drop"}
+_ACTIONS = {
+    "starts": (_START, _STOP),
+    "launches": (_START, _STOP),
+    "restarts": (_START, _STOP),
+    "stops": (_STOP, _START),
+    "creates": (_CREATE, _DELETE),
+    "deletes": (_DELETE, _CREATE),
+}
+
+
+def _opposite_call(code: str, action: str, target: str) -> bool:
+    """Recognize scheduler.stop(), stop_scheduler() and stopScheduler()."""
+    verbs = set()
+    for call in _CALL.findall(code):
+        parts = terms(call)
+        if len(parts) < 2:
+            continue
+        left, right = parts[-2:]
+        if left == target:
+            verbs.add(right)
+        elif right == target:
+            verbs.add(left)
+    matching, opposite = _ACTIONS[action]
+    return bool(verbs & opposite) and verbs.isdisjoint(matching)
+
+
 _TARGETS = {
     "scheduler": {"schedule", "scheduling", "cron"},
     "thread": {"threading"},
@@ -43,9 +74,11 @@ def conflicts(claim, chosen) -> bool:
     for text in (claim.text, claim.simple or ""):
         # A direct resource action needs evidence of its target in the cited span.
         if effect := _EFFECT.match(text.strip()):
-            target = effect[1].lower()
+            action, target = effect[1].lower(), effect[2].lower()
             names = set(terms(code))
             if names.isdisjoint({target, target + "s", *_TARGETS.get(target, ())}):
+                return True
+            if _opposite_call(code, action, target):
                 return True
         for name, value in _VALUE.findall(text):
             values = {Decimal(v) for key, v in assignments if key == name}
