@@ -12,10 +12,11 @@ Use Understood on a private machine with one trusted user. Keep the web app, API
 
 The booking demo, keyword search, extractive answers and practice work without provider credentials. Open **Settings** before or after importing a project.
 
-1. Check the provider and endpoint before entering credentials. A saved active profile overrides provider defaults in `.env`. A blank embedding model disables embeddings for that profile. Changing the destination of a saved API key requires entering a new key.
-2. A provider test may contact the endpoint to check credentials or list models. A successful test or saved session does not establish access to live generation. Availability and charges depend on the provider and account.
-3. Enable workspace source sharing only if you approve sending questions and source excerpts to the configured endpoint. Embeddings can send source during indexing. Each local repository also needs its own sharing permission, even with a local model. Public GitHub projects use the workspace permission. The booking demo stays offline from model providers.
-4. To block sharing across profiles, set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` in the root `.env` and restart the launcher. An explicit `UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING=false` also blocks ChatGPT sharing. Disconnecting the active profile leaves sharing disabled. It cannot recall data already sent. Check the provider's retention policy before sharing.
+1. Open **Settings → Connect AI provider**. Select **Chat** for answers and lessons, or **Embeddings** for semantic search. Each role has its own saved keys, model, endpoint and sharing permission. Check the endpoint before entering a key. Changing a saved URL requires a new key.
+2. For Groq chat with Google embeddings, leave Groq active in **Chat**. Under **Embeddings**, choose **Google Gemini**, enter your Google API key and select an embedding model. Use **Test connection** and **Save & activate**. Enable embedding sharing only if you approve sending search queries and source excerpts to Google. Refresh existing projects to index them with the new model.
+3. **Test connection** sends a fixed sample to the selected model. It can use paid quota and sends no project code. **Active** identifies the selected profile. **Verified** records a valid reply or vector at the displayed time. It does not guarantee future availability. Checks reset on API restart. A saved key alone does not verify a connection.
+4. Each local project also requires permission in Settings. Public GitHub projects use the role permissions. The booking demo stays offline. **Turn off global sharing** disables both roles. Disconnecting one independently configured role leaves the other unchanged.
+5. To block sharing across profiles, set `UNDERSTOOD_ALLOW_SOURCE_SHARING=false` in the root `.env` and restart the launcher. An explicit `UNDERSTOOD_ALLOW_CHATGPT_SOURCE_SHARING=false` also blocks ChatGPT sharing. These settings cannot recall data already sent. Check the provider's retention policy before sharing.
 
 ## ChatGPT sign-in
 
