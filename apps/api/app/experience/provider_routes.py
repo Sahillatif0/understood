@@ -19,10 +19,12 @@ from app.intelligence.provider_store import (
     ProviderSpec,
     chatgpt_signed_in,
     embedding_store,
+    forget_check,
     get_provider_spec,
     list_providers,
     load_provider_store,
     provider_store_lock,
+    record_check,
     save_provider_store,
     validate_endpoint_url,
 )
@@ -162,6 +164,7 @@ class ChatGPTLogin:
         try:
             with httpx.Client(timeout=15, trust_env=False) as client:
                 chatgpt.sign_in(client, self.cancelled)
+            forget_check("chat", "chatgpt")
             result = {"state": "complete"}
         except ProviderUnavailable as exc:
             result["message"] = str(exc)
@@ -310,6 +313,7 @@ def disconnect_provider(provider_id: str, role: Role = "chat") -> dict[str, Any]
         raise fail(404, "unknown_provider", f"Unknown provider '{provider_id}'.")
     root = _load_store()
     store = _section(root, spec, role)
+    forget_check(role, provider_id)
     store["profiles"].pop(provider_id, None)
     if store.get("active_provider") == provider_id:
         store["active_provider"] = None
@@ -369,6 +373,7 @@ def test_provider(
         OverflowError,
     ):
         result = {"ok": False, "message": "The provider returned an invalid model response."}
+    record_check(role, provider_id, base_url, api_key, model, result["ok"])
     return result
 
 

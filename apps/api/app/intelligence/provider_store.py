@@ -14,6 +14,8 @@ import os
 import stat
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal
 
@@ -419,7 +421,35 @@ def effective_provider_settings(
     )
 
 
-def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_id: str | None):
+# Keep only the last explicit check per provider and role for this API session.
+_checks: dict[tuple[str, str], tuple[bytes, bool, str]] = {}
+
+
+def _identity(url, key, model):
+    return sha256(json.dumps([url, key, model]).encode()).digest()
+
+
+def record_check(role, provider_id, url, key, model, ok):
+    _checks[role, provider_id] = (_identity(url, key, model), ok, datetime.now(UTC).isoformat())
+
+
+def forget_check(role, provider_id):
+    _checks.pop((role, provider_id), None)
+
+
+def last_check(role, provider_id, profile):
+    check = _checks.get((role, provider_id))
+    if not profile or not check:
+        return None
+    model = profile.get("embedding_model" if role == "embedding" else "chat_model")
+    if check[0] != _identity(profile.get("base_url"), profile.get("api_key"), model):
+        return None
+    return {"ok": check[1], "at": check[2]}
+
+
+def _profile_summary(
+    spec: ProviderSpec, profile: dict[str, Any] | None, active_id: str | None, role="chat"
+):
     has_key = bool(isinstance(profile, dict) and profile.get("api_key"))
     saved = isinstance(profile, dict)
     oauth_ready = chatgpt_signed_in() if spec.auth_kind == "oauth" else False
@@ -447,6 +477,7 @@ def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_
         "active": active_id == spec.id,
         "has_api_key": has_key,
         "oauth_ready": oauth_ready,
+        "last_check": last_check(role, spec.id, profile) if configured else None,
         "base_url": (profile.get("base_url") if saved else None) or spec.default_base_url,
         "chat_model": (profile.get("chat_model") if saved else None) or spec.default_chat_model,
         "embedding_model": (profile.get("embedding_model") or "") if saved else "",
@@ -497,6 +528,12 @@ def provider_status(base: ProviderSettings, store: dict[str, Any]) -> dict[str, 
     return {
         "active_provider": active_id,
         "active_provider_name": active_spec.name if active_spec else None,
+        "chat_check": last_check("chat", active_id, store.get("profiles", {}).get(active_id))
+        if active_id != "chatgpt" or chatgpt_signed_in()
+        else None,
+        "embedding_check": last_check(
+            "embedding", embedding_id, embedding_store(store)["profiles"].get(embedding_id)
+        ),
         "source": source,
         "source_sharing": effective.allow_source_sharing,
         "chat_model": effective.chatgpt_model
@@ -517,7 +554,9 @@ def list_providers(base: ProviderSettings, store: dict[str, Any] | None = None) 
     section = embedding_store(store)
     return {
         "embedding_providers": [
-            _profile_summary(spec, section["profiles"].get(spec.id), section["active_provider"])
+            _profile_summary(
+                spec, section["profiles"].get(spec.id), section["active_provider"], "embedding"
+            )
             for spec in PROVIDER_CATALOG
             if spec.supports_embeddings
         ],

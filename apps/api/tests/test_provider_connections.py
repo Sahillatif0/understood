@@ -351,3 +351,42 @@ def test_split_roles_use_distinct_endpoints_and_permissions(isolated_store, monk
     assert client.post(root + "/source-sharing", json={"enabled": False}).is_success
     assert providers.configured_embedder() is None
     assert client.delete(url).json()["active_provider"] == "groq"
+
+
+def test_verified_status_follows_role_model_key_and_failed_retest(isolated_store, monkeypatch):
+    client = TestClient(app, base_url="http://127.0.0.1")
+    root = "/api/v1/experience/providers"
+    url = root + "/gemini"
+    responses = [
+        (200, {"data": [{"embedding": [0.1, 0.9]}]}),
+        (200, {"data": [{"id": "chat"}]}),
+        (401, {"error": "private-key"}),
+        (200, {"choices": [{"message": {"content": "OK"}}]}),
+    ]
+
+    def transport(_, request):
+        assert request.method == "POST"
+        data = json.loads(request.content)
+        if request.url.path.endswith("/embeddings"):
+            assert data["model"] == "vector" and data["input"] == ["Understood connection test"]
+        else:
+            assert request.url.path.endswith("/chat/completions") and data["model"] == "chat"
+        code, body = responses.pop(0)
+        return httpx.Response(code, json=body)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport)
+    vector = {"embedding_model": "vector", "api_key": "private-key"}
+    assert client.post(url + "/test?role=embedding", json=vector).json()["ok"]
+    saved = client.post(url + "?role=embedding", json=vector).json()
+    assert saved["embedding_check"]["ok"]
+    assert saved["chat_check"] is None
+    chat = {"chat_model": "chat", "api_key": "other-key"}
+    assert not client.post(url + "/test", json=chat).json()["ok"]
+    assert not client.post(url, json=chat).json()["chat_check"]["ok"]
+    result = client.post(url + "/test?role=embedding", json={})
+    assert "401" in result.text and "private-key" not in result.text
+    assert not client.get(root).json()["embedding_check"]["ok"]
+    assert client.post(url + "/test", json={}).json()["ok"]
+    assert client.get(root).json()["chat_check"]["ok"]
+    assert client.post(url, json={**chat, "chat_model": "changed"}).json()["chat_check"] is None
+    assert client.post(url, json={**chat, "api_key": "new-key"}).json()["chat_check"] is None
