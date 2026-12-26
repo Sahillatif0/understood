@@ -144,6 +144,14 @@ def search(
             effective = "graph"
 
         if limit >= 4 and (linked := _call_evidence(db, base, version_id, callers)):
+            # Investigate one level beyond the initial helpers, within the same scope.
+            # Keep the first hop ahead of deeper evidence and never revisit a chunk.
+            known = {row[0].id for row in callers}
+            helpers = [row for row in linked if row[0].id not in known]
+            if helpers and limit > len(linked):
+                known.update(row[0].id for row in linked)
+                deeper = _call_evidence(db, base, version_id, helpers)
+                linked.extend(row for row in deeper if row[0].id not in known)
             # Reserve a small slice for caller + helper, without replacing the leading hits.
             reserved = {row[0].id for row in linked}
             head = selected[:2]
@@ -428,6 +436,7 @@ def _call_evidence(
         .where(
             target.kind.in_(("function", "method")),
             GraphEdge.kind == "calls",
+            GraphEdge.provenance != "unresolved",
             GraphEdge.path != target.path,
             or_(*call_spans),
         )

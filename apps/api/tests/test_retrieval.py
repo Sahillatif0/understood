@@ -787,6 +787,33 @@ def test_postgres_keyword_semantic_scope_and_graph_expansion():
         assert any("preventDefault" in chunk.text for chunk in related)
         assert any("onSubmit={sendForm}" in chunk.text for chunk in related)
 
+        with db.begin_nested() as investigation:
+            for key, caller, callee, line in (
+                ("6", store, handler, 2),
+                ("7", handler, auth, 5),
+            ):
+                db.add(
+                    GraphEdge(
+                        version_id=current.id,
+                        id=key * 64,
+                        source=caller.id,
+                        target=callee.id,
+                        kind="calls",
+                        path=caller.path,
+                        start_line=line,
+                        end_line=line,
+                        provenance="verified",
+                    )
+                )
+            db.flush()
+            chain = search(db, current.id, "authorize", mode="graph", limit=5)
+            links = cited_calls(db, current.id, chain.results)
+            assert any(link["from_path"] == store.path and link["to_line"] == 3 for link in links)
+            assert len({item.id for item in chain.results}) == len(chain.results) <= 5
+            scoped = search(db, current.id, "authorize", mode="graph", language="python")
+            assert {item.path for item in scoped.results} == {auth.path, store.path}
+            investigation.rollback()
+
         # The only aligned vector sorts after more than a thousand irrelevant chunks.
         digest = uuid4().hex * 2
         db.add(ChunkEmbedding(content_hash=digest, provider_key=embedder.key, vector=[0.0, 1.0]))
