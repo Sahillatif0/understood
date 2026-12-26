@@ -60,6 +60,15 @@ def verify(browser, url, width):
         if path == BASE + "/questions" and req.method == "POST":
             pending.append(route)
             return
+        if path == BASE + "/lesson-changes" and req.method == "POST":
+            assert req.post_data_json == {
+                "original": OLD["id"],
+                "spans": [{"path": PATH, "start_line": 28, "end_line": 28}],
+            }
+            return route.fulfill(json=[{
+                "path": PATH, "start_line": 28, "end_line": 28,
+                "before": "return null;", "current": CODE, "status": "changed",
+            }])
         if path.endswith("/file-at") or "/files/" in path:
             sources.append(path)
         if req.method == "GET" and path in fixture:
@@ -175,15 +184,20 @@ def verify(browser, url, width):
       const [saved] = JSON.parse(localStorage.getItem(key));
       const legacy = { ...saved, id: 'legacy', versionId: undefined };
       const missing = { ...saved, id: 'missing', versionId: 'deleted' };
-      localStorage.setItem(key, JSON.stringify([saved,legacy,missing]));
+      const historical = { ...saved, id: 'historical', versionId: 'older' };
+      localStorage.setItem(key, JSON.stringify([saved,legacy,missing,historical]));
     }""",
         STORAGE,
     )
     page.reload(wait_until="domcontentloaded")
     expect(prompt).to_have_value("")
     expect(turns).to_have_count(0)
-    tabs.get_by_role("tab", name="Saved Lessons (3)").click()
-    expect(citation).to_have_count(1)
+    tabs.get_by_role("tab", name="Saved Lessons (4)").click()
+    expect(citation).to_have_count(2)
+    changes = turns.nth(3).locator("details").filter(has_text="Review saved evidence")
+    changes.locator("summary").click()
+    expect(changes.locator("pre").first).to_contain_text("return null;")
+    expect(changes.locator("pre").last).to_contain_text("Read more")
     expect(turns.nth(1)).to_contain_text("Saved before snapshot tracking")
     expect(turns.nth(2)).to_contain_text("Original snapshot unavailable")
     for idx in (1, 2):
@@ -191,7 +205,7 @@ def verify(browser, url, width):
         expect(turns.nth(idx).locator("pre")).to_contain_text("Read more")
     assert len(sources) == 2
     turns.first.get_by_role("button", name="Remove").click()
-    expect(tabs.get_by_role("tab", name="Saved Lessons (2)")).to_be_visible()
+    expect(tabs.get_by_role("tab", name="Saved Lessons (3)")).to_be_visible()
     assert not pending and not errors, (pending, errors)
     page.close()
 

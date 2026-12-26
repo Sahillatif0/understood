@@ -133,6 +133,7 @@ jobs:
           python apps/web/tests/ask_entry_browser.py
           python apps/web/tests/workspace_navigation_browser.py
           python apps/web/tests/ask_learn_browser.py
+          python apps/web/tests/qa_session_browser.py
           python apps/web/tests/learning_journey_browser.py
           python apps/web/tests/behavior_watch_browser.py
           python apps/web/tests/provider_settings_browser.py
