@@ -28,6 +28,20 @@ def test_local_api_rejects_untrusted_host_and_origin() -> None:
             )
             assert response.status_code == 403
             assert response.json()["code"] == "invalid_origin"
+            assert response.headers["cache-control"] == "no-store"
+            for headers in (
+                {"Origin": "http://localhost:3100"},
+                {"Origin": "http://localhost:invalid"},
+                {"Origin": "http://localhost:3000", "Sec-Fetch-Site": "cross-site"},
+            ):
+                blocked = await client.post(PREFIX + "/repositories", headers=headers, json={})
+                assert blocked.status_code == 403
+            for origin in ("http://127.0.0.1:3000", "http://localhost:8000"):
+                invalid = await client.post(
+                    PREFIX + "/repositories", headers={"Origin": origin}, json={}
+                )
+                assert invalid.status_code == 422
+                assert invalid.headers["cache-control"] == "no-store"
 
     asyncio.run(scenario())
 
