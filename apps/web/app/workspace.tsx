@@ -2080,7 +2080,7 @@ function ProjectExperience({
         <summary className="fg-engineering-entry">
           <span>
             <strong>Files and dependencies</strong>
-            <small>Files, dependencies, search and code</small>
+            <small>Browse source code, search or practice</small>
           </span>
         </summary>
         <SourceExplorer

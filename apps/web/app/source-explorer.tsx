@@ -232,14 +232,14 @@ export function SourceExplorer({
         </div>
       </aside>
       <section className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+        <div className="grid grid-cols-2 items-center gap-2 border-b border-line p-3 sm:flex sm:flex-wrap">
           <button
             type="button"
             className="action"
             aria-pressed={view === "graph"}
             onClick={() => setView("graph")}
           >
-            Architecture
+            Dependencies
           </button>
           <button
             type="button"
