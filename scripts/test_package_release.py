@@ -1,5 +1,6 @@
 import hashlib
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +62,21 @@ class ReleaseTests(unittest.TestCase):
             archive.with_suffix(".zip.sha256").read_text(),
             f"{digest}  understood-local.zip\n",
         )
+
+    def test_extracted_launcher_runs_outside_checkout(self):
+        launcher = Path(__file__).resolve().parents[1] / "launch.py"
+        (self.root / "launch.py").write_bytes(launcher.read_bytes())
+        self.git("add", "launch.py")
+        self.commit()
+        with TemporaryDirectory() as destination:
+            with ZipFile(build(self.root)) as archive:
+                archive.extractall(destination)
+            help_text = subprocess.check_output(
+                [sys.executable, "-I", "understood/launch.py", "--help"],
+                cwd=destination,
+                text=True,
+            )
+            self.assertIn("--external-db", help_text)
 
     def test_missing_required_guide(self):
         self.git("rm", "--cached", "docs/QUICKSTART.md")
