@@ -13,6 +13,7 @@ import webbrowser
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Event
 from time import monotonic, time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
@@ -206,7 +207,23 @@ def _callback(params: dict, state: str, registered: str | None) -> tuple[str, st
     return issued, values["code"]
 
 
-def _sign_in(client: httpx.Client, path: Path, saved: dict) -> None:
+def sign_in(client: httpx.Client, cancelled: Event | None = None) -> None:
+    path = _storage() / "session"
+    with FileLock(str(path) + ".lock", timeout=5):
+        saved = _read(path)
+        if "host" not in saved:
+            saved["host"] = f"urn:uuid:{uuid4()}"
+            _write(path, saved)
+        _sign_in(client, path, saved, cancelled)
+        clear_model_cache()
+
+
+def _sign_in(client: httpx.Client, path: Path, saved: dict, cancelled: Event | None = None) -> None:
+    def check_cancelled():
+        if cancelled is not None and cancelled.is_set():
+            raise ProviderUnavailable("ChatGPT sign-in cancelled.")
+
+    check_cancelled()
     state, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(3))
     result = {}
 
@@ -260,11 +277,13 @@ def _sign_in(client: httpx.Client, path: Path, saved: dict) -> None:
         deadline = monotonic() + 180
         server.timeout = 1
         while not result and monotonic() < deadline:
+            check_cancelled()
             server.handle_request()
     if "error" in result:
         raise result["error"]
     if "registration" not in result:
         raise ProviderUnavailable("ChatGPT sign-in timed out.")
+    check_cancelled()
     issued, code = result["registration"]
     tokens = _tokens(
         client,
@@ -281,6 +300,7 @@ def _sign_in(client: httpx.Client, path: Path, saved: dict) -> None:
         raise ProviderUnavailable(
             "ChatGPT returned a different account than the saved registration."
         )
+    check_cancelled()
     _write(path, {**saved, **tokens, "client_id": issued, "subject": subject})
 
 
@@ -714,40 +734,35 @@ def main() -> None:
             if action == "models":
                 print(json.dumps(_models(client, _access_token(client)), indent=2))
                 return
+            if action == "sign-in":
+                sign_in(client)
+                print("ChatGPT account authorized. Use models to see available slugs.")
+                return
             with FileLock(str(path) + ".lock", timeout=5):
                 saved = _read(path)
-                if action == "sign-in":
-                    if "host" not in saved:
-                        saved["host"] = f"urn:uuid:{uuid4()}"
-                        _write(path, saved)
-                    _sign_in(client, path, saved)
-                    print("ChatGPT account authorized. Use models to see available slugs.")
-                else:
-                    confirmed = not saved.get("refresh_token")
-                    try:
-                        if not confirmed:
-                            response = client.post(
-                                _discovery(client, "revocation_endpoint"),
-                                data={
-                                    "token": saved["refresh_token"],
-                                    "token_type_hint": "refresh_token",
-                                    "client_id": saved["client_id"],
-                                },
-                            )
-                            confirmed = response.status_code == 200 and not response.content
-                    except (httpx.HTTPError, ProviderUnavailable, ValueError):
-                        pass
-                    finally:
-                        retained = {
-                            k: saved[k] for k in ("host", "client_id", "subject") if k in saved
-                        }
-                        _write(path, retained)
-                    print(
-                        "Signed out locally."
-                        if confirmed
-                        else "Signed out locally. Remote revocation unconfirmed. "
-                        "Disconnect in ChatGPT Settings."
-                    )
+                confirmed = not saved.get("refresh_token")
+                try:
+                    if not confirmed:
+                        response = client.post(
+                            _discovery(client, "revocation_endpoint"),
+                            data={
+                                "token": saved["refresh_token"],
+                                "token_type_hint": "refresh_token",
+                                "client_id": saved["client_id"],
+                            },
+                        )
+                        confirmed = response.status_code == 200 and not response.content
+                except (httpx.HTTPError, ProviderUnavailable, ValueError):
+                    pass
+                finally:
+                    retained = {k: saved[k] for k in ("host", "client_id", "subject") if k in saved}
+                    _write(path, retained)
+                print(
+                    "Signed out locally."
+                    if confirmed
+                    else "Signed out locally. Remote revocation unconfirmed. "
+                    "Disconnect in ChatGPT Settings."
+                )
     except ProviderUnavailable as exc:
         parser.exit(1, str(exc) + "\n")
     except (
