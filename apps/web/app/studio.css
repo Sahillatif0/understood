@@ -42,8 +42,8 @@
   --fg-deep: var(--fg-paper);
   --fg-light: var(--solid);
   --studio-active: var(--wash);
-  --tab-surface: var(--wash);
-  --tab-ink: var(--violet);
+  --tab-surface: linear-gradient(170deg, #b6dfff45, #acd2ff21);
+  --tab-ink: var(--ink);
   --color-warn: #ffc690;
 }
 
