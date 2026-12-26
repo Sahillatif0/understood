@@ -26,6 +26,13 @@ UNDERSTOOD_LOCAL_REPOSITORY_ROOTS=["/home/you/projects/my-repository"]
 
 ## Troubleshooting
 
+- **Hosted free tier reached a limit.** Ask shows a retry time when the provider
+  returns HTTP 429. Within one API process, requests to that model, endpoint and
+  credential pause for 1 to 3,600 seconds, defaulting to 60 seconds. Restarting the
+  process clears the pause but cannot reset provider quotas. Cached answers and
+  local source matches remain available. **Use local search for now** changes the
+  current selector without resending a question or overwriting the saved preference.
+
 - **Startup fails.** Check ports 3000 and 8000. For Compose, check Docker and make sure another service hasn't taken port 5432. If the build is missing or outdated, rerun your launch command without `--skip-build`.
 - **Compose rejects the database URL or login fails.** Check the shell for overrides before editing the root `.env`. Follow [database setup](QUICKSTART.md#choose-the-database) to match the local URL to the existing password. For another target, verify `UNDERSTOOD_DATABASE_URL` in the shell and use `--external-db` on every launch. Even `--skip-build` runs migrations.
 - **Cannot connect.** Check <http://127.0.0.1:8000/healthz> for the API and <http://127.0.0.1:8000/readyz> for database connectivity. Check `docker compose ps db` for the default database.
