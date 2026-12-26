@@ -117,7 +117,9 @@ def verify(browser, url, width):
     expect(examples.first).to_contain_text("src/index.ts")
     expect(examples.last).to_contain_text("src/index.ts")
     assert parse_qs(urlsplit(page.url).query)["repo"] == ["new"]
-    features.click()
+    if menu.is_visible():
+        menu.click()
+    page.get_by_role("navigation", name="Project navigation").get_by_role("button", name="Explore", exact=True).click()
     page.get_by_label("Project", exact=True).select_option(repo["id"])
     expect(prompt).to_be_visible()
     expect(examples.first).to_contain_text("Link editor")

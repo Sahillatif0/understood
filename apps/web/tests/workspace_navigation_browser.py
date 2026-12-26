@@ -90,7 +90,8 @@ def verify(url, chromium, width):
 
         page.goto(url + "/?atlas=ask&extra=keep#unrelated", wait_until="domcontentloaded", timeout=90000)
         atlas = page.get_by_role("tablist", name="Repository atlas views")
-        expect(atlas).to_be_visible(timeout=30000)
+        expect(page.locator(".ask-composer")).to_be_visible(timeout=30000)
+        expect(atlas).to_be_hidden()
         route_is("Today", "simple")
         page.get_by_text("Settings", exact=True).click()
         page.get_by_label("Default explanation depth").select_option("technical")
@@ -172,7 +173,7 @@ def verify(url, chromium, width):
         page.get_by_role("button", name="Return to workspace").click()
         route_is("Changes", "detailed")
         page.goto(url + "/?tab=oops&depth=oops")
-        expect(atlas).to_be_visible()
+        expect(prompt).to_be_visible()
         route_is("Today", "technical")
         assert not errors, errors
         assert not writes, writes

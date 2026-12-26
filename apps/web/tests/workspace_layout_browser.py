@@ -36,7 +36,9 @@ def verify(browser, url, theme):
             assert overflow <= 1, (theme, query, width, overflow)
             if query == "tab=Changes":
                 assert page.locator(selector).first.bounding_box()["x"] >= 0
-            if query.startswith("atlas=") and query != "atlas=briefing":
+            if query == "atlas=ask":
+                expect(page.locator(".workbench-atlas-tabs")).to_be_hidden()
+            if query in ("atlas=features", "atlas=system"):
                 tabs = page.get_by_role("tablist", name="Repository atlas views")
                 # A late project response can move the entire row between browser calls.
                 positions = tabs.get_by_role("tab").evaluate_all(

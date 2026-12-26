@@ -69,25 +69,31 @@ def verify(browser, url, width):
     page.route("**/*", replay)
     page.goto(url + "/?atlas=ask", wait_until="domcontentloaded", timeout=90000)
     atlas = page.get_by_role("tab", name="Ask & Saved Lessons")
-    features = page.get_by_role("tab", name="Features & Flows")
+    def explore():
+        if width < 801:
+            page.get_by_role("button", name="Menu", exact=True).click()
+        page.get_by_role("navigation", name="Project navigation").get_by_role(
+            "button", name="Explore", exact=True
+        ).click()
+
     qa = page.get_by_role("region", name="Ask the codebase and saved lessons")
     tabs = qa.get_by_role("tablist", name="Questions and saved lessons")
     prompt = qa.get_by_role("textbox")
     turns = qa.get_by_role("article")
     citation = qa.get_by_role("button", name=f"{PATH}:28–28", exact=True)
     answer = {"answer": "A URL enables a link.", "citations": [{**CITATION, "path": PATH}]}
-    atlas.click(timeout=30000)
+    expect(prompt).to_be_visible(timeout=30000)
     prompt.fill("What enables a link?")
     with page.expect_request("**/questions"):
         prompt.press("Enter")
     prompt.fill("My follow-up draft")
-    features.click()
+    explore()
     atlas.click()
     expect(qa.get_by_role("button", name="Searching source…")).to_be_disabled()
     pending.pop().fulfill(json=answer)
     expect(turns).to_have_count(1)
     expect(prompt).to_have_value("My follow-up draft")
-    features.click()
+    explore()
     atlas.click()
     expect(prompt).to_have_value("My follow-up draft")
     expect(turns).to_have_count(1)
@@ -142,7 +148,6 @@ def verify(browser, url, width):
     page.locator(".fg-worktree summary").click()
     snapshot = page.get_by_label("View snapshot")
     snapshot.select_option(OLD["id"])
-    atlas.click()
     expect(prompt).to_have_value("")
     expect(turns).to_have_count(0)
     saved.click()
@@ -160,7 +165,6 @@ def verify(browser, url, width):
     expect(citation).to_be_focused()
     assert sources == [BASE + "/file-at", BASE + "/files/" + FILE["id"]], sources
     snapshot.select_option("")
-    atlas.click()
     expect(prompt).to_have_value("My follow-up draft")
     expect(turns).to_have_count(1)
 
@@ -176,7 +180,6 @@ def verify(browser, url, width):
         STORAGE,
     )
     page.reload(wait_until="domcontentloaded")
-    atlas.click()
     expect(prompt).to_have_value("")
     expect(turns).to_have_count(0)
     tabs.get_by_role("tab", name="Saved Lessons (3)").click()

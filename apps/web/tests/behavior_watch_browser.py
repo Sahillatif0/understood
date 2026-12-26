@@ -92,7 +92,6 @@ def verify(url, chromium, width):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", replay)
         page.goto(url + "/?atlas=ask", wait_until="domcontentloaded")
-        page.get_by_role("tab", name="Ask & Saved Lessons").click(timeout=30000)
         qa = page.get_by_role("region", name="Ask the codebase and saved lessons")
         qa.get_by_role("textbox").fill("How do saved classes match?")
         qa.get_by_role("textbox").press("Enter")

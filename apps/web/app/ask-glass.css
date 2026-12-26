@@ -1,3 +1,11 @@
+/* Keep the Explore tabs reachable while arrowing through them into Ask. */
+.studio.fg-workspace[data-theme]
+  .workbench-atlas-tabs:has(#atlas-tab-ask[aria-selected="true"]):not(
+    :focus-within
+  ) {
+  display: none;
+}
+
 .studio.fg-workspace [data-workbench-ask] {
   --ask-stroke: color-mix(in srgb, var(--ink) 12%, transparent);
   --ask-tint: color-mix(in srgb, var(--solid) 62%, transparent);
