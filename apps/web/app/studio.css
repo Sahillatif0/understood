@@ -529,6 +529,18 @@ body:has(.studio[data-theme="dark"]) {
     backdrop-filter: none;
   }
 }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .studio[data-theme="dark"] {
+    --tab-surface: var(--wash);
+  }
+  .studio[data-theme="dark"] :is(.studio-nav, .studio-tools, .studio-project) {
+    --glass: var(--solid);
+  }
+  .studio[data-theme="dark"] .studio-nav button[aria-current] {
+    background: var(--violet);
+    color: var(--fg-paper);
+  }
+}
 @media (max-width: 410px) {
   .studio .studio-bar {
     gap: 5px;
