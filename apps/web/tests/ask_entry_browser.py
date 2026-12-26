@@ -88,6 +88,10 @@ def verify(browser, url, width):
     expect(prompt).to_have_value(question)
     expect(prompt).to_be_focused()
     assert not writes, writes
+    prompt.press("End")
+    prompt.press("Shift+Enter")
+    expect(prompt).to_have_value(question + "\n")
+    assert not writes, writes
     prompt.fill(question + " Show the handler.")
     prompt.press("Enter")
     expect(page.get_by_text("Fixture answer")).to_be_visible()
