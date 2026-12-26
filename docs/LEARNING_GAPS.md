@@ -39,6 +39,7 @@ This is a code and workflow audit. The priorities are engineering judgments. The
 3. Test phone and desktop with keyboard navigation. Keep practice collapsed until requested. Verify draft preservation and repeated submission behavior.
 4. Run targeted API tests, web unit tests, TypeScript, the production build and the affected browser journeys. Use disposable attempts for integration testing.
 5. Compare against the same questions after each retrieval change. A passing browser test establishes workflow behavior, not factual accuracy or learning effectiveness.
+
 ## Review findings and delivery order (2026-12-26)
 
 This review follows the learner from import to recall. Findings below come from code inspection. Reproduction checks are proposed unless marked verified. The earlier tables describe the product backlog. These findings change the order of work.
@@ -55,3 +56,7 @@ This review follows the learner from import to recall. Findings below come from 
 | 8. Release confidence | The browser job in `.github/workflows/ci.yml` selects seven scripts. The separate local learning journey script is untracked and cannot protect a clean checkout. | Review that script before adoption. Add a deterministic CI journey for a fresh learner, a wrong prediction, source inspection, delayed review and a changed snapshot. Keep hosted requests mocked. |
 
 Start with source selection because each downstream explanation and exercise depends on it. Fix comparison and evidence accounting before using them to recommend a next lesson. Evaluate the resulting journey on an unfamiliar project before claiming better retention.
+
+### Delivery notes
+
+The Ask starter now passes a removable source preference. The browser fixture verifies handler selection, editing, clearing and reselecting at phone and desktop widths. TypeScript and 127 web unit tests passed. The fixture intercepts requests, so duplicate-content ranking, live answer quality and the remaining findings are still open.
