@@ -88,7 +88,7 @@ export function LearningPanel({
   });
   const evidence = useMasteryEvidence(base);
   const coaching = recommendPractice(
-    evidence.data,
+    evidence.isFetching || evidence.isError ? undefined : evidence.data,
     versionId,
     concepts.data?.concepts ?? [],
     concept?.id,
