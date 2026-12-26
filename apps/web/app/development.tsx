@@ -74,6 +74,7 @@ export function useDevelopment(
 }
 
 export function DevelopmentBrief({
+  openDemoRules,
   repositoryId,
   current,
   latestPublishedId,
@@ -92,6 +93,7 @@ export function DevelopmentBrief({
   openSource,
   askSource,
 }: {
+  openDemoRules?: () => void;
   repositoryId: string;
   current: Version;
   latestPublishedId?: string;
@@ -394,8 +396,8 @@ export function DevelopmentBrief({
               </p>
             )}
           </div>
-          {selectors}
-          {data?.state !== "first_use" && (
+          {(!openDemoRules || data?.state !== "first_use") && selectors}
+          {!openDemoRules && data?.state !== "first_use" && (
             <details className="fg-commit-picker-details">
               <summary>Index another commit to compare</summary>
               <FirstUseCommitHistory
@@ -443,7 +445,18 @@ export function DevelopmentBrief({
           </button>
         </div>
       )}
-      {data?.state === "first_use" && (
+      {data?.state === "first_use" && openDemoRules && (
+        <div className="space-y-3">
+          <p>
+            To compare the two demo revisions, load the sample rules and index
+            the update in Tracked Rules.
+          </p>
+          <button type="button" className="action fg-primary" onClick={openDemoRules}>
+            Review sample rules
+          </button>
+        </div>
+      )}
+      {data?.state === "first_use" && !openDemoRules && (
         <div className="space-y-3">
           <p>
             Only one snapshot is indexed so far. Choose a previous commit below

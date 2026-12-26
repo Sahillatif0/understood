@@ -1880,6 +1880,14 @@ function ProjectExperience({
         )}
         {((tab === "Today" && !showIntent) || tab === "Changes") && (
           <DevelopmentBrief
+            openDemoRules={
+              repository.source_kind === "demo"
+                ? () => {
+                    setTab("Watch");
+                    setDestination("heading");
+                  }
+                : undefined
+            }
             repositoryId={repository.id}
             current={version}
             latestPublishedId={repository.latest_version?.id}
