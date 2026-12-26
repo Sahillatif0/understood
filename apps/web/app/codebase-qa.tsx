@@ -217,7 +217,9 @@ function providerNotice(response: AnswerResponse) {
     return "The provider requires payment. Local search is free.";
   if (status === 401 || status === 403)
     return "Check the chat provider credentials and model access in Settings.";
-  if (error === "AI generation is not configured or source sharing is disabled.")
+  if (
+    error === "AI generation is not configured or source sharing is disabled."
+  )
     return "Using local search. Check the chat provider and project sharing in Settings to enable AI.";
   if (
     status === 400 ||

@@ -149,6 +149,9 @@ def verify(browser, url, width):
     page.get_by_text("Practice this answer", exact=True).first.click()
     note = page.get_by_label("Explain the outcome in your own words").first
     note.fill("I expect the URL to be optional.")
+    page.get_by_text("Check my explanation", exact=True).first.click()
+    page.get_by_label("Name the input or starting state").first.check()
+    expect(page.get_by_text("Still unchecked: Explain the relevant", exact=False)).to_be_visible()
     page.get_by_label("A blank link").check()
     assert practice == [
         {"category": category, "version_id": VERS["id"], "path": FILE["path"],
@@ -189,6 +192,8 @@ def verify(browser, url, width):
 
     page.goto(url + "/?tab=Knowledge", wait_until="domcontentloaded")
     expect(page.get_by_text("Continue learning · Functions")).to_be_visible()
+    page.get_by_role("button", name="Dismiss suggestion").click()
+    expect(page.get_by_text("Continue learning · Functions")).to_have_count(0)
     page.get_by_role("button", name="Practice", exact=True).click()
     page.get_by_role("button", name="Functions", exact=True).and_(
         page.locator("[aria-pressed]")

@@ -16,6 +16,48 @@ type PracticeProps = {
   open: (opener: HTMLButtonElement, span: QuizEvidence) => void;
 };
 
+const criteria = [
+  "Name the input or starting state",
+  "Explain the relevant operation or decision",
+  "Predict the result or side effect",
+  "Point to the lines that support it",
+];
+
+function ExplanationCheck({ span }: { span: QuizEvidence }) {
+  const [covered, setCovered] = useState<string[]>([]);
+  const missing = criteria.find((step) => !covered.includes(step));
+  return (
+    <details className="space-y-2">
+      <summary className="cursor-pointer">Check my explanation</summary>
+      <p>
+        Compare your note with {span.path}:{span.start_line}–{span.end_line}.
+        Mark what you explained. Skip steps that do not apply.
+      </p>
+      {criteria.map((step) => (
+        <label key={step} className="flex gap-2">
+          <input
+            type="checkbox"
+            checked={covered.includes(step)}
+            onChange={(event) =>
+              setCovered(
+                event.target.checked
+                  ? [...covered, step]
+                  : covered.filter((value) => value !== step),
+              )
+            }
+          />
+          {step}
+        </label>
+      ))}
+      <p role="status">
+        {missing
+          ? `Still unchecked: ${missing}.`
+          : "Self-check complete. Only submitted quiz answers count toward graded progress."}
+      </p>
+    </details>
+  );
+}
+
 async function prepare(
   base: string,
   { path, start_line, end_line }: QuizEvidence,
@@ -114,9 +156,9 @@ function Practice({ base, citation, open }: PracticeProps) {
         />
       </label>
       <p className="text-muted">
-        Compare your explanation with the source. Check the input, the decision
-        and the result. This note stays on this screen and is never graded.
+        This note stays on this screen and is never graded.
       </p>
+      <ExplanationCheck span={assessed} />
       {question.isPending && (
         <p role="status">Finding a question for these lines…</p>
       )}
