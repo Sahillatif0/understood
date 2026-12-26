@@ -97,6 +97,14 @@
 .studio .ask-composer button[type="submit"]:enabled:hover {
   background: #5834aa;
 }
+.studio[data-theme="dark"] .ask-composer button[type="submit"].action {
+  background: var(--violet);
+  color: var(--fg-paper);
+  box-shadow: none;
+}
+.studio[data-theme="dark"] .ask-composer button[type="submit"]:enabled:hover {
+  background: color-mix(in srgb, var(--violet) 80%, white);
+}
 @media (prefers-reduced-motion: no-preference) {
   .studio .ask-composer button[aria-busy="true"] svg {
     animation: ask-progress 1s linear infinite;
