@@ -1445,9 +1445,7 @@ function ProjectExperience({
                 <h1 id="watch-page-title" tabIndex={-1}>
                   Tracked Rules
                 </h1>
-                <p>
-                  Save rules and check whether the code still follows them.
-                </p>
+                <p>Save rules and check whether the code still follows them.</p>
               </div>
               <p
                 className="watch-revision"
