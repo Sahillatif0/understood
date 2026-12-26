@@ -145,3 +145,18 @@ def test_depth_and_abstention(monkeypatch, depth):
     calls, answer = ask(monkeypatch, "openrouter", "openrouter/free", depth=depth, reply="UNKNOWN")
     assert depth in calls[0]["messages"][-1]["content"]
     assert answer.insufficient_evidence and not answer.claims
+
+
+def test_missing_chat_distinguishes_project_and_provider_permissions():
+    from app.intelligence.providers import remote_source_allowed, remote_source_repository
+    from app.retrieval.routes import _chat_unavailable
+
+    settings = ProviderSettings(_env_file=None, chat_model="mock", allow_source_sharing=False)
+    assert "Chat sharing is off" in _chat_unavailable(settings)
+    assert "Choose a chat model" in _chat_unavailable(
+        settings.model_copy(update={"chat_model": None})
+    )
+    remote_source_allowed.set(False)
+    assert "only permits local" in _chat_unavailable(settings)
+    remote_source_repository.set(str(uuid4()))
+    assert "Project sharing is off" in _chat_unavailable(settings)

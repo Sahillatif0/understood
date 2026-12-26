@@ -14,8 +14,11 @@ from app.experience.models import Briefing
 from app.ingestion.models import Language
 from app.intelligence.context_compiler import compile_context
 from app.intelligence.providers import (
+    ProviderSettings,
     configured_embedder,
     configured_v3_generator,
+    remote_source_allowed,
+    remote_source_repository,
     resolved_provider_settings,
     v3_provider_identity,
 )
@@ -179,6 +182,20 @@ def resolve_question_symbol(
     return None
 
 
+def _chat_unavailable(settings: ProviderSettings) -> str:
+    if not remote_source_allowed.get():
+        if remote_source_repository.get():
+            return "Project sharing is off. Review Allow source sharing in this project's Settings."
+        return "This project only permits local search."
+    if settings.v3_generation_provider != "chatgpt" and not settings.chat_model:
+        return "Choose a chat model in Settings or use local search."
+    if not settings.allow_source_sharing:
+        return "Chat sharing is off. Review provider sharing in Settings or use local search."
+    if settings.v3_generation_provider == "chatgpt" and not settings.allow_chatgpt_source_sharing:
+        return "ChatGPT sharing is off. Review ChatGPT in Settings or use local search."
+    return "Chat is unavailable. Check the model endpoint and credentials in Settings."
+
+
 @router.post("/questions")
 def ask_source(
     db: Database, repository_id: UUID, version_id: UUID, request: QuestionRequest
@@ -298,11 +315,8 @@ def ask_source(
         diagnostics["local_only"] = True
     if request.hosted_free and not request.local_only:
         diagnostics["hosted_free"] = True
-    provider_identity = (
-        ("local", "source", "")
-        if request.local_only
-        else v3_provider_identity(resolved_provider_settings())
-    )
+    settings = None if request.local_only else resolved_provider_settings()
+    provider_identity = v3_provider_identity(settings) if settings else ("local", "source", "")
     key = None
     saved = None
     if request.director and results and not request.local_only:
@@ -334,7 +348,8 @@ def ask_source(
     else:
         extra_kwargs = {"prediction_pilot": True} if request.prediction_pilot else {}
         generator = None if request.local_only else configured_v3_generator()
-        if request.hosted_free and not request.local_only:
+        unavailable = _chat_unavailable(settings) if settings and generator is None else None
+        if request.hosted_free and generator is not None:
             generator = HostedAsk(generator)
         answer = answer_question(
             question,
@@ -346,6 +361,8 @@ def ask_source(
             depth=request.depth,
             **extra_kwargs,
         )
+        if unavailable and answer.generation_error:
+            answer.generation_error = unavailable
     if destinations and (answer.insufficient_evidence or answer.generation_error):
         # Keep navigation facts available even if generation abstains.
         citations = list({item.id: item for item in screen if item.id in destinations}.values())
