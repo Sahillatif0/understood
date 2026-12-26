@@ -1182,8 +1182,8 @@ body {
 .fg-workspace .fg-evidence::before {
   display: none;
 }
-.fg-workspace .fg-evidence :is(p, .fg-rail-link, .fg-rail-link small) {
-  color: #405343;
+.fg-workspace .fg-evidence :where(p, .fg-rail-link, .fg-rail-link small) {
+  color: var(--fg-muted);
 }
 .fg-workspace .fg-evidence :focus-visible {
   outline-color: var(--fg-rust);

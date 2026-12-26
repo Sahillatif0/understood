@@ -2000,7 +2000,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(191px, 26%);
     gap: 13px;
   }
-
 }
 @media (max-width: 900px) {
   .fg-change-layout {
