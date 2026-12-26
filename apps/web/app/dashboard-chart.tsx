@@ -41,6 +41,7 @@ export function ActivityChart({
           primary,
           secondary: 0,
         }));
+  const total = Object.values(languages).reduce((sum, count) => sum + count, 0);
   const max =
     Math.max(
       1,
@@ -52,7 +53,13 @@ export function ActivityChart({
       <div className="dash-between">
         <div>
           <h2>{changes ? "Code activity" : "Code by language"}</h2>
-          <p>{changes ? "File changes by snapshot" : "Indexed source files"}</p>
+          <p>
+            {changes
+              ? "File changes by snapshot"
+              : Object.keys(languages).length > 7
+                ? "Top 7 languages by file count"
+                : "Indexed source files"}
+          </p>
         </div>
         {history.length > 0 && (
           <label className="dash-period">
@@ -74,74 +81,90 @@ export function ActivityChart({
           </label>
         )}
       </div>
-      <div className="dash-numbers">
-        <div>
-          <small>{changes ? "Modified" : "Files"}</small>
-          <strong>
-            {(changes
-              ? rows.reduce((n, r) => n + r.primary, 0)
-              : Object.values(languages).reduce((n, r) => n + r, 0)
-            ).toLocaleString()}
-          </strong>
-        </div>
-        <div>
-          <small>{changes ? "Added or removed" : "Languages"}</small>
-          <strong>
-            {changes
-              ? rows.reduce((n, r) => n + r.secondary, 0)
-              : Object.keys(languages).length}
-          </strong>
-        </div>
-      </div>
-      {rows.length ? (
-        <div className="dash-plot">
-          <div className="dash-lines" aria-hidden="true">
-            {[4, 3, 2, 1, 0].map((n) => (
-              <div key={n}>
-                <small>{(max * n) / 4}</small>
+      {!changes && rows.length > 0 ? (
+        <ul className="dash-languages">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <span>{row.label}</span>
+              <strong>
+                {row.primary.toLocaleString()}{" "}
+                {row.primary === 1 ? "file" : "files"}
+              </strong>
+              <div aria-hidden="true">
+                <div
+                  style={{ width: `${(100 * row.primary) / (total || 1)}%` }}
+                />
               </div>
-            ))}
+            </li>
+          ))}
+        </ul>
+      ) : rows.length ? (
+        <>
+          <div className="dash-numbers">
+            <div>
+              <small>Modified</small>
+              <strong>
+                {rows.reduce((n, r) => n + r.primary, 0).toLocaleString()}
+              </strong>
+            </div>
+            <div>
+              <small>Added or removed</small>
+              <strong>
+                {rows.reduce((n, r) => n + r.secondary, 0).toLocaleString()}
+              </strong>
+            </div>
           </div>
-          <div className="dash-bars">
-            {rows.map((row) => (
-              <button
-                type="button"
-                key={row.id}
-                aria-label={
-                  row.label +
-                  " " +
-                  row.primary +
-                  (changes
-                    ? " modified, " + row.secondary + " added or removed"
-                    : " files")
-                }
-                aria-pressed={row === selected}
-                onPointerEnter={() => setActive(row.id)}
-                onFocus={() => setActive(row.id)}
-                onClick={() => setActive(row.id)}
-              >
-                <span style={{ height: (100 * row.primary) / max + "%" }} />
-                {row.secondary > 0 && (
-                  <span style={{ height: (100 * row.secondary) / max + "%" }} />
-                )}
-                <small title={row.label}>{row.label}</small>
-                {row === selected && (
-                  <b
-                    style={{
-                      bottom:
-                        "calc(" +
-                        (100 * (row.primary + row.secondary)) / max +
-                        "% + 7px)",
-                    }}
-                  >
-                    {row.primary}
-                    {changes ? " / " + row.secondary : ""}
-                  </b>
-                )}
-              </button>
-            ))}
+          <div className="dash-plot">
+            <div className="dash-lines" aria-hidden="true">
+              {[4, 3, 2, 1, 0].map((n) => (
+                <div key={n}>
+                  <small>{(max * n) / 4}</small>
+                </div>
+              ))}
+            </div>
+            <div className="dash-bars">
+              {rows.map((row) => (
+                <button
+                  type="button"
+                  key={row.id}
+                  aria-label={
+                    row.label +
+                    " " +
+                    row.primary +
+                    " modified, " +
+                    row.secondary +
+                    " added or removed"
+                  }
+                  aria-pressed={row === selected}
+                  onPointerEnter={() => setActive(row.id)}
+                  onFocus={() => setActive(row.id)}
+                  onClick={() => setActive(row.id)}
+                >
+                  <span style={{ height: `${(100 * row.primary) / max}%` }} />
+                  {row.secondary > 0 && (
+                    <span
+                      style={{ height: `${(100 * row.secondary) / max}%` }}
+                    />
+                  )}
+                  <small title={row.label}>{row.label}</small>
+                  {row === selected && (
+                    <b
+                      style={{
+                        bottom:
+                          "calc(" +
+                          (100 * (row.primary + row.secondary)) / max +
+                          "% + 7px)",
+                      }}
+                    >
+                      {row.primary}
+                      {` / ${row.secondary}`}
+                    </b>
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </>
       ) : (
         <p role="status">
           {loading

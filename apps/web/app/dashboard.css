@@ -365,3 +365,27 @@
     display: none;
   }
 }
+.studio .dash-languages {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.studio .dash-languages li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.studio .dash-languages li > div {
+  grid-column: 1 / -1;
+  background: var(--solid);
+  border-radius: 6px;
+}
+.studio .dash-languages li > div > div {
+  height: 8px;
+  border-radius: inherit;
+  background: var(--violet);
+}
