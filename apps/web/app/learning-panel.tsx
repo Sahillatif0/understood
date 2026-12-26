@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "./api";
+import type { Comparison } from "./comparison";
+import { ComparisonExplorer } from "./comparison-explorer";
 import { LearningProgress } from "./learning-progress";
 import { LearningQuiz } from "./learning-quiz";
 import {
@@ -31,6 +33,7 @@ type Assessment = {
   prompt: string;
   choices: { id: string; label: string }[];
   hint_count: number;
+  comparison?: Comparison | null;
   evidence: Evidence[];
 };
 type Evaluation = {
@@ -385,6 +388,12 @@ export function LearningPanel({
                   {evaluate.data.correct ? "Correct" : "Review this answer"}
                 </p>
                 <p>{evaluate.data.feedback}</p>
+                {create.data.comparison && (
+                  <ComparisonExplorer
+                    key={create.data.id}
+                    comparison={create.data.comparison}
+                  />
+                )}
                 <p className="text-muted">{evaluate.data.expected_answer}</p>
                 {evaluate.data.rubric?.length > 0 && (
                   <ul aria-label="Evaluation criteria">
