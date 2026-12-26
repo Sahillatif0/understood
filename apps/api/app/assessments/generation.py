@@ -178,6 +178,61 @@ class _DraftCollector:
         return len(self.items) >= self._total
 
 
+def _branch_prediction(path: str, expression: str, start: int, end: int) -> Draft | None:
+    """Only ask about the expression itself. No project code runs."""
+    if len(expression) > 160:
+        return None
+    operand = r"[A-Za-z_]\w*(?:\.\w+)?"
+    transform = re.fullmatch(
+        rf"({operand})\.(strip|trim|lower|toLowerCase|upper|toUpperCase)\(\)", expression
+    )
+    if transform:
+        name, method = transform.groups()
+        outputs = {
+            "strip": "Ab",
+            "trim": "Ab",
+            "lower": " ab ",
+            "toLowerCase": " ab ",
+            "upper": " AB ",
+            "toUpperCase": " AB ",
+        }
+        expected = outputs[method]
+        return Draft(
+            f"In `{path}` at line {start}, what does the standard string operation "
+            f"`{expression}` return when `{name}` is `' Ab '`?",
+            repr(expected),
+            tuple(repr(s) for s in (" Ab ", "Ab", " ab ", " AB ") if s != expected),
+            f"{method} changes only " + ("outer whitespace." if expected == "Ab" else "case."),
+            ("Track the spaces and letter case separately.",),
+            start,
+            end,
+        )
+    numeric = re.fullmatch(rf"({operand})\s*(<=|>=|<|>)\s*([1-9]\d{{0,8}}|0)", expression)
+    role = re.fullmatch(rf"""({operand})\s*(===?|!==?)\s*(['"])([\w-]{{1,40}})\3""", expression)
+    if numeric:
+        name, op, value = numeric.groups()
+        result = op in {"<=", ">="}
+        reason = f"The operator {op} {'includes' if result else 'excludes'} equality."
+    elif role:
+        name, op, _, literal = role.groups()
+        value = repr(literal)
+        result = op.startswith("=")
+        reason = f"The strings match. {op} tests for {'equality' if result else 'inequality'}."
+    else:
+        return None
+    return Draft(
+        f"In `{path}` at line {start}, what does `{expression}` evaluate to when "
+        f"`{name}` is {value}?",
+        str(result),
+        (str(not result), "The value of the left operand", "The comparison throws an error"),
+        reason,
+        ("Substitute the supplied value on the left before comparing.",),
+        start,
+        end,
+        difficulty="medium",
+    )
+
+
 def python_drafts(
     source: SourceFile,
     category: Category,
@@ -196,6 +251,41 @@ def python_drafts(
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef):
                 collector.add(_arithmetic(source.path, node, category, difficulty))
+            if category == "predict" and isinstance(node, (ast.If, ast.Return)):
+                expr = node.test if isinstance(node, ast.If) else node.value
+                if (
+                    isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Attribute)
+                    and (
+                        isinstance(expr.func.value, ast.Name)
+                        and expr.func.attr in {"strip", "lower", "upper"}
+                        and not expr.args
+                        and not expr.keywords
+                    )
+                ):
+                    collector.add(
+                        _branch_prediction(source.path, ast.unparse(expr), *_line_range(expr))
+                    )
+                elif (
+                    isinstance(expr, ast.Compare)
+                    and len(expr.ops) == 1
+                    and (
+                        isinstance(expr.left, ast.Name)
+                        or (
+                            isinstance(expr.left, ast.Attribute)
+                            and isinstance(expr.left.value, ast.Name)
+                        )
+                    )
+                    and isinstance(expr.comparators[0], ast.Constant)
+                    and type(expr.comparators[0].value) in (str, int)
+                    and (
+                        not isinstance(expr.comparators[0].value, int)
+                        or expr.comparators[0].value.bit_length() <= 30
+                    )
+                ):
+                    collector.add(
+                        _branch_prediction(source.path, ast.unparse(expr), *_line_range(expr))
+                    )
             if collector.full:
                 break
         return collector.items
@@ -355,6 +445,16 @@ def _javascript_drafts(
             stack.extend(reversed(node.named_children))
             if node.type in {"function_declaration", "function_expression", "arrow_function"}:
                 collector.add(_js_arithmetic(source.path, node, data, category, difficulty))
+            if (
+                category == "predict"
+                and node.type in {"binary_expression", "call_expression"}
+                and node.end_byte - node.start_byte <= 160
+            ):
+                expression = _node_text(node, data)
+                if node.type == "binary_expression" or expression.endswith(
+                    (".trim()", ".toLowerCase()", ".toUpperCase()")
+                ):
+                    collector.add(_branch_prediction(source.path, expression, *_node_lines(node)))
         return collector.items
 
     stack = [tree.root_node]

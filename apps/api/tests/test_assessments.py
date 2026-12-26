@@ -1171,3 +1171,30 @@ def test_module_quiz_filters_before_sampling_and_excludes_every_linked_path(prac
         choices = {choice.label for choice in result.choices}
         assert len(choices) == 4
         assert len(choices & {"a.py", "b.py"}) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "expected"),
+    [
+        ("python", "def valid(n):\n    return n <= 6", "True"),
+        ("python", "def valid(n):\n    return n < 6", "False"),
+        ("typescript", "const allowed = (u: User) => u.role === 'admin';", "True"),
+        ("javascript", "function deny(u) { return u.role !== 'staff'; }", "False"),
+        ("typescript", "const valid = (n: number) => n >= 0;", "True"),
+        ("python", "def deny(u):\n    return u.role != 'staff'", "False"),
+        ("python", "def unsafe(x):\n    return x < lookup()", None),
+        ("javascript", "const valid = n => n < dynamic();", None),
+        ("javascript", "const clean = x => x.trim();", "'Ab'"),
+        ("python", "def normalize(x):\n    return x.lower()", "' ab '"),
+        ("python", "def normalize(x):\n    return x.strip('x')", None),
+    ],
+)
+def test_predict_only_static_comparisons(language, text, expected):
+    drafts = source_drafts(
+        SourceFile(path="example", language=language, text=text), "predict", "medium"
+    )
+    if expected is None:
+        assert drafts == []
+    else:
+        assert drafts[0].expected == expected
+        _assert_valid_draft(drafts[0], text)
