@@ -36,6 +36,19 @@
   width: 32px;
   height: 32px;
 }
+.studio[data-theme="dark"] .dash-stat svg {
+  color: var(--violet);
+  filter: drop-shadow(0 2px 5px #0002);
+}
+.studio[data-theme="dark"] [data-metric="history"] svg {
+  color: #c3afff;
+}
+.studio[data-theme="dark"] [data-metric="ask"] svg {
+  color: #80e8d1;
+}
+.studio[data-theme="dark"] [data-metric="save"] svg {
+  color: #ffd284;
+}
 .studio .dash-stat strong {
   margin-top: 9px;
   font-size: 30px;

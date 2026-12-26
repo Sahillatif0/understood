@@ -66,6 +66,7 @@ export function Dashboard({
           {stats.map(([icon, value, label, to]) => (
             <button
               className="dashboard-tile dash-stat"
+              data-metric={icon}
               key={label}
               type="button"
               onClick={() => open(to)}
