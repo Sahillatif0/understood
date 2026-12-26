@@ -66,7 +66,6 @@ import {
   type AtlasTab,
   type AtlasView,
   atlasTabs,
-  guideSections,
   navigation,
   pageLabels,
   pageLinks,
@@ -1423,7 +1422,6 @@ function ProjectExperience({
                   Back to Explore
                 </button>
               )}
-              <p className="fg-kicker">{guideSections[tab].label}</p>
               <h1 tabIndex={-1}>
                 {tab === "Today"
                   ? "Your engineering briefing"
@@ -1444,15 +1442,11 @@ function ProjectExperience({
           <section className="watch-page" aria-labelledby="watch-page-title">
             <header className="watch-page-heading">
               <div>
-                <p className="workbench-eyebrow">
-                  {projectDisplayName(repository)}
-                </p>
                 <h1 id="watch-page-title" tabIndex={-1}>
                   Tracked Rules
                 </h1>
                 <p>
-                  Pin the rules your team relies on and review the evidence when
-                  the code changes.
+                  Save rules and check whether the code still follows them.
                 </p>
               </div>
               <p

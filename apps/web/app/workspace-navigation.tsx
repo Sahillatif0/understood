@@ -53,12 +53,3 @@ export function AtlasPanel({
     </div>
   );
 }
-
-export const guideSections = {
-  Dashboard: { label: "Dashboard" },
-  Today: { label: "Project briefing" },
-  Understand: { label: "Learn from your code" },
-  Changes: { label: "Project history" },
-  Watch: { label: "Tracked Rules" },
-  Knowledge: { label: "Your learning library" },
-};
