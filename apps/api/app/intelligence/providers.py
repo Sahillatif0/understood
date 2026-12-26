@@ -633,7 +633,9 @@ def resolved_provider_settings() -> ProviderSettings:
 def configured_embedder() -> Embedder | None:
     if not remote_source_allowed.get():
         return None
-    settings = resolved_provider_settings()
+    from app.intelligence.provider_store import embedding_settings
+
+    settings = embedding_settings(provider_settings())
     if settings.allow_source_sharing and settings.model_base_url and settings.embedding_model:
         return OpenAICompatible(settings)
     return None

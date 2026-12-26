@@ -84,7 +84,7 @@ PROVIDER_CATALOG: tuple[ProviderSpec, ...] = (
         default_chat_model="gemini-2.5-flash",
         suggested_models=("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"),
         supports_embeddings=True,
-        default_embedding_model="text-embedding-004",
+        default_embedding_model="gemini-embedding-2",
         key_url="https://aistudio.google.com/apikey",
     ),
     ProviderSpec(
@@ -242,10 +242,29 @@ def _empty_store() -> dict[str, Any]:
     return {"active_provider": None, "allow_source_sharing": None, "profiles": {}}
 
 
-def _validate_store(data: dict[str, Any]) -> None:
+def embedding_store(store: dict) -> dict:
+    """Keep legacy combined profiles working until a separate embedding choice is saved."""
+    if "embeddings" in store:
+        return store["embeddings"]
+    active = store.get("active_provider")
+    profile = store.get("profiles", {}).get(active)
+    if profile and profile.get("embedding_model") and get_provider_spec(active).supports_embeddings:
+        return {
+            "profiles": {active: dict(profile)},
+            "active_provider": active,
+            "allow_source_sharing": store.get("allow_source_sharing"),
+        }
+    return _empty_store()
+
+
+def _validate_store(data: dict[str, Any], *, embeddings: bool = False) -> None:
     """Reject partial stores as a unit so editing one profile cannot discard others."""
     if not isinstance(data, dict) or not _empty_store().keys() <= data.keys():
         raise ValueError
+    if "embeddings" in data:
+        if embeddings:
+            raise ValueError
+        _validate_store(data["embeddings"], embeddings=True)
     active, sharing, profiles = (
         data["active_provider"],
         data["allow_source_sharing"],
@@ -265,6 +284,10 @@ def _validate_store(data: dict[str, Any]) -> None:
         key, embedding = profile.get("api_key"), profile.get("embedding_model")
         if not isinstance(url, str) or not validate_endpoint_url(url, spec):
             raise ValueError
+        if embeddings:
+            if not spec.supports_embeddings:
+                raise ValueError
+            model = embedding
         if not isinstance(model, str) or not model.strip() or len(model) > 128:
             raise ValueError
         if embedding is not None and (not isinstance(embedding, str) or len(embedding) > 128):
@@ -430,9 +453,34 @@ def _profile_summary(spec: ProviderSpec, profile: dict[str, Any] | None, active_
     }
 
 
+def embedding_settings(base: ProviderSettings, store: dict | None = None) -> ProviderSettings:
+    if store is None:
+        try:
+            store = load_provider_store()
+        except ProviderUnavailable:
+            return ProviderSettings.model_construct()
+    if "embeddings" not in store:
+        return effective_provider_settings(base, store)
+    section = store["embeddings"]
+    active = section.get("active_provider")
+    if not active:
+        return ProviderSettings.model_construct()
+    profile = section["profiles"][active]
+    return ProviderSettings.model_construct(
+        allow_source_sharing=section.get("allow_source_sharing") is True
+        and not sharing_locked(base, None),
+        model_base_url=_URL_ADAPTER.validate_python(profile["base_url"]),
+        model_api_key=SecretStr(profile["api_key"]) if profile.get("api_key") else None,
+        embedding_model=profile["embedding_model"],
+    )
+
+
 def provider_status(base: ProviderSettings, store: dict[str, Any]) -> dict[str, Any]:
     active_id = store.get("active_provider")
     effective = effective_provider_settings(base, store)
+    embedding = embedding_settings(base, store)
+    embedding_id = embedding_store(store)["active_provider"]
+    embedding_spec = get_provider_spec(embedding_id) if embedding_id else None
     active_spec = get_provider_spec(active_id) if active_id else None
     source = (
         "saved"
@@ -454,7 +502,10 @@ def provider_status(base: ProviderSettings, store: dict[str, Any]) -> dict[str, 
         "chat_model": effective.chatgpt_model
         if effective.v3_generation_provider == "chatgpt"
         else effective.chat_model,
-        "embedding_model": effective.embedding_model,
+        "embedding_model": embedding.embedding_model,
+        "embedding_provider": embedding_id,
+        "embedding_provider_name": embedding_spec.name if embedding_spec else None,
+        "embedding_sharing": bool(embedding.embedding_model and embedding.allow_source_sharing),
     }
 
 
@@ -463,7 +514,13 @@ def list_providers(base: ProviderSettings, store: dict[str, Any] | None = None) 
         store = load_provider_store()
     active_id = store.get("active_provider")
     profiles = store["profiles"]
+    section = embedding_store(store)
     return {
+        "embedding_providers": [
+            _profile_summary(spec, section["profiles"].get(spec.id), section["active_provider"])
+            for spec in PROVIDER_CATALOG
+            if spec.supports_embeddings
+        ],
         **provider_status(base, store),
         "sharing_locked": sharing_locked(base, None),
         "chatgpt_sharing_locked": sharing_locked(base, "chatgpt"),
