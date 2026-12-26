@@ -2,6 +2,17 @@
 
 Use Understood on a private machine with one trusted user. Keep the web app, API and database on loopback. Anyone who can access the API may be able to read indexed source. Host and browser request checks provide no user accounts or isolation between users.
 
+Browser writes accept the configured origin hosts on ports 3000 and 8000 by default.
+For a custom local frontend, explicitly add its port to the root environment file,
+for example `UNDERSTOOD_ALLOWED_ORIGIN_PORTS=[3000,8000,3100]`, and restart.
+Command-line clients can omit Origin. These checks do not authenticate local processes.
+
+API responses under `/api/v1/` request `Cache-Control: no-store`. Saved lessons and
+other explicitly stored browser data remain on the device. If all database connections
+are in use for five seconds, a request can receive HTTP 503 with a retry interval.
+The small concurrent read check in `tests/test_repository_api.py` uses a synthetic
+snapshot and in-process requests. Public multi-user capacity has not been established.
+
 ## What gets indexed
 
 - Public GitHub imports contact GitHub to resolve a branch and download a commit archive. The worker limits archive size, decompression, file counts, source size and processing time. It reads eligible files in memory without extracting archive paths to disk.
