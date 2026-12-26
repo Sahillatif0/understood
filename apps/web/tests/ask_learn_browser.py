@@ -1,7 +1,7 @@
 """Offline checks for Ask evidence controls and personalized practice."""
 
 import argparse
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from v45_workspace_citation_browser import BASE, CITATION, CODE, FILE, VERS
@@ -70,6 +70,13 @@ def verify(browser, url, width):
         path = urlsplit(request.url).path
         if not path.startswith("/api/"):
             return route.continue_()
+        if path == BASE + "/file-at" and parse_qs(urlsplit(request.url).query).get("path") == ["render.ts"]:
+            return route.fulfill(json={**FILE, "id": "helper", "path": "render.ts"})
+        if path == BASE + "/files/helper":
+            return route.fulfill(json={
+                **fixtures[BASE + "/files/" + FILE["id"]],
+                "id": "helper", "path": "render.ts", "text": "function render() { return null; }",
+            })
         if path == BASE + "/call-trace":
             span = request.post_data_json
             assert span["path"] == FILE["path"] and span["start_line"] == 28
@@ -203,7 +210,7 @@ def verify(browser, url, width):
     expect(page.get_by_text("Call 2 of 2", exact=False)).to_be_visible()
     expect(page.get_by_role("button", name="Next call")).to_be_disabled()
     page.get_by_role("button", name="render (").click()
-    expect(page.locator('[aria-current="location"]')).to_contain_text("Read more")
+    expect(page.locator('[aria-current="location"]')).to_contain_text("function render")
     page.keyboard.press("Escape")
     expect(page.get_by_text("Call 2 of 2", exact=False)).to_be_visible()
     prompt.fill("What if that fails?")
