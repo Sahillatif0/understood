@@ -1377,6 +1377,13 @@ function ProjectExperience({
       setTab("Knowledge");
     }
   };
+  function openChangeView(view: "Changes" | "Watch") {
+    setTab(view);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>("#guide-main h1")?.focus(),
+    );
+  }
+
   return (
     <>
       <article
@@ -1393,14 +1400,7 @@ function ProjectExperience({
                 type="button"
                 className={tab === view ? "action fg-primary" : "action"}
                 aria-current={tab === view ? "page" : undefined}
-                onClick={() => {
-                  setTab(view);
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLElement>("#guide-main h1")
-                      ?.focus(),
-                  );
-                }}
+                onClick={() => openChangeView(view)}
               >
                 {view === "Changes" ? "Revision history" : "Tracked Rules"}
               </button>
@@ -1636,7 +1636,7 @@ function ProjectExperience({
                   <button
                     type="button"
                     className="action"
-                    onClick={() => setTab("Watch")}
+                    onClick={() => openChangeView("Watch")}
                   >
                     Review sample rules
                   </button>
@@ -1865,10 +1865,7 @@ function ProjectExperience({
           <DevelopmentBrief
             openDemoRules={
               repository.source_kind === "demo"
-                ? () => {
-                    setTab("Watch");
-                    setDestination("heading");
-                  }
+                ? () => openChangeView("Watch")
                 : undefined
             }
             repositoryId={repository.id}
