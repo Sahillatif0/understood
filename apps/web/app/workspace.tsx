@@ -1530,7 +1530,9 @@ function ProjectExperience({
                     if (id === "ask") {
                       requestAnimationFrame(() =>
                         document
-                          .querySelector<HTMLElement>("#atlas-panel-ask textarea")
+                          .querySelector<HTMLElement>(
+                            "#atlas-panel-ask textarea",
+                          )
                           ?.focus(),
                       );
                     }
