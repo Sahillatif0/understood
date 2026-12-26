@@ -589,6 +589,41 @@ export function CodebaseQA({
               {answer}
             </div>
           )}
+          <AnswerEvidence response={turn.response} />
+          {original && <CallLinks response={turn.response} inspect={inspect} />}
+          {original && citations.length > 0 && (
+            <div className="space-y-1.5 border-t border-line pt-2">
+              <p className="text-xs font-semibold text-muted">
+                {matchesOnly ? "Matching source" : "Cited source"} (
+                {citations.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {citations.map((cite) => (
+                  <CitationButton
+                    key={cite.id}
+                    cite={cite}
+                    selected={selected?.citation.id === cite.id}
+                    onOpen={(opener) => inspect(cite, opener)}
+                  />
+                ))}
+              </div>
+              {watchCitation && (
+                <button
+                  type="button"
+                  className="action text-xs"
+                  onClick={() => {
+                    onWatch({
+                      version: original,
+                      evidence: watchCitation,
+                      key: crypto.randomUUID(),
+                    });
+                  }}
+                >
+                  Track rule
+                </button>
+              )}
+            </div>
+          )}
           {turn.response.teaching &&
             turn.response.teaching.length > 0 &&
             turn.response.claims && (
@@ -625,41 +660,6 @@ export function CodebaseQA({
                 }}
               />
             )}
-          <AnswerEvidence response={turn.response} />
-          {original && <CallLinks response={turn.response} inspect={inspect} />}
-          {original && citations.length > 0 && (
-            <div className="space-y-1.5 border-t border-line pt-2">
-              <p className="text-xs font-semibold text-muted">
-                {matchesOnly ? "Matching source" : "Cited source"} (
-                {citations.length})
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {citations.map((cite) => (
-                  <CitationButton
-                    key={cite.id}
-                    cite={cite}
-                    selected={selected?.citation.id === cite.id}
-                    onOpen={(opener) => inspect(cite, opener)}
-                  />
-                ))}
-              </div>
-              {watchCitation && (
-                <button
-                  type="button"
-                  className="action text-xs"
-                  onClick={() => {
-                    onWatch({
-                      version: original,
-                      evidence: watchCitation,
-                      key: crypto.randomUUID(),
-                    });
-                  }}
-                >
-                  Track rule
-                </button>
-              )}
-            </div>
-          )}
         </div>
         {selected && original && (
           <CodeDrawer
