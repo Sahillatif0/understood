@@ -313,6 +313,7 @@ def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> l
         ids = {chunk.id for chunk, _, _ in exact_rows}
         rows = exact_rows + [row for row in rows if row[0].id not in ids]
     normalized = query.casefold()
+    examples = {term for term in terms if re.fullmatch(r"\d+[a-z]+", term)}
     words = re.findall(r"\w+", normalized)
     phrase = (
         re.compile(r"\b" + r"\s+".join(map(re.escape, words)) + r"\b")
@@ -326,6 +327,9 @@ def _keyword(db: Session, base, query: str, *, prefer_phrase: bool = False) -> l
             not bool(
                 row[0].symbol and len(row[0].symbol) >= 4 and row[0].symbol.casefold() in normalized
             ),
+            -len(examples.intersection(re.findall(r"\b\d+[a-z]+\b", row[0].text.lower())))
+            if examples
+            else 0,
             -row[2],
             row[1].path,
             row[0].start_line,
