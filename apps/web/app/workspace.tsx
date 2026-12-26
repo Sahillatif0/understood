@@ -43,7 +43,11 @@ import { AutoRefresh, LocalFolder } from "./local-folder";
 import { CapabilityMap } from "./navigation-observations";
 import { PersonalTeacher } from "./personal-teacher";
 import { ProjectIntro } from "./project-intro";
-import { ProviderSettingsDialog } from "./provider-settings";
+import {
+  type ConnectionCheck,
+  checkLabel,
+  ProviderSettingsDialog,
+} from "./provider-settings";
 import { SearchPanel } from "./search-panel";
 import { SourceExplorer } from "./source-explorer";
 import { SourcePreview } from "./source-preview";
@@ -228,6 +232,10 @@ function Explorer() {
         source_sharing: boolean;
         chat_model: string | null;
         embedding_model: string | null;
+        embedding_provider_name?: string | null;
+        embedding_sharing?: boolean;
+        chat_check?: ConnectionCheck | null;
+        embedding_check?: ConnectionCheck | null;
         active_provider?: string | null;
         active_provider_name?: string | null;
         source?: "saved" | "env" | "none";
@@ -528,21 +536,35 @@ function Explorer() {
               {settings.data && (
                 <div className="space-y-1.5 text-sm [overflow-wrap:anywhere]">
                   <p>
-                    Provider ·{" "}
+                    <strong>Chat</strong> ·{" "}
                     {settings.data.active_provider_name ??
-                      settings.data.active_provider ??
-                      "Unconfigured"}
-                    {settings.data.source === "env" ? " (.env)" : ""}
+                      (settings.data.source === "env"
+                        ? ".env"
+                        : "Unconfigured")}
                   </p>
+                  {settings.data.chat_model && (
+                    <>
+                      <p>{settings.data.chat_model}</p>
+                      <p>
+                        {checkLabel(settings.data.chat_check)} · Sharing{" "}
+                        {settings.data.source_sharing ? "on" : "off"}
+                      </p>
+                    </>
+                  )}
                   <p>
-                    Global source sharing ·{" "}
-                    {settings.data.source_sharing ? "Enabled" : "Off"}
+                    <strong>Embeddings</strong> ·{" "}
+                    {settings.data.embedding_provider_name ??
+                      (settings.data.embedding_model ? ".env" : "Unconfigured")}
                   </p>
-                  <p>Chat · {settings.data.chat_model ?? "Unconfigured"}</p>
-                  <p>
-                    Embeddings ·{" "}
-                    {settings.data.embedding_model ?? "Unconfigured"}
-                  </p>
+                  {settings.data.embedding_model && (
+                    <>
+                      <p>{settings.data.embedding_model}</p>
+                      <p>
+                        {checkLabel(settings.data.embedding_check)} · Sharing{" "}
+                        {settings.data.embedding_sharing ? "on" : "off"}
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
               <button
